@@ -41,7 +41,7 @@ const (
 	searchResizeCorner   float32 = 12
 	searchMaxHits                = 50
 	searchHotkeyWindow           = 250 * time.Millisecond
-	searchInputDebounce          = 80 * time.Millisecond
+	searchInputDebounce          = 30 * time.Millisecond
 	searchBoundsDebounce         = 250 * time.Millisecond
 	searchQueryRetention         = 5 * time.Minute
 )
@@ -89,6 +89,12 @@ type searchPaletteState struct {
 	resultsScroll     ui.ScrollState
 	previewScroll     ui.ScrollState
 	preview           searchPreview
+	previewCache      *searchPreviewLRU
+	previewGen        atomic.Uint64
+	previewMu         sync.Mutex
+	previewCancel     context.CancelFunc
+	prefetchCancel    context.CancelFunc
+	indexRefreshDirty atomic.Bool
 	revealSelected    bool
 	hitMeta           []searchHitMeta
 	listWidth         float32
@@ -413,6 +419,12 @@ func (m *Manager) OpenSearch(allNotebooks bool) {
 		m.searchHits = nil
 		st.hitMeta = nil
 	}
+	if !testing.Testing() && !internalui.IsProbeEnabled() && len(folders) > 0 {
+		files.RefreshSearchIndexAsync(folders, m.searchScanOptions(), func() {
+			st.indexRefreshDirty.Store(true)
+			m.requestRedraw()
+		})
+	}
 	if keepQuery {
 		m.searchInputHandle.SelectAll()
 	} else {
@@ -438,6 +450,7 @@ func (m *Manager) CloseSearch() {
 	st.listResizing = false
 	st.scopeMenuOpen = false
 	st.markClosed(searchNow())
+	st.cancelPreviewWork()
 	if st.preview.doc != nil {
 		st.preview.doc.PauseAllVideos()
 	}
@@ -941,6 +954,11 @@ func (m *Manager) runSearch() {
 }
 
 func (m *Manager) runSearchDebounced() {
+	st := m.searchState()
+	if files.IsSearchIndexWarm(st.effectiveRoots(), m.searchScanOptions()) {
+		m.runSearchWithDelay(0)
+		return
+	}
 	m.runSearchWithDelay(searchInputDebounce)
 }
 
@@ -1012,7 +1030,8 @@ func (m *Manager) runSearchSync(gen uint64, folders []string) {
 func (m *Manager) ensureFreshSearchHits() {
 	st := m.searchState()
 	st.consumeAsyncResult(&m.searchHits, &m.searchSelected, &m.searchErr)
-	if st.isResultFresh(m.searchQuery) {
+	dirty := st.indexRefreshDirty.Swap(false)
+	if !dirty && st.isResultFresh(m.searchQuery) {
 		return
 	}
 	m.searchLastQuery = m.searchQuery
@@ -1092,6 +1111,9 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 	pal := theme.Ocean()
 	st := m.searchState()
 	st.consumeAsyncResult(&m.searchHits, &m.searchSelected, &m.searchErr)
+	if st.indexRefreshDirty.Swap(false) && strings.TrimSpace(m.searchQuery) != "" {
+		m.runSearch()
+	}
 	ignoredDirsChanged := st.syncIgnoredDirs(searchIgnoredDirs(m.host))
 	if ignoredDirsChanged {
 		m.searchHits = nil
@@ -1181,6 +1203,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 						m.openSearchHit(idx)
 					},
 					m.persistSearchListWidth,
+					m.requestRedraw,
 				)
 				anyResizing = m.renderSearchDialogResizeHandles(c, cardW, cardH, minW, minH, maxW, maxH) || st.listResizing
 			})
@@ -1657,6 +1680,7 @@ func renderSearchBodyView(
 	onSearchAll func(),
 	onOpenHit func(idx int),
 	onPersistListWidth func(float32),
+	onPreviewReady func(),
 ) {
 	emptyH := searchEmptyHeight
 	if errMsg != "" {
@@ -1790,7 +1814,7 @@ func renderSearchBodyView(
 		})
 		if showPreview {
 			renderSearchListResizeHandle(c, pal, st, listW, listMinW, listMaxW, divider, onPersistListWidth)
-			renderSearchPreview(c, pal, st, hits[selected], hitMetaAt(st, selected, hits[selected], query), query, cardW-listW, paneBG)
+			renderSearchPreview(c, pal, st, hits, selected, hitMetaAt(st, selected, hits[selected], query), query, cardW-listW, paneBG, onPreviewReady)
 		} else {
 			st.listResizing = false
 		}

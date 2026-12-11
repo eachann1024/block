@@ -1,11 +1,16 @@
 package modals
 
 import (
+	"bytes"
+	"container/list"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"testing"
 	"unicode/utf8"
 
 	"block/internal/editor"
@@ -26,8 +31,12 @@ const (
 	searchPreviewPadX        float32 = theme.Space20
 	searchPreviewMaxBytes            = 2 << 20
 	searchPreviewRenderBytes         = 512 << 10 // 比这大的笔记不整篇渲染，只列命中的行
+	searchPreviewSyncBytes           = 24 << 10  // 小笔记直接在当帧同步解析（<0.5ms）
 	searchPreviewMaxExcerpts         = 6
 	searchPreviewLineCap             = 480
+	searchPreviewCacheCap            = 24
+	searchPreviewWindowBefore        = 45
+	searchPreviewWindowAfter         = 75
 )
 
 // searchExcerpt 是预览里的一段：文件里命中的一整行（太长时截取命中附近）。
@@ -38,33 +47,318 @@ type searchExcerpt struct {
 	marks [][2]int
 }
 
-// searchPreview 缓存当前选中结果的预览，换选中项或改关键词才重新读文件。
-// 一般是整篇笔记用编辑器同款渲染（doc）；文件太大或读不出来时退回只列命中的行（excerpts）。
+// searchPreview 缓存当前选中结果的预览，换选中项或改关键词才切换。
+// 一般是整篇笔记用编辑器同款虚拟化渲染（doc）；超大笔记首次切换先瞬间展示命中附近的聚焦窗口，
+// 后台解析完整篇后无缝升级并缓存，再次切换 0ms 命中。
 type searchPreview struct {
 	key      string
+	docKey   string
 	doc      *editor.Session
 	excerpts []searchExcerpt
 	lines    int // 命中处数（整篇渲染时）或命中行数（只列命中行时）
+	partial  bool
+}
+
+type previewCacheEntry struct {
+	key string
+	pv  *searchPreview
+}
+
+type searchPreviewLRU struct {
+	mu    sync.Mutex
+	cap   int
+	ll    *list.List
+	items map[string]*list.Element
+}
+
+func newSearchPreviewLRU(capacity int) *searchPreviewLRU {
+	if capacity <= 0 {
+		capacity = searchPreviewCacheCap
+	}
+	return &searchPreviewLRU{
+		cap:   capacity,
+		ll:    list.New(),
+		items: make(map[string]*list.Element, capacity),
+	}
+}
+
+func (c *searchPreviewLRU) Get(key string) (*searchPreview, bool) {
+	if c == nil || key == "" {
+		return nil, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem, ok := c.items[key]; ok {
+		c.ll.MoveToFront(elem)
+		return elem.Value.(*previewCacheEntry).pv, true
+	}
+	return nil, false
+}
+
+func (c *searchPreviewLRU) Put(key string, pv *searchPreview) {
+	if c == nil || key == "" || pv == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem, ok := c.items[key]; ok {
+		old := elem.Value.(*previewCacheEntry)
+		if old.pv != nil && old.pv != pv && old.pv.doc != nil {
+			old.pv.doc.ClosePreview()
+		}
+		old.pv = pv
+		c.ll.MoveToFront(elem)
+		return
+	}
+	elem := c.ll.PushFront(&previewCacheEntry{key: key, pv: pv})
+	c.items[key] = elem
+	for c.ll.Len() > c.cap {
+		back := c.ll.Back()
+		if back == nil {
+			break
+		}
+		ev := back.Value.(*previewCacheEntry)
+		delete(c.items, ev.key)
+		c.ll.Remove(back)
+		if ev.pv != nil && ev.pv.doc != nil {
+			ev.pv.doc.ClosePreview()
+		}
+	}
+}
+
+func (c *searchPreviewLRU) Clear() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for elem := c.ll.Front(); elem != nil; elem = elem.Next() {
+		ev := elem.Value.(*previewCacheEntry)
+		if ev.pv != nil && ev.pv.doc != nil {
+			ev.pv.doc.ClosePreview()
+		}
+	}
+	c.ll.Init()
+	clear(c.items)
 }
 
 var searchPreviewCodec = markdown.NewCodec()
 
-func (st *searchPaletteState) previewFor(hit model.SearchHit, query string) *searchPreview {
-	key := hit.Path + "\x00" + strings.TrimSpace(query) + "\x00" + strconv.Itoa(hit.Line)
-	if st.preview.key != key {
-		st.closePreview()
-		st.preview = buildSearchPreview(hit, query)
-		st.preview.key = key
-		st.previewScroll.X, st.previewScroll.Y = 0, 0
+func (st *searchPaletteState) ensurePreviewCache() *searchPreviewLRU {
+	if st.previewCache == nil {
+		st.previewCache = newSearchPreviewLRU(searchPreviewCacheCap)
 	}
+	return st.previewCache
+}
+
+func (st *searchPaletteState) cancelPreviewWork() {
+	st.previewMu.Lock()
+	cancel := st.previewCancel
+	st.previewCancel = nil
+	prefCancel := st.prefetchCancel
+	st.prefetchCancel = nil
+	st.previewMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if prefCancel != nil {
+		prefCancel()
+	}
+}
+
+func previewCacheKey(hit model.SearchHit, query string, modNano, size int64) string {
+	return hit.Path + "\x00" + strings.TrimSpace(query) + "\x00" + strconv.Itoa(hit.Line) + "\x00" + strconv.FormatInt(modNano, 10) + ":" + strconv.FormatInt(size, 10)
+}
+
+func readPreviewRawBytes(path string) (raw []byte, modNano, size int64, fromCache bool, ok bool) {
+	if data, mt, sz, hit := files.ReadCachedNoteBytes(path); hit {
+		return data, mt, sz, true, true
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, 0, 0, false, false
+	}
+	modNano = info.ModTime().UnixNano()
+	size = info.Size()
+	if size > searchPreviewMaxBytes {
+		return nil, modNano, size, false, true
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || !utf8.Valid(b) {
+		return nil, modNano, size, false, false
+	}
+	return b, modNano, size, false, true
+}
+
+func (st *searchPaletteState) previewFor(hit model.SearchHit, query string, hits []model.SearchHit, selected int, onReady func()) *searchPreview {
+	cache := st.ensurePreviewCache()
+	raw, modNano, size, _, hasMeta := readPreviewRawBytes(hit.Path)
+	key := previewCacheKey(hit, query, modNano, size)
+
+	// Always check if the full preview is now available in the LRU cache (e.g. just finished async build).
+	if cached, ok := cache.Get(key); ok {
+		if st.preview.key != key || st.preview.partial {
+			if st.preview.partial && st.preview.doc != nil && st.preview.doc != cached.doc {
+				st.preview.doc.ClosePreview()
+			}
+			st.preview = *cached
+			st.schedulePreviewPrefetch(hits, selected, query)
+		}
+		return &st.preview
+	}
+
+	if st.preview.key == key {
+		return &st.preview
+	}
+
+	// Switching to an uncached item: close any temporary partial doc (full docs live in cache).
+	if st.preview.partial && st.preview.doc != nil {
+		st.preview.doc.ClosePreview()
+	}
+	st.previewScroll.X, st.previewScroll.Y = 0, 0
+
+	// Synchronous path for tests/probes or small notes (<= 24 KB parses in < 0.5 ms).
+	syncBuild := testing.Testing() || internalui.IsProbeEnabled() || !hasMeta || (len(raw) <= searchPreviewSyncBytes && size <= searchPreviewSyncBytes)
+	if syncBuild {
+		pv := buildFullSearchPreview(hit, query, raw, size)
+		pv.key = key
+		pv.docKey = key + ":f"
+		cache.Put(key, &pv)
+		st.preview = pv
+		st.schedulePreviewPrefetch(hits, selected, query)
+		return &st.preview
+	}
+
+	// Large note (> 24 KB) cache miss: build an instant focused window (< 0.5 ms) for Frame 0,
+	// and upgrade asynchronously to the full virtualized document in a background goroutine.
+	instant := buildInstantWindowPreview(hit, query, raw, size)
+	instant.key = key
+	instant.docKey = key + ":w"
+	instant.partial = true
+	st.preview = instant
+
+	st.scheduleAsyncPreviewUpgrade(key, hit, query, raw, size, hits, selected, onReady)
 	return &st.preview
 }
 
+func (st *searchPaletteState) scheduleAsyncPreviewUpgrade(
+	key string,
+	hit model.SearchHit,
+	query string,
+	raw []byte,
+	size int64,
+	hits []model.SearchHit,
+	selected int,
+	onReady func(),
+) {
+	ctx, cancel := context.WithCancel(context.Background())
+	gen := st.previewGen.Add(1)
+
+	st.previewMu.Lock()
+	prevCancel := st.previewCancel
+	st.previewCancel = cancel
+	st.previewMu.Unlock()
+	if prevCancel != nil {
+		prevCancel()
+	}
+
+	cache := st.ensurePreviewCache()
+	hitsSnap := append([]model.SearchHit(nil), hits...)
+
+	go func() {
+		defer cancel()
+		if ctx.Err() != nil || st.previewGen.Load() != gen {
+			return
+		}
+		pv := buildFullSearchPreview(hit, query, raw, size)
+		pv.key = key
+		pv.docKey = key + ":f"
+		if ctx.Err() != nil {
+			if pv.doc != nil {
+				pv.doc.ClosePreview()
+			}
+			return
+		}
+		cache.Put(key, &pv)
+		if st.previewGen.Load() == gen && onReady != nil {
+			onReady()
+		}
+		// After upgrading the active hit, prefetch adjacent hits while CPU is idle.
+		if ctx.Err() == nil && st.previewGen.Load() == gen {
+			st.schedulePreviewPrefetch(hitsSnap, selected, query)
+		}
+	}()
+}
+
+// schedulePreviewPrefetch pre-builds full previews for neighboring hits (selected+1, -1, +2, +3, -2)
+// in the background so pressing Up/Down lands on a 0ms cache hit.
+func (st *searchPaletteState) schedulePreviewPrefetch(hits []model.SearchHit, selected int, query string) {
+	if testing.Testing() || internalui.IsProbeEnabled() || len(hits) <= 1 {
+		return
+	}
+	offsets := [...]int{1, -1, 2, 3, -2}
+	var targets []model.SearchHit
+	for _, off := range offsets {
+		idx := selected + off
+		if idx >= 0 && idx < len(hits) {
+			targets = append(targets, hits[idx])
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	st.previewMu.Lock()
+	prev := st.prefetchCancel
+	st.prefetchCancel = cancel
+	st.previewMu.Unlock()
+	if prev != nil {
+		prev()
+	}
+
+	cache := st.ensurePreviewCache()
+	go func() {
+		defer cancel()
+		for _, h := range targets {
+			if ctx.Err() != nil {
+				return
+			}
+			raw, modNano, size, _, ok := readPreviewRawBytes(h.Path)
+			if !ok {
+				continue
+			}
+			key := previewCacheKey(h, query, modNano, size)
+			if _, exists := cache.Get(key); exists {
+				continue
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			pv := buildFullSearchPreview(h, query, raw, size)
+			pv.key = key
+			pv.docKey = key + ":f"
+			if ctx.Err() != nil {
+				if pv.doc != nil {
+					pv.doc.ClosePreview()
+				}
+				return
+			}
+			cache.Put(key, &pv)
+		}
+	}()
+}
+
 func (st *searchPaletteState) closePreview() {
-	if st.preview.doc != nil {
+	st.previewGen.Add(1)
+	st.cancelPreviewWork()
+	if st.preview.partial && st.preview.doc != nil {
 		st.preview.doc.ClosePreview()
 	}
 	st.preview = searchPreview{}
+	if st.previewCache != nil {
+		st.previewCache.Clear()
+	}
 }
 
 // noteDocForPreview 把文件内容变成可渲染的文档；不是 Markdown 的文件整篇当代码块显示。
@@ -80,30 +374,201 @@ func noteDocForPreview(path, content string) *model.Doc {
 	return searchPreviewCodec.Parse(fence + lang + "\n" + strings.TrimRight(content, "\n") + "\n" + fence + "\n")
 }
 
-func buildSearchPreview(hit model.SearchHit, query string) searchPreview {
-	q := strings.TrimSpace(query)
-	var pv searchPreview
-	if info, err := os.Stat(hit.Path); err == nil && info.Size() <= searchPreviewRenderBytes {
-		if raw, err := os.ReadFile(hit.Path); err == nil && utf8.Valid(raw) {
-			pv.doc = editor.NewNotePreview(hit.Path, noteDocForPreview(hit.Path, string(raw)), searchPreviewCodec)
-			pv.lines = pv.doc.HighlightSearch(q)
-			return pv
+// sliceMarkdownWindowAroundLine extracts a fence-aware window of lines around targetLine (1-based)
+// from raw UTF-8 bytes in O(N) time without allocating the whole file as a string, so giant notes
+// render their matched context on Frame 0 in < 0.5 ms.
+func sliceMarkdownWindowAroundLine(raw []byte, path string, targetLine, before, after int) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	if targetLine <= 0 {
+		targetLine = 1
+	}
+	startLine := max(1, targetLine-before)
+	endLine := targetLine + after
+
+	isMD := files.IsMarkdown(path)
+	var (
+		inFence     bool
+		fenceChar   byte
+		fenceLen    int
+		fenceHeader string
+
+		winStartByte = -1
+		winEndByte   = len(raw)
+		openHeader   string
+		endInFence   bool
+		endFenceChar byte
+		endFenceLen  int
+	)
+
+	lineNum := 0
+	pos := 0
+	for pos <= len(raw) {
+		lineNum++
+		nl := bytes.IndexByte(raw[pos:], '\n')
+		var lineEnd int
+		var nextPos int
+		if nl >= 0 {
+			lineEnd = pos + nl
+			nextPos = lineEnd + 1
+		} else {
+			lineEnd = len(raw)
+			nextPos = len(raw) + 1
+		}
+		if lineNum == startLine {
+			winStartByte = pos
+			if inFence {
+				openHeader = fenceHeader
+			}
+		}
+		if isMD {
+			line := raw[pos:lineEnd]
+			if len(line) > 0 && line[len(line)-1] == '\r' {
+				line = line[:len(line)-1]
+			}
+			trimmed := bytes.TrimLeft(line, " \t")
+			if len(trimmed) >= 3 && (trimmed[0] == '`' || trimmed[0] == '~') {
+				ch := trimmed[0]
+				cnt := 0
+				for cnt < len(trimmed) && trimmed[cnt] == ch {
+					cnt++
+				}
+				if !inFence {
+					inFence = true
+					fenceChar = ch
+					fenceLen = cnt
+					fenceHeader = string(trimmed)
+				} else if ch == fenceChar && cnt >= fenceLen && len(bytes.TrimSpace(trimmed[cnt:])) == 0 {
+					inFence = false
+					fenceChar = 0
+					fenceLen = 0
+					fenceHeader = ""
+				}
+			}
+		}
+		if lineNum == endLine {
+			winEndByte = lineEnd
+			endInFence = inFence
+			endFenceChar = fenceChar
+			endFenceLen = fenceLen
+			break
+		}
+		pos = nextPos
+	}
+
+	if winStartByte < 0 {
+		// targetLine exceeded total lines; take the start of the file.
+		winStartByte = 0
+		winEndByte = min(len(raw), 8<<10)
+		for winEndByte < len(raw) && !utf8.RuneStart(raw[winEndByte]) {
+			winEndByte--
 		}
 	}
+
+	window := string(raw[winStartByte:winEndByte])
+	if !isMD {
+		return window
+	}
+	var b strings.Builder
+	b.Grow(len(window) + 64)
+	if openHeader != "" {
+		b.WriteString(openHeader)
+		b.WriteByte('\n')
+	}
+	b.WriteString(window)
+	if endInFence && endFenceLen >= 3 {
+		if !strings.HasSuffix(window, "\n") {
+			b.WriteByte('\n')
+		}
+		for range endFenceLen {
+			b.WriteByte(endFenceChar)
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func buildInstantWindowPreview(hit model.SearchHit, query string, raw []byte, size int64) searchPreview {
+	q := strings.TrimSpace(query)
+	var pv searchPreview
+	if len(raw) > 0 {
+		window := sliceMarkdownWindowAroundLine(raw, hit.Path, hit.Line, searchPreviewWindowBefore, searchPreviewWindowAfter)
+		pv.doc = editor.NewNotePreview(hit.Path, noteDocForPreview(hit.Path, window), searchPreviewCodec)
+		pv.doc.SetPreviewPadding(theme.Space8, searchPreviewPadX, theme.Space16, searchPreviewPadX)
+		pv.doc.HighlightSearch(q)
+		if q != "" {
+			if cnt := files.CountExactMatchesBytes(raw, q); cnt > 0 {
+				pv.lines = cnt
+			} else if hit.Line > 0 {
+				pv.lines = 1
+			}
+		}
+		return pv
+	}
+	return buildExcerptPreview(hit, query, nil, size)
+}
+
+func buildFullSearchPreview(hit model.SearchHit, query string, raw []byte, size int64) searchPreview {
+	q := strings.TrimSpace(query)
+	var pv searchPreview
+	if len(raw) == 0 && size <= searchPreviewRenderBytes {
+		if info, err := os.Stat(hit.Path); err == nil {
+			size = info.Size()
+			if size <= searchPreviewRenderBytes {
+				if b, err := os.ReadFile(hit.Path); err == nil && utf8.Valid(b) {
+					raw = b
+				}
+			}
+		}
+	}
+	if len(raw) > 0 && size <= searchPreviewRenderBytes {
+		pv.doc = editor.NewNotePreview(hit.Path, noteDocForPreview(hit.Path, string(raw)), searchPreviewCodec)
+		pv.doc.SetPreviewPadding(theme.Space8, searchPreviewPadX, theme.Space16, searchPreviewPadX)
+		pv.lines = pv.doc.HighlightSearch(q)
+		return pv
+	}
+	return buildExcerptPreview(hit, query, raw, size)
+}
+
+func buildExcerptPreview(hit model.SearchHit, query string, raw []byte, size int64) searchPreview {
+	q := strings.TrimSpace(query)
+	var pv searchPreview
 	if q != "" {
-		if info, err := os.Stat(hit.Path); err == nil && info.Size() <= searchPreviewMaxBytes {
-			if raw, err := os.ReadFile(hit.Path); err == nil && utf8.Valid(raw) {
-				for i, line := range strings.Split(string(raw), "\n") {
-					line = strings.TrimRight(line, "\r")
-					marks := files.FindBodyHighlights(line, q)
-					if len(marks) == 0 {
-						continue
-					}
+		if len(raw) == 0 && size <= searchPreviewMaxBytes {
+			if info, err := os.Stat(hit.Path); err == nil && info.Size() <= searchPreviewMaxBytes {
+				if b, err := os.ReadFile(hit.Path); err == nil && utf8.Valid(b) {
+					raw = b
+				}
+			}
+		}
+		if len(raw) > 0 && int64(len(raw)) <= searchPreviewMaxBytes {
+			rest := raw
+			lineNum := 0
+			for {
+				lineNum++
+				nl := bytes.IndexByte(rest, '\n')
+				var lb []byte
+				if nl >= 0 {
+					lb = rest[:nl]
+					rest = rest[nl+1:]
+				} else {
+					lb = rest
+				}
+				if len(lb) > 0 && lb[len(lb)-1] == '\r' {
+					lb = lb[:len(lb)-1]
+				}
+				line := string(lb)
+				marks := files.FindBodyHighlights(line, q)
+				if len(marks) > 0 {
 					pv.lines++
 					if len(pv.excerpts) < searchPreviewMaxExcerpts {
 						text, m := clipPreviewLine(line, marks)
-						pv.excerpts = append(pv.excerpts, searchExcerpt{line: i + 1, text: text, marks: m})
+						pv.excerpts = append(pv.excerpts, searchExcerpt{line: lineNum, text: text, marks: m})
 					}
+				}
+				if nl < 0 {
+					break
 				}
 			}
 		}
@@ -116,6 +581,7 @@ func buildSearchPreview(hit model.SearchHit, query string) searchPreview {
 		}
 	}
 	pv.doc = editor.NewNotePreview(hit.Path, excerptDocForPreview(hit, pv.excerpts), searchPreviewCodec)
+	pv.doc.SetPreviewPadding(theme.Space8, searchPreviewPadX, theme.Space16, searchPreviewPadX)
 	pv.doc.HighlightSearch(q)
 	return pv
 }
@@ -199,10 +665,11 @@ func searchMatchCountText(n int) string {
 	return fmt.Sprintf("%d 处", n)
 }
 
-// renderSearchPreview 是右边的预览：顶上一行位置与命中标签，下面整篇笔记按编辑器的样子渲染、
-// 标出每一处命中并滚到第一处；底部提示回车打开到哪一行。
-func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteState, hit model.SearchHit, meta searchHitMeta, query string, paneW float32, bg ui.Color) {
-	pv := st.previewFor(hit, query)
+// renderSearchPreview 是右边的预览：顶上一行位置与命中标签，下面整篇笔记按编辑器的样子虚拟化渲染、
+// 标出每一处命中并瞬间定位到第一处；底部提示回车打开到哪一行。
+func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteState, hits []model.SearchHit, selected int, meta searchHitMeta, query string, paneW float32, bg ui.Color, onReady func()) {
+	hit := hits[selected]
+	pv := st.previewFor(hit, query, hits, selected, onReady)
 	hasHeader := meta.folder != "" || pv.lines > 0 || meta.titleMatch
 
 	pane := ui.Column(c.Key("search-preview")).Grow(1).MinWidth(0).FillHeight().
@@ -232,30 +699,37 @@ func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteStat
 				}
 			})
 		}
-		scroll := internalui.Scroll(c.Key("search-preview-scroll"), &st.previewScroll).
-			FillWidth().Grow(1).MinHeight(0).
-			Padding(theme.Space8, searchPreviewPadX, theme.Space16, searchPreviewPadX).Gap(theme.Space12)
-		scroll.Children(func() {
+		body := ui.Box(c.Key("search-preview-scroll")).FillWidth().Grow(1).MinHeight(0).Clip()
+		body.Children(func() {
 			if pv.doc != nil {
-				ui.Column(c.Key("search-preview-doc:" + pv.key)).FillWidth().MinWidth(0).Children(func() {
-					pv.doc.Render(c, max(paneW-2*searchPreviewPadX, 160), true)
+				docKey := pv.docKey
+				if docKey == "" {
+					docKey = pv.key
+				}
+				ui.Box(c.Key("search-preview-doc:" + docKey)).Fill().Children(func() {
+					pv.doc.Render(c, max(paneW, 160), true)
 				})
-			}
-			if len(pv.excerpts) > 0 && pv.lines > len(pv.excerpts) {
-				more := pv.lines - len(pv.excerpts)
-				ui.Text(c, theme.Tr(fmt.Sprintf("还有 %d 处", more), fmt.Sprintf("%d more", more))).
-					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 			}
 		})
 		open := theme.Tr("打开", "Open")
 		if hit.Line > 0 {
 			open = theme.Tr(fmt.Sprintf("打开到第 %d 行", hit.Line), fmt.Sprintf("Open at line %d", hit.Line))
 		}
+		hasMoreExcerpts := len(pv.excerpts) > 0 && pv.lines > len(pv.excerpts)
 		ui.Row(c.Key("search-preview-open")).FillWidth().Shrink(0).
 			Padding(theme.Space8, searchPreviewPadX, theme.Space12, searchPreviewPadX).
-			Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-			internalui.Keycap(c, "↵")
-			ui.Text(c, open).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+			Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			if hasMoreExcerpts {
+				more := pv.lines - len(pv.excerpts)
+				ui.Text(c, theme.Tr(fmt.Sprintf("还有 %d 处", more), fmt.Sprintf("%d more", more))).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine()
+			} else {
+				ui.Box(c).Grow(1).MinWidth(0)
+			}
+			ui.Row(c).Shrink(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+				internalui.Keycap(c, "↵")
+				ui.Text(c, open).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+			})
 		})
 	})
 }

@@ -167,6 +167,7 @@ type Session struct {
 	textLayoutCache      map[model.BlockID]cachedBlockLayout
 	tableCellLayouts     map[tableCellKey]cachedCellLayout
 	codeSyntaxCache      map[model.BlockID]cachedCodeSyntax
+	codeVirtCache        map[model.BlockID]*codeVirtState
 	codePreviewCache     map[model.BlockID]cachedCodePreview
 	tableColCache        map[model.BlockID]cachedTableCols
 	tableGridGeoms       map[model.BlockID]tableGridGeom
@@ -405,6 +406,7 @@ type Session struct {
 	videoPosterFailed      map[string]bool
 	videoPlayRequested     map[string]bool
 	previewMedia           func(src string, video, load bool) PreviewAsset
+	flushRows              bool // 块行不加精简模式的左缩进，由宿主自己留边
 	onPreviewMediaOpen     func(src string, isVideo bool)
 	isPreviewMediaExpanded func(src string) (thisExpanded bool, anyLightboxOpen bool)
 	videoFailed            map[string]bool
@@ -498,6 +500,11 @@ type Session struct {
 	readOnly                 bool
 	minimal                  bool
 	embedded                 bool
+	notePreview              bool
+	previewPadTop            float32
+	previewPadRight          float32
+	previewPadBottom         float32
+	previewPadLeft           float32
 	topPadOverride           float32
 	minCanvasHeight          float32
 	lastFormatColors         *model.LastFormatColors

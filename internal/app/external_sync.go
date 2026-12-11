@@ -146,6 +146,9 @@ func (w *Workspace) runExternalReconciler(stop, wake <-chan struct{}) {
 			}
 			if len(reasons) != 0 && !externalSyncStopped(stop) {
 				w.reconcileExternalOnce(stop, len(reasons) == 1 && reasons[0] == "tab-switch")
+				if !(len(reasons) == 1 && reasons[0] == "tab-switch") {
+					w.warmSearchIndexAsync(true)
+				}
 			}
 			continue
 		}

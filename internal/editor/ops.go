@@ -6342,6 +6342,77 @@ func (s *Session) refreshFindMatches() {
 
 	needle := strings.ToLower(s.findQuery)
 	needleRunes := utf8.RuneCountInString(needle)
+	asciiNeedle := true
+	for i := 0; i < len(needle); i++ {
+		if needle[i] >= utf8.RuneSelf {
+			asciiNeedle = false
+			break
+		}
+	}
+	if asciiNeedle {
+		firstLo := needle[0]
+		firstHi := firstLo
+		if firstLo >= 'a' && firstLo <= 'z' {
+			firstHi = firstLo - ('a' - 'A')
+		}
+		nLen := len(needle)
+		for idx := range s.doc.Blocks {
+			plain := s.doc.Blocks[idx].PlainText()
+			if len(plain) < nLen {
+				continue
+			}
+			// Zero-allocation ASCII case-insensitive scan directly over plain.
+			pos := 0
+			lastByte := 0
+			lastRune := 0
+			limit := len(plain) - nLen
+			for pos <= limit {
+				var cand int
+				if firstLo == firstHi {
+					rel := strings.IndexByte(plain[pos:limit+1], firstLo)
+					if rel < 0 {
+						break
+					}
+					cand = pos + rel
+				} else {
+					relLo := strings.IndexByte(plain[pos:limit+1], firstLo)
+					relHi := strings.IndexByte(plain[pos:limit+1], firstHi)
+					if relLo < 0 && relHi < 0 {
+						break
+					}
+					if relLo >= 0 && (relHi < 0 || relLo < relHi) {
+						cand = pos + relLo
+					} else {
+						cand = pos + relHi
+					}
+				}
+				matched := true
+				for j := 1; j < nLen; j++ {
+					hc := plain[cand+j]
+					if hc >= 'A' && hc <= 'Z' {
+						hc += 'a' - 'A'
+					}
+					if hc != needle[j] {
+						matched = false
+						break
+					}
+				}
+				if !matched {
+					pos = cand + 1
+					continue
+				}
+				lastRune += utf8.RuneCountInString(plain[lastByte:cand])
+				start := lastRune
+				end := start + needleRunes
+				s.findMatches = append(s.findMatches, findMatch{BlockIdx: idx, StartRune: start, EndRune: end})
+				lastByte = cand + nLen
+				lastRune = end
+				pos = lastByte
+			}
+		}
+		return
+	}
+
 	for idx := range s.doc.Blocks {
 		hay := strings.ToLower(s.doc.Blocks[idx].PlainText())
 		runeOffset := 0

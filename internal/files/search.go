@@ -3,9 +3,7 @@ package files
 import (
 	"bytes"
 	"context"
-	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -37,22 +35,26 @@ type searchQuerySpec struct {
 	folded          string
 	isASCII         bool
 	pinyinBody      bool
+	pinyinMatcher   *fuzzy.BodyPinyinMatcher
 	kmpLPS          []int
 	rawTokens       []string
 	foldedTokens    []string
 	tokenASCII      []bool
 	tokenPinyinBody []bool
+	tokenPinyin     []*fuzzy.BodyPinyinMatcher
 	tokenLPS        [][]int
 }
 
 func compileSearchQuery(q string) searchQuerySpec {
 	foldedQ := fuzzy.FoldString(q)
 	isASCII := fuzzy.IsASCII(foldedQ)
+	pyMatcher, pyOK := fuzzy.CompileBodyPinyin(q)
 	spec := searchQuerySpec{
-		raw:        q,
-		folded:     foldedQ,
-		isASCII:    isASCII,
-		pinyinBody: fuzzy.CanMatchBodyPinyin(q),
+		raw:           q,
+		folded:        foldedQ,
+		isASCII:       isASCII,
+		pinyinBody:    pyOK,
+		pinyinMatcher: pyMatcher,
 	}
 	if isASCII && len(foldedQ) >= 8 {
 		spec.kmpLPS = buildKMPTable(foldedQ)
@@ -67,10 +69,12 @@ func compileSearchQuery(q string) searchQuerySpec {
 			}
 			seen[ft] = true
 			tokASCII := fuzzy.IsASCII(ft)
+			tpy, tpyOK := fuzzy.CompileBodyPinyin(rt)
 			spec.rawTokens = append(spec.rawTokens, rt)
 			spec.foldedTokens = append(spec.foldedTokens, ft)
 			spec.tokenASCII = append(spec.tokenASCII, tokASCII)
-			spec.tokenPinyinBody = append(spec.tokenPinyinBody, fuzzy.CanMatchBodyPinyin(rt))
+			spec.tokenPinyinBody = append(spec.tokenPinyinBody, tpyOK)
+			spec.tokenPinyin = append(spec.tokenPinyin, tpy)
 			if tokASCII && len(ft) >= 8 {
 				spec.tokenLPS = append(spec.tokenLPS, buildKMPTable(ft))
 			} else {
@@ -108,6 +112,7 @@ func SearchNotebooks(roots []string, query string, opts ScanOptions) ([]model.Se
 }
 
 // SearchNotebooksContext is like SearchNotebooks but stops walking early when ctx is cancelled.
+// It uses the in-memory search index and multi-core SIMD scanning so searches return in milliseconds.
 func SearchNotebooksContext(ctx context.Context, roots []string, query string, opts ScanOptions) ([]model.SearchHit, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -125,18 +130,16 @@ func SearchNotebooksContext(ctx context.Context, roots []string, query string, o
 	}
 
 	seenRoots := make(map[string]bool, len(roots))
-	seenFiles := make(map[string]bool)
-	var titleHits []rankedSearchHit
-	var bodyHits []rankedSearchHit
-	exactTitleCount := 0
-	exactBodyCount := 0
+	var combined []*indexedFile
+	var seenFiles map[string]bool
+	multiRoot := len(roots) > 1
+	if multiRoot {
+		seenFiles = make(map[string]bool)
+	}
 
 	for _, root := range roots {
 		if err := ctx.Err(); err != nil {
 			return nil, err
-		}
-		if exactTitleCount >= maxSearchHits {
-			break
 		}
 		root = strings.TrimSpace(root)
 		if root == "" {
@@ -147,170 +150,27 @@ func SearchNotebooksContext(ctx context.Context, roots []string, query string, o
 			continue
 		}
 		seenRoots[cleanRoot] = true
-
 		if theme.IsSearchFolderIgnored(cleanRoot) {
 			continue
 		}
-		if info, err := os.Stat(cleanRoot); err != nil || !info.IsDir() {
-			continue
-		}
-
-		notebookName := filepath.Base(cleanRoot)
-		if err := walkSearchDir(ctx, cleanRoot, "", notebookName, spec, opts, 0, seenFiles, &titleHits, &bodyHits, &exactTitleCount, &exactBodyCount); err != nil {
+		rootFiles, err := defaultSearchIdx.getOrBuildRoot(ctx, cleanRoot, opts)
+		if err != nil {
 			return nil, err
 		}
-	}
-
-	sort.Slice(titleHits, func(i, j int) bool {
-		a, b := titleHits[i], titleHits[j]
-		if a.titleTier != b.titleTier {
-			return a.titleTier < b.titleTier
-		}
-		if a.titleTier <= 2 {
-			if a.titleStart != b.titleStart {
-				return a.titleStart < b.titleStart
-			}
-		} else if a.titleScore != b.titleScore {
-			return a.titleScore > b.titleScore
-		}
-		la, lb := strings.ToLower(a.hit.Title), strings.ToLower(b.hit.Title)
-		if la != lb {
-			return la < lb
-		}
-		return a.hit.Path < b.hit.Path
-	})
-
-	sort.Slice(bodyHits, func(i, j int) bool {
-		a, b := bodyHits[i], bodyHits[j]
-		if a.bodyTier != b.bodyTier {
-			return a.bodyTier < b.bodyTier
-		}
-		la, lb := strings.ToLower(a.hit.Title), strings.ToLower(b.hit.Title)
-		if la != lb {
-			return la < lb
-		}
-		return a.hit.Path < b.hit.Path
-	})
-
-	out := make([]model.SearchHit, 0, min(len(titleHits)+len(bodyHits), maxSearchHits))
-	for _, h := range titleHits {
-		if len(out) >= maxSearchHits {
+		if !multiRoot {
+			combined = rootFiles
 			break
 		}
-		out = append(out, h.hit)
-	}
-	for _, h := range bodyHits {
-		if len(out) >= maxSearchHits {
-			break
-		}
-		out = append(out, h.hit)
-	}
-	return out, nil
-}
-
-func walkSearchDir(
-	ctx context.Context,
-	dir string,
-	relPrefix string,
-	notebook string,
-	spec searchQuerySpec,
-	opts ScanOptions,
-	depth int,
-	seenFiles map[string]bool,
-	titleHits *[]rankedSearchHit,
-	bodyHits *[]rankedSearchHit,
-	exactTitleCount *int,
-	exactBodyCount *int,
-) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if depth > maxScanDepth || theme.IsSearchFolderIgnored(dir) {
-		return nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	for _, entry := range entries {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if *exactTitleCount >= maxSearchHits {
-			return nil
-		}
-		rawName := entry.Name()
-		mode := entry.Type()
-
-		if mode.IsDir() {
-			if isIgnoredDir(rawName, opts) {
+		for _, f := range rootFiles {
+			if f == nil || seenFiles[f.path] {
 				continue
 			}
-			fullPath := filepath.Join(dir, rawName)
-			nextPrefix := rawName
-			if relPrefix != "" {
-				nextPrefix = relPrefix + "/" + rawName
-			}
-			if err := walkSearchDir(ctx, fullPath, nextPrefix, notebook, spec, opts, depth+1, seenFiles, titleHits, bodyHits, exactTitleCount, exactBodyCount); err != nil {
-				return err
-			}
-			continue
-		}
-
-		if isCommonIgnoredName(rawName) || (!opts.ShowHidden && strings.HasPrefix(rawName, ".")) {
-			continue
-		}
-		mdExt := markdownExtension(rawName)
-		if mdExt == "" {
-			continue
-		}
-		fullPath := filepath.Join(dir, rawName)
-		var fileInfo os.FileInfo
-		if mode&os.ModeSymlink != 0 {
-			st, statErr := os.Stat(fullPath)
-			if statErr != nil || !st.Mode().IsRegular() {
-				continue
-			}
-			fileInfo = st
-		} else if !mode.IsRegular() {
-			continue
-		}
-		if seenFiles[fullPath] {
-			continue
-		}
-		seenFiles[fullPath] = true
-
-		skipBody := *exactBodyCount >= maxSearchHits
-		stem := DisplayName(rawName)
-		relStem := stem
-		if relPrefix != "" {
-			relStem = relPrefix + "/" + stem
-		}
-		ranked, ok, inspectErr := inspectSearchFile(ctx, entry, fileInfo, fullPath, stem, relStem, notebook, spec, skipBody)
-		if inspectErr != nil {
-			return inspectErr
-		}
-		if ok {
-			if ranked.titleMatch {
-				if ranked.titleTier == 0 {
-					*exactTitleCount++
-					*titleHits = append(*titleHits, ranked)
-				} else if ranked.titleTier <= 3 {
-					// Keep prefix, substring, multi-token, and literal relative-path hits intact
-					// without stopping traversal early before exact tier-0 titles are found.
-					*titleHits = append(*titleHits, ranked)
-				} else if len(*titleHits) < maxSearchHits*4 {
-					*titleHits = append(*titleHits, ranked)
-				}
-			} else if ranked.bodyTier == 0 {
-				*exactBodyCount++
-				*bodyHits = append(*bodyHits, ranked)
-			} else if len(*bodyHits) < maxSearchHits*4 {
-				*bodyHits = append(*bodyHits, ranked)
-			}
+			seenFiles[f.path] = true
+			combined = append(combined, f)
 		}
 	}
-	return nil
+
+	return searchIndexedFiles(ctx, combined, spec)
 }
 
 func matchTitleOrPath(stem, relStem string, spec searchQuerySpec) (matched bool, tier uint8, start int, score int) {
@@ -348,25 +208,23 @@ func matchTitleOrPath(stem, relStem string, spec searchQuerySpec) (matched bool,
 	return false, 0, 0, 0
 }
 
-func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo, fullPath, stem, relStem, notebook string, spec searchQuerySpec, skipBody bool) (rankedSearchHit, bool, error) {
+func inspectSearchDataSlow(
+	ctx context.Context,
+	data []byte,
+	hasASCIIFoldNonASCII, hasCaseFoldNonASCII bool,
+	hanInitialMask uint32,
+	fullPath, stem, notebook, cachedFirstLine string,
+	titleMatched bool,
+	titleTier uint8,
+	titleStart, titleScore int,
+	spec searchQuerySpec,
+	skipBody bool,
+) (rankedSearchHit, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return rankedSearchHit{}, false, err
 	}
-	titleMatched, titleTier, titleStart, titleScore := matchTitleOrPath(stem, relStem, spec)
 	if !titleMatched && skipBody {
 		return rankedSearchHit{}, false, nil
-	}
-
-	if info == nil && entry != nil {
-		if entryInfo, err := entry.Info(); err == nil {
-			info = entryInfo
-		}
-	}
-	var data []byte
-	if info != nil && info.Size() <= maxSearchFileBytes {
-		if raw, readErr := os.ReadFile(fullPath); readErr == nil && utf8.Valid(raw) {
-			data = raw
-		}
 	}
 
 	matchLine, matchColumn := 0, 0
@@ -377,13 +235,40 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 
 	if len(data) > 0 && (!skipBody || titleMatched) {
 		multiTok := len(spec.foldedTokens) > 1
+		canPinyinWhole := spec.pinyinMatcher != nil && spec.pinyinMatcher.CanMatchHanInitialMask(hanInitialMask)
+		// Fast whole-file pre-check for multi-token queries: every token must appear
+		// somewhere in the file (either literally or via body pinyin when the file has Han).
+		canMatchMulti := multiTok
+		if multiTok {
+			for ti, ft := range spec.foldedTokens {
+				rawTok := spec.rawTokens[ti]
+				if spec.tokenASCII[ti] && !hasASCIIFoldNonASCII {
+					pos, err := indexFoldASCIIBytesCtx(ctx, data, ft, spec.tokenLPS[ti])
+					if err != nil {
+						return rankedSearchHit{}, false, err
+					}
+					if pos < 0 && !(spec.tokenPinyin[ti] != nil && spec.tokenPinyin[ti].CanMatchHanInitialMask(hanInitialMask)) {
+						canMatchMulti = false
+						break
+					}
+				} else if !spec.tokenASCII[ti] && !hasCaseFoldNonASCII && rawTok == ft {
+					if bytes.Index(data, []byte(rawTok)) < 0 {
+						canMatchMulti = false
+						break
+					}
+				}
+			}
+		}
+		if !canMatchMulti && !canPinyinWhole {
+			goto doneBody
+		}
 		var (
-			hasSameLine       bool
-			sameLineNum       int
-			sameLineCol       int
-			sameLineRanges    [][2]int
-			sameLineBytes     []byte
-			sameLineUsedPy    bool
+			hasSameLine    bool
+			sameLineNum    int
+			sameLineCol    int
+			sameLineRanges [][2]int
+			sameLineBytes  []byte
+			sameLineUsedPy bool
 
 			hasFirstTok   bool
 			firstTokLine  int
@@ -400,7 +285,7 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 			pinyinLineEnd  int
 			pinyinLineByte []byte
 		)
-		if multiTok {
+		if canMatchMulti {
 			seenTokens = make([]bool, len(spec.foldedTokens))
 		}
 
@@ -424,23 +309,8 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 			if len(lineBytes) > 0 && lineBytes[len(lineBytes)-1] == '\r' {
 				lineBytes = lineBytes[:len(lineBytes)-1]
 			}
-			s, e, ok, matchErr := findFoldMatchBytesCtx(ctx, lineBytes, spec.raw, spec.folded, spec.isASCII, spec.kmpLPS)
-			if matchErr != nil {
-				return rankedSearchHit{}, false, matchErr
-			}
-			if ok {
-				lineStr := string(lineBytes)
-				bodyMatched = true
-				bodyTier = 0
-				matchLine, matchColumn = lineNum, s
-				lineSnippet = snippetAround(lineStr, s, e)
-				if ranges := FindFoldMatches(lineSnippet, spec.raw); len(ranges) > 0 {
-					mStart, mEnd = ranges[0][0], ranges[0][1]
-				}
-				break
-			}
-			if !hasPinyinLine && spec.pinyinBody && len(lineBytes) > 0 {
-				ps, pe, pok, perr := fuzzy.FindFirstBodyPinyinRangeCtx(ctx, lineBytes, spec.raw)
+			if !hasPinyinLine && canPinyinWhole && len(lineBytes) > 0 {
+				ps, pe, pok, perr := spec.pinyinMatcher.FindFirstInLine(ctx, lineBytes)
 				if perr != nil {
 					return rankedSearchHit{}, false, perr
 				}
@@ -450,9 +320,12 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 					pinyinLineCol = ps
 					pinyinLineEnd = pe
 					pinyinLineByte = lineBytes
+					if !canMatchMulti {
+						break
+					}
 				}
 			}
-			if multiTok && len(lineBytes) > 0 {
+			if canMatchMulti && len(lineBytes) > 0 {
 				lineAll := !hasSameLine || sameLineUsedPy
 				lineUsedPy := false
 				firstStart, firstEnd := -1, 0
@@ -461,13 +334,31 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 					curLineRanges = make([][2]int, 0, len(spec.foldedTokens))
 				}
 				for ti, ft := range spec.foldedTokens {
-					ts, te, tokOK, tokErr := findFoldMatchBytesCtx(ctx, lineBytes, spec.rawTokens[ti], ft, spec.tokenASCII[ti], spec.tokenLPS[ti])
-					if tokErr != nil {
-						return rankedSearchHit{}, false, tokErr
+					var ts, te int
+					var tokOK bool
+					var tokErr error
+					rawTok := spec.rawTokens[ti]
+					if spec.tokenASCII[ti] && !hasASCIIFoldNonASCII {
+						pos, err := indexFoldASCIIBytesCtx(ctx, lineBytes, ft, spec.tokenLPS[ti])
+						if err != nil {
+							return rankedSearchHit{}, false, err
+						}
+						if pos >= 0 {
+							ts, te, tokOK = pos, pos+len(ft), true
+						}
+					} else if !spec.tokenASCII[ti] && !hasCaseFoldNonASCII && rawTok == ft {
+						if pos := bytes.Index(lineBytes, []byte(rawTok)); pos >= 0 {
+							ts, te, tokOK = pos, pos+len(rawTok), true
+						}
+					} else {
+						ts, te, tokOK, tokErr = findFoldMatchBytesCtx(ctx, lineBytes, rawTok, ft, spec.tokenASCII[ti], spec.tokenLPS[ti])
+						if tokErr != nil {
+							return rankedSearchHit{}, false, tokErr
+						}
 					}
 					tokPy := false
-					if !tokOK && spec.tokenPinyinBody[ti] {
-						ts, te, tokOK, tokErr = fuzzy.FindFirstBodyPinyinRangeCtx(ctx, lineBytes, spec.rawTokens[ti])
+					if !tokOK && spec.tokenPinyin[ti] != nil && spec.tokenPinyin[ti].CanMatchHanInitialMask(hanInitialMask) {
+						ts, te, tokOK, tokErr = spec.tokenPinyin[ti].FindFirstInLine(ctx, lineBytes)
 						if tokErr != nil {
 							return rankedSearchHit{}, false, tokErr
 						}
@@ -499,6 +390,10 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 					sameLineRanges = curLineRanges
 					sameLineBytes = lineBytes
 					sameLineUsedPy = lineUsedPy
+					if !sameLineUsedPy {
+						// Best possible tier-1 multi-token match found; no need to scan further lines.
+						break
+					}
 				}
 				if !hasFirstTok && firstStart >= 0 {
 					hasFirstTok = true
@@ -513,57 +408,60 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 			}
 		}
 
-		if !bodyMatched {
-			if multiTok && hasSameLine && !sameLineUsedPy {
-				bodyMatched = true
-				bodyTier = 1
-				matchLine, matchColumn = sameLineNum, sameLineCol
-				lineSnippet = snippetAroundRanges(string(sameLineBytes), sameLineRanges)
-				if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
-					mStart, mEnd = ranges[0][0], ranges[0][1]
-				}
-			} else if multiTok && seenCount == len(spec.foldedTokens) && hasFirstTok && !seenUsedPy {
-				bodyMatched = true
-				bodyTier = 2
-				matchLine, matchColumn = firstTokLine, firstTokCol
-				lineSnippet = snippetAround(string(firstTokBytes), firstTokCol, firstTokEnd)
-				if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
-					mStart, mEnd = ranges[0][0], ranges[0][1]
-				}
-			} else if hasPinyinLine {
-				bodyMatched = true
-				bodyTier = 3
-				matchLine, matchColumn = pinyinLineNum, pinyinLineCol
-				lineSnippet = snippetAround(string(pinyinLineByte), pinyinLineCol, pinyinLineEnd)
-				if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
-					mStart, mEnd = ranges[0][0], ranges[0][1]
-				}
-			} else if multiTok && hasSameLine {
-				bodyMatched = true
-				bodyTier = 3
-				matchLine, matchColumn = sameLineNum, sameLineCol
-				lineSnippet = snippetAroundRanges(string(sameLineBytes), sameLineRanges)
-				if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
-					mStart, mEnd = ranges[0][0], ranges[0][1]
-				}
-			} else if multiTok && seenCount == len(spec.foldedTokens) && hasFirstTok {
-				bodyMatched = true
-				bodyTier = 4
-				matchLine, matchColumn = firstTokLine, firstTokCol
-				lineSnippet = snippetAround(string(firstTokBytes), firstTokCol, firstTokEnd)
-				if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
-					mStart, mEnd = ranges[0][0], ranges[0][1]
-				}
+		if canMatchMulti && hasSameLine && !sameLineUsedPy {
+			bodyMatched = true
+			bodyTier = 1
+			matchLine, matchColumn = sameLineNum, sameLineCol
+			lineSnippet = snippetAroundRanges(string(sameLineBytes), sameLineRanges)
+			if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
+				mStart, mEnd = ranges[0][0], ranges[0][1]
+			}
+		} else if canMatchMulti && seenCount == len(spec.foldedTokens) && hasFirstTok && !seenUsedPy {
+			bodyMatched = true
+			bodyTier = 2
+			matchLine, matchColumn = firstTokLine, firstTokCol
+			lineSnippet = snippetAround(string(firstTokBytes), firstTokCol, firstTokEnd)
+			if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
+				mStart, mEnd = ranges[0][0], ranges[0][1]
+			}
+		} else if hasPinyinLine {
+			bodyMatched = true
+			bodyTier = 3
+			matchLine, matchColumn = pinyinLineNum, pinyinLineCol
+			lineSnippet = snippetAround(string(pinyinLineByte), pinyinLineCol, pinyinLineEnd)
+			if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
+				mStart, mEnd = ranges[0][0], ranges[0][1]
+			}
+		} else if canMatchMulti && hasSameLine {
+			bodyMatched = true
+			bodyTier = 3
+			matchLine, matchColumn = sameLineNum, sameLineCol
+			lineSnippet = snippetAroundRanges(string(sameLineBytes), sameLineRanges)
+			if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
+				mStart, mEnd = ranges[0][0], ranges[0][1]
+			}
+		} else if canMatchMulti && seenCount == len(spec.foldedTokens) && hasFirstTok {
+			bodyMatched = true
+			bodyTier = 4
+			matchLine, matchColumn = firstTokLine, firstTokCol
+			lineSnippet = snippetAround(string(firstTokBytes), firstTokCol, firstTokEnd)
+			if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
+				mStart, mEnd = ranges[0][0], ranges[0][1]
 			}
 		}
 	}
+doneBody:
 
 	if !titleMatched && !bodyMatched {
 		return rankedSearchHit{}, false, nil
 	}
 
 	if !bodyMatched {
-		lineSnippet = firstContentLineBytes(data)
+		if cachedFirstLine != "" {
+			lineSnippet = cachedFirstLine
+		} else {
+			lineSnippet = firstContentLineBytes(data)
+		}
 	}
 
 	return rankedSearchHit{
@@ -678,33 +576,81 @@ func indexFoldASCIIBytesCtx(ctx context.Context, hay []byte, foldedNeedle string
 		return -1, nil
 	}
 
-	first := foldedNeedle[0]
+	firstLo := foldedNeedle[0]
+	firstHi := firstLo
+	if firstLo >= 'a' && firstLo <= 'z' {
+		firstHi = firstLo - ('a' - 'A')
+	}
 	limit := hLen - nLen
-	for i := 0; i <= limit; i++ {
-		if i&(searchCtxCheckStep-1) == 0 {
-			if err := ctx.Err(); err != nil {
-				return -1, err
-			}
-		}
-		c := hay[i]
-		if c >= 'A' && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		if c != first {
-			continue
-		}
-		matched := true
+	checkAt := func(i int) bool {
 		for j := 1; j < nLen; j++ {
 			hc := hay[i+j]
 			if hc >= 'A' && hc <= 'Z' {
 				hc += 'a' - 'A'
 			}
 			if hc != foldedNeedle[j] {
-				matched = false
-				break
+				return false
 			}
 		}
-		if matched {
+		return true
+	}
+
+	// SIMD-accelerated bytes.IndexByte cursor: each byte is scanned at most once per case.
+	if firstLo == firstHi {
+		pos := 0
+		for pos <= limit {
+			if err := ctx.Err(); err != nil {
+				return -1, err
+			}
+			rel := bytes.IndexByte(hay[pos:limit+1], firstLo)
+			if rel < 0 {
+				return -1, nil
+			}
+			i := pos + rel
+			if checkAt(i) {
+				return i, nil
+			}
+			pos = i + 1
+		}
+		return -1, nil
+	}
+
+	scanSlice := hay[:limit+1]
+	nextLo := bytes.IndexByte(scanSlice, firstLo)
+	nextHi := bytes.IndexByte(scanSlice, firstHi)
+	checks := 0
+	for nextLo >= 0 || nextHi >= 0 {
+		checks++
+		if checks&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return -1, err
+			}
+		}
+		var i int
+		if nextLo >= 0 && (nextHi < 0 || nextLo <= nextHi) {
+			i = nextLo
+			if i+1 <= limit {
+				if rel := bytes.IndexByte(scanSlice[i+1:], firstLo); rel >= 0 {
+					nextLo = i + 1 + rel
+				} else {
+					nextLo = -1
+				}
+			} else {
+				nextLo = -1
+			}
+		} else {
+			i = nextHi
+			if i+1 <= limit {
+				if rel := bytes.IndexByte(scanSlice[i+1:], firstHi); rel >= 0 {
+					nextHi = i + 1 + rel
+				} else {
+					nextHi = -1
+				}
+			} else {
+				nextHi = -1
+			}
+		}
+		if checkAt(i) {
 			return i, nil
 		}
 	}

@@ -159,7 +159,7 @@ func (s *Session) FocusStart() {
 }
 
 func (s *Session) leftContentGutter() float32 {
-	if s.embedded {
+	if s.embedded || s.notePreview {
 		return 0
 	}
 	if s.minimal {
@@ -169,7 +169,7 @@ func (s *Session) leftContentGutter() float32 {
 }
 
 func (s *Session) rightContentInset() float32 {
-	if s.embedded {
+	if s.embedded || s.notePreview {
 		return 0
 	}
 	if s.minimal {

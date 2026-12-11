@@ -96,6 +96,8 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	var root ui.Element
 	if s.embedded {
 		root = ui.Column(c.Key("editor-root")).FillWidth().MinWidth(0).Bind(&s.rootHandle)
+	} else if s.notePreview {
+		root = ui.Box(c.Key("editor-root")).Fill().Bind(&s.rootHandle)
 	} else {
 		root = ui.Box(c.Key("editor-root")).Fill().Background(pal.Paper).Bind(&s.rootHandle)
 	}
@@ -156,6 +158,10 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		if s.embedded {
 			bottomPad = 0
 			bottomMinH = 0
+		} else if s.notePreview {
+			topPad = s.previewPadTop
+			bottomPad = s.previewPadBottom
+			bottomMinH = 0
 		} else if s.minimal {
 			bottomPad = minimalBottomPad
 			bottomMinH = 36
@@ -176,8 +182,12 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			if !readOnly {
 				colBottomPad = 0
 			}
+			padL, padR := animEdgeL, animEdgeR
+			if s.notePreview {
+				padL, padR = s.previewPadLeft, s.previewPadRight
+			}
 			col := ui.Column(c.Key("editor-canvas")).FillWidth().AlignItems(ui.Center).
-				Padding(topPad, animEdgeR, colBottomPad, animEdgeL)
+				Padding(topPad, padR, colBottomPad, padL)
 			if s.embedded {
 				col.ObserveInput(s.onScrollObserveInput)
 				if sb := col.Bounds(); sb.W > 0 && sb.H > 0 {
@@ -196,7 +206,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			} else {
 				s.hasCanvasOrigin = false
 			}
-			if !s.embedded {
+			if !s.embedded && !s.notePreview {
 				if minCanvasH := max(s.minCanvasHeight, s.scrollRect.H); minCanvasH > 0 {
 					col.MinHeight(minCanvasH)
 				}
@@ -279,7 +289,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 				scrolling := false
 				nextHover := -1
 				flow := ui.Column(c.Key("editor-flow")).FillWidth()
-				if !s.embedded {
+				if !s.embedded && !s.notePreview {
 					flow.MaxWidth(outerMaxW)
 				}
 				flow.Children(func() {
@@ -287,7 +297,11 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					defer func() { s.inBlockFlow = false }()
 					virtSig := viewportWidth*1000 + s.zoom()
 					nBlocks := len(s.doc.Blocks)
-					canVirt := !s.embedded && !s.minimal && (!appUi.IsProbeEnabled() || forceVirtInTests) && nBlocks > virtualizeBlockThreshold
+					virtThreshold := virtualizeBlockThreshold
+					if s.notePreview {
+						virtThreshold = 20
+					}
+					canVirt := !s.embedded && (!s.minimal || s.notePreview) && (!appUi.IsProbeEnabled() || forceVirtInTests) && nBlocks > virtThreshold
 					if !canVirt {
 						s.settleVirtDebt()
 					}
@@ -341,6 +355,30 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 							}
 						} else if vi.flowW <= 0 {
 							vi.flowW = min(s.viewportWidth, outerMaxW)
+						}
+
+						// Pre-seed scroll Y on the very first frame of a notePreview jump so
+						// the virtualized window immediately lands on the matched block without
+						// laying out hundreds of preceding blocks first.
+						if s.notePreview && s.jump.pending && s.jump.block != 0 && s.bodyScroll.Y == 0 {
+							if targetIdx := s.blockIndexByID(s.jump.block); targetIdx > 0 {
+								limit := min(targetIdx, 2000)
+								for k := 0; k < limit; k++ {
+									if !vi.isMeasured(k) {
+										vi.setHeight(k, s.estimateVirtBlockHeight(&s.doc.Blocks[k]), false)
+									}
+								}
+								estY := vi.flowTop + vi.offsetY(targetIdx) - s.jumpTopClearance()
+								if targetIdx < len(s.doc.Blocks) && s.jump.startRune > 0 {
+									tb := &s.doc.Blocks[targetIdx]
+									if tb.Kind == model.BlockCode || tb.Kind == model.BlockRawHTML {
+										estY += s.codeVirtRuneOffsetY(tb.ID, tb.Code, s.jump.startRune, s.scale(34))
+									}
+								}
+								if estY > 0 {
+									s.bodyScroll.Y = estY
+								}
+							}
 						}
 
 						viewH := s.scrollRect.H
@@ -905,7 +943,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 	topGap := s.blockGap(meta.PrevVisible, b)
 	bandBleed := s.bandBleed()
 	leftPad := float32(0)
-	if s.minimal {
+	if s.minimal && !s.flushRows {
 		leftPad = minimalLeftInset
 	}
 	rightPad := s.rightContentInset()
@@ -2958,6 +2996,8 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					s.frameTabChildFocused = true
 				}
 				s.setBlockHandle(id, handle)
+			} else if s.shouldVirtualizeReadOnlyCode(b) {
+				s.renderVirtualizedReadOnlyCode(c, idx, b, canon, dark, cdFont, codeFG, codeFontSz, codeMinLineH, codeSelMinH, padTop)
 			} else {
 				spans, _ := s.cachedCodeSyntaxFor(id, b.Code, canon, dark)
 				var rt ui.Element
@@ -4361,7 +4401,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 			if theme.GlassShellEnabled() && isVideo {
 				picRadius = theme.RadiusMD
 			}
-			if s.embedded && readOnly && !isVideo && hasImage && !borderHighlighted {
+			if (s.embedded || s.notePreview) && readOnly && !isVideo && hasImage && !borderHighlighted {
 				picBorder = ui.Transparent
 				picRadius = 0
 			}

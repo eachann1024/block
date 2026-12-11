@@ -886,10 +886,69 @@ func FindBodyPinyinRanges(text, query string) [][2]int {
 	return MergeRanges(out)
 }
 
-// FindFirstBodyPinyinRangeCtx finds the first strict body-pinyin byte range [start, end)
-// in line, skipping pure-ASCII lines without allocation.
-func FindFirstBodyPinyinRangeCtx(ctx context.Context, line []byte, query string) (int, int, bool, error) {
-	if len(line) == 0 || !hasHanBytes(line) {
+// HanInitialMask returns a 26-bit mask of ASCII pinyin starting letters ('a'..'z')
+// for a CJK Unified Ideograph rune r, or 0 if r has no pinyin entry.
+func HanInitialMask(r rune) uint32 {
+	if r < pinyinRangeStart || r > pinyinRangeEnd {
+		return 0
+	}
+	hid := lookupHanEntry(r)
+	if hid == 0 {
+		return 0
+	}
+	var sids [8]uint16
+	n := hanSyllableIDs(hid, &sids)
+	var mask uint32
+	for i := range n {
+		syl := pinyinSyllables[sids[i]]
+		if len(syl) > 0 && syl[0] >= 'a' && syl[0] <= 'z' {
+			mask |= 1 << (syl[0] - 'a')
+		}
+	}
+	return mask
+}
+
+// BodyPinyinMatcher holds a pre-compiled strict body-pinyin query so scanning
+// thousands of lines does not re-compile the query per line.
+type BodyPinyinMatcher struct {
+	cq             compiledPinyinQuery
+	q0             rune
+	needHanInitial uint32 // non-zero when a match MUST start with one of these Han initials
+}
+
+// CompileBodyPinyin compiles query for repeated line-level body-pinyin scans.
+func CompileBodyPinyin(query string) (*BodyPinyinMatcher, bool) {
+	cq, ok := compilePinyinQuery(query)
+	if !ok || !cq.bodyEligible || len(cq.runes) == 0 {
+		return nil, false
+	}
+	m := &BodyPinyinMatcher{cq: cq, q0: cq.runes[0]}
+	// When the query is only 2 runes long, strict body-pinyin requires >= 2 Han
+	// syllables, so there is no room for a leading literal character (litEnd must be 0).
+	if len(cq.runes) <= 2 && cq.runes[0] >= 'a' && cq.runes[0] <= 'z' {
+		m.needHanInitial = 1 << (cq.runes[0] - 'a')
+	}
+	return m, true
+}
+
+// CanMatchHanInitialMask reports whether a file whose Han characters have the
+// given 26-bit initial mask could possibly match this query.
+func (m *BodyPinyinMatcher) CanMatchHanInitialMask(mask uint32) bool {
+	if m == nil || mask == 0 {
+		return false
+	}
+	if m.needHanInitial != 0 && (mask&m.needHanInitial) == 0 {
+		return false
+	}
+	return true
+}
+
+// FindFirstInLine finds the first strict body-pinyin byte range [start, end) in line.
+func (m *BodyPinyinMatcher) FindFirstInLine(ctx context.Context, line []byte) (int, int, bool, error) {
+	if m == nil || len(line) == 0 || !hasHanBytesFast(line) {
+		return 0, 0, false, nil
+	}
+	if m.needHanInitial != 0 && !lineHasHanInitialBit(line, m.needHanInitial) {
 		return 0, 0, false, nil
 	}
 	if ctx != nil {
@@ -897,12 +956,8 @@ func FindFirstBodyPinyinRangeCtx(ctx context.Context, line []byte, query string)
 			return 0, 0, false, err
 		}
 	}
-	cq, ok := compilePinyinQuery(query)
-	if !ok || !cq.bodyEligible {
-		return 0, 0, false, nil
-	}
 	pr := decodePinyinRunes(string(line))
-	q0 := cq.runes[0]
+	q0 := m.q0
 	for i := range pr {
 		if i&4095 == 0 && ctx != nil {
 			if err := ctx.Err(); err != nil {
@@ -912,10 +967,76 @@ func FindFirstBodyPinyinRangeCtx(ctx context.Context, line []byte, query string)
 		if !canStartPinyinRune(pr[i], q0) {
 			continue
 		}
-		hit, matched := matchPinyinAt(pr, i, cq, false, true, true)
+		hit, matched := matchPinyinAt(pr, i, m.cq, false, true, true)
 		if matched {
 			return hit.startB, hit.endB, true, nil
 		}
 	}
 	return 0, 0, false, nil
+}
+
+// hasHanBytesFast checks whether b contains any U+4E00..U+9FFF rune using UTF-8 lead bytes
+// (0xE4..0xE9) to skip ASCII, Hangul (0xEA..0xED), and other scripts without decoding.
+func hasHanBytesFast(b []byte) bool {
+	for i := 0; i < len(b); {
+		c := b[i]
+		if c < utf8.RuneSelf {
+			i++
+			continue
+		}
+		if c >= 0xE4 && c <= 0xE9 {
+			r, sz := utf8.DecodeRune(b[i:])
+			if r >= pinyinRangeStart && r <= pinyinRangeEnd {
+				return true
+			}
+			i += sz
+			continue
+		}
+		switch {
+		case c < 0xE0:
+			i += 2
+		case c < 0xF0:
+			i += 3
+		default:
+			i += 4
+		}
+	}
+	return false
+}
+
+func lineHasHanInitialBit(b []byte, bit uint32) bool {
+	for i := 0; i < len(b); {
+		c := b[i]
+		if c < utf8.RuneSelf {
+			i++
+			continue
+		}
+		if c >= 0xE4 && c <= 0xE9 {
+			r, sz := utf8.DecodeRune(b[i:])
+			if HanInitialMask(r)&bit != 0 {
+				return true
+			}
+			i += sz
+			continue
+		}
+		switch {
+		case c < 0xE0:
+			i += 2
+		case c < 0xF0:
+			i += 3
+		default:
+			i += 4
+		}
+	}
+	return false
+}
+
+// FindFirstBodyPinyinRangeCtx finds the first strict body-pinyin byte range [start, end)
+// in line, skipping pure-ASCII and non-Han lines without allocation.
+func FindFirstBodyPinyinRangeCtx(ctx context.Context, line []byte, query string) (int, int, bool, error) {
+	m, ok := CompileBodyPinyin(query)
+	if !ok {
+		return 0, 0, false, nil
+	}
+	return m.FindFirstInLine(ctx, line)
 }

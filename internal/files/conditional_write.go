@@ -1469,7 +1469,13 @@ func readAllCappedInDir(dir *os.Root, name string, limit int64) ([]byte, bool, e
 // exact inode being replaced still has FNV-1a 64-bit fingerprint == expected.
 // Uses atomic RENAME_SWAP / RENAME_EXCHANGE with rollback on macOS/Linux so an
 // external save racing between version check and write is never overwritten.
-func WriteNoteConditionalFingerprint(path, content string, expected int64) (int64, error) {
+func WriteNoteConditionalFingerprint(path, content string, expected int64) (fp int64, err error) {
+	origPath := path
+	defer func() {
+		if err == nil {
+			NotifySearchIndexFileChanged(origPath, []byte(content))
+		}
+	}()
 	if err := CheckTextVersion(path, expected); err != nil {
 		return 0, err
 	}
@@ -1751,14 +1757,24 @@ func ReadNoteChecked(path string, expectedInfo os.FileInfo) (string, int64, erro
 // inside confineRoot via os.Root, refusing symlinks and aborting if either the confined
 // root directory identity, target file's inode identity, or content fingerprint changed.
 func WriteNoteConditionalFingerprintInRoot(confineRoot, confineRel, content string, expected int64, expectedRootInfo, expectedInfo os.FileInfo) (int64, os.FileInfo, string, error) {
-	return WriteBytesConditionalFingerprintInRoot(confineRoot, confineRel, []byte(content), expected, expectedRootInfo, expectedInfo)
+	data := []byte(content)
+	fp, info, id, err := WriteBytesConditionalFingerprintInRoot(confineRoot, confineRel, data, expected, expectedRootInfo, expectedInfo)
+	if err == nil {
+		NotifySearchIndexFileChanged(filepath.Join(confineRoot, confineRel), data)
+	}
+	return fp, info, id, err
 }
 
 // WriteNoteConditionalFingerprintChecked atomically writes content to path without
 // following a final-component symlink, aborting if either the target file's inode
 // identity (expectedInfo) or content fingerprint (expected) changed.
 func WriteNoteConditionalFingerprintChecked(path, content string, expected int64, expectedInfo os.FileInfo) (int64, os.FileInfo, string, error) {
-	return WriteBytesConditionalFingerprintChecked(path, []byte(content), expected, expectedInfo)
+	data := []byte(content)
+	fp, info, id, err := WriteBytesConditionalFingerprintChecked(path, data, expected, expectedInfo)
+	if err == nil {
+		NotifySearchIndexFileChanged(path, data)
+	}
+	return fp, info, id, err
 }
 
 // WriteBytesConditionalFingerprintInRoot atomically writes raw bytes to confineRel

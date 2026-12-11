@@ -534,6 +534,7 @@ func NewWorkspace(dataDir string) *Workspace {
 		w.checkNotebookAvailability()
 	}
 	w.StartNotebookMaintenance()
+	w.warmSearchIndexAsync(false)
 	if d := time.Since(processStartedAt); d >= 0 {
 		w.startupNanos.Store(d.Nanoseconds())
 	} else {
@@ -2152,6 +2153,28 @@ func (w *Workspace) ListNotebookFiles(root string) ([]model.FileEntry, error) {
 	return files.ScanNotebook(target, opts)
 }
 
+func (w *Workspace) warmSearchIndexAsync(refresh bool) {
+	if blockui.IsProbeEnabled() {
+		return
+	}
+	w.mu.RLock()
+	var roots []string
+	if w.state.Folder != "" {
+		roots = append(roots, w.state.Folder)
+	}
+	roots = append(roots, w.state.Notebooks...)
+	opts := w.scanOptionsLocked()
+	w.mu.RUnlock()
+	if len(roots) == 0 {
+		return
+	}
+	if refresh {
+		files.RefreshSearchIndexAsync(roots, opts, nil)
+	} else {
+		files.WarmSearchIndexAsync(roots, opts)
+	}
+}
+
 func (w *Workspace) SearchWorkspace(query string, allNotebooks bool) ([]model.SearchHit, error) {
 	w.mu.RLock()
 	var roots []string
@@ -3616,6 +3639,7 @@ func (w *Workspace) SetNotebook(folder string) error {
 		w.handleExternalNotebookReclaim(regRenamedFrom, clean, regRec.ID)
 	}
 	w.RescanNotebook()
+	w.warmSearchIndexAsync(false)
 	if switched {
 		notes, dirs := countWorkspaceEntries(w.Entries())
 		files.LogInfof("workspace switched: folder=%s notes=%d dirs=%d", clean, notes, dirs)

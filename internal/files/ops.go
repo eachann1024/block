@@ -49,6 +49,7 @@ func CreateNewNote(dir string, isEn bool) (string, error) {
 		f, err := os.OpenFile(candidate, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err == nil {
 			_ = f.Close()
+			NotifySearchIndexFileChanged(candidate, nil)
 			return candidate, nil
 		}
 		if errors.Is(err, os.ErrExist) {
@@ -192,6 +193,7 @@ func RenameItem(oldPath, newName string) (string, error) {
 		LogWarnf("history relocate failed %s -> %s: %v", oldPath, target, err)
 	}
 	rebaseFileOrder(oldPath, target)
+	NotifySearchIndexPathMoved(oldPath, target)
 	return target, nil
 }
 
@@ -234,6 +236,7 @@ func MoveItem(srcPath, dstDir string) (string, error) {
 		LogWarnf("history relocate failed %s -> %s: %v", src, target, err)
 	}
 	rebaseFileOrder(src, target)
+	NotifySearchIndexPathMoved(src, target)
 	return target, nil
 }
 
@@ -570,7 +573,12 @@ func rebaseFileOrder(from, to string) {
 
 // TrashItem moves path to the system Trash via mygo.Shell.TrashItem when the
 // desktop app loop is running, or moves it to the per-user fallback Trash.
-func TrashItem(path string) error {
+func TrashItem(path string) (err error) {
+	defer func() {
+		if err == nil {
+			NotifySearchIndexFileRemoved(path)
+		}
+	}()
 	if _, err := os.Lstat(path); err != nil {
 		return err
 	}
@@ -590,6 +598,11 @@ func TrashItem(path string) error {
 // it landed so the caller can put it back. landed is "" when the platform
 // trashes the item without telling where (then undo is not possible).
 func TrashItemUndoable(path string) (landed string, err error) {
+	defer func() {
+		if err == nil {
+			NotifySearchIndexFileRemoved(path)
+		}
+	}()
 	if _, err := os.Lstat(path); err != nil {
 		return "", err
 	}
@@ -815,7 +828,11 @@ func ReadNote(path string) (string, int64, error) {
 // WriteNoteAtomic atomically writes content to path via a temp file in the same
 // directory and returns the new content fingerprint.
 func WriteNoteAtomic(path, content string) (int64, error) {
-	return WriteRawFileAtomic(path, content, false)
+	fp, err := WriteRawFileAtomic(path, content, false)
+	if err == nil {
+		NotifySearchIndexFileChanged(path, []byte(content))
+	}
+	return fp, err
 }
 
 // WriteRawFileAtomic atomically writes text to path via a temp file in the same

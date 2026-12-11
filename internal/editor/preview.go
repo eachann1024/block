@@ -34,15 +34,43 @@ func NewReadOnlyPreview(doc *model.Doc, codec model.MarkdownCodec, media func(sr
 	return session
 }
 
+// SetFlushRows 去掉块行的左缩进，让文字贴着宿主自己的内边距排版。
+func (s *Session) SetFlushRows(flush bool) { s.flushRows = flush }
+
 // NewNotePreview 是搜索右栏用的只读笔记预览：和编辑器一样的渲染，笔记里的本地图片照常显示，
-// 没有工作区、批注和查找栏，也不抢弹窗的快捷键。
+// 自带虚拟化滚动容器（支持大笔记块级/表格/长代码块虚拟化），没有工作区、批注和查找栏，也不抢弹窗的快捷键。
 func NewNotePreview(notePath string, doc *model.Doc, codec model.MarkdownCodec) *Session {
 	session := NewSession(notePath, doc, codec, nil)
 	session.SetMinimal(true)
-	session.embedded = true
+	session.notePreview = true
+	session.flushRows = true
 	session.readOnly = true
 	session.findBarHidden = true
+	session.previewPadTop = 8
+	session.previewPadRight = 20
+	session.previewPadBottom = 16
+	session.previewPadLeft = 20
 	return session
+}
+
+// SetPreviewPadding sets the inner canvas padding for a notePreview session.
+func (s *Session) SetPreviewPadding(top, right, bottom, left float32) {
+	if s == nil {
+		return
+	}
+	s.previewPadTop = top
+	s.previewPadRight = right
+	s.previewPadBottom = bottom
+	s.previewPadLeft = left
+}
+
+// ResetScroll resets the session's scroll position to the top-left.
+func (s *Session) ResetScroll() {
+	if s == nil {
+		return
+	}
+	s.bodyScroll.X = 0
+	s.bodyScroll.Y = 0
 }
 
 // HighlightSearch 在只读预览里标出 query 的每一处并滚到第一处，不显示查找栏。
@@ -64,12 +92,25 @@ func (s *Session) HighlightSearch(query string) int {
 			if plain == "" {
 				continue
 			}
-			for _, br := range files.FindBodyHighlights(plain, q) {
+			ranges := files.FindBodyHighlights(plain, q)
+			if len(ranges) == 0 {
+				continue
+			}
+			lastByte, lastRune := 0, 0
+			for _, br := range ranges {
 				if br[0] < 0 || br[1] > len(plain) || br[0] >= br[1] {
 					continue
 				}
-				startRune := utf8.RuneCountInString(plain[:br[0]])
-				endRune := startRune + utf8.RuneCountInString(plain[br[0]:br[1]])
+				if br[0] >= lastByte {
+					lastRune += utf8.RuneCountInString(plain[lastByte:br[0]])
+				} else {
+					lastRune = utf8.RuneCountInString(plain[:br[0]])
+				}
+				startRune := lastRune
+				matchRunes := utf8.RuneCountInString(plain[br[0]:br[1]])
+				endRune := startRune + matchRunes
+				lastByte = br[1]
+				lastRune = endRune
 				s.findMatches = append(s.findMatches, findMatch{
 					BlockIdx:  idx,
 					StartRune: startRune,

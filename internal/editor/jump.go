@@ -325,6 +325,9 @@ func (s *Session) baseCanvasTopPad() float32 {
 	if s.embedded {
 		return 0
 	}
+	if s.notePreview {
+		return s.previewPadTop
+	}
 	if s.minimal {
 		return minimalTopPad
 	}
@@ -379,6 +382,9 @@ func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32
 	var layout *ui.TextLayout
 	var plain string
 	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
+		if s.shouldVirtualizeReadOnlyCode(b) {
+			return s.codeVirtRuneOffsetY(b.ID, b.Code, s.jump.startRune, padTop)
+		}
 		plain = b.Code
 		layout = s.cachedShapeBlock(b.ID, plain, nil, idx, resolvedCodeFont(), s.codeFontSize(), theme.WeightRegular, 1.5, textW, false)
 	} else if b.Kind != model.BlockTable && b.Kind != model.BlockImage && b.Kind != model.BlockDivider {
@@ -408,10 +414,14 @@ func (s *Session) revealJump(c *ui.Context, contentTop float32) {
 		return
 	}
 	s.jump.pending = false
+	anim := appUI.JumpScrollAnimation(s.scrollRect.H > 0)
+	if s.notePreview {
+		anim = nil
+	}
 	anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
 		Block:     ui.ScrollStart,
 		Inline:    ui.ScrollNearest,
-		Animation: appUI.JumpScrollAnimation(s.scrollRect.H > 0),
+		Animation: anim,
 	})
 }
 

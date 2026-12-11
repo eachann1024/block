@@ -355,6 +355,12 @@ func (s *SearchWindowController) Open() {
 	if needRefresh {
 		s.runSearch()
 	}
+	if !testing.Testing() && !internalui.IsProbeEnabled() && len(folders) > 0 {
+		files.RefreshSearchIndexAsync(folders, s.scanOptions(), func() {
+			s.st.indexRefreshDirty.Store(true)
+			s.Invalidate()
+		})
+	}
 	if keepQuery {
 		s.inputHandle.SelectAll()
 	} else {
@@ -387,6 +393,7 @@ func (s *SearchWindowController) Hide() {
 	s.selectAllOnFocus = false
 	s.st.scopeMenuOpen = false
 	s.st.markClosed(searchNow())
+	s.st.cancelPreviewWork()
 	if s.st.preview.doc != nil {
 		s.st.preview.doc.PauseAllVideos()
 	}
@@ -455,6 +462,10 @@ func (s *SearchWindowController) runSearch() {
 }
 
 func (s *SearchWindowController) runSearchDebounced() {
+	if files.IsSearchIndexWarm(s.st.effectiveRoots(), s.scanOptions()) {
+		s.runSearchWithDelay(0)
+		return
+	}
 	s.runSearchWithDelay(searchInputDebounce)
 }
 
@@ -521,7 +532,8 @@ func (s *SearchWindowController) runSearchSync(gen uint64, folders []string) {
 
 func (s *SearchWindowController) ensureFreshHits() {
 	s.st.consumeAsyncResult(&s.hits, &s.selected, &s.errMsg)
-	if s.st.isResultFresh(s.query) {
+	dirty := s.st.indexRefreshDirty.Swap(false)
+	if !dirty && s.st.isResultFresh(s.query) {
 		return
 	}
 	s.lastQuery = s.query
@@ -624,6 +636,9 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 	c.SetMenuPresentation(ui.PopoverMenus)
 
 	s.st.consumeAsyncResult(&s.hits, &s.selected, &s.errMsg)
+	if s.st.indexRefreshDirty.Swap(false) && strings.TrimSpace(s.query) != "" {
+		s.runSearch()
+	}
 	ignoredDirsChanged := s.st.syncIgnoredDirs(searchIgnoredDirs(s.host))
 	if ignoredDirsChanged {
 		s.hits = nil
@@ -724,6 +739,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 				s.openHit(idx)
 			},
 			s.persistListWidth,
+			s.Invalidate,
 		)
 	})
 

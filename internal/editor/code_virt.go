@@ -1,0 +1,469 @@
+package editor
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"block/internal/model"
+	"block/internal/theme"
+	appUi "block/internal/ui"
+	"github.com/egoist/mygo/ui"
+)
+
+const (
+	codeVirtLineThreshold = 60
+	codeVirtChunkLines    = 40
+)
+
+type codeVirtChunk struct {
+	startLine  int
+	endLine    int // exclusive
+	startByte  int
+	endByte    int // exclusive (excludes trailing '\n' separator)
+	startRune  int
+	endRune    int // exclusive of trailing '\n'
+	text       string
+	spans      []ui.Span
+	spansReady bool
+	measuredH  float32
+	lay        *ui.TextLayout
+	layW       float32
+	layFont    string
+	layFontSz  float32
+}
+
+type codeVirtState struct {
+	code    string
+	canon   string
+	dark    bool
+	colors  syntaxColorKey
+	langGen uint64
+	lines   int
+	chunks  []codeVirtChunk
+}
+
+func (s *Session) shouldVirtualizeReadOnlyCode(b *model.Block) bool {
+	if s.embedded || b == nil || len(b.Code) < 256 {
+		return false
+	}
+	if appUi.IsProbeEnabled() && !forceVirtInTests {
+		return false
+	}
+	return countNewlinesAtLeast(b.Code, codeVirtLineThreshold)
+}
+
+func countNewlinesAtLeast(s string, target int) bool {
+	if target <= 0 {
+		return true
+	}
+	count := 0
+	for i := 0; i < len(s); {
+		nl := strings.IndexByte(s[i:], '\n')
+		if nl < 0 {
+			return false
+		}
+		count++
+		if count >= target {
+			return true
+		}
+		i += nl + 1
+	}
+	return false
+}
+
+func (s *Session) ensureCodeVirtState(id model.BlockID, code, canon string, dark bool) *codeVirtState {
+	if s.codeVirtCache == nil {
+		s.codeVirtCache = make(map[model.BlockID]*codeVirtState)
+	}
+	synPal := syntaxPalette(dark)
+	colors := syntaxColorKey{syn: synPal.Syntax(), add: synPal.DiffAddFG, del: synPal.DiffDelFG}
+	langGen := languageGeneration()
+
+	if st, ok := s.codeVirtCache[id]; ok && st.code == code && st.canon == canon && st.dark == dark && st.colors == colors && st.langGen == langGen {
+		return st
+	}
+
+	var chunks []codeVirtChunk
+	lineIdx := 0
+	bytePos := 0
+	runePos := 0
+	n := len(code)
+	for bytePos <= n {
+		chunkStartLine := lineIdx
+		chunkStartByte := bytePos
+		chunkStartRune := runePos
+		linesInChunk := 0
+		chunkEndByte := bytePos
+		chunkEndRune := runePos
+
+		for linesInChunk < codeVirtChunkLines {
+			nl := strings.IndexByte(code[bytePos:], '\n')
+			if nl < 0 {
+				seg := code[bytePos:]
+				runePos += utf8.RuneCountInString(seg)
+				bytePos = n
+				chunkEndByte = n
+				chunkEndRune = runePos
+				lineIdx++
+				linesInChunk++
+				break
+			}
+			seg := code[bytePos : bytePos+nl]
+			runePos += utf8.RuneCountInString(seg)
+			chunkEndByte = bytePos + nl
+			chunkEndRune = runePos
+			// Consume '\n'
+			bytePos += nl + 1
+			runePos++
+			lineIdx++
+			linesInChunk++
+			if bytePos >= n {
+				break
+			}
+		}
+
+		chunks = append(chunks, codeVirtChunk{
+			startLine: chunkStartLine,
+			endLine:   chunkStartLine + linesInChunk,
+			startByte: chunkStartByte,
+			endByte:   chunkEndByte,
+			startRune: chunkStartRune,
+			endRune:   chunkEndRune,
+			text:      code[chunkStartByte:chunkEndByte],
+		})
+		if bytePos >= n {
+			break
+		}
+	}
+
+	st := &codeVirtState{
+		code:    code,
+		canon:   canon,
+		dark:    dark,
+		colors:  colors,
+		langGen: langGen,
+		lines:   lineIdx,
+		chunks:  chunks,
+	}
+	s.codeVirtCache[id] = st
+	return st
+}
+
+func (st *codeVirtState) chunkSpans(ci int) []ui.Span {
+	ch := &st.chunks[ci]
+	if ch.spansReady {
+		return ch.spans
+	}
+	ch.spansReady = true
+	if ch.text == "" {
+		return nil
+	}
+	toks := tokenizeCode(ch.text, st.canon)
+	if len(toks) == 0 {
+		ch.spans = []ui.Span{{Text: ch.text}}
+		return ch.spans
+	}
+	r := []rune(ch.text)
+	spans := make([]ui.Span, 0, len(toks)*2+1)
+	cursor := 0
+	for _, tk := range toks {
+		if tk.Start > cursor {
+			spans = append(spans, ui.Span{Text: string(r[cursor:tk.Start])})
+		}
+		spans = append(spans, ui.Span{Text: string(r[tk.Start:tk.End]), Color: st.colors.color(tk.Kind)})
+		cursor = tk.End
+	}
+	if cursor < len(r) {
+		spans = append(spans, ui.Span{Text: string(r[cursor:])})
+	}
+	ch.spans = spans
+	return ch.spans
+}
+
+func (st *codeVirtState) chunkHeight(ci int, lineH float32) float32 {
+	ch := &st.chunks[ci]
+	if ch.measuredH > 0 {
+		return ch.measuredH
+	}
+	lines := max(ch.endLine-ch.startLine, 1)
+	return float32(lines) * lineH
+}
+
+func (st *codeVirtState) chunkIndexForRune(runeOff int) int {
+	if len(st.chunks) == 0 {
+		return -1
+	}
+	idx := sort.Search(len(st.chunks), func(i int) bool {
+		return st.chunks[i].endRune >= runeOff
+	})
+	if idx >= len(st.chunks) {
+		return len(st.chunks) - 1
+	}
+	return idx
+}
+
+func (s *Session) codeVirtRuneOffsetY(id model.BlockID, code string, runeOff int, padTop float32) float32 {
+	lineH := s.codeFontSize() * 1.5
+	if st, ok := s.codeVirtCache[id]; ok && st.code == code && len(st.chunks) > 0 {
+		ci := st.chunkIndexForRune(runeOff)
+		var y float32
+		for i := 0; i < ci; i++ {
+			y += st.chunkHeight(i, lineH)
+		}
+		ch := &st.chunks[ci]
+		// Count newlines inside this chunk up to runeOff.
+		rem := max(runeOff-ch.startRune, 0)
+		relLine := 0
+		for _, r := range ch.text {
+			if rem <= 0 {
+				break
+			}
+			if r == '\n' {
+				relLine++
+			}
+			rem--
+		}
+		return padTop + y + float32(relLine)*lineH
+	}
+	// Fast O(N) newline count up to runeOff without shaping the whole block.
+	lines := 0
+	rem := runeOff
+	for i := 0; i < len(code) && rem > 0; {
+		if code[i] < utf8.RuneSelf {
+			if code[i] == '\n' {
+				lines++
+			}
+			i++
+			rem--
+			continue
+		}
+		_, sz := utf8.DecodeRuneInString(code[i:])
+		i += sz
+		rem--
+	}
+	return padTop + float32(lines)*lineH
+}
+
+func (s *Session) renderVirtualizedReadOnlyCode(
+	c *ui.Context,
+	idx int,
+	b *model.Block,
+	canon string,
+	dark bool,
+	cdFont string,
+	codeFG ui.Color,
+	codeFontSz float32,
+	codeMinLineH float32,
+	codeSelMinH float32,
+	padTop float32,
+) {
+	id := b.ID
+	pal := theme.Ocean()
+	st := s.ensureCodeVirtState(id, b.Code, canon, dark)
+	numChunks := len(st.chunks)
+	if numChunks == 0 {
+		return
+	}
+
+	lineH := codeFontSz * 1.5
+	viewH := s.scrollRect.H
+	if viewH <= 0 {
+		viewH = s.viewportHeight
+	}
+	if viewH <= 0 {
+		viewH = 640
+	}
+
+	var blockDocY float32
+	if dr, ok := s.blockDocRects[id]; ok && dr.H > 0 {
+		blockDocY = dr.Y + padTop
+	} else if s.virtIndexActive() {
+		blockDocY = s.virtIndex.flowTop + s.virtIndex.offsetY(idx) - s.virtDebtAt(idx) + padTop
+	}
+
+	overscan := max(viewH*0.6, 400)
+	relTop := s.bodyScroll.Y - blockDocY - overscan
+	relBot := s.bodyScroll.Y + viewH - blockDocY + overscan
+
+	visStart := numChunks
+	visEnd := -1
+	var accY float32
+	for ci := 0; ci < numChunks; ci++ {
+		chH := st.chunkHeight(ci, lineH)
+		if accY+chH >= relTop && visStart == numChunks {
+			visStart = ci
+		}
+		if accY <= relBot {
+			visEnd = ci
+		}
+		accY += chH
+	}
+	if visStart >= numChunks {
+		visStart = numChunks - 1
+	}
+	if visEnd < 0 {
+		visEnd = 0
+	}
+	if visEnd < visStart {
+		visEnd = visStart
+	}
+
+	mount := make([]bool, numChunks)
+	for ci := visStart; ci <= visEnd; ci++ {
+		mount[ci] = true
+	}
+	if s.jump.block == id && s.jump.startRune >= 0 {
+		if jci := st.chunkIndexForRune(s.jump.startRune); jci >= 0 {
+			mount[jci] = true
+		}
+	}
+	selLo, selHi, _, selOk := s.blockSelectionSpanRange(idx)
+	if selOk && selHi > selLo {
+		if ci := st.chunkIndexForRune(selLo); ci >= 0 {
+			mount[ci] = true
+		}
+		if ci := st.chunkIndexForRune(selHi); ci >= 0 {
+			mount[ci] = true
+		}
+	}
+
+	matches, firstMatchIdx := s.findMatchesForBlock(idx)
+
+	wrap := ui.Column(c.Key("code-virt-col")).FillWidth().Cursor(ui.CursorText)
+	s.recordBlockTextLayoutBounds(id, wrap)
+	wrap.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+		s.recordBlockTextWinRect(id, r)
+	})
+	wrap.Children(func() {
+		ci := 0
+		for ci < numChunks {
+			if !mount[ci] {
+				startGap := ci
+				var gapH float32
+				for ci < numChunks && !mount[ci] {
+					gapH += st.chunkHeight(ci, lineH)
+					ci++
+				}
+				if gapH > 0 {
+					ui.Box(c.Key(fmt.Sprintf("code-virt-gap-%d", startGap))).FillWidth().Height(gapH)
+				}
+				continue
+			}
+
+			chunkIdx := ci
+			ch := &st.chunks[chunkIdx]
+			spans := st.chunkSpans(chunkIdx)
+			var el ui.Element
+			if len(spans) == 0 {
+				el = ui.Box(c.Key(fmt.Sprintf("code-virt-ch-%d", chunkIdx))).FillWidth().Height(codeMinLineH)
+			} else {
+				el = ui.RichText(c.Key(fmt.Sprintf("code-virt-ch-%d", chunkIdx)), spans...).PreserveSpaces().
+					Font(cdFont).FontSize(codeFontSz).LineHeight(1.5).MinHeight(codeMinLineH).TextColor(codeFG).FillWidth()
+			}
+
+			// Highlight search matches and selections that overlap this chunk.
+			hasChunkMatch := len(matches) > 0 && chunkHasOverlapMatch(matches, ch.startRune, ch.endRune)
+			hasChunkSel := selOk && selHi > selLo && selHi > ch.startRune && selLo < ch.endRune
+			if hasChunkMatch || hasChunkSel {
+				chText := ch.text
+				chStartRune := ch.startRune
+				chEndRune := ch.endRune
+				selFill := pal.EditorSelectionBG()
+				matchFill := pal.FindMatch
+				activeFill := pal.FindActive
+				activeRing := pal.FindRing
+				curFind := s.findCurrent
+				el.Draw(func(p *ui.Painter, r ui.Rect) {
+					if r.W <= 0 || chText == "" {
+						return
+					}
+					chPtr := &st.chunks[chunkIdx]
+					lay := chPtr.lay
+					if lay == nil || chPtr.layW != r.W || chPtr.layFont != cdFont || chPtr.layFontSz != codeFontSz {
+						lay = ui.ShapeText(chText, ui.Font{
+							Family:     cdFont,
+							Size:       codeFontSz,
+							Weight:     theme.WeightRegular,
+							LineHeight: 1.5,
+						}, r.W)
+						chPtr.lay = lay
+						chPtr.layW = r.W
+						chPtr.layFont = cdFont
+						chPtr.layFontSz = codeFontSz
+					}
+					if lay == nil {
+						return
+					}
+					if hasChunkMatch {
+						for mi, m := range matches {
+							if m.EndRune <= chStartRune {
+								continue
+							}
+							if m.StartRune >= chEndRune {
+								break
+							}
+							lo := max(m.StartRune-chStartRune, 0)
+							hi := min(m.EndRune-chStartRune, chEndRune-chStartRune)
+							if hi <= lo {
+								continue
+							}
+							u0 := utf8RuneToUTF16(chText, lo)
+							u1 := utf8RuneToUTF16(chText, hi)
+							isCur := firstMatchIdx+mi == curFind
+							fill := matchFill
+							if isCur {
+								fill = activeFill
+							}
+							for _, sr := range lay.SelectionRects(ui.TextInputRange{Start: u0, End: u1}) {
+								h := max(sr.H-1, codeSelMinH)
+								rect := ui.Rect{
+									X: r.X + sr.X - 1,
+									Y: r.Y + sr.Y + (sr.H-h)*0.5,
+									W: sr.W + 2,
+									H: h,
+								}
+								p.Fill(rect, fill, theme.RadiusXS)
+								if isCur {
+									p.Stroke(rect, activeRing, theme.RadiusXS, 1)
+								}
+							}
+						}
+					}
+					if hasChunkSel {
+						lo := max(selLo-chStartRune, 0)
+						hi := min(selHi-chStartRune, chEndRune-chStartRune)
+						if hi > lo {
+							u0 := utf8RuneToUTF16(chText, lo)
+							u1 := utf8RuneToUTF16(chText, hi)
+							for _, sr := range lay.SelectionRects(ui.TextInputRange{Start: u0, End: u1}) {
+								h := max(sr.H-1, codeSelMinH)
+								p.Fill(ui.Rect{
+									X: r.X + sr.X - 2,
+									Y: r.Y + sr.Y + (sr.H-h)*0.5,
+									W: sr.W + 4,
+									H: h,
+								}, selFill, theme.RadiusXS)
+							}
+						}
+					}
+				})
+			}
+
+			el.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+				if r.H > 0 {
+					st.chunks[chunkIdx].measuredH = r.H
+				}
+			})
+			ci++
+		}
+	})
+}
+
+func chunkHasOverlapMatch(matches []findMatch, startRune, endRune int) bool {
+	i := sort.Search(len(matches), func(i int) bool {
+		return matches[i].EndRune > startRune
+	})
+	return i < len(matches) && matches[i].StartRune < endRune
+}
