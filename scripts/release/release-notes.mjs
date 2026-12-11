@@ -28,8 +28,8 @@ const PROMPT_PATH = resolve(DIR, "changelog-prompt.md");
 const MAX_ATTEMPTS = 2;
 // 已观察到上游 502 约 30 秒才返回。超时短于这个时间会被记成连接失败，掩盖真实状态码。
 const TIMEOUT_MS = 90_000;
-const BATCH_THRESHOLD = 50;
-const BATCH_SIZE = 40;
+const BATCH_THRESHOLD = 30;
+const BATCH_SIZE = 20;
 const MAX_POLISH_MS = 8 * 60 * 1000;
 const BOT_AUTHORS = new Set(["github-actions[bot]", "github-actions"]);
 const VERSION_BUMP = /^chore\(release\):\s*v\d+\.\d+\.\d+\s*$/i;
@@ -360,6 +360,7 @@ async function polishBatch({ version, commits, provider, system }) {
       }
       const listed = listedItems(markdown);
       if (listed < commits.length) {
+        lastProblem = `The draft has ${listed} bullets for ${commits.length} numbered commits; some commits were skipped or merged. Write exactly ${commits.length} bullets in each language, one per numbered commit, never merging two commits into one bullet.`;
         const err = new Error(`notes list ${listed} items for ${commits.length} commits`);
         err.publicReason = `条目数 ${listed}/${commits.length}`;
         err.retry = true;
