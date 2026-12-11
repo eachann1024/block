@@ -1,4 +1,4 @@
-# CI 在 main 上失败时自动修复：模型顺序直接引用 scripts/release/release-notes.mjs 的 CHANGELOG_PROVIDERS（当前 agy-cli/gemini-4-hydrogen → gpt-6-luna → claude-haiku-5-5 → grok/grok-4.7-build-fast → cursor/grok-4.7@256k）。
+# CI 在 main 上失败时自动修复：模型通道直接引用 scripts/release/release-notes.mjs 的 CHANGELOG_PROVIDERS（Cloudflare CI 网关 → VPS Magpie group/low，OIDC 鉴权，不需要 Secret）。
 # 修好就以 github-actions[bot] 推一个 "fix(ci): autofix" 提交；修不好才开 Issue 并指派仓库主人（这一步才会发邮件）。
 # 想只在修不好时收到邮件，需要在 GitHub 通知设置里关闭 Actions 的邮件通知。
 
@@ -26,7 +26,6 @@ jobs:
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-24.04
-    environment: release-notes
     timeout-minutes: 15
     permissions:
       contents: write
@@ -72,70 +71,10 @@ jobs:
           key: go-build-ci-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ github.sha }}
           restore-keys: |
             go-build-ci-${{ runner.os }}-${{ runner.arch }}-go1.27-
-      # 与 release.yml 相同：模型经 tailnet 走 Magpie，内网地址存放在 Environment release-notes Secrets 中，没有其他通道。
-      - name: Detect tailnet identity
-        id: tailnet
-        if: steps.guard.outputs.loop == 'no'
-        env:
-          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          TS_AUDIENCE: ${{ secrets.TS_AUDIENCE }}
-        run: |
-          if [ -n "$TS_OAUTH_CLIENT_ID" ] && [ -n "$TS_AUDIENCE" ]; then
-            echo "ready=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=no" >> "$GITHUB_OUTPUT"
-            echo "::warning title=ci-autofix::未配置 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，无法连 Magpie，只能开 Issue。"
-          fi
-      - name: Join tailnet
-        id: tailscale
-        if: steps.guard.outputs.loop == 'no' && steps.tailnet.outputs.ready == 'yes'
-        continue-on-error: true
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
-        with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          audience: ${{ secrets.TS_AUDIENCE }}
-          tags: tag:ci-release-notes
-          version: "1.104.4"
-          ping: ${{ secrets.MAGPIE_HOST }}
-          timeout: 1m
-          retry: "2"
-          args: --shields-up
-      - name: Check Magpie TCP
-        id: magpie
-        if: steps.guard.outputs.loop == 'no' && steps.tailscale.outcome == 'success'
-        env:
-          MAGPIE_BASE_URL: ${{ secrets.MAGPIE_BASE_URL }}
-        run: |
-          hp=$(node -e 'const u = new URL(process.env.MAGPIE_BASE_URL || ""); console.log(u.hostname, u.port || (u.protocol === "https:" ? 443 : 80));' 2>/dev/null || true)
-          read -r host port <<< "$hp"
-          if [ -n "$host" ] && [ -n "$port" ] && timeout 10 bash -c 'echo >/dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
-            echo "reachable=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "reachable=no" >> "$GITHUB_OUTPUT"
-            echo "::warning title=ci-autofix::VPS Magpie 不可达，只能开 Issue。"
-          fi
-      - name: Check Mac Magpie TCP
-        id: mac_magpie
-        if: steps.guard.outputs.loop == 'no' && steps.tailscale.outcome == 'success'
-        env:
-          MAC_MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
-        run: |
-          hp=$(node -e 'const u = new URL(process.env.MAC_MAGPIE_BASE_URL || ""); console.log(u.hostname, u.port || (u.protocol === "https:" ? 443 : 80));' 2>/dev/null || true)
-          read -r host port <<< "$hp"
-          if [ -n "$host" ] && [ -n "$port" ] && timeout 8 bash -c 'echo >/dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
-            echo "reachable=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "reachable=no" >> "$GITHUB_OUTPUT"
-            echo "Mac 不在线，跳过 Mac 上的 gemini-4-hydrogen。"
-          fi
       - name: Repair with model chain
         id: fix
         if: steps.guard.outputs.loop == 'no'
         env:
-          MAGPIE_BASE_URL: ${{ secrets.MAGPIE_BASE_URL }}
-          MAC_MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
-          MAGPIE_REACHABLE: ${{ steps.magpie.outputs.reachable == 'yes' && 'yes' || 'no' }}
-          MAC_MAGPIE_REACHABLE: ${{ steps.mac_magpie.outputs.reachable == 'yes' && 'yes' || 'no' }}
           AUTOFIX_REPORT: ${{ runner.temp }}/autofix-report.md
         run: node scripts/ci/autofix.mjs
       - name: Notify owner when repair failed

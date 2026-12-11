@@ -11,16 +11,13 @@ import {
 
 export { lineMixesLanguages, validateReleaseNotes };
 
-// 按顺序尝试，前一个失败才换下一个（内网地址由环境变量 MAGPIE_BASE_URL / MAC_MAGPIE_BASE_URL 提供）：
-// Mac Magpie agy-cli/gemini-4-hydrogen（maotiao 账号，medium，Mac 离线就跳过）→ VPS Magpie gpt-6-luna（high）→ VPS Magpie claude-haiku-5-5（medium）→ VPS Magpie grok/grok-4.7-build-fast → VPS Magpie cursor/grok-4.7@256k。
-// 不要用 Google AI Studio 的 Gemini key，用户的 key 不可用。
-export const CHANGELOG_PROVIDERS = [
-  { model: "agy-cli/gemini-4-hydrogen", via: "mac", reasoningEffort: "medium" },
-  { model: "gpt-6-luna", via: "magpie", reasoningEffort: "high" },
-  { model: "claude-haiku-5-5", via: "magpie", reasoningEffort: "medium" },
-  { model: "grok/grok-4.7-build-fast", via: "magpie" },
-  { model: "cursor/grok-4.7@256k", via: "magpie" },
-];
+// 唯一的模型通道：Cloudflare CI 网关 → VPS Magpie。不走 Tailscale，不调用户 Mac，仓库里不存密钥。
+// 网关只放行 GitHub Actions OIDC（eachann1024）或它的静态密钥，且只认 group/low；
+// 换哪个模型、失败换下一个都由 VPS 上的路由组决定，这里不维护模型列表。
+const CI_AI_CHAT_URL = "https://ci-ai.cooool.top/v1/chat/completions";
+const CI_AI_AUDIENCE = "cooool-ci-ai";
+const OIDC_TIMEOUT_MS = 15_000;
+export const CHANGELOG_PROVIDERS = [{ model: "group/low" }];
 
 const DIR = fileURLToPath(new URL(".", import.meta.url));
 const ROOT = resolve(DIR, "../..");
@@ -192,66 +189,54 @@ function httpFailure(status, body) {
   return new Error(token ? `HTTP ${status} ${token}` : `HTTP ${status}`);
 }
 
-function isTailnetIPv4(hostname) {
-  const m = /^100\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname);
-  if (!m) return false;
-  const b = Number(m[1]);
-  const c = Number(m[2]);
-  const d = Number(m[3]);
-  return b >= 64 && b <= 127 && c <= 255 && d <= 255;
+function publicError(reason) {
+  const err = new Error(reason);
+  err.publicReason = reason;
+  return err;
 }
 
-export function resolveMagpieChatUrl(baseUrl, envName = "MAGPIE_BASE_URL") {
-  const raw = String(baseUrl || "").trim();
-  if (!raw) return { ok: false, reason: `未配置 ${envName}` };
-  let url;
-  try {
-    url = new URL(raw);
-  } catch {
-    return { ok: false, reason: `${envName} 不是合法 URL` };
-  }
-  if (url.username || url.password || url.search || url.hash) {
-    return { ok: false, reason: `${envName} 不能带凭据、查询或片段` };
-  }
-  const port = Number(url.port);
-  if (url.protocol !== "http:" || !isTailnetIPv4(url.hostname) || !Number.isInteger(port) || port < 1 || port > 65535) {
-    return { ok: false, reason: `${envName} 必须是 tailnet HTTP 地址与有效端口` };
-  }
-  const path = url.pathname.replace(/\/+$/, "");
-  if (path !== "" && path !== "/v1") return { ok: false, reason: `${envName} 路径只能是空或 /v1` };
-  return { ok: true, url: `${url.origin}/v1/chat/completions` };
+// CI 网关的凭据：本地验证用 CI_AI_KEY（网关静态密钥），GitHub Actions 里用 OIDC。
+function ciAiCredential(env) {
+  const key = String(env.CI_AI_KEY || "").trim();
+  if (key) return { key };
+  const url = String(env.ACTIONS_ID_TOKEN_REQUEST_URL || "").trim();
+  const token = String(env.ACTIONS_ID_TOKEN_REQUEST_TOKEN || "").trim();
+  if (url && token) return { url, token };
+  return null;
 }
 
-// 把配置好的模型按顺序排出来；没配好的写明原因，不调用。
+// 每次请求前现取：OIDC 令牌几分钟就过期，多批或多轮调用会跨过它的有效期。
+async function ciAiHeaders(credential) {
+  let bearer = credential.key;
+  if (!bearer) {
+    let url;
+    try {
+      url = new URL(credential.url);
+    } catch {
+      throw publicError("OIDC 地址不合法");
+    }
+    url.searchParams.set("audience", CI_AI_AUDIENCE);
+    const res = await fetch(url, {
+      headers: { authorization: `Bearer ${credential.token}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(OIDC_TIMEOUT_MS),
+    });
+    const data = await readJsonBody(res);
+    if (!res.ok) throw publicError(`获取 OIDC 令牌失败（HTTP ${res.status}）`);
+    bearer = typeof data?.value === "string" ? data.value.trim() : "";
+    if (!bearer) throw publicError("OIDC 令牌为空");
+  }
+  return { "content-type": "application/json", authorization: `Bearer ${bearer}` };
+}
+
+// 把能调用的模型排出来；缺凭据时写明原因，不调用。
 export function resolveProviders(env) {
-  const ready = [];
-  const skipped = [];
-  for (const { model, via, reasoningEffort } of CHANGELOG_PROVIDERS) {
-    if (via === "mac") {
-      if (env.MAC_MAGPIE_REACHABLE === "no") {
-        skipped.push(`${model}：Mac 不在线`);
-        continue;
-      }
-      const endpoint = resolveMagpieChatUrl(env.MAC_MAGPIE_BASE_URL, "MAC_MAGPIE_BASE_URL");
-      if (!endpoint.ok) {
-        skipped.push(`${model}：${endpoint.reason}`);
-        continue;
-      }
-      ready.push({ model, url: endpoint.url, headers: { "content-type": "application/json" }, timeoutMs: 120_000, reasoningEffort });
-      continue;
-    }
-    if (env.MAGPIE_REACHABLE === "no") {
-      skipped.push(`${model}：CI 未连通 Magpie`);
-      continue;
-    }
-    const endpoint = resolveMagpieChatUrl(env.MAGPIE_BASE_URL, "MAGPIE_BASE_URL");
-    if (!endpoint.ok) {
-      skipped.push(`${model}：${endpoint.reason}`);
-      continue;
-    }
-    ready.push({ model, url: endpoint.url, headers: { "content-type": "application/json" }, reasoningEffort });
+  const credential = ciAiCredential(env);
+  if (!credential) {
+    return { ready: [], skipped: CHANGELOG_PROVIDERS.map(({ model }) => `${model}：没有 OIDC 权限（job 需要 id-token: write）`) };
   }
-  return { ready, skipped };
+  const ready = CHANGELOG_PROVIDERS.map(({ model }) => ({ model, url: CI_AI_CHAT_URL, headers: () => ciAiHeaders(credential) }));
+  return { ready, skipped: [] };
 }
 
 function messageText(content) {
@@ -268,9 +253,10 @@ function baseModel(name) {
   return String(name || "").trim().toLowerCase().split("@")[0].split("/").pop();
 }
 
+// 路由组由 VPS 挑模型，返回的是实际模型名，不和请求名比。
 export function readCompletion(requested, data) {
   const used = typeof data?.model === "string" && data.model.trim() ? data.model.trim() : requested;
-  if (baseModel(used) !== baseModel(requested)) {
+  if (!requested.startsWith("group/") && baseModel(used) !== baseModel(requested)) {
     const err = new Error("响应模型不符");
     err.publicReason = `响应模型是 ${shortToken(used) || "未知"}，未采用`;
     throw err;
@@ -311,7 +297,7 @@ function commitLines(commits) {
 }
 
 async function polishBatch({ version, commits, provider, system }) {
-  const { model, url, headers, timeoutMs = TIMEOUT_MS, reasoningEffort } = provider;
+  const { model, url, headers, timeoutMs = TIMEOUT_MS } = provider;
   const inputLines = commitLines(commits);
   if (!inputLines.length) return { status: "empty", model };
   const asked = `These are the only commits for Block ${version} since the previous tag (${inputLines.length}):\n\n${inputLines.join("\n\n")}`;
@@ -330,10 +316,10 @@ async function polishBatch({ version, commits, provider, system }) {
     try {
       const res = await fetch(url, {
         method: "POST",
-        headers,
+        headers: await headers(),
         redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),
-        body: JSON.stringify({ model, temperature: 0.2, ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}), messages }),
+        body: JSON.stringify({ model, temperature: 0.2, messages }),
       });
       const data = await readJsonBody(res);
       if (!res.ok) throw httpFailure(res.status, data);

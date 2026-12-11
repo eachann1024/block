@@ -1,5 +1,5 @@
-// CI 挂了以后自动修：先在最新 main 上重跑检查，还挂就按 release-notes.mjs 的模型顺序
-// （CHANGELOG_PROVIDERS，当前 agy-cli/gemini-4-hydrogen → gpt-6-luna → claude-haiku-5-5 → grok/grok-4.7-build-fast → cursor/grok-4.7@256k）让模型给出修改，通过 scripts/ci/check.sh 才提交推送。
+// CI 挂了以后自动修：先在最新 main 上重跑检查，还挂就用 release-notes.mjs 的模型通道
+// （CHANGELOG_PROVIDERS：Cloudflare CI 网关 → VPS Magpie group/low，OIDC 鉴权）让模型给出修改，通过 scripts/ci/check.sh 才提交推送。
 // 结果写到 GITHUB_OUTPUT：status=clean|fixed|failed；失败说明写到 AUTOFIX_REPORT。
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -139,7 +139,7 @@ function parseReply(raw) {
 async function ask(provider, messages) {
   const res = await fetch(provider.url, {
     method: "POST",
-    headers: provider.headers,
+    headers: await provider.headers(),
     redirect: "error",
     signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
     body: JSON.stringify({ model: provider.model, ...(supportsTemperature(provider) ? { temperature: 0.1 } : {}), ...(provider.reasoningEffort ? { reasoning_effort: provider.reasoningEffort } : {}), messages }),

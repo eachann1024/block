@@ -45,7 +45,6 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     runs-on: ubuntu-24.04
-    environment: release-notes
     timeout-minutes: 15
     permissions:
       contents: read
@@ -76,64 +75,8 @@ jobs:
           FORCE: ${{ inputs.force == true }}
           BLOCK_PREFLIGHT_PATH: ${{ runner.temp }}/release-preflight.json
         run: node scripts/release/select-release.mjs --preflight
-      # 只在 main 确认需要发版（且非仅预览构建）时短时加入 tailnet。身份只存在 Environment release-notes。
-      # 更新说明只经 tailnet 用 Magpie：Mac 在线先用 Mac 的 agy-cli/gemini-4-hydrogen（maotiao，medium），再 VPS gpt-6-luna（high）、claude-haiku-5-5（medium）、grok/grok-4.7-build-fast、cursor/grok-4.7@256k。不要用 Google AI Studio key。
-      # Magpie 内网地址存放在 Environment release-notes Secrets 中，仅允许走 tailnet 内网地址。
-      - name: Detect tailnet identity
-        id: tailnet
-        if: steps.preflight.outputs.needs_release == 'yes' && (github.event_name != 'workflow_dispatch' || inputs.publish == true)
-        env:
-          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          TS_AUDIENCE: ${{ secrets.TS_AUDIENCE }}
-        run: |
-          if [ -n "$TS_OAUTH_CLIENT_ID" ] && [ -n "$TS_AUDIENCE" ]; then
-            echo "ready=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=no" >> "$GITHUB_OUTPUT"
-            echo "::warning title=release-notes::未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，未加入 tailnet，无法生成更新说明。"
-          fi
-      - name: Join tailnet
-        id: tailscale
-        if: steps.preflight.outputs.needs_release == 'yes' && steps.tailnet.outputs.ready == 'yes'
-        continue-on-error: true
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
-        with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          audience: ${{ secrets.TS_AUDIENCE }}
-          tags: tag:ci-release-notes
-          version: "1.104.4"
-          ping: ${{ secrets.MAGPIE_HOST }}
-          timeout: 1m
-          retry: "2"
-          args: --shields-up
-      - name: Check Magpie TCP
-        id: magpie
-        if: steps.preflight.outputs.needs_release == 'yes' && steps.tailscale.outcome == 'success'
-        env:
-          MAGPIE_BASE_URL: ${{ secrets.MAGPIE_BASE_URL }}
-        run: |
-          hp=$(node -e 'const u = new URL(process.env.MAGPIE_BASE_URL || ""); console.log(u.hostname, u.port || (u.protocol === "https:" ? 443 : 80));' 2>/dev/null || true)
-          read -r host port <<< "$hp"
-          if [ -n "$host" ] && [ -n "$port" ] && timeout 10 bash -c 'echo >/dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
-            echo "reachable=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "reachable=no" >> "$GITHUB_OUTPUT"
-            echo "::warning title=release-notes::VPS Magpie 不可达，无法生成更新说明。"
-          fi
-      - name: Check Mac Magpie TCP
-        id: mac_magpie
-        if: steps.preflight.outputs.needs_release == 'yes' && steps.tailscale.outcome == 'success'
-        env:
-          MAC_MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
-        run: |
-          hp=$(node -e 'const u = new URL(process.env.MAC_MAGPIE_BASE_URL || ""); console.log(u.hostname, u.port || (u.protocol === "https:" ? 443 : 80));' 2>/dev/null || true)
-          read -r host port <<< "$hp"
-          if [ -n "$host" ] && [ -n "$port" ] && timeout 8 bash -c 'echo >/dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
-            echo "reachable=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "reachable=no" >> "$GITHUB_OUTPUT"
-            echo "Mac 不在线，跳过 Mac 上的 gemini-4-hydrogen。"
-          fi
+      # 更新说明经 https://ci-ai.cooool.top（Cloudflare → VPS Magpie group/low）生成，用本 job 的 OIDC 令牌鉴权，
+      # 不加入 Tailscale、不调用户 Mac、不需要任何 Secret。
       - name: Check commits and generate release plan
         id: check
         if: steps.preflight.outputs.needs_release == 'yes'
@@ -145,10 +88,6 @@ jobs:
           FORCE: ${{ inputs.force == true }}
           BLOCK_USE_PREFLIGHT: "1"
           BLOCK_PREFLIGHT_PATH: ${{ runner.temp }}/release-preflight.json
-          MAGPIE_BASE_URL: ${{ secrets.MAGPIE_BASE_URL }}
-          MAC_MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
-          MAGPIE_REACHABLE: ${{ steps.magpie.outputs.reachable == 'yes' && 'yes' || 'no' }}
-          MAC_MAGPIE_REACHABLE: ${{ steps.mac_magpie.outputs.reachable == 'yes' && 'yes' || 'no' }}
         run: node scripts/release/select-release.mjs
       - name: Decide Windows installer verification
         id: win_verify
