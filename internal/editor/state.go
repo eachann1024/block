@@ -597,10 +597,17 @@ func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host
 		annotRowHeights:    make(map[string]float32),
 	}
 	s.docRevAtomic.Store(s.docRev)
-	s.savedMarkdown = s.Markdown()
+	s.savedMarkdown = s.initialSavedMarkdown()
 	s.initDefaultPathScope()
 	s.restoreFolds()
 	return s
+}
+
+func (s *Session) initialSavedMarkdown() string {
+	if s.doc != nil && s.doc.CleanVerified && s.doc.CleanRaw != "" {
+		return s.doc.CleanRaw
+	}
+	return s.Markdown()
 }
 
 func (s *Session) bumpDocRev() {
@@ -741,7 +748,7 @@ func (s *Session) SetDoc(doc *model.Doc) {
 	s.annotInlineEditBlock = 0
 	clear(s.followupDrafts)
 	s.toolbarRect = ui.Rect{}
-	s.savedMarkdown = s.Markdown()
+	s.savedMarkdown = s.initialSavedMarkdown()
 	s.ensureAnnotationsLoaded()
 	if s.findOpen {
 		s.recomputeFind(false)
@@ -794,6 +801,25 @@ func (s *Session) Close() {
 	clear(s.blockIdxCache)
 	s.undoStack = nil
 	s.redoStack = nil
+}
+
+// ParkInactive pauses active media and clears transient UI state when a clean
+// session moves into the warm session cache, keeping its parsed document,
+// text-shaping cache, outline cache, scroll offset, and virtual height index intact.
+func (s *Session) ParkInactive() {
+	if s == nil {
+		return
+	}
+	s.settleVirtDebt()
+	s.rememberFolds()
+	s.closeTransientOverlays()
+	s.ClearFocus()
+	for _, p := range s.videoPlayers {
+		if p != nil && p.Playing() {
+			p.Pause()
+		}
+	}
+	s.pauseMindMapTutorials()
 }
 
 // TrimInactiveCaches drops decoded bitmaps and transient layout caches on background tabs
@@ -1480,6 +1506,7 @@ func (s *Session) markDirty() {
 			}
 		}
 		s.doc.CleanRaw = ""
+		s.doc.CleanVerified = false
 	}
 }
 

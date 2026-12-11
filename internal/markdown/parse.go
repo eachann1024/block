@@ -70,9 +70,10 @@ func ParseMarkdown(src string) *model.Doc {
 		cleanRaw = ""
 	}
 	return &model.Doc{
-		Blocks:       blocks,
-		CleanRaw:     cleanRaw,
-		TrailingLine: trailing,
+		Blocks:        blocks,
+		CleanRaw:      cleanRaw,
+		CleanVerified: cleanRaw != "",
+		TrailingLine:  trailing,
 	}
 }
 
@@ -91,15 +92,14 @@ func splitLinesInclusive(s string) []string {
 		return nil
 	}
 	lines := make([]string, 0, strings.Count(s, "\n")+1)
-	start := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' {
-			lines = append(lines, s[start:i+1])
-			start = i + 1
+	for len(s) > 0 {
+		idx := strings.IndexByte(s, '\n')
+		if idx < 0 {
+			lines = append(lines, s)
+			break
 		}
-	}
-	if start < len(s) {
-		lines = append(lines, s[start:])
+		lines = append(lines, s[:idx+1])
+		s = s[idx+1:]
 	}
 	return lines
 }

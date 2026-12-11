@@ -367,9 +367,10 @@ func (b *Block) Clone() Block {
 }
 
 type Doc struct {
-	Blocks       []Block `json:"blocks"`
-	CleanRaw     string  `json:"-"` // Full original file if completely untouched
-	TrailingLine string  `json:"-"` // Original trailing newline style ("\n", "\r\n", or "")
+	Blocks        []Block `json:"blocks"`
+	CleanRaw      string  `json:"-"` // Full original file if completely untouched
+	CleanVerified bool    `json:"-"` // True when parsed directly from CleanRaw with no subsequent mutations
+	TrailingLine  string  `json:"-"` // Original trailing newline style ("\n", "\r\n", or "")
 }
 
 func NewEmptyDoc() *Doc {
@@ -384,9 +385,10 @@ func (d *Doc) Clone() *Doc {
 		return NewEmptyDoc()
 	}
 	out := &Doc{
-		CleanRaw:     d.CleanRaw,
-		TrailingLine: d.TrailingLine,
-		Blocks:       make([]Block, len(d.Blocks)),
+		CleanRaw:      d.CleanRaw,
+		CleanVerified: d.CleanVerified,
+		TrailingLine:  d.TrailingLine,
+		Blocks:        make([]Block, len(d.Blocks)),
 	}
 	for i := range d.Blocks {
 		out.Blocks[i] = d.Blocks[i].Clone()

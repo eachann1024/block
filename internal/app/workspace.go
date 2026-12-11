@@ -152,7 +152,9 @@ type Workspace struct {
 	mainBoundsTimer     *time.Timer
 	autoSaveTimer       *time.Timer
 	autoSaveDirtySig    uint64
+	lastRenderedMu      sync.Mutex
 	lastRenderedSess    *editor.Session
+	deferredCloseSess   []*editor.Session
 	sidebarWidthTimer   *time.Timer
 	pendingSidebarWidth float32
 	hasPendingSidebarW  bool
@@ -2873,6 +2875,70 @@ func (w *Workspace) prepareVerifiedOpenTabTarget(target model.VerifiedFileTarget
 	return buildPrepared(chosenPath, false, target), nil
 }
 
+func (w *Workspace) getLastRenderedSess() *editor.Session {
+	w.lastRenderedMu.Lock()
+	defer w.lastRenderedMu.Unlock()
+	return w.lastRenderedSess
+}
+
+func (w *Workspace) setLastRenderedSess(sess *editor.Session) {
+	w.lastRenderedMu.Lock()
+	w.lastRenderedSess = sess
+	var toClose []*editor.Session
+	if len(w.deferredCloseSess) > 0 {
+		kept := w.deferredCloseSess[:0]
+		for _, s := range w.deferredCloseSess {
+			if s == nil {
+				continue
+			}
+			if s == sess {
+				kept = append(kept, s)
+			} else {
+				toClose = append(toClose, s)
+			}
+		}
+		w.deferredCloseSess = kept
+	}
+	w.lastRenderedMu.Unlock()
+	for _, s := range toClose {
+		s.Close()
+	}
+}
+
+func (w *Workspace) closeSessionSafely(sess *editor.Session) {
+	if sess == nil {
+		return
+	}
+	w.lastRenderedMu.Lock()
+	if w.lastRenderedSess == sess {
+		if !slices.Contains(w.deferredCloseSess, sess) {
+			w.deferredCloseSess = append(w.deferredCloseSess, sess)
+		}
+		w.lastRenderedMu.Unlock()
+		return
+	}
+	w.lastRenderedMu.Unlock()
+	sess.Close()
+}
+
+func (w *Workspace) invalidateLoaderPath(path string) {
+	if w.loader == nil {
+		return
+	}
+	if old := w.loader.invalidatePath(path); old != nil {
+		w.closeSessionSafely(old)
+	}
+}
+
+func (w *Workspace) cancelLoaderUnder(target string) {
+	if w.loader == nil {
+		return
+	}
+	for _, old := range w.loader.cancelUnder(target) {
+		w.closeSessionSafely(old)
+	}
+}
+
 func (w *Workspace) canOpenSyncFast(clean string) bool {
 	w.mu.RLock()
 	binding, hasBind := w.tabBindings[clean]
@@ -2884,7 +2950,11 @@ func (w *Workspace) canOpenSyncFast(clean string) bool {
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	return info.Size() <= syncOpenThresholdBytes
+	limit := syncOpenThresholdBytes
+	if isMarkdownExtPath(clean) {
+		limit = syncOpenMarkdownThresholdBytes
+	}
+	return info.Size() <= limit
 }
 
 // OpenNoteAtTabIndex opens a note in a new tab (or activates it if already open)
@@ -2932,6 +3002,10 @@ func (w *Workspace) openNoteInternalPos(absPath string, forceNewTab bool, record
 	prevActive := w.state.ActiveTab
 	prevTabs := append([]string(nil), w.state.OpenTabs...)
 	w.mu.RUnlock()
+
+	if !hot && mygo.App.IsReady() && w.tryInstallCachedNoteSync(clean, binding, hasBind, folder) {
+		hot = true
+	}
 
 	if hot || !mygo.App.IsReady() || w.canOpenSyncFast(clean) {
 		w.loader.cancelActive()
@@ -3169,8 +3243,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	w.mu.Unlock()
 
 	if evictedSess != nil {
-		w.cacheCleanSessionForEviction(evictedPath, evictedSess, evictedBind)
-		evictedSess.Close()
+		w.parkOrCacheCleanSession(evictedPath, evictedSess, evictedBind)
 	}
 	if evictedSurf != nil {
 		evictedSurf.releasePDF()
@@ -3203,6 +3276,9 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	}
 	if mygo.App.IsReady() && (sess != nil || surf != nil) {
 		w.ReconcileExternalChanges("tab-switch")
+	}
+	if sess != nil {
+		w.prefetchAdjacentSiblings(clean)
 	}
 	w.RequestRedraw()
 	return nil
@@ -5380,6 +5456,8 @@ func (w *Workspace) rebaseRenamedPaths(from, to string) {
 func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 	cleanFrom := filepath.Clean(from)
 	cleanTo := filepath.Clean(to)
+	w.cancelLoaderUnder(cleanFrom)
+	w.cancelLoaderUnder(cleanTo)
 	// Annotations of every note under a moved folder follow it, open or not.
 	if err := files.MoveNoteAnnotations("", cleanFrom, cleanTo); err != nil {
 		files.LogWarnf("move annotations %s -> %s: %v", cleanFrom, cleanTo, err)
@@ -5536,9 +5614,7 @@ func (w *Workspace) expandAncestorsLocked(clean string) {
 
 func (w *Workspace) removeClosedOrDeletedPath(target string) {
 	cleanTarget := filepath.Clean(target)
-	if w.loader != nil {
-		w.loader.cancelUnder(cleanTarget)
-	}
+	w.cancelLoaderUnder(cleanTarget)
 	if sup := w.Plugins(); sup != nil {
 		if nbRoot := w.ActiveNotebook(); nbRoot != "" {
 			if rel := sidebarRelPath(nbRoot, cleanTarget); rel != "" {
@@ -5824,6 +5900,7 @@ func (w *Workspace) CloseTab(path string) {
 		w.recentNotes.Touch(nextActive)
 	}
 	closedSess := w.sessions[clean]
+	closedBind := w.tabBindings[clean]
 	closedSurf := w.surfaces[clean]
 	delete(w.sessions, clean)
 	delete(w.surfaces, clean)
@@ -5845,7 +5922,11 @@ func (w *Workspace) CloseTab(path string) {
 	w.mu.Unlock()
 
 	if closedSess != nil {
-		closedSess.Close()
+		if !isVirtual {
+			w.parkOrCacheCleanSession(clean, closedSess, closedBind)
+		} else {
+			w.closeSessionSafely(closedSess)
+		}
 	}
 	if closedSurf != nil {
 		closedSurf.releasePDF()
@@ -7224,9 +7305,7 @@ func (w *Workspace) flushSingleSessionLockedOpts(path string, notifyPlugins bool
 	if err := w.saveSessionMarkdown(path, sess, md); err != nil {
 		return err
 	}
-	if w.loader != nil && w.loader.cache != nil {
-		w.loader.cache.Invalidate(clean)
-	}
+	w.invalidateLoaderPath(clean)
 	sess.MarkSaved()
 	if noteSourceActive {
 		w.markNoteSourceSaved(path, md)
@@ -8262,6 +8341,15 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			noteStats = activeSess.NoteStats
 		}
 	}
+	loadingNote := activeSess == nil && activeSurf == nil && activeTab != "" && w.loader != nil && w.loader.isLoading(filepath.Clean(activeTab))
+	var heldSess *editor.Session
+	if loadingNote {
+		heldSess = w.getLastRenderedSess()
+	}
+	displaySess := activeSess
+	if displaySess == nil {
+		displaySess = heldSess
+	}
 
 	var annDrafts int
 	var annGenerating, annHasAny bool
@@ -8290,7 +8378,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		svgShowSource = activeSurf.SVGShowSource
 		htmlShowSource = activeSurf.HTMLShowSource
 		htmlHasSource = activeSurf.HasSource
-	} else if activeSess != nil {
+	} else if displaySess != nil {
 		tbSurface = SurfaceNote
 	}
 
@@ -8457,7 +8545,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				},
 				Tabs:              tabs,
 				ActiveTab:         activeTab,
-				TitleScrolledPast: noteEditorLive && activeSess.InlineTitleScrolledPast(),
+				TitleScrolledPast: displaySess != nil && activeSurf == nil && !w.noteSourceActive(activeTab) && displaySess.InlineTitleScrolledPast(),
 				FileIcons:         w.pluginTitlebarFileIcons(activeNB),
 				IsDirty: func(path string) bool {
 					return dirtyTabs[path]
@@ -8905,7 +8993,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									c.SetTheme(&paperTheme)
 									mainCol := ui.Column(c.Key("stage-workspace")).Grow(1).MinWidth(minMainW).FillHeight().
 										Background(paperPal.Paper).Transition(blockui.SurfaceStageTransition())
-									editorHandlesTopClear := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab)
+									editorHandlesTopClear := activeStage == nil && activeSurf == nil && displaySess != nil && !w.noteSourceActive(activeTab)
 									var previewTop float32
 									if glassShell && !editorHandlesTopClear {
 										if activeStage == nil && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource) || (activeSurf != nil && activeSurf.IsPDF)) {
@@ -8952,7 +9040,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										}
 
 										noteArea := ui.Column(c.Key("workspace-note-area")).Grow(1).MinHeight(0).FillWidth()
-										if (activeStage == nil || activeStage.FullWindow) && (activeSurf != nil || activeSess != nil) {
+										if (activeStage == nil || activeStage.FullWindow) && (activeSurf != nil || displaySess != nil) {
 											// Clear UI-only OpenType features (ss06/ss07) so editor and code fonts
 											// keep their native glyph and punctuation shapes.
 											noteArea.FontFeatures()
@@ -9028,17 +9116,23 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if headlessLock {
 													w.headlessMainMu.Unlock()
 												}
-												w.lastRenderedSess = activeSess
-											case activeTab != "" && w.loader != nil && w.loader.isLoading(filepath.Clean(activeTab)):
+												w.setLastRenderedSess(activeSess)
+											case loadingNote:
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
-												if prevSess := w.lastRenderedSess; prevSess != nil {
+												if heldSess != nil {
 													headlessLock := !mygo.App.IsReady()
 													if headlessLock {
 														w.headlessMainMu.Lock()
 													}
-													prevSess.Render(c, effMainW, true)
+													heldSess.SetEdgeFloatInsets(edgeSafeL, edgeSafeR)
+													heldSess.SetOutlineForceNarrow(!layout.ShowOutline || w.edgeFloat.LeftOpen())
+													heldSess.SetOutlineViewMode(stSnap.OutlineView)
+													heldSess.SetBackground(editor.BackgroundStyle{Backdrop: frameBackdrop})
+													heldSess.SetInlineTitleEnabled(stSnap.ShowNoteTitleOn())
+													heldSess.Render(c, effMainW, true)
+													tbProps.TitleScrolledPast = heldSess.InlineTitleScrolledPast()
 													if headlessLock {
 														w.headlessMainMu.Unlock()
 													}
@@ -9046,7 +9140,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 													ui.Box(c.Key("workspace-note-loading")).Grow(1).FillWidth()
 												}
 											default:
-												w.lastRenderedSess = nil
+												w.setLastRenderedSess(nil)
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus("", false)
 												}
@@ -9795,6 +9889,7 @@ func (w *Workspace) renderSidebarColumn(
 			}
 			_ = w.openNoteInternal(path, inNewTab, true, 0)
 		},
+		OnPrefetchNote: w.PrefetchNote,
 		OnOpenNotesInNewTabs: func(paths []string) {
 			if isDrawer {
 				w.mu.Lock()

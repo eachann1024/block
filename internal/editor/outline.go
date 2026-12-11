@@ -919,8 +919,12 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 			ui.Column(c).FillWidth().MinWidth(0).Gap(space4).Children(func() {
 				ui.Text(c, cardItem.Title).
 					FontSize(appUi.MenuPx(theme.FontBody)).FontWeight(theme.WeightTitle).TextColor(pal.Text).MaxLines(2)
-				if cardItem.Preview != "" {
-					ui.Text(c, cardItem.Preview).
+				preview := cardItem.Preview
+				if preview == "" {
+					preview = s.outlinePreviewAfter(cardItem.BlockIndex)
+				}
+				if preview != "" {
+					ui.Text(c, preview).
 						FontSize(appUi.MenuPx(theme.FontSmall)).FixedLineHeight(appUi.MenuPx(theme.LineSmall)).TextColor(pal.TextSecondary).MaxLines(3)
 				}
 			})

@@ -109,8 +109,9 @@ type SidebarUIState struct {
 	treeRows      []flatTreeRow
 	treeRowsKey   sidebarRowCacheKey
 	treeRowsValid bool
-	pinRowPath    string
-	pinRowIdx     int
+	pinRowPath       string
+	pinRowIdx        int
+	lastPrefetchPath string
 
 	nbAvail *notebookAvailability
 }
@@ -380,6 +381,7 @@ type SidebarProps struct {
 	OnNewNote               func()
 	OnNewNoteIn             func(dir string)
 	OnOpenNote              func(path string, inNewTab bool)
+	OnPrefetchNote          func(path string)
 	OnOpenNotesInNewTabs    func(paths []string)
 	OnRenameItem            func(oldPath, newName string) error
 	OnMoveItem              func(srcPath, dstDir string)
@@ -1843,6 +1845,10 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	}
 
 	hovered := !suppressHover && btn.Hovered()
+	if hovered && !entry.IsDir && p.OnPrefetchNote != nil && cleanEntry != filepath.Clean(p.ActiveNote) && p.State.lastPrefetchPath != cleanEntry {
+		p.State.lastPrefetchPath = cleanEntry
+		p.OnPrefetchNote(entry.Path)
+	}
 	pressed := btn.Pressed()
 	hoverBG := pal.ShellChrome().Hover
 	if p.FloatingCard {

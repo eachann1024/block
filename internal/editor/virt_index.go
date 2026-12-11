@@ -85,9 +85,9 @@ func (v *virtHeightIndex) reset(n int, docRev uint64, virtSig float32, foldRev u
 }
 
 // rebase re-keys the index to the current document while keeping the heights of
-// every block in the unchanged head and tail, so editing, folding or resizing
-// never throws away measurements and moves the page under the reader.
-func (v *virtHeightIndex) rebase(blocks []model.Block, docRev uint64, virtSig float32, foldRev uint64, dragKey model.BlockID, defaultH float32) {
+// every block in the unchanged head and tail, and seeding unmeasured blocks with
+// fast layout estimates so initial virtualization only mounts truly visible rows.
+func (v *virtHeightIndex) rebase(blocks []model.Block, docRev uint64, virtSig float32, foldRev uint64, dragKey model.BlockID, defaultH float32, estimate func(idx int, b *model.Block) float32) {
 	n, oldN := len(blocks), len(v.ids)
 	head := 0
 	for head < n && head < oldN && v.ids[head] == blocks[head].ID {
@@ -103,23 +103,49 @@ func (v *virtHeightIndex) rebase(blocks []model.Block, docRev uint64, virtSig fl
 		v.deltas, v.measured = nil, nil
 	}
 	v.reset(n, docRev, virtSig, foldRev, dragKey, defaultH)
-	carry := func(from, to int) {
+	carry := func(from, to int) bool {
 		h := oldDefault + float64(oldDeltas[from])
 		if oldMeasured[from>>6]&(uint64(1)<<(uint(from)&63)) == 0 || h <= 0 {
-			return
+			return false
 		}
 		v.deltas[to] = float32(h - v.defaultH)
 		if keepMeasured {
 			v.markMeasured(to)
 		}
+		return true
 	}
+	seededAny := false
 	for i := 0; i < head; i++ {
-		carry(i, i)
+		if carry(i, i) {
+			seededAny = true
+		} else if estimate != nil {
+			if est := estimate(i, &blocks[i]); est >= 0 {
+				v.deltas[i] = float32(float64(est) - v.defaultH)
+				seededAny = true
+			}
+		}
+	}
+	midEnd := n - tail
+	if estimate != nil {
+		for i := head; i < midEnd; i++ {
+			if est := estimate(i, &blocks[i]); est >= 0 {
+				v.deltas[i] = float32(float64(est) - v.defaultH)
+				seededAny = true
+			}
+		}
 	}
 	for k := 1; k <= tail; k++ {
-		carry(oldN-k, n-k)
+		to := n - k
+		if carry(oldN-k, to) {
+			seededAny = true
+		} else if estimate != nil {
+			if est := estimate(to, &blocks[to]); est >= 0 {
+				v.deltas[to] = float32(float64(est) - v.defaultH)
+				seededAny = true
+			}
+		}
 	}
-	if head+tail > 0 {
+	if seededAny {
 		for i := 1; i <= n; i++ {
 			v.bit[i] += float64(v.deltas[i-1])
 			if j := i + i&-i; j <= n {
@@ -284,15 +310,19 @@ func (s *Session) estimateVirtBlockHeight(b *model.Block) float32 {
 		return base
 	}
 	switch b.Kind {
-	case model.BlockHeading1:
-		return s.scale(56)
-	case model.BlockHeading2:
-		return s.scale(44)
-	case model.BlockHeading3:
-		return s.scale(38)
+	case model.BlockHeading1, model.BlockHeading2, model.BlockHeading3, model.BlockHeading4, model.BlockHeading5, model.BlockHeading6:
+		fontSize, _, lh := s.textMetrics(b.Kind)
+		lineH := fontSize * lh
+		textBytes := 0
+		for _, sp := range b.Spans {
+			textBytes += len(sp.Text)
+		}
+		bytesPerLine := max(int(64*15/max(fontSize, 12)), 24)
+		lines := max((textBytes+bytesPerLine-1)/bytesPerLine, 1)
+		return float32(lines)*lineH + s.scale(16)
 	case model.BlockDivider:
-		return s.scale(24)
-	case model.BlockCode:
+		return s.scale(34)
+	case model.BlockCode, model.BlockRawHTML:
 		canon := codepreview.CanonicalLanguage(b.Language)
 		if canon == "mindmap" {
 			cfg := s.effectiveMindMapConfig()
@@ -308,7 +338,7 @@ func (s *Session) estimateVirtBlockHeight(b *model.Block) float32 {
 				lines++
 			}
 		}
-		est := s.scale(36) + float32(lines)*s.scale(20)
+		est := s.scale(48) + float32(lines)*s.scale(20)
 		if codepreview.IsPreviewLanguage(canon) && !b.ShowSource && est < s.scale(180) {
 			return s.scale(180)
 		}
@@ -316,17 +346,34 @@ func (s *Session) estimateVirtBlockHeight(b *model.Block) float32 {
 	case model.BlockImage:
 		return s.scale(240)
 	case model.BlockTable:
+		if b.Table != nil && len(b.Table.Rows) > 0 {
+			return s.scale(32) + float32(len(b.Table.Rows))*s.scale(36)
+		}
 		return s.scale(120)
 	default:
-		textLen := 0
+		textBytes := 0
+		hasCode := false
 		for _, sp := range b.Spans {
-			textLen += len(sp.Text)
+			textBytes += len(sp.Text)
+			if sp.Marks&model.MarkCode != 0 {
+				hasCode = true
+			}
 		}
-		if textLen <= 80 {
+		if textBytes <= 90 {
 			return base
 		}
-		lines := (textLen + 79) / 80
-		return s.scale(8) + float32(lines)*s.scale(24)
+		bytesPerLine := 92
+		if hasCode {
+			bytesPerLine = 82
+		}
+		lines := (textBytes + bytesPerLine - 1) / bytesPerLine
+		extra := s.scale(12)
+		if b.Kind == model.BlockQuote || b.QuoteDepth > 0 {
+			extra = s.scale(18)
+		} else if b.Kind == model.BlockCallout {
+			extra = s.scale(30)
+		}
+		return extra + float32(lines)*s.scale(24)
 	}
 }
 
@@ -367,12 +414,17 @@ func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *
 		return s.virtIndex
 	}
 	s.settleVirtDebt()
-	s.virtIndex.rebase(s.doc.Blocks, s.docRev, virtSig, foldSig, dragKey, s.defaultVirtBlockHeight())
-	// Seed hidden blocks (height 0) when fold or collapsed drag is active.
+	s.virtIndex.rebase(s.doc.Blocks, s.docRev, virtSig, foldSig, dragKey, s.defaultVirtBlockHeight(), func(idx int, b *model.Block) float32 {
+		if frameMeta != nil && idx < len(frameMeta) && frameMeta[idx].Hidden {
+			return 0
+		}
+		return s.estimateVirtBlockHeight(b)
+	})
+	// Mark hidden blocks as measured (height 0) when fold or collapsed drag is active.
 	if frameMeta != nil {
 		for i := 0; i < n && i < len(frameMeta); i++ {
 			if frameMeta[i].Hidden {
-				s.virtIndex.setHeight(i, 0, true)
+				s.virtIndex.markMeasured(i)
 			}
 		}
 	}

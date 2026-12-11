@@ -6494,7 +6494,6 @@ func (s *Session) Outline() []model.OutlineItem {
 			BlockID:    b.ID,
 			Level:      lvl,
 			Title:      title,
-			Preview:    s.outlinePreviewAfter(i),
 		})
 	}
 	s.outlineRev = s.docRev
@@ -6507,6 +6506,7 @@ func (s *Session) outlinePreviewAfter(headingIdx int) string {
 	if s.doc == nil {
 		return ""
 	}
+	const maxPreviewRunes = 180
 	for j := headingIdx + 1; j < len(s.doc.Blocks); j++ {
 		nb := &s.doc.Blocks[j]
 		if nb.Kind.IsHeading() {
@@ -6515,16 +6515,74 @@ func (s *Session) outlinePreviewAfter(headingIdx int) string {
 		if nb.Kind == model.BlockDivider {
 			continue
 		}
-		summary := strings.Join(strings.Fields(nb.PlainText()), " ")
-		if summary == "" {
+		var sb strings.Builder
+		runeCount := 0
+		needSpace := false
+		truncated := false
+		feed := func(text string) {
+			for _, r := range text {
+				if unicode.IsSpace(r) {
+					if runeCount > 0 {
+						needSpace = true
+					}
+					continue
+				}
+				if needSpace {
+					if runeCount >= maxPreviewRunes {
+						truncated = true
+						return
+					}
+					sb.WriteByte(' ')
+					runeCount++
+					needSpace = false
+				}
+				if runeCount >= maxPreviewRunes {
+					truncated = true
+					return
+				}
+				sb.WriteRune(r)
+				runeCount++
+			}
+		}
+		switch nb.Kind {
+		case model.BlockCode, model.BlockRawHTML:
+			feed(nb.Code)
+		case model.BlockImage:
+			feed(nb.ImageAlt)
+		case model.BlockTable:
+			if nb.Table != nil {
+				for _, row := range nb.Table.Rows {
+					for _, cell := range row {
+						for _, sp := range cell.Spans {
+							feed(sp.Text)
+							if truncated {
+								break
+							}
+						}
+						if truncated {
+							break
+						}
+					}
+					if truncated {
+						break
+					}
+				}
+			}
+		default:
+			for _, sp := range nb.Spans {
+				feed(sp.Text)
+				if truncated {
+					break
+				}
+			}
+		}
+		if runeCount == 0 {
 			continue
 		}
-		const maxPreviewRunes = 180
-		runes := []rune(summary)
-		if len(runes) > maxPreviewRunes {
-			return string(runes[:maxPreviewRunes]) + "…"
+		if truncated {
+			sb.WriteRune('…')
 		}
-		return summary
+		return sb.String()
 	}
 	return ""
 }

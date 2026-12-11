@@ -22,9 +22,16 @@ const (
 	noteCacheMaxBytes int64 = 48 << 20
 	// noteCacheMaxItemBytes prevents a single huge document from monopolizing the cache.
 	noteCacheMaxItemBytes int64 = 16 << 20
-	// syncOpenThresholdBytes allows tiny local files to open synchronously on the UI
-	// thread without perceptible latency, preserving existing feel.
+	// warmSessionMaxItems and warmSessionMaxBytes cap parked clean editor.Sessions
+	// so switching back and forth between large notes reuses shaped text layouts,
+	// measured virtualized heights, outline caches, and scroll state in microseconds.
+	warmSessionMaxItems       = 8
+	warmSessionMaxBytes int64 = 32 << 20
+	// syncOpenThresholdBytes allows small non-markdown files to open synchronously.
 	syncOpenThresholdBytes int64 = 64 << 10
+	// syncOpenMarkdownThresholdBytes allows local Markdown notes up to 512 KiB to
+	// parse and install synchronously (~1–5ms) without a loading frame or vsync hop.
+	syncOpenMarkdownThresholdBytes int64 = 512 << 10
 	// maxConcurrentNoteLoads bounds background disk/parse workers under rapid clicking.
 	maxConcurrentNoteLoads = 2
 )
@@ -85,6 +92,16 @@ func (c *noteDocCache) Put(entry cachedNoteEntry) {
 	if c == nil || entry.path == "" || entry.doc == nil || entry.fileInfo == nil {
 		return
 	}
+	// Store an isolated clone so cached AST slices are never shared with live sessions.
+	entry.doc = entry.doc.Clone()
+	c.PutOwned(entry)
+}
+
+// PutOwned stores entry assuming the caller transfers exclusive ownership of entry.doc.
+func (c *noteDocCache) PutOwned(entry cachedNoteEntry) {
+	if c == nil || entry.path == "" || entry.doc == nil || entry.fileInfo == nil {
+		return
+	}
 	clean := filepath.Clean(entry.path)
 	entry.path = clean
 	if entry.approxBytes <= 0 {
@@ -93,8 +110,6 @@ func (c *noteDocCache) Put(entry cachedNoteEntry) {
 	if entry.approxBytes > noteCacheMaxItemBytes || entry.approxBytes > c.maxBytes {
 		return
 	}
-	// Store an isolated clone so cached AST slices are never shared with live sessions.
-	entry.doc = entry.doc.Clone()
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -121,6 +136,17 @@ func (c *noteDocCache) Put(entry cachedNoteEntry) {
 		c.curBytes -= ev.approxBytes
 		c.ll.Remove(back)
 	}
+}
+
+func (c *noteDocCache) Has(path string) bool {
+	if c == nil || path == "" {
+		return false
+	}
+	clean := filepath.Clean(path)
+	c.mu.Lock()
+	_, ok := c.items[clean]
+	c.mu.Unlock()
+	return ok
 }
 
 func (c *noteDocCache) Invalidate(path string) {
@@ -156,31 +182,24 @@ func (c *noteDocCache) InvalidateUnder(target string) {
 	}
 }
 
-func (c *noteDocCache) GetVerified(clean string, binding model.VerifiedFileTarget, hasBind bool) (cachedNoteEntry, bool) {
-	if c == nil || clean == "" {
-		return cachedNoteEntry{}, false
-	}
-	c.mu.Lock()
-	elem, ok := c.items[clean]
-	if !ok {
-		c.mu.Unlock()
-		return cachedNoteEntry{}, false
-	}
-	snap := *elem.Value.(*cachedNoteEntry)
-	c.mu.Unlock()
-
-	// Verify disk identity (size + mtime + inode via os.SameFile) and security bindings
-	// before reusing the cached parsed document.
+func verifyCachedDiskFile(
+	clean string,
+	snapFileInfo os.FileInfo,
+	snapRawSize int64,
+	snapModNano int64,
+	snapConfineRoot string,
+	snapConfineRel string,
+	binding model.VerifiedFileTarget,
+	hasBind bool,
+) (os.FileInfo, bool) {
 	var curInfo os.FileInfo
 	if hasBind && binding.ConfineRoot != "" {
-		if snap.confineRoot != binding.ConfineRoot || snap.confineRel != binding.ConfineRel {
-			c.Invalidate(clean)
-			return cachedNoteEntry{}, false
+		if snapConfineRoot != binding.ConfineRoot || snapConfineRel != binding.ConfineRel {
+			return nil, false
 		}
 		root, err := os.OpenRoot(binding.ConfineRoot)
 		if err != nil {
-			c.Invalidate(clean)
-			return cachedNoteEntry{}, false
+			return nil, false
 		}
 		rInfo, rID, rErr := files.RootDirIdentityToken(root)
 		var linfo os.FileInfo
@@ -196,31 +215,50 @@ func (c *noteDocCache) GetVerified(clean string, binding model.VerifiedFileTarge
 		}
 		_ = root.Close()
 		if rErr != nil || lErr != nil || !linfo.Mode().IsRegular() {
-			c.Invalidate(clean)
-			return cachedNoteEntry{}, false
+			return nil, false
 		}
 		if binding.FileInfo != nil && !os.SameFile(linfo, binding.FileInfo) {
-			c.Invalidate(clean)
-			return cachedNoteEntry{}, false
+			return nil, false
 		}
 		curInfo = linfo
 	} else {
 		linfo, err := os.Lstat(clean)
 		if err != nil || !linfo.Mode().IsRegular() {
-			c.Invalidate(clean)
-			return cachedNoteEntry{}, false
+			return nil, false
 		}
 		if hasBind && binding.EnforceIdentity && binding.FileInfo != nil && !os.SameFile(linfo, binding.FileInfo) {
-			c.Invalidate(clean)
-			return cachedNoteEntry{}, false
+			return nil, false
 		}
 		curInfo = linfo
 	}
 
-	if snap.fileInfo == nil ||
-		!os.SameFile(curInfo, snap.fileInfo) ||
-		curInfo.Size() != snap.rawSize ||
-		curInfo.ModTime().UnixNano() != snap.modTimeUnixNano {
+	if snapFileInfo == nil ||
+		!os.SameFile(curInfo, snapFileInfo) ||
+		curInfo.Size() != snapRawSize ||
+		curInfo.ModTime().UnixNano() != snapModNano {
+		return nil, false
+	}
+	return curInfo, true
+}
+
+func (c *noteDocCache) GetVerified(clean string, binding model.VerifiedFileTarget, hasBind bool) (cachedNoteEntry, bool) {
+	if c == nil || clean == "" {
+		return cachedNoteEntry{}, false
+	}
+	c.mu.Lock()
+	elem, ok := c.items[clean]
+	if !ok {
+		c.mu.Unlock()
+		return cachedNoteEntry{}, false
+	}
+	snap := *elem.Value.(*cachedNoteEntry)
+	c.mu.Unlock()
+
+	curInfo, valid := verifyCachedDiskFile(
+		clean, snap.fileInfo, snap.rawSize, snap.modTimeUnixNano,
+		snap.confineRoot, snap.confineRel, binding, hasBind,
+	)
+	if !valid {
 		c.Invalidate(clean)
 		return cachedNoteEntry{}, false
 	}
@@ -237,6 +275,202 @@ func (c *noteDocCache) GetVerified(clean string, binding model.VerifiedFileTarge
 	return snap, true
 }
 
+// TakeVerified removes and returns the cached doc without cloning it, transferring
+// ownership directly to the newly opened Session (which will later return to the
+// warm session cache on eviction).
+func (c *noteDocCache) TakeVerified(clean string, binding model.VerifiedFileTarget, hasBind bool) (cachedNoteEntry, bool) {
+	if c == nil || clean == "" {
+		return cachedNoteEntry{}, false
+	}
+	c.mu.Lock()
+	elem, ok := c.items[clean]
+	if !ok {
+		c.mu.Unlock()
+		return cachedNoteEntry{}, false
+	}
+	snap := *elem.Value.(*cachedNoteEntry)
+	delete(c.items, clean)
+	c.curBytes -= snap.approxBytes
+	c.ll.Remove(elem)
+	c.mu.Unlock()
+
+	curInfo, valid := verifyCachedDiskFile(
+		clean, snap.fileInfo, snap.rawSize, snap.modTimeUnixNano,
+		snap.confineRoot, snap.confineRel, binding, hasBind,
+	)
+	if !valid {
+		return cachedNoteEntry{}, false
+	}
+	snap.fileInfo = curInfo
+	return snap, true
+}
+
+type warmSessionEntry struct {
+	path            string
+	sess            *editor.Session
+	rawSize         int64
+	modTimeUnixNano int64
+	fileInfo        os.FileInfo
+	fileIdentity    string
+	confineRoot     string
+	confineRel      string
+	confineRootInfo os.FileInfo
+	rootIdentity    string
+	enforceIdentity bool
+	approxBytes     int64
+}
+
+type warmSessionCache struct {
+	mu       sync.Mutex
+	maxItems int
+	maxBytes int64
+	curBytes int64
+	ll       *list.List
+	items    map[string]*list.Element
+}
+
+func newWarmSessionCache(maxItems int, maxBytes int64) *warmSessionCache {
+	if maxItems <= 0 {
+		maxItems = warmSessionMaxItems
+	}
+	if maxBytes <= 0 {
+		maxBytes = warmSessionMaxBytes
+	}
+	return &warmSessionCache{
+		maxItems: maxItems,
+		maxBytes: maxBytes,
+		ll:       list.New(),
+		items:    make(map[string]*list.Element),
+	}
+}
+
+// Put parks a clean editor.Session in the warm LRU cache. Returns true if cached
+// (caller must not Close entry.sess); evicted older sessions are returned for closing.
+func (c *warmSessionCache) Put(entry warmSessionEntry) (parked bool, evicted []*editor.Session) {
+	if c == nil || entry.path == "" || entry.sess == nil || entry.fileInfo == nil {
+		return false, nil
+	}
+	clean := filepath.Clean(entry.path)
+	entry.path = clean
+	if entry.approxBytes <= 0 {
+		entry.approxBytes = estimateDocCacheBytes(entry.sess.Doc(), entry.rawSize)
+	}
+	if entry.approxBytes > noteCacheMaxItemBytes || entry.approxBytes > c.maxBytes {
+		return false, nil
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if elem, ok := c.items[clean]; ok {
+		old := elem.Value.(*warmSessionEntry)
+		c.curBytes -= old.approxBytes
+		if old.sess != nil && old.sess != entry.sess {
+			evicted = append(evicted, old.sess)
+		}
+		*old = entry
+		c.curBytes += entry.approxBytes
+		c.ll.MoveToFront(elem)
+	} else {
+		cp := entry
+		elem := c.ll.PushFront(&cp)
+		c.items[clean] = elem
+		c.curBytes += cp.approxBytes
+	}
+	for (c.curBytes > c.maxBytes || c.ll.Len() > c.maxItems) && c.ll.Len() > 0 {
+		back := c.ll.Back()
+		if back == nil {
+			break
+		}
+		ev := back.Value.(*warmSessionEntry)
+		delete(c.items, ev.path)
+		c.curBytes -= ev.approxBytes
+		c.ll.Remove(back)
+		if ev.sess != nil && ev.sess != entry.sess {
+			evicted = append(evicted, ev.sess)
+		}
+	}
+	return true, evicted
+}
+
+func (c *warmSessionCache) Has(path string) bool {
+	if c == nil || path == "" {
+		return false
+	}
+	clean := filepath.Clean(path)
+	c.mu.Lock()
+	_, ok := c.items[clean]
+	c.mu.Unlock()
+	return ok
+}
+
+func (c *warmSessionCache) TakeVerified(clean string, binding model.VerifiedFileTarget, hasBind bool) (warmSessionEntry, bool, *editor.Session) {
+	if c == nil || clean == "" {
+		return warmSessionEntry{}, false, nil
+	}
+	c.mu.Lock()
+	elem, ok := c.items[clean]
+	if !ok {
+		c.mu.Unlock()
+		return warmSessionEntry{}, false, nil
+	}
+	ev := *elem.Value.(*warmSessionEntry)
+	delete(c.items, clean)
+	c.curBytes -= ev.approxBytes
+	c.ll.Remove(elem)
+	c.mu.Unlock()
+
+	curInfo, valid := verifyCachedDiskFile(
+		clean, ev.fileInfo, ev.rawSize, ev.modTimeUnixNano,
+		ev.confineRoot, ev.confineRel, binding, hasBind,
+	)
+	if !valid {
+		return warmSessionEntry{}, false, ev.sess
+	}
+	ev.fileInfo = curInfo
+	return ev, true, nil
+}
+
+func (c *warmSessionCache) Invalidate(path string) *editor.Session {
+	if c == nil || path == "" {
+		return nil
+	}
+	clean := filepath.Clean(path)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem, ok := c.items[clean]; ok {
+		ev := elem.Value.(*warmSessionEntry)
+		c.curBytes -= ev.approxBytes
+		c.ll.Remove(elem)
+		delete(c.items, clean)
+		return ev.sess
+	}
+	return nil
+}
+
+func (c *warmSessionCache) InvalidateUnder(target string) []*editor.Session {
+	if c == nil || target == "" {
+		return nil
+	}
+	clean := filepath.Clean(target)
+	prefix := clean + string(filepath.Separator)
+	var dropped []*editor.Session
+	c.mu.Lock()
+	for k, elem := range c.items {
+		if k == clean || strings.HasPrefix(k, prefix) {
+			ev := elem.Value.(*warmSessionEntry)
+			c.curBytes -= ev.approxBytes
+			c.ll.Remove(elem)
+			delete(c.items, k)
+			if ev.sess != nil {
+				dropped = append(dropped, ev.sess)
+			}
+		}
+	}
+	c.mu.Unlock()
+	return dropped
+}
+
 type noteLoader struct {
 	mu           sync.Mutex
 	openSeq      atomic.Uint64
@@ -245,15 +479,19 @@ type noteLoader struct {
 	loadingSeq   uint64
 	sem          chan struct{}
 	cache        *noteDocCache
+	warm         *warmSessionCache
 
 	prefetchMu     sync.Mutex
 	prefetchCancel context.CancelFunc
+	adjMu          sync.Mutex
+	adjCancel      context.CancelFunc
 }
 
 func newNoteLoader() *noteLoader {
 	return &noteLoader{
 		sem:   make(chan struct{}, maxConcurrentNoteLoads),
 		cache: newNoteDocCache(noteCacheMaxBytes),
+		warm:  newWarmSessionCache(warmSessionMaxItems, warmSessionMaxBytes),
 	}
 }
 
@@ -282,9 +520,22 @@ func (l *noteLoader) cancelActive() {
 	}
 }
 
-func (l *noteLoader) cancelUnder(target string) {
+func (l *noteLoader) invalidatePath(path string) *editor.Session {
+	if l == nil || path == "" {
+		return nil
+	}
+	if l.cache != nil {
+		l.cache.Invalidate(path)
+	}
+	if l.warm != nil {
+		return l.warm.Invalidate(path)
+	}
+	return nil
+}
+
+func (l *noteLoader) cancelUnder(target string) []*editor.Session {
 	if l == nil || target == "" {
-		return
+		return nil
 	}
 	clean := filepath.Clean(target)
 	prefix := clean + string(filepath.Separator)
@@ -298,6 +549,10 @@ func (l *noteLoader) cancelUnder(target string) {
 	if l.cache != nil {
 		l.cache.InvalidateUnder(clean)
 	}
+	if l.warm != nil {
+		return l.warm.InvalidateUnder(clean)
+	}
+	return nil
 }
 
 func (l *noteLoader) beginAsyncOpen(clean string) (uint64, context.Context) {
@@ -525,7 +780,7 @@ func (w *Workspace) installPreparedNoteOnMain(res preparedNoteLoad) {
 		sess.SetPathScopeAnchor(res.prep.NoteDir, res.prep.NoteDirInfo, res.prep.ProjRoot, res.prep.ProjRootInfo, res.prep.NoteBelongsToProj)
 		w.mu.Lock()
 		if oldSess := w.sessions[clean]; oldSess != nil && oldSess != sess {
-			defer oldSess.Close()
+			defer w.closeSessionSafely(oldSess)
 		}
 		if w.noteSourceActiveLocked(clean) {
 			w.noteSource = noteSourceView{}
@@ -571,6 +826,139 @@ func (w *Workspace) cacheCleanSessionForEviction(path string, sess *editor.Sessi
 	go w.loader.cache.Put(entry)
 }
 
+// parkOrCacheCleanSession moves an evicted clean session into the warm session LRU
+// so switching back reuses its shaped layouts, virtual height index, outline, and
+// scroll position in microseconds. If the session cannot be parked, it falls back
+// to caching the parsed doc and safely closing the session.
+func (w *Workspace) parkOrCacheCleanSession(path string, sess *editor.Session, binding model.VerifiedFileTarget) {
+	if sess == nil {
+		return
+	}
+	clean := filepath.Clean(path)
+	if w.loader != nil && w.loader.warm != nil && binding.FileInfo != nil && !isDraftTabPath(clean) {
+		doc := sess.Doc()
+		if doc != nil && !sess.Dirty() && !sess.IsBusy() && !sess.HasInlineTitleDraft() {
+			rawSize := binding.FileInfo.Size()
+			approx := estimateDocCacheBytes(doc, rawSize)
+			sess.ParkInactive()
+			parked, evicted := w.loader.warm.Put(warmSessionEntry{
+				path:            clean,
+				sess:            sess,
+				rawSize:         rawSize,
+				modTimeUnixNano: binding.FileInfo.ModTime().UnixNano(),
+				fileInfo:        binding.FileInfo,
+				fileIdentity:    binding.FileIdentity,
+				confineRoot:     binding.ConfineRoot,
+				confineRel:      binding.ConfineRel,
+				confineRootInfo: binding.ConfineRootInfo,
+				rootIdentity:    binding.RootIdentity,
+				enforceIdentity: binding.EnforceIdentity,
+				approxBytes:     approx,
+			})
+			for _, old := range evicted {
+				w.closeSessionSafely(old)
+			}
+			if parked {
+				return
+			}
+		}
+	}
+	w.cacheCleanSessionForEviction(clean, sess, binding)
+	w.closeSessionSafely(sess)
+}
+
+// tryInstallCachedNoteSync tries to satisfy a note switch synchronously from the
+// warm session LRU (~0.05ms) or clean parsed doc LRU (~0.2ms), avoiding any async
+// roundtrip, loading frame, or vsync stall.
+func (w *Workspace) tryInstallCachedNoteSync(clean string, binding model.VerifiedFileTarget, hasBind bool, folder string) bool {
+	if w.loader == nil || clean == "" {
+		return false
+	}
+	// 1. Warm session cache hit: reuse the live Session with all layout & height caches intact.
+	if w.loader.warm != nil {
+		if entry, ok, stale := w.loader.warm.TakeVerified(clean, binding, hasBind); ok {
+			sess := entry.sess
+			st := w.State()
+			sess.SetAIEnabled(w.ai.Enabled())
+			sess.SetOutlineViewMode(st.OutlineView)
+			sess.SetLastFormatColors(st.LastFormatColors)
+			sess.SetInlineTitleEnabled(st.ShowNoteTitleOn())
+			noteDir, noteDirInfo, projRoot, projRootInfo, belongs := capturePathScopeAnchor(clean, folder)
+			sess.SetPathScopeAnchor(noteDir, noteDirInfo, projRoot, projRootInfo, belongs)
+			verified := model.VerifiedFileTarget{
+				AbsPath:         clean,
+				FileInfo:        entry.fileInfo,
+				FileIdentity:    entry.fileIdentity,
+				ConfineRoot:     entry.confineRoot,
+				ConfineRel:      entry.confineRel,
+				ConfineRootInfo: entry.confineRootInfo,
+				RootIdentity:    entry.rootIdentity,
+				EnforceIdentity: entry.enforceIdentity,
+			}
+			w.mu.Lock()
+			if oldSess := w.sessions[clean]; oldSess != nil && oldSess != sess {
+				defer w.closeSessionSafely(oldSess)
+			}
+			if w.noteSourceActiveLocked(clean) {
+				w.noteSource = noteSourceView{}
+			}
+			delete(w.surfaces, clean)
+			w.sessions[clean] = sess
+			if w.tabBindings == nil {
+				w.tabBindings = make(map[string]model.VerifiedFileTarget)
+			}
+			w.tabBindings[clean] = verified
+			w.mu.Unlock()
+			files.LogInfof("note opened: path=%s bytes=%d kind=markdown warm=true", clean, entry.rawSize)
+			return true
+		} else if stale != nil {
+			w.closeSessionSafely(stale)
+		}
+	}
+
+	// 2. Clean parsed doc cache hit (e.g. from hover/sibling prefetch): zero disk read, zero parse, zero clone.
+	if w.loader.cache != nil {
+		if entry, ok := w.loader.cache.TakeVerified(clean, binding, hasBind); ok {
+			verified := model.VerifiedFileTarget{
+				AbsPath:         clean,
+				FileInfo:        entry.fileInfo,
+				FileIdentity:    entry.fileIdentity,
+				ConfineRoot:     entry.confineRoot,
+				ConfineRel:      entry.confineRel,
+				ConfineRootInfo: entry.confineRootInfo,
+				RootIdentity:    entry.rootIdentity,
+				EnforceIdentity: entry.enforceIdentity,
+			}
+			noteDir, noteDirInfo, projRoot, projRootInfo, belongs := capturePathScopeAnchor(clean, folder)
+			res := preparedNoteLoad{
+				clean:       clean,
+				fromCache:   true,
+				cf:          model.ClassifiedFile{Kind: model.OpenKindMarkdown, RawSize: entry.rawSize},
+				doc:         entry.doc,
+				fingerprint: entry.fingerprint,
+				verified:    verified,
+				prep: model.PreparedTabTarget{
+					TabPath:           clean,
+					Verified:          verified,
+					NoteDir:           noteDir,
+					NoteDirInfo:       noteDirInfo,
+					ProjRoot:          projRoot,
+					ProjRootInfo:      projRootInfo,
+					NoteBelongsToProj: belongs,
+				},
+			}
+			w.installPreparedNoteOnMain(res)
+			return true
+		}
+	}
+	return false
+}
+
+func isMarkdownExtPath(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext == ".md" || ext == ".markdown" || ext == ".mdx"
+}
+
 // PrefetchNote warms the clean-document LRU cache for an adjacent or hovered file
 // on a cancellable background goroutine without touching UI state.
 func (w *Workspace) PrefetchNote(absPath string) {
@@ -578,6 +966,9 @@ func (w *Workspace) PrefetchNote(absPath string) {
 		return
 	}
 	clean := filepath.Clean(absPath)
+	if !isMarkdownExtPath(clean) {
+		return
+	}
 	w.mu.RLock()
 	_, hasSess := w.sessions[clean]
 	_, hasSurf := w.surfaces[clean]
@@ -585,6 +976,12 @@ func (w *Workspace) PrefetchNote(absPath string) {
 	folder := w.state.Folder
 	w.mu.RUnlock()
 	if hasSess || hasSurf {
+		return
+	}
+	if w.loader.warm != nil && w.loader.warm.Has(clean) {
+		return
+	}
+	if w.loader.cache != nil && w.loader.cache.Has(clean) {
 		return
 	}
 	w.loader.prefetchMu.Lock()
@@ -597,33 +994,132 @@ func (w *Workspace) PrefetchNote(absPath string) {
 
 	go func() {
 		defer cancel()
-		if !w.loader.acquire(ctx) {
-			return
-		}
-		defer w.loader.release()
-		if ctx.Err() != nil {
-			return
-		}
-		res := w.loadNotePayloadBackground(ctx, clean, binding, hasBind, folder)
-		if res.err != nil || res.fromCache || res.cf.Kind != model.OpenKindMarkdown || res.doc == nil || res.verified.FileInfo == nil {
-			return
-		}
-		w.loader.cache.Put(cachedNoteEntry{
-			path:            clean,
-			doc:             res.doc,
-			fingerprint:     res.fingerprint,
-			rawSize:         res.cf.RawSize,
-			modTimeUnixNano: res.verified.FileInfo.ModTime().UnixNano(),
-			fileInfo:        res.verified.FileInfo,
-			fileIdentity:    res.verified.FileIdentity,
-			confineRoot:     res.verified.ConfineRoot,
-			confineRel:      res.verified.ConfineRel,
-			confineRootInfo: res.verified.ConfineRootInfo,
-			rootIdentity:    res.verified.RootIdentity,
-			enforceIdentity: res.verified.EnforceIdentity,
-			approxBytes:     estimateDocCacheBytes(res.doc, res.cf.RawSize),
-		})
+		w.prefetchOnePath(ctx, clean, binding, hasBind, folder)
 	}()
+}
+
+func (w *Workspace) prefetchOnePath(ctx context.Context, clean string, binding model.VerifiedFileTarget, hasBind bool, folder string) {
+	if ctx.Err() != nil || w.loader == nil {
+		return
+	}
+	if !w.loader.acquire(ctx) {
+		return
+	}
+	defer w.loader.release()
+	if ctx.Err() != nil {
+		return
+	}
+	if w.loader.warm != nil && w.loader.warm.Has(clean) {
+		return
+	}
+	if w.loader.cache != nil && w.loader.cache.Has(clean) {
+		return
+	}
+	res := w.loadNotePayloadBackground(ctx, clean, binding, hasBind, folder)
+	if res.err != nil || res.fromCache || res.cf.Kind != model.OpenKindMarkdown || res.doc == nil || res.verified.FileInfo == nil {
+		return
+	}
+	w.loader.cache.PutOwned(cachedNoteEntry{
+		path:            clean,
+		doc:             res.doc,
+		fingerprint:     res.fingerprint,
+		rawSize:         res.cf.RawSize,
+		modTimeUnixNano: res.verified.FileInfo.ModTime().UnixNano(),
+		fileInfo:        res.verified.FileInfo,
+		fileIdentity:    res.verified.FileIdentity,
+		confineRoot:     res.verified.ConfineRoot,
+		confineRel:      res.verified.ConfineRel,
+		confineRootInfo: res.verified.ConfineRootInfo,
+		rootIdentity:    res.verified.RootIdentity,
+		enforceIdentity: res.verified.EnforceIdentity,
+		approxBytes:     estimateDocCacheBytes(res.doc, res.cf.RawSize),
+	})
+}
+
+// prefetchAdjacentSiblings warms the immediate previous and next Markdown siblings
+// in the same directory so sequential sidebar browsing opens in <1ms.
+func (w *Workspace) prefetchAdjacentSiblings(activePath string) {
+	if w.loader == nil || strings.TrimSpace(activePath) == "" {
+		return
+	}
+	clean := filepath.Clean(activePath)
+	if !isMarkdownExtPath(clean) {
+		return
+	}
+	w.mu.RLock()
+	entries := w.entries
+	folder := w.state.Folder
+	w.mu.RUnlock()
+	if len(entries) == 0 {
+		return
+	}
+	neighbors := findAdjacentMarkdownSiblings(entries, clean)
+	if len(neighbors) == 0 {
+		return
+	}
+
+	w.loader.adjMu.Lock()
+	if w.loader.adjCancel != nil {
+		w.loader.adjCancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	w.loader.adjCancel = cancel
+	w.loader.adjMu.Unlock()
+
+	go func() {
+		defer cancel()
+		for _, target := range neighbors {
+			if ctx.Err() != nil {
+				return
+			}
+			w.mu.RLock()
+			_, hasSess := w.sessions[target]
+			_, hasSurf := w.surfaces[target]
+			binding, hasBind := w.tabBindings[target]
+			w.mu.RUnlock()
+			if hasSess || hasSurf {
+				continue
+			}
+			w.prefetchOnePath(ctx, target, binding, hasBind, folder)
+		}
+	}()
+}
+
+func findAdjacentMarkdownSiblings(entries []model.FileEntry, cleanTarget string) []string {
+	var findIn func(list []model.FileEntry) ([]string, bool)
+	findIn = func(list []model.FileEntry) ([]string, bool) {
+		for i := range list {
+			e := &list[i]
+			if !e.IsDir {
+				if filepath.Clean(e.Path) == cleanTarget {
+					var out []string
+					// Prefer next sibling first (most common sequential reading direction), then previous.
+					for j := i + 1; j < len(list); j++ {
+						if !list[j].IsDir && isMarkdownExtPath(list[j].Path) {
+							out = append(out, filepath.Clean(list[j].Path))
+							break
+						}
+					}
+					for j := i - 1; j >= 0; j-- {
+						if !list[j].IsDir && isMarkdownExtPath(list[j].Path) {
+							out = append(out, filepath.Clean(list[j].Path))
+							break
+						}
+					}
+					return out, true
+				}
+				continue
+			}
+			if len(e.Children) > 0 {
+				if res, ok := findIn(e.Children); ok {
+					return res, true
+				}
+			}
+		}
+		return nil, false
+	}
+	out, _ := findIn(entries)
+	return out
 }
 
 // finishAsyncNoteOpen runs on the UI thread. It never replaces a session that
@@ -670,6 +1166,7 @@ func (w *Workspace) finishAsyncNoteOpen(res preparedNoteLoad, prevTabs []string,
 	if active == clean {
 		w.emitNoteOpenedIfChanged(clean)
 		w.ReconcileExternalChanges("tab-switch")
+		w.prefetchAdjacentSiblings(clean)
 	}
 }
 
@@ -750,6 +1247,5 @@ func (w *Workspace) evictReplacedSession(path string, sess *editor.Session) {
 	delete(w.lastDiskMarkdown, clean)
 	delete(w.lastDiskCleanRev, clean)
 	w.mu.Unlock()
-	w.cacheCleanSessionForEviction(clean, sess, bind)
-	sess.Close()
+	w.parkOrCacheCleanSession(clean, sess, bind)
 }
