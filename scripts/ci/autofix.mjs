@@ -16,6 +16,8 @@ const BUDGET_MS = 40 * 60 * 1000;
 const MAX_FILE_BYTES = 120_000;
 const MAX_CONTEXT_FILES = 12;
 const MAX_FILES_PER_REQUEST = 6;
+// 与 ci-ai.cooool.top 的请求体上限一致，超出时给出明确原因而不是 HTTP 413。
+const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 const AUTOFIX_SUBJECT = "fix(ci): autofix";
 
 const started = Date.now();
@@ -137,12 +139,18 @@ function parseReply(raw) {
 }
 
 async function ask(provider, messages) {
+  const body = JSON.stringify({ model: provider.model, ...(supportsTemperature(provider) ? { temperature: 0.1 } : {}), messages });
+  if (Buffer.byteLength(body) > MAX_REQUEST_BYTES) {
+    const err = new Error("请求超过 CI 网关上限");
+    err.publicReason = `上下文超过 CI 网关 ${MAX_REQUEST_BYTES / 1024 / 1024} MiB 上限`;
+    throw err;
+  }
   const res = await fetch(provider.url, {
     method: "POST",
     headers: await provider.headers(),
     redirect: "error",
     signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
-    body: JSON.stringify({ model: provider.model, ...(supportsTemperature(provider) ? { temperature: 0.1 } : {}), ...(provider.reasoningEffort ? { reasoning_effort: provider.reasoningEffort } : {}), messages }),
+    body,
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`HTTP ${res.status}`);

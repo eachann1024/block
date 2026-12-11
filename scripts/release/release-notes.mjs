@@ -22,7 +22,9 @@ export const CHANGELOG_PROVIDERS = [{ model: "group/low" }];
 const DIR = fileURLToPath(new URL(".", import.meta.url));
 const ROOT = resolve(DIR, "../..");
 const PROMPT_PATH = resolve(DIR, "changelog-prompt.md");
-const MAX_ATTEMPTS = 2;
+// 只剩一条模型通道：网关偶发 5xx、429、断线时等一会儿重试，不让一次抖动就丢掉更新说明。
+const MAX_ATTEMPTS = 3;
+const RETRY_DELAY_MS = 5_000;
 // 已观察到上游 502 约 30 秒才返回。超时短于这个时间会被记成连接失败，掩盖真实状态码。
 const TIMEOUT_MS = 90_000;
 const BATCH_THRESHOLD = 30;
@@ -186,7 +188,9 @@ export function publicFailure(err, model = "模型") {
 
 function httpFailure(status, body) {
   const token = errorToken(body);
-  return new Error(token ? `HTTP ${status} ${token}` : `HTTP ${status}`);
+  const err = new Error(token ? `HTTP ${status} ${token}` : `HTTP ${status}`);
+  err.transient = status >= 500 || status === 429;
+  return err;
 }
 
 function publicError(reason) {
@@ -355,7 +359,9 @@ async function polishBatch({ version, commits, provider, system }) {
       return { status: "polished", markdown, model: completion.model };
     } catch (err) {
       failure = publicFailure(err, model);
-      if (!err?.retry) break;
+      const transient = Boolean(err?.transient) || err?.name === "TypeError" || err?.name === "TimeoutError";
+      if (!err?.retry && !transient) break;
+      if (transient && attempt < MAX_ATTEMPTS) await new Promise((done) => setTimeout(done, RETRY_DELAY_MS));
     }
   }
   return { status: "fallback", reason: failure };

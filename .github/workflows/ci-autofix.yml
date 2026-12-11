@@ -26,7 +26,8 @@ jobs:
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # 要大于 autofix.mjs 的 BUDGET_MS（40 分钟）加最后一次模型调用（4 分钟）和复检，否则来不及写失败报告。
+    timeout-minutes: 55
     permissions:
       contents: write
       issues: write
