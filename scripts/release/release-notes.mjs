@@ -26,7 +26,10 @@ const PROMPT_PATH = resolve(DIR, "changelog-prompt.md");
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 5_000;
 // 已观察到上游 502 约 30 秒才返回。超时短于这个时间会被记成连接失败，掩盖真实状态码。
-const TIMEOUT_MS = 90_000;
+// group/low 常落到推理模型：默认推理强度要想 1 万多 token、单次 90–200 秒，必超时；
+// 压到 low 后实测 30–70 秒，超时留到 150 秒，三次重试仍在 8 分钟总预算内。
+const TIMEOUT_MS = 150_000;
+const REASONING_EFFORT = "low";
 const BATCH_THRESHOLD = 30;
 const BATCH_SIZE = 20;
 const MAX_POLISH_MS = 8 * 60 * 1000;
@@ -323,7 +326,7 @@ async function polishBatch({ version, commits, provider, system }) {
         headers: await headers(),
         redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),
-        body: JSON.stringify({ model, temperature: 0.2, messages }),
+        body: JSON.stringify({ model, temperature: 0.2, reasoning_effort: REASONING_EFFORT, messages }),
       });
       const data = await readJsonBody(res);
       if (!res.ok) throw httpFailure(res.status, data);
