@@ -23,9 +23,12 @@ const (
 	// searchIndexMaxBytes caps total in-memory raw Markdown bytes across all
 	// indexed notebook roots so the search index stays comfortably inside the
 	// 256 MiB GOMEMLIMIT configured in internal/app/memory.go.
-	searchIndexMaxBytes int64 = 48 << 20
+	searchIndexMaxBytes int64 = 64 << 20
 	// searchIndexMaxWorkers bounds concurrent disk reads when warming or refreshing.
 	searchIndexMaxWorkers = 6
+	// searchRefreshMinInterval avoids redundant directory stat walks when search
+	// is closed and reopened rapidly within a couple of seconds.
+	searchRefreshMinInterval = 2 * time.Second
 )
 
 type indexedFile struct {
@@ -67,6 +70,13 @@ type searchIndex struct {
 	totalBytes  int64
 	refreshing  map[searchIndexRootKey]bool
 	refreshWait map[searchIndexRootKey][]func(bool)
+	version     atomic.Uint64
+}
+
+// SearchIndexVersion returns a monotonically increasing revision incremented
+// whenever any indexed file is added, modified, moved, or removed.
+func SearchIndexVersion() uint64 {
+	return defaultSearchIdx.version.Load()
 }
 
 var defaultSearchIdx = &searchIndex{
@@ -537,6 +547,17 @@ func WarmSearchIndexAsync(roots []string, opts ScanOptions) {
 // the background and updates only added, removed, or modified files. If any
 // indexed file changed and onChanged is non-nil, onChanged is called once.
 func RefreshSearchIndexAsync(roots []string, opts ScanOptions, onChanged func()) {
+	refreshSearchIndexAsync(roots, opts, false, onChanged)
+}
+
+// RefreshSearchIndexIfStaleAsync is like RefreshSearchIndexAsync, but skips roots
+// that were already verified within searchRefreshMinInterval so rapidly closing
+// and reopening search does zero redundant directory walks.
+func RefreshSearchIndexIfStaleAsync(roots []string, opts ScanOptions, onChanged func()) {
+	refreshSearchIndexAsync(roots, opts, true, onChanged)
+}
+
+func refreshSearchIndexAsync(roots []string, opts ScanOptions, skipRecent bool, onChanged func()) {
 	if len(roots) == 0 {
 		return
 	}
@@ -568,8 +589,12 @@ func RefreshSearchIndexAsync(roots []string, opts ScanOptions, onChanged func())
 				defaultSearchIdx.mu.Unlock()
 				continue
 			}
-			defaultSearchIdx.refreshing[key] = true
 			prev := defaultSearchIdx.roots[key]
+			if skipRecent && prev != nil && time.Since(prev.lastRefresh) < searchRefreshMinInterval {
+				defaultSearchIdx.mu.Unlock()
+				continue
+			}
+			defaultSearchIdx.refreshing[key] = true
 			otherBytes := defaultSearchIdx.totalBytes
 			if prev != nil {
 				otherBytes -= prev.bodyBytes
@@ -586,6 +611,7 @@ func RefreshSearchIndexAsync(roots []string, opts ScanOptions, onChanged func())
 			if err == nil && next != nil {
 				defaultSearchIdx.storeRoot(key, next)
 				if changed {
+					defaultSearchIdx.version.Add(1)
 					anyChanged = true
 				}
 			}
@@ -676,6 +702,7 @@ func NotifySearchIndexFileChanged(path string, content []byte) {
 			r.files = nextFiles
 		}
 		defaultSearchIdx.byPath[clean] = nf
+		defaultSearchIdx.version.Add(1)
 	}
 }
 
@@ -718,6 +745,7 @@ func NotifySearchIndexFileRemoved(path string) {
 			nextFiles = append(nextFiles, it)
 		}
 		r.files = nextFiles
+		defaultSearchIdx.version.Add(1)
 	}
 }
 

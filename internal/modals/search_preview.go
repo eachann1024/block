@@ -53,6 +53,10 @@ type searchExcerpt struct {
 type searchPreview struct {
 	key      string
 	docKey   string
+	path     string
+	query    string
+	line     int
+	indexVer uint64
 	doc      *editor.Session
 	excerpts []searchExcerpt
 	lines    int // 命中处数（整篇渲染时）或命中行数（只列命中行时）
@@ -170,6 +174,19 @@ func previewCacheKey(hit model.SearchHit, query string, modNano, size int64) str
 	return hit.Path + "\x00" + strings.TrimSpace(query) + "\x00" + strconv.Itoa(hit.Line) + "\x00" + strconv.FormatInt(modNano, 10) + ":" + strconv.FormatInt(size, 10)
 }
 
+// statPreviewMeta fetches cached RAM bytes (when indexed) or lightweight disk stat
+// metadata without ever reading large files from disk on the UI thread.
+func statPreviewMeta(path string) (raw []byte, modNano, size int64, fromCache bool, ok bool) {
+	if data, mt, sz, hit := files.ReadCachedNoteBytes(path); hit {
+		return data, mt, sz, true, true
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, 0, 0, false, false
+	}
+	return nil, info.ModTime().UnixNano(), info.Size(), false, true
+}
+
 func readPreviewRawBytes(path string) (raw []byte, modNano, size int64, fromCache bool, ok bool) {
 	if data, mt, sz, hit := files.ReadCachedNoteBytes(path); hit {
 		return data, mt, sz, true, true
@@ -191,16 +208,30 @@ func readPreviewRawBytes(path string) (raw []byte, modNano, size int64, fromCach
 }
 
 func (st *searchPaletteState) previewFor(hit model.SearchHit, query string, hits []model.SearchHit, selected int, onReady func()) *searchPreview {
-	cache := st.ensurePreviewCache()
-	raw, modNano, size, _, hasMeta := readPreviewRawBytes(hit.Path)
-	key := previewCacheKey(hit, query, modNano, size)
+	normQ := strings.TrimSpace(query)
+	idxVer := files.SearchIndexVersion()
 
-	// Always check if the full preview is now available in the LRU cache (e.g. just finished async build).
+	// 0ms hot path: already displaying the exact full preview (covers every repaint
+	// frame AND instant close->reopen within the 5-minute retention window with zero I/O).
+	if st.preview.doc != nil && !st.preview.partial &&
+		st.preview.path == hit.Path &&
+		st.preview.query == normQ &&
+		st.preview.line == hit.Line &&
+		st.preview.indexVer == idxVer {
+		return &st.preview
+	}
+
+	cache := st.ensurePreviewCache()
+	raw, modNano, size, fromCache, hasMeta := statPreviewMeta(hit.Path)
+	key := previewCacheKey(hit, normQ, modNano, size)
+
+	// Always check if the full preview is now available in the LRU cache (e.g. prefetched or just finished async build).
 	if cached, ok := cache.Get(key); ok {
 		if st.preview.key != key || st.preview.partial {
 			if st.preview.partial && st.preview.doc != nil && st.preview.doc != cached.doc {
 				st.preview.doc.ClosePreview()
 			}
+			cached.indexVer = idxVer
 			st.preview = *cached
 			st.schedulePreviewPrefetch(hits, selected, query)
 		}
@@ -218,26 +249,40 @@ func (st *searchPaletteState) previewFor(hit model.SearchHit, query string, hits
 	st.previewScroll.X, st.previewScroll.Y = 0, 0
 
 	// Synchronous path for tests/probes or small notes (<= 24 KB parses in < 0.5 ms).
-	syncBuild := testing.Testing() || internalui.IsProbeEnabled() || !hasMeta || (len(raw) <= searchPreviewSyncBytes && size <= searchPreviewSyncBytes)
+	syncBuild := testing.Testing() || internalui.IsProbeEnabled() || !hasMeta || size <= searchPreviewSyncBytes
 	if syncBuild {
-		pv := buildFullSearchPreview(hit, query, raw, size)
+		if !fromCache && hasMeta && size <= searchPreviewMaxBytes {
+			if b, err := os.ReadFile(hit.Path); err == nil && utf8.Valid(b) {
+				raw = b
+			}
+		}
+		pv := buildFullSearchPreview(hit, normQ, raw, size)
 		pv.key = key
 		pv.docKey = key + ":f"
+		pv.path = hit.Path
+		pv.query = normQ
+		pv.line = hit.Line
+		pv.indexVer = idxVer
 		cache.Put(key, &pv)
 		st.preview = pv
 		st.schedulePreviewPrefetch(hits, selected, query)
 		return &st.preview
 	}
 
-	// Large note (> 24 KB) cache miss: build an instant focused window (< 0.5 ms) for Frame 0,
-	// and upgrade asynchronously to the full virtualized document in a background goroutine.
-	instant := buildInstantWindowPreview(hit, query, raw, size)
+	// Large note (> 24 KB) cache miss: never read or parse the full file on the UI thread.
+	// If bytes are in RAM index, show a fence-aware focused window (< 0.5 ms); otherwise show
+	// the hit's instant snippet (< 0.05 ms) while a background goroutine loads & builds full preview.
+	instant := buildInstantWindowPreview(hit, normQ, raw, size)
 	instant.key = key
 	instant.docKey = key + ":w"
+	instant.path = hit.Path
+	instant.query = normQ
+	instant.line = hit.Line
+	instant.indexVer = idxVer
 	instant.partial = true
 	st.preview = instant
 
-	st.scheduleAsyncPreviewUpgrade(key, hit, query, raw, size, hits, selected, onReady)
+	st.scheduleAsyncPreviewUpgrade(key, hit, normQ, raw, size, idxVer, hits, selected, onReady)
 	return &st.preview
 }
 
@@ -247,6 +292,7 @@ func (st *searchPaletteState) scheduleAsyncPreviewUpgrade(
 	query string,
 	raw []byte,
 	size int64,
+	idxVer uint64,
 	hits []model.SearchHit,
 	selected int,
 	onReady func(),
@@ -273,6 +319,10 @@ func (st *searchPaletteState) scheduleAsyncPreviewUpgrade(
 		pv := buildFullSearchPreview(hit, query, raw, size)
 		pv.key = key
 		pv.docKey = key + ":f"
+		pv.path = hit.Path
+		pv.query = query
+		pv.line = hit.Line
+		pv.indexVer = idxVer
 		if ctx.Err() != nil {
 			if pv.doc != nil {
 				pv.doc.ClosePreview()
@@ -338,6 +388,10 @@ func (st *searchPaletteState) schedulePreviewPrefetch(hits []model.SearchHit, se
 			pv := buildFullSearchPreview(h, query, raw, size)
 			pv.key = key
 			pv.docKey = key + ":f"
+			pv.path = h.Path
+			pv.query = strings.TrimSpace(query)
+			pv.line = h.Line
+			pv.indexVer = files.SearchIndexVersion()
 			if ctx.Err() != nil {
 				if pv.doc != nil {
 					pv.doc.ClosePreview()
@@ -506,7 +560,19 @@ func buildInstantWindowPreview(hit model.SearchHit, query string, raw []byte, si
 		}
 		return pv
 	}
-	return buildExcerptPreview(hit, query, nil, size)
+	// File bytes aren't in RAM index yet: show the hit's instant snippet (< 0.05 ms)
+	// without doing any synchronous disk read on the UI thread; background upgrade fills full preview.
+	if strings.TrimSpace(hit.Snippet) != "" {
+		text, m := clipPreviewLine(hit.Snippet, files.FindBodyHighlights(hit.Snippet, q))
+		pv.excerpts = []searchExcerpt{{line: hit.Line, text: text, marks: m}}
+		if hit.Line > 0 {
+			pv.lines = 1
+		}
+	}
+	pv.doc = editor.NewNotePreview(hit.Path, excerptDocForPreview(hit, pv.excerpts), searchPreviewCodec)
+	pv.doc.SetPreviewPadding(theme.Space8, searchPreviewPadX, theme.Space16, searchPreviewPadX)
+	pv.doc.HighlightSearch(q)
+	return pv
 }
 
 func buildFullSearchPreview(hit model.SearchHit, query string, raw []byte, size int64) searchPreview {

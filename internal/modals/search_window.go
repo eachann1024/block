@@ -309,7 +309,9 @@ func (s *SearchWindowController) Open() {
 	s.mu.Lock()
 	expired := s.st.queryExpired(now)
 	keepQuery := !expired && s.query != ""
-	s.st.folders = folders
+	prevScope := s.st.scopeFolder
+	foldersChanged := s.st.syncFolders(folders)
+	ignoredChanged := s.st.syncIgnoredDirs(searchIgnoredDirs(s.host))
 	if !keepQuery {
 		s.query = ""
 		s.lastQuery = ""
@@ -339,11 +341,28 @@ func (s *SearchWindowController) Open() {
 	s.st.scopeMenuOpen = false
 	s.st.scopeCursor = 0
 	s.st.revealScopeCursor = false
-	needRefresh := keepQuery && strings.TrimSpace(s.query) != ""
-	if !needRefresh {
+	normQ := strings.TrimSpace(s.query)
+	canReuse := keepQuery &&
+		normQ != "" &&
+		!foldersChanged &&
+		!ignoredChanged &&
+		cleanPathEqual(prevScope, s.st.scopeFolder) &&
+		cleanPathEqual(s.st.appliedScope, s.st.scopeFolder) &&
+		s.st.appliedQuery == normQ &&
+		s.st.appliedIndexVer == files.SearchIndexVersion() &&
+		s.st.appliedGen > 0 &&
+		!testing.Testing() &&
+		!internalui.IsProbeEnabled() &&
+		s.SearchFn == nil
+	needRefresh := keepQuery && normQ != "" && !canReuse
+	if canReuse {
+		s.st.appliedGen = s.st.searchGen.Load()
+		s.st.indexRefreshDirty.Store(false)
+	} else if !needRefresh {
 		gen := s.st.searchGen.Add(1)
 		s.st.appliedGen = gen
 		s.st.appliedQuery = ""
+		s.st.appliedScope = s.st.scopeFolder
 		s.st.cancelSearch()
 		s.st.clearAsync()
 	}
@@ -356,7 +375,7 @@ func (s *SearchWindowController) Open() {
 		s.runSearch()
 	}
 	if !testing.Testing() && !internalui.IsProbeEnabled() && len(folders) > 0 {
-		files.RefreshSearchIndexAsync(folders, s.scanOptions(), func() {
+		files.RefreshSearchIndexIfStaleAsync(folders, s.scanOptions(), func() {
 			s.st.indexRefreshDirty.Store(true)
 			s.Invalidate()
 		})
@@ -403,7 +422,9 @@ func (s *SearchWindowController) Hide() {
 		flushListW = s.st.listWidth
 	}
 	s.st.listResizing = false
-	s.st.searchGen.Add(1)
+	if s.st.searchInFlight.Swap(false) {
+		s.st.searchGen.Add(1)
+	}
 	s.st.cancelSearch()
 	s.st.clearAsync()
 	win := s.win

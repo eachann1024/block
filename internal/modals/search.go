@@ -102,10 +102,14 @@ type searchPaletteState struct {
 	listWidthDirty    bool
 	closedAt          time.Time
 
-	searchGen     atomic.Uint64
-	appliedGen    uint64
-	appliedQuery  string
-	asyncMu       sync.Mutex
+	searchGen       atomic.Uint64
+	searchInFlight  atomic.Bool
+	appliedGen      uint64
+	rowRenderGen    uint64
+	appliedQuery    string
+	appliedScope    string
+	appliedIndexVer uint64
+	asyncMu         sync.Mutex
 	asyncPending  bool
 	asyncGen      uint64
 	asyncQuery    string
@@ -117,6 +121,7 @@ type searchPaletteState struct {
 }
 
 func (st *searchPaletteState) cancelSearch() {
+	st.searchInFlight.Store(false)
 	st.asyncMu.Lock()
 	if st.debounceTimer != nil {
 		st.debounceTimer.Stop()
@@ -152,6 +157,7 @@ func (st *searchPaletteState) scheduleAsyncSearch(
 	st.asyncHits = nil
 	st.asyncMeta = nil
 	st.asyncErr = ""
+	st.searchInFlight.Store(true)
 
 	execFn := func() {
 		defer cancel()
@@ -162,6 +168,7 @@ func (st *searchPaletteState) scheduleAsyncSearch(
 		if ctx.Err() != nil {
 			return
 		}
+		st.searchInFlight.Store(false)
 		if st.storeAsyncResult(gen, normQ, hits, meta, errMsg) && onDone != nil {
 			onDone()
 		}
@@ -239,6 +246,18 @@ func (st *searchPaletteState) queryExpired(now time.Time) bool {
 	return !st.closedAt.IsZero() && now.Sub(st.closedAt) >= searchQueryRetention
 }
 
+func searchHitsSame(a, b []model.SearchHit) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Path != b[i].Path || a[i].Line != b[i].Line || a[i].Title != b[i].Title || a[i].Snippet != b[i].Snippet || a[i].TitleMatch != b[i].TitleMatch {
+			return false
+		}
+	}
+	return true
+}
+
 func (st *searchPaletteState) applySearchHits(
 	gen uint64,
 	normQuery string,
@@ -250,12 +269,18 @@ func (st *searchPaletteState) applySearchHits(
 	errMsg *string,
 ) {
 	prevQuery := st.appliedQuery
+	sameHits := prevQuery == normQuery && searchHitsSame(*hits, resHits)
 	prevPath := ""
 	if prevQuery != "" && prevQuery == normQuery && *selected >= 0 && *selected < len(*hits) {
 		prevPath = (*hits)[*selected].Path
 	}
 	st.appliedGen = gen
 	st.appliedQuery = normQuery
+	st.appliedScope = st.scopeFolder
+	st.appliedIndexVer = files.SearchIndexVersion()
+	if !sameHits {
+		st.rowRenderGen++
+	}
 	*hits = resHits
 	st.hitMeta = resMeta
 	*errMsg = resErr
@@ -269,7 +294,7 @@ func (st *searchPaletteState) applySearchHits(
 		}
 	}
 	*selected = nextSel
-	if nextSel == 0 {
+	if nextSel == 0 && !sameHits {
 		st.resultsScroll.Y = 0
 	}
 }
@@ -373,7 +398,9 @@ func (m *Manager) OpenSearch(allNotebooks bool) {
 	}
 
 	keepQuery := !expired && m.searchQuery != ""
-	st.folders = folders
+	prevScope := st.scopeFolder
+	foldersChanged := st.syncFolders(folders)
+	ignoredChanged := st.syncIgnoredDirs(searchIgnoredDirs(m.host))
 	active := m.searchActiveNotebookPath()
 	if allNotebooks {
 		st.scopeFolder = ""
@@ -409,18 +436,37 @@ func (m *Manager) OpenSearch(allNotebooks bool) {
 		m.searchDialogW = 0
 		m.searchDialogH = 0
 	}
-	if strings.TrimSpace(m.searchQuery) != "" {
+	normQ := strings.TrimSpace(m.searchQuery)
+	canReuse := keepQuery &&
+		normQ != "" &&
+		!foldersChanged &&
+		!ignoredChanged &&
+		cleanPathEqual(prevScope, st.scopeFolder) &&
+		cleanPathEqual(st.appliedScope, st.scopeFolder) &&
+		st.appliedQuery == normQ &&
+		st.appliedIndexVer == files.SearchIndexVersion() &&
+		st.appliedGen > 0 &&
+		!testing.Testing() &&
+		!internalui.IsProbeEnabled() &&
+		m.SearchFn == nil
+	if canReuse {
+		// Retain cached hits, scroll position, and warm preview in 0ms; background
+		// stale-check refreshes only if disk files actually changed externally.
+		st.appliedGen = st.searchGen.Load()
+		st.indexRefreshDirty.Store(false)
+	} else if normQ != "" {
 		m.runSearch()
 	} else {
 		gen := st.searchGen.Add(1)
 		st.appliedGen = gen
 		st.appliedQuery = ""
+		st.appliedScope = st.scopeFolder
 		st.clearAsync()
 		m.searchHits = nil
 		st.hitMeta = nil
 	}
 	if !testing.Testing() && !internalui.IsProbeEnabled() && len(folders) > 0 {
-		files.RefreshSearchIndexAsync(folders, m.searchScanOptions(), func() {
+		files.RefreshSearchIndexIfStaleAsync(folders, m.searchScanOptions(), func() {
 			st.indexRefreshDirty.Store(true)
 			m.requestRedraw()
 		})
@@ -454,7 +500,9 @@ func (m *Manager) CloseSearch() {
 	if st.preview.doc != nil {
 		st.preview.doc.PauseAllVideos()
 	}
-	st.searchGen.Add(1)
+	if st.searchInFlight.Swap(false) {
+		st.searchGen.Add(1)
+	}
 	st.cancelSearch()
 	st.clearAsync()
 	m.searchOpen = false
@@ -2017,7 +2065,7 @@ func renderSearchHitRowView(
 	onOpenHit func(idx int),
 ) {
 	rowID := fmt.Sprintf("search-hit-%d", idx)
-	rowKey := fmt.Sprintf("search-hit-%d:%d:%s:%d", st.appliedGen, idx, hit.Path, hit.Line)
+	rowKey := fmt.Sprintf("search-hit-%d:%d:%s:%d", st.rowRenderGen, idx, hit.Path, hit.Line)
 	label := hit.Title
 	if label == "" {
 		label = filepath.Base(hit.Path)
