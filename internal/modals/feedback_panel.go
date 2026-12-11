@@ -239,6 +239,12 @@ func (m *Manager) renderFeedbackThread(c *ui.Context) {
 				FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).AlignSelf(ui.Center).SingleLine()
 		}
 		prev = t
+		if msg.Recalled {
+			ui.Text(c.Key("feedback-msg-"+msg.ID), theme.Tr("作者撤回了一条消息", "The author recalled a message")).
+				FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).
+				AlignSelf(ui.Center).SingleLine()
+			continue
+		}
 		if msg.Role == feedback.RoleAuthor {
 			m.renderFeedbackAuthorMessage(c, msg)
 		} else {

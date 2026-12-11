@@ -51,6 +51,8 @@ type Message struct {
 	Message string        `json:"message"`
 	At      string        `json:"at"`
 	Files   []MessageFile `json:"files"`
+	// Recalled: the author took this reply back; the service sends no text.
+	Recalled bool `json:"recalled,omitempty"`
 }
 
 // Time parses At; zero when it does not parse.

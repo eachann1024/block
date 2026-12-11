@@ -583,6 +583,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			{ID: "m1", Role: feedback.RoleUser, Message: "插入表格后，撤销会把整段文字一起撤掉。", At: at(3 * time.Hour),
 				Files: []feedback.MessageFile{{Index: 0, Name: "block.log", Kind: "log"}}},
 			{ID: "m2", Role: feedback.RoleAuthor, Message: "收到。能截一下插入表格那一刻吗？", At: at(2 * time.Hour)},
+			{ID: "m2r", Role: feedback.RoleAuthor, Recalled: true, At: at(2 * time.Hour)},
 			{ID: "m3", Role: feedback.RoleUser, Message: "就是这里，按一次撤销整段都没了。", At: at(20 * time.Minute)},
 			{ID: "m4", Role: feedback.RoleAuthor, Message: "复现了，下个版本修好。", At: at(5 * time.Minute)},
 		}})
