@@ -315,6 +315,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 
 	ws := app.NewWorkspace(dataDir)
 	defer func() {
+		ws.ShutdownCollab()
 		if sup := ws.Plugins(); sup != nil {
 			sup.ShutdownAll()
 		}
@@ -724,6 +725,11 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			}
 			tt.ClickAt(pt.X, pt.Y)
 		}
+	case "collab", "collab-plan1", "collab-plan2", "collab-join", "collab-diag", "collab-security":
+		ws.SeedCollabPreview(scene)
+		tt.Frame()
+		tt.Advance(150 * time.Millisecond)
+		tt.Frame()
 	default:
 		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-font, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, toast, toast-tones, search, search-open, search-table, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
 	}

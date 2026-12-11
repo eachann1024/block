@@ -65,11 +65,15 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 	// serialized blocks escape `[unused]` instead of accidentally turning plain text into links on reload.
 	survivingDefs := collectSurvivingRefDefs(blocks)
 
+	afterBlank := false
 	for i := 0; i < len(blocks); i++ {
 		b := &blocks[i]
 		n := 0
-		if !isBlankBlock(b) {
-			n = num.next(b)
+		if isBlankBlock(b) {
+			afterBlank = true
+		} else {
+			n = num.nextWithAfterBlank(b, afterBlank)
+			afterBlank = false
 		}
 		for len(listStack) > 0 && !isBlankBlock(b) && b.Indent <= listStack[len(listStack)-1] {
 			if b.Kind.IsList() && b.Indent == listStack[len(listStack)-1] {
@@ -177,11 +181,15 @@ func isDocUntouchedWithCache(doc *model.Doc, defs map[string]refDef, cleanValid 
 	decoded := strings.TrimPrefix(decodeRawBlockGuard(doc.CleanRaw), "\uFEFF")
 	cursor := 0
 	var num listNumbering
+	afterBlank := false
 	for i := range doc.Blocks {
 		b := &doc.Blocks[i]
 		n := 0
-		if !isBlankBlock(b) {
-			n = num.next(b)
+		if isBlankBlock(b) {
+			afterBlank = true
+		} else {
+			n = num.nextWithAfterBlank(b, afterBlank)
+			afterBlank = false
 		}
 		if !canUseCleanSourceCached(b, i == 0, n, defs, cleanValid, i) {
 			return false
@@ -361,11 +369,15 @@ func expandBlockRefCleanSources(blocks []model.Block, cleanRaw string) {
 		return
 	}
 	var num listNumbering
+	afterBlank := false
 	for i := range blocks {
 		b := &blocks[i]
 		n := 0
-		if !isBlankBlock(b) {
-			n = num.next(b)
+		if isBlankBlock(b) {
+			afterBlank = true
+		} else {
+			n = num.nextWithAfterBlank(b, afterBlank)
+			afterBlank = false
 		}
 		if b.Dirty || b.CleanSource == "" {
 			continue

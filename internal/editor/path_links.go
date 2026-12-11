@@ -2202,6 +2202,9 @@ func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, owner
 }
 
 func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
+	if s != nil {
+		s.renderCollabRemoteOverlays(c)
+	}
 	if s == nil || s.previewMedia != nil || s.framePathHover == nil || s.hasMenuPopupOpen() || s.lightbox.Open {
 		return
 	}

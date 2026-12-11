@@ -1,0 +1,24 @@
+services:
+  block-relay:
+    build:
+      context: ../..
+      dockerfile: packaging/relay/Dockerfile
+    container_name: block-collab-relay
+    restart: unless-stopped
+    ports:
+      - "17420:17420"
+    environment:
+      BLOCK_LISTEN: ":17420"
+      BLOCK_DATA: "/data"
+      BLOCK_DOMAIN: "${BLOCK_DOMAIN:-}"
+      BLOCK_ADMIN_TOKEN: "${BLOCK_ADMIN_TOKEN:-}"
+    volumes:
+      - block-relay-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:17420/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  block-relay-data:

@@ -206,7 +206,7 @@ func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
 	st := &codeed.State{
 		Buffer:   buf,
 		Label:    filepath.Base(tab),
-		ReadOnly: isVirtual,
+		ReadOnly: isVirtual || sess.IsCollabReadOnly(),
 	}
 	sess.ClearFocus()
 	w.mu.Lock()
@@ -271,7 +271,7 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session) {
 	if z <= 0 {
 		z = 1.0
 	}
-	st.ReadOnly = isVirtual
+	st.ReadOnly = isVirtual || (sess != nil && sess.IsCollabReadOnly())
 	st.Font = ui.Font{Family: sourceCodeFont(), Size: 13 * z}
 	st.LineHeight = 1.54
 	st.SoftWrap = true

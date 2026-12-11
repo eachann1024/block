@@ -1,0 +1,749 @@
+package editor
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"block/internal/model"
+	"block/internal/theme"
+	appUi "block/internal/ui"
+	"github.com/egoist/mygo/ui"
+)
+
+// CollabPeerOverlay describes one remote collaborator's live cursor/selection in canonical Markdown UTF-16 coordinates.
+type CollabPeerOverlay struct {
+	ClientID string
+	Name     string
+	ColorHex string
+	Anchor   int
+	Head     int
+	ReadOnly bool
+	LastSeen time.Time
+}
+
+type collabSessionState struct {
+	readOnly bool
+	peers    []CollabPeerOverlay
+	docRev   uint64
+	mdCache  string
+	blkSpans []collabBlockSpan
+}
+
+type collabBlockSpan struct {
+	u16Start int
+	u16End   int
+	mdText   string
+	plain    string
+}
+
+var (
+	collabMu       sync.RWMutex
+	collabSessions = make(map[*Session]*collabSessionState)
+)
+
+func getCollabState(s *Session, create bool) *collabSessionState {
+	if s == nil {
+		return nil
+	}
+	collabMu.Lock()
+	defer collabMu.Unlock()
+	st, ok := collabSessions[s]
+	if !ok && create {
+		st = &collabSessionState{}
+		collabSessions[s] = st
+	}
+	return st
+}
+
+// ClearCollabState releases any collaboration overlay state attached to s.
+func (s *Session) ClearCollabState() {
+	if s == nil {
+		return
+	}
+	collabMu.Lock()
+	delete(collabSessions, s)
+	collabMu.Unlock()
+}
+
+// SetCollabReadOnly marks the editor session as read-only under a view-only invite.
+func (s *Session) SetCollabReadOnly(readOnly bool) {
+	if s == nil {
+		return
+	}
+	st := getCollabState(s, readOnly)
+	if st == nil {
+		return
+	}
+	collabMu.Lock()
+	st.readOnly = readOnly
+	collabMu.Unlock()
+}
+
+// IsCollabReadOnly reports whether this session is locked by a view-only collaboration role.
+func (s *Session) IsCollabReadOnly() bool {
+	if s == nil {
+		return false
+	}
+	collabMu.RLock()
+	st := collabSessions[s]
+	ro := st != nil && st.readOnly
+	collabMu.RUnlock()
+	return ro
+}
+
+// SetCollabPeers updates active remote peer cursors/selections shown inside the editor.
+func (s *Session) SetCollabPeers(peers []CollabPeerOverlay) {
+	if s == nil {
+		return
+	}
+	st := getCollabState(s, len(peers) > 0)
+	if st == nil {
+		return
+	}
+	cp := make([]CollabPeerOverlay, len(peers))
+	copy(cp, peers)
+	collabMu.Lock()
+	st.peers = cp
+	collabMu.Unlock()
+}
+
+// CollabCursorUTF16 maps the local editor caret and selection into canonical Markdown UTF-16 offsets.
+func (s *Session) CollabCursorUTF16() (anchor, head int, ok bool) {
+	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 {
+		return 0, 0, false
+	}
+	spans := s.collabBlockSpans()
+	if len(spans) == 0 {
+		return 0, 0, false
+	}
+	mapPos := func(pos Position) int {
+		idx := clampInt(pos.Block, 0, len(s.doc.Blocks)-1)
+		if idx < 0 || idx >= len(spans) {
+			return 0
+		}
+		sp := spans[idx]
+		rOff := clampInt(pos.Offset, 0, utf8.RuneCountInString(sp.plain))
+		relU16 := collabPlainRuneToMDU16(sp.mdText, sp.plain, rOff)
+		return sp.u16Start + relU16
+	}
+	if s.hasNonEmptySelection() {
+		return mapPos(s.selAnchor), mapPos(s.selHead), true
+	}
+	if s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) {
+		pos := Position{Block: s.focusedBlock, Offset: s.selHead.Offset}
+		off := mapPos(pos)
+		return off, off, true
+	}
+	return 0, 0, false
+}
+
+// CollabSelectionInfo returns both block-level and global UTF-16 cursor coordinates.
+func (s *Session) CollabSelectionInfo() (blockIdx, focusOff, anchorIdx, anchorOff, u16Head, u16Anchor int, ok bool) {
+	u16A, u16H, ok := s.CollabCursorUTF16()
+	if !ok {
+		return 0, 0, 0, 0, 0, 0, false
+	}
+	return s.focusedBlock, s.selHead.Offset, s.selAnchor.Block, s.selAnchor.Offset, u16H, u16A, true
+}
+
+// ApplyCollabRemoteDoc applies merged remote collaboration content without pushing onto the local undo stack.
+// Existing undo/redo snapshots are rebased so Cmd+Z only reverts local edits while preserving remote changes.
+func (s *Session) ApplyCollabRemoteDoc(doc *model.Doc, diskMarkdown string) {
+	if s == nil || doc == nil {
+		return
+	}
+	s.flushAnnotationEdit()
+	s.persistAnnotations()
+	s.rememberFolds()
+
+	prev := s.captureUndoSnapshot()
+	prevDoc := prev.Doc
+	doc = normalizeDoc(doc)
+	oldBlocks := s.doc.Blocks
+	newOf := matchExternalBlocks(oldBlocks, doc.Blocks)
+	focusKept := prev.FocusIdx >= 0 && prev.FocusIdx < len(newOf) && newOf[prev.FocusIdx] >= 0
+	focus := mapExternalIndex(prev.FocusIdx, newOf, len(doc.Blocks))
+	anchor := mapExternalPos(prev.Anchor, oldBlocks, doc.Blocks, newOf)
+	head := mapExternalPos(prev.Head, oldBlocks, doc.Blocks, newOf)
+
+	rebasedUndo := make([]undoSnapshot, 0, len(s.undoStack))
+	for _, snap := range s.undoStack {
+		rebasedUndo = append(rebasedUndo, rebaseSnapshotForRemote(snap, prevDoc, doc))
+	}
+	rebasedRedo := make([]undoSnapshot, 0, len(s.redoStack))
+	for _, snap := range s.redoStack {
+		rebasedRedo = append(rebasedRedo, rebaseSnapshotForRemote(snap, prevDoc, doc))
+	}
+
+	s.doc = doc
+	s.focusedBlock = focus
+	s.selAnchor, s.selHead = anchor, head
+	if s.tableActiveBlock != 0 && s.blockIndexByIDFresh(s.tableActiveBlock) < 0 {
+		s.tableActiveBlock = 0
+	}
+	if s.tableTextSelBlock != 0 && s.blockIndexByIDFresh(s.tableTextSelBlock) < 0 {
+		s.tableTextSelBlock = 0
+	}
+	s.selAnchor, s.selHead = s.clampPos(s.selAnchor), s.clampPos(s.selHead)
+	if s.focusedBlock < 0 {
+		s.selAnchor, s.selHead = Position{}, Position{}
+	}
+
+	s.restoreFolds()
+	clear(s.foldTails)
+	clear(s.blockIdxCache)
+	s.blockIdxRev = 0
+	s.trailingPlus = false
+	s.virtReady = false
+	s.resetBlockDrag()
+	s.firstLineDeleteArmed = false
+	s.clearAutoConvertState()
+	s.postEditCodeEdge = appUi.RichCodeEdgeNone
+
+	s.annotations = nil
+	s.annotLoadedPath = ""
+	s.activeAnnotID = ""
+	s.hoveredAnnotID = ""
+	s.editingAnnotID = ""
+	s.editingAnnotText = ""
+	s.editingFocusPending = false
+	s.ensureAnnotationsLoaded()
+
+	s.undoStack = rebasedUndo
+	s.redoStack = rebasedRedo
+	s.bumpDocRev()
+	if diskMarkdown != "" {
+		s.savedMarkdown = diskMarkdown
+		s.setDirty(s.Markdown() != diskMarkdown)
+	} else {
+		s.setDirty(true)
+	}
+	if s.focusedBlock >= 0 {
+		s.multiSelFocusPending = s.needsDetachedSelectionFocus()
+		s.selSyncPending = !s.multiSelFocusPending
+		if !focusKept && !s.multiSelFocusPending {
+			s.focusPending = true
+			s.focusPreventScroll = true
+		}
+	}
+	if s.findOpen {
+		s.recomputeFind(false)
+	}
+}
+
+func rebaseSnapshotForRemote(snap undoSnapshot, prevDoc, newDoc *model.Doc) undoSnapshot {
+	if snap.Doc == nil || prevDoc == nil || newDoc == nil {
+		return snap
+	}
+	oldSnapBlocks := snap.Doc.Blocks
+	prevBlocks := prevDoc.Blocks
+	newBlocks := newDoc.Blocks
+
+	snapToPrev := matchExternalBlocksPreserveIDs(oldSnapBlocks, prevBlocks)
+	prevToNew := matchExternalBlocksPreserveIDs(prevBlocks, newBlocks)
+
+	rebasedBlocks := make([]model.Block, 0, max(len(oldSnapBlocks), len(newBlocks)))
+	appendClone := func(b model.Block) {
+		c := b
+		if len(b.Spans) > 0 {
+			c.Spans = append([]model.Span(nil), b.Spans...)
+		}
+		if b.Table != nil {
+			c.Table = b.Table.Clone()
+		}
+		if c.ID == 0 {
+			c.ID = model.NewBlockID()
+		}
+		rebasedBlocks = append(rebasedBlocks, c)
+	}
+
+	prevConsumedUntil := 0
+	newConsumedUntil := 0
+	for i := 0; i < len(oldSnapBlocks); i++ {
+		pIdx := snapToPrev[i]
+		if pIdx < 0 {
+			// Locally edited or locally deleted block since snap -> keep local undo block.
+			appendClone(oldSnapBlocks[i])
+			continue
+		}
+		// Flush any blocks remotely inserted between prevConsumedUntil..pIdx.
+		for p := prevConsumedUntil; p < pIdx; p++ {
+			if nIdx := prevToNew[p]; nIdx >= 0 && nIdx >= newConsumedUntil {
+				for nj := newConsumedUntil; nj <= nIdx; nj++ {
+					appendClone(newBlocks[nj])
+				}
+				newConsumedUntil = nIdx + 1
+			}
+		}
+		if nIdx := prevToNew[pIdx]; nIdx >= 0 {
+			// Unchanged remotely -> advance newConsumedUntil and keep matched block.
+			for nj := newConsumedUntil; nj <= nIdx; nj++ {
+				appendClone(newBlocks[nj])
+			}
+			newConsumedUntil = max(newConsumedUntil, nIdx+1)
+		} else {
+			// prev[pIdx] was modified or deleted remotely. Find next matched anchor in newBlocks.
+			nextAnchorNew := len(newBlocks)
+			for p2 := pIdx + 1; p2 < len(prevBlocks); p2++ {
+				if prevToNew[p2] >= 0 {
+					nextAnchorNew = prevToNew[p2]
+					break
+				}
+			}
+			for nj := newConsumedUntil; nj < nextAnchorNew; nj++ {
+				appendClone(newBlocks[nj])
+			}
+			newConsumedUntil = max(newConsumedUntil, nextAnchorNew)
+		}
+		prevConsumedUntil = pIdx + 1
+	}
+	for nj := newConsumedUntil; nj < len(newBlocks); nj++ {
+		appendClone(newBlocks[nj])
+	}
+	if len(rebasedBlocks) == 0 {
+		appendClone(model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph})
+	}
+	rebasedDoc := &model.Doc{
+		Blocks:       rebasedBlocks,
+		TrailingLine: newDoc.TrailingLine,
+	}
+	snapMap := matchExternalBlocksPreserveIDs(oldSnapBlocks, rebasedBlocks)
+	snap.Doc = rebasedDoc
+	snap.FocusIdx = mapExternalIndex(snap.FocusIdx, snapMap, len(rebasedBlocks))
+	snap.Anchor = mapExternalPos(snap.Anchor, oldSnapBlocks, rebasedBlocks, snapMap)
+	snap.Head = mapExternalPos(snap.Head, oldSnapBlocks, rebasedBlocks, snapMap)
+	return snap
+}
+
+func matchExternalBlocksPreserveIDs(aBlocks, bBlocks []model.Block) []int {
+	cp := make([]model.Block, len(bBlocks))
+	copy(cp, bBlocks)
+	return matchExternalBlocks(aBlocks, cp)
+}
+
+func (s *Session) collabPeersSnapshot() []CollabPeerOverlay {
+	if s == nil {
+		return nil
+	}
+	collabMu.RLock()
+	st := collabSessions[s]
+	if st == nil || len(st.peers) == 0 {
+		collabMu.RUnlock()
+		return nil
+	}
+	out := make([]CollabPeerOverlay, len(st.peers))
+	copy(out, st.peers)
+	collabMu.RUnlock()
+	return out
+}
+
+func (s *Session) collabBlockSpans() []collabBlockSpan {
+	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 {
+		return nil
+	}
+	rev := s.DocRev()
+	collabMu.RLock()
+	st := collabSessions[s]
+	if st != nil && st.docRev == rev && len(st.blkSpans) == len(s.doc.Blocks) {
+		out := st.blkSpans
+		collabMu.RUnlock()
+		return out
+	}
+	collabMu.RUnlock()
+
+	md := s.Markdown()
+	lines := strings.SplitAfter(md, "\n")
+	lineU16 := make([]int, len(lines)+1)
+	lineByte := make([]int, len(lines)+1)
+	for i, l := range lines {
+		lineByte[i+1] = lineByte[i] + len(l)
+		lineU16[i+1] = lineU16[i] + utf16Len(l)
+	}
+	totalU16 := lineU16[len(lines)]
+	spans := make([]collabBlockSpan, len(s.doc.Blocks))
+
+	// Use SourceLine/SourceEndLine when populated cleanly; otherwise fall back to incremental block search.
+	byteCursor := 0
+	u16Cursor := 0
+	for i := range s.doc.Blocks {
+		b := &s.doc.Blocks[i]
+		plain := collabBlockText(b)
+		if b.SourceLine >= 1 && b.SourceEndLine >= b.SourceLine && b.SourceEndLine <= len(lines) {
+			sByte := lineByte[b.SourceLine-1]
+			eByte := lineByte[b.SourceEndLine]
+			spans[i] = collabBlockSpan{
+				u16Start: lineU16[b.SourceLine-1],
+				u16End:   lineU16[b.SourceEndLine],
+				mdText:   md[sByte:eByte],
+				plain:    plain,
+			}
+			byteCursor = eByte
+			u16Cursor = spans[i].u16End
+			continue
+		}
+		probe := collabFirstLineSnippet(plain)
+		startB := byteCursor
+		startU := u16Cursor
+		if probe != "" {
+			if idx := strings.Index(md[byteCursor:], probe); idx >= 0 {
+				// Rewind to start of that line so block markers (`# `, `- `) are included.
+				hit := byteCursor + idx
+				lineStart := strings.LastIndexByte(md[:hit], '\n') + 1
+				if lineStart >= byteCursor {
+					startB = lineStart
+					startU = u16Cursor + utf16Len(md[byteCursor:startB])
+				}
+			}
+		}
+		endB := len(md)
+		if nl := strings.IndexByte(md[startB:], '\n'); nl >= 0 {
+			endB = startB + nl + 1
+		}
+		endU := startU + utf16Len(md[startB:endB])
+		if endU > totalU16 {
+			endU = totalU16
+		}
+		spans[i] = collabBlockSpan{
+			u16Start: startU,
+			u16End:   endU,
+			mdText:   md[startB:endB],
+			plain:    plain,
+		}
+		byteCursor = endB
+		u16Cursor = endU
+	}
+
+	st = getCollabState(s, true)
+	collabMu.Lock()
+	st.docRev = rev
+	st.mdCache = md
+	st.blkSpans = spans
+	collabMu.Unlock()
+	return spans
+}
+
+func collabBlockText(b *model.Block) string {
+	if b == nil {
+		return ""
+	}
+	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
+		return b.Code
+	}
+	return b.PlainText()
+}
+
+func collabFirstLineSnippet(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if nl := strings.IndexByte(s, '\n'); nl >= 0 {
+		s = s[:nl]
+	}
+	runes := []rune(s)
+	if len(runes) > 24 {
+		return string(runes[:24])
+	}
+	return s
+}
+
+func collabMDU16ToBlockRune(spans []collabBlockSpan, doc *model.Doc, u16Off int) (blockIdx, runeOff int, ok bool) {
+	if len(spans) == 0 || doc == nil || len(doc.Blocks) == 0 || u16Off < 0 {
+		return 0, 0, false
+	}
+	idx := len(spans) - 1
+	for i, sp := range spans {
+		if u16Off <= sp.u16End {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 || idx >= len(doc.Blocks) {
+		return 0, 0, false
+	}
+	sp := spans[idx]
+	relU16 := max(u16Off-sp.u16Start, 0)
+	rOff := collabMDU16ToPlainRune(sp.mdText, sp.plain, relU16)
+	rLen := utf8.RuneCountInString(sp.plain)
+	if rOff > rLen {
+		rOff = rLen
+	}
+	return idx, rOff, true
+}
+
+func collabPlainRuneToMDU16(mdText, plain string, targetRune int) int {
+	if targetRune <= 0 || mdText == "" {
+		return collabLeadingMarkerU16(mdText, plain)
+	}
+	pRunes := []rune(plain)
+	if targetRune > len(pRunes) {
+		targetRune = len(pRunes)
+	}
+	startB := collabLeadingMarkerBytes(mdText, plain)
+	u16 := utf16Len(mdText[:startB])
+	pi := 0
+	for _, r := range mdText[startB:] {
+		if pi >= targetRune {
+			return u16
+		}
+		if r == pRunes[pi] {
+			pi++
+		}
+		u16 += utf16.RuneLen(r)
+	}
+	return u16
+}
+
+func collabMDU16ToPlainRune(mdText, plain string, targetU16 int) int {
+	if targetU16 <= 0 || mdText == "" {
+		return 0
+	}
+	startB := collabLeadingMarkerBytes(mdText, plain)
+	startU16 := utf16Len(mdText[:startB])
+	if targetU16 <= startU16 {
+		return 0
+	}
+	pRunes := []rune(plain)
+	pi := 0
+	u16 := startU16
+	for _, r := range mdText[startB:] {
+		if u16 >= targetU16 || pi >= len(pRunes) {
+			return pi
+		}
+		if r == pRunes[pi] {
+			pi++
+		}
+		u16 += utf16.RuneLen(r)
+	}
+	return pi
+}
+
+func collabLeadingMarkerBytes(mdText, plain string) int {
+	if plain == "" {
+		return len(strings.TrimRight(mdText, "\r\n"))
+	}
+	first := ""
+	for _, r := range plain {
+		first = string(r)
+		break
+	}
+	// Strip standard block marker prefix on first line before matching plain runes.
+	lineEnd := len(mdText)
+	if nl := strings.IndexByte(mdText, '\n'); nl >= 0 {
+		lineEnd = nl
+	}
+	line := mdText[:lineEnd]
+	trimmed := strings.TrimLeft(line, " >#")
+	// Handle list markers (`- `, `* `, `+ `, `1. `, `- [ ] `, `- [x] `).
+	for _, pfx := range []string{"- [x] ", "- [ ] ", "- ", "* ", "+ "} {
+		if strings.HasPrefix(trimmed, pfx) {
+			trimmed = strings.TrimPrefix(trimmed, pfx)
+			break
+		}
+	}
+	if dot := strings.Index(trimmed, ". "); dot > 0 && dot <= 4 {
+		allDigit := true
+		for i := 0; i < dot; i++ {
+			if trimmed[i] < '0' || trimmed[i] > '9' {
+				allDigit = false
+				break
+			}
+		}
+		if allDigit {
+			trimmed = trimmed[dot+2:]
+		}
+	}
+	offset := len(line) - len(trimmed)
+	if first != "" && !strings.HasPrefix(mdText[offset:], first) {
+		if idx := strings.Index(mdText[offset:lineEnd], first); idx >= 0 && idx <= 4 {
+			offset += idx
+		}
+	}
+	return offset
+}
+
+func collabLeadingMarkerU16(mdText, plain string) int {
+	return utf16Len(mdText[:collabLeadingMarkerBytes(mdText, plain)])
+}
+
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+func (s *Session) collabHighlightBands(idx int, b *model.Block, pal theme.Palette) []appUi.RichBand {
+	peers := s.collabPeersSnapshot()
+	if len(peers) == 0 || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
+		return nil
+	}
+	spans := s.collabBlockSpans()
+	if len(spans) != len(s.doc.Blocks) {
+		return nil
+	}
+	var out []appUi.RichBand
+	rlen := s.blockSelectionLen(idx)
+	for _, p := range peers {
+		if p.Anchor < 0 || p.Head < 0 || p.Anchor == p.Head {
+			continue
+		}
+		u0, u1 := p.Anchor, p.Head
+		if u0 > u1 {
+			u0, u1 = u1, u0
+		}
+		b0, r0, ok0 := collabMDU16ToBlockRune(spans, s.doc, u0)
+		b1, r1, ok1 := collabMDU16ToBlockRune(spans, s.doc, u1)
+		if !ok0 || !ok1 || idx < b0 || idx > b1 {
+			continue
+		}
+		lo := 0
+		if idx == b0 {
+			lo = clampInt(r0, 0, rlen)
+		}
+		hi := rlen
+		if idx == b1 {
+			hi = clampInt(r1, lo, rlen)
+		}
+		if hi <= lo {
+			continue
+		}
+		out = append(out, appUi.RichBand{
+			Start:        lo,
+			End:          hi,
+			Fill:         theme.CollabSelectionColor(p.ColorHex, pal),
+			Radius:       theme.RadiusXS,
+			FullLineBand: true,
+			TintOver:     true,
+		})
+	}
+	return out
+}
+
+func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
+	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 || s.previewMedia != nil || s.lightbox.Open {
+		return
+	}
+	peers := s.collabPeersSnapshot()
+	if len(peers) == 0 {
+		return
+	}
+	spans := s.collabBlockSpans()
+	if len(spans) != len(s.doc.Blocks) {
+		return
+	}
+	vp := s.scrollRect
+	if vp.W <= 0 || vp.H <= 0 {
+		return
+	}
+	pal := theme.Ocean()
+	type caretVisual struct {
+		peer  CollabPeerOverlay
+		rect  ui.Rect
+		color ui.Color
+		ink   ui.Color
+	}
+	var visuals []caretVisual
+	for _, p := range peers {
+		if p.Head < 0 {
+			continue
+		}
+		bIdx, rOff, ok := collabMDU16ToBlockRune(spans, s.doc, p.Head)
+		if !ok || bIdx < 0 || bIdx >= len(s.doc.Blocks) || s.isBlockHiddenByFold(bIdx) {
+			continue
+		}
+		blk := &s.doc.Blocks[bIdx]
+		tr, hasTR := s.blockTextRect(blk.ID)
+		if !hasTR || tr.W <= 0 || tr.H <= 0 {
+			continue
+		}
+		var layout *ui.TextLayout
+		var plain string
+		if blk.Kind == model.BlockCode || blk.Kind == model.BlockRawHTML {
+			plain = blk.Code
+			layout = s.cachedShapeBlock(blk.ID, plain, nil, 0, resolvedCodeFont(), s.codeFontSize(), theme.WeightRegular, 1.5, tr.W, false)
+		} else if blk.Kind != model.BlockTable && blk.Kind != model.BlockImage && blk.Kind != model.BlockDivider {
+			plain = blk.PlainText()
+			fontSize, weight, lh := s.textMetrics(blk.Kind)
+			layout = s.cachedShapeBlock(blk.ID, plain, blk.Spans, bIdx, resolvedEditorFont(), fontSize, weight, lh, tr.W, true)
+		}
+		if layout == nil {
+			continue
+		}
+		u16Off := utf8RuneToUTF16(plain, clampInt(rOff, 0, utf8.RuneCountInString(plain)))
+		cr := layout.Caret(u16Off)
+		h := cr.H
+		if h <= 0 {
+			_, _, lh := s.textMetrics(blk.Kind)
+			h = max(s.codeFontSize()*lh, 16)
+		}
+		winR := ui.Rect{
+			X: tr.X + cr.X,
+			Y: tr.Y + cr.Y,
+			W: 2,
+			H: h,
+		}
+		if winR.Y+winR.H < vp.Y || winR.Y > vp.Y+vp.H || winR.X < vp.X-8 || winR.X > vp.X+vp.W+8 {
+			continue
+		}
+		col := theme.CollabColor(p.ColorHex, pal)
+		visuals = append(visuals, caretVisual{
+			peer:  p,
+			rect:  winR,
+			color: col,
+			ink:   theme.CollabBadgeForeground(col),
+		})
+	}
+	if len(visuals) == 0 {
+		return
+	}
+	ui.Overlay(c, func() {
+		for _, v := range visuals {
+			name := strings.TrimSpace(v.peer.Name)
+			if name == "" {
+				name = "协作者"
+			}
+			if v.peer.ReadOnly {
+				name += " · 只读"
+			}
+			keyBase := fmt.Sprintf("collab-caret-%s", v.peer.ClientID)
+			// Vertical caret bar.
+			ui.Box(c.Key(keyBase+"-bar")).
+				Absolute().
+				Left(v.rect.X).
+				Top(v.rect.Y).
+				Width(theme.Space2).
+				Height(v.rect.H).
+				Radius(theme.RadiusXS).
+				Background(v.color).
+				IgnoreInput(true)
+
+			// Collaborator flag label anchored snugly above or below caret.
+			labelTop := v.rect.Y - appUi.MenuPx(14)
+			if labelTop < vp.Y+theme.Space2 {
+				labelTop = v.rect.Y + v.rect.H + theme.Space2
+			}
+			ui.Row(c.Key(keyBase+"-tag")).
+				Absolute().
+				Left(clampFloat32(v.rect.X, vp.X+theme.Space4, max(vp.X+theme.Space4, vp.X+vp.W-appUi.MenuPx(140)))).
+				Top(labelTop).
+				Padding(0, theme.Space4).
+				Radius(theme.RadiusXS).
+				Background(v.color).
+				AlignItems(ui.Center).
+				IgnoreInput(true).
+				Children(func() {
+					ui.Text(c, name).
+						FontSize(theme.FontMicro).
+						FontWeight(theme.WeightControl).
+						TextColor(v.ink).
+						SingleLine()
+				})
+		}
+	})
+}

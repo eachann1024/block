@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"block/internal/collab"
 	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/model"
@@ -295,6 +296,11 @@ type TitlebarProps struct {
 	OnNewTab           func()
 	OnToggleFeedback   func()
 	OnToggleAI         func()
+	CollabActive       bool
+	CollabOpen         bool
+	CollabStatusText   string
+	CollabPeers        []collab.PeerCursor
+	OnToggleCollab     func()
 	OnOpenHistory      func()
 	OnOpenExport       func()
 	OnCopyMarkdown     func()
@@ -1683,6 +1689,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 			)
 		}
 		items = append(items,
+			item("page-collab", "实时协同…", "", &icOpen, p.OnToggleCollab),
 			item("page-history", theme.Tr("页面历史…", "Page History…"), "", &icHist, p.OnOpenHistory),
 			item("page-export-image", theme.Tr("生成图片…", "Export as Image…"), blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutExport, "cmd-shift-e")), &icImg, p.OnOpenExport),
 			item("page-copy-md", theme.Tr("复制笔记", "Copy Note"), "", &icCopy, p.OnCopyMarkdown),

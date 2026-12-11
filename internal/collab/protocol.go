@@ -1,0 +1,572 @@
+package collab
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	// ProtocolMinVersion & ProtocolMaxVersion define negotiated collab compatibility bounds.
+	ProtocolMinVersion     = "1.0"
+	ProtocolMaxVersion     = "1.2"
+	CurrentProtocolVersion = "1.2"
+	DefaultRelayPort       = 17420
+	DefaultMaxMessageBytes = 16 << 20 // 16 MiB
+)
+
+// TunnelKind chooses an optional external exposure provider in Plan 1.
+type TunnelKind string
+
+const (
+	TunnelNone       TunnelKind = "none"
+	TunnelTailscale  TunnelKind = "tailscale"
+	TunnelCloudflare TunnelKind = "cloudflare"
+)
+
+// ServerMode distinguishes Plan 1 embedded host from Plan 2 standalone server.
+type ServerMode string
+
+const (
+	ModePlan1Host    ServerMode = "plan1_host"
+	ModePlan1Guest   ServerMode = "plan1_guest"
+	ModePlan2Connect ServerMode = "plan2_connect"
+)
+
+// ConnectionPhase represents UI-facing live state for a note collab session.
+type ConnectionPhase string
+
+const (
+	PhaseDisconnected  ConnectionPhase = "disconnected"
+	PhaseConnecting    ConnectionPhase = "connecting"
+	PhaseConnected     ConnectionPhase = "connected"
+	PhaseReconnecting  ConnectionPhase = "reconnecting"
+	PhaseReconnectStop ConnectionPhase = "reconnect_stopped"
+	PhaseHostOffline   ConnectionPhase = "host_offline"
+	PhaseIncompatible  ConnectionPhase = "incompatible"
+	PhaseRevoked       ConnectionPhase = "revoked"
+	PhaseError         ConnectionPhase = "error"
+)
+
+// WireMessageType identifies every message carried over WebSocket.
+type WireMessageType string
+
+const (
+	MsgHello         WireMessageType = "hello"
+	MsgHelloAck      WireMessageType = "hello_ack"
+	MsgError         WireMessageType = "error"
+	MsgSyncStep1     WireMessageType = "sync_step1"
+	MsgSyncStep2     WireMessageType = "sync_step2"
+	MsgSyncUpdate    WireMessageType = "sync_update"
+	MsgAwareness     WireMessageType = "awareness"
+	MsgPeerLeft      WireMessageType = "peer_left"
+	MsgPing          WireMessageType = "ping"
+	MsgPong          WireMessageType = "pong"
+	MsgCompactRoom   WireMessageType = "compact_room"
+	MsgRotateKey     WireMessageType = "rotate_key"
+	MsgRevoked       WireMessageType = "revoked"
+	MsgRequestSync   WireMessageType = "request_sync"
+)
+
+// WireErrorCode provides machine-readable failure classifications for diagnostics & recovery.
+type WireErrorCode string
+
+const (
+	ErrCodeProtocolIncompatible WireErrorCode = "protocol_incompatible"
+	ErrCodeInvalidPasscode      WireErrorCode = "invalid_passcode"
+	ErrCodeReadOnlyRejected     WireErrorCode = "read_only_rejected"
+	ErrCodeEpochMismatch        WireErrorCode = "epoch_mismatch"
+	ErrCodePasscodeRotated      WireErrorCode = "passcode_rotated"
+	ErrCodeHostStopped          WireErrorCode = "host_stopped"
+	ErrCodeRoomNotFound         WireErrorCode = "room_not_found"
+	ErrCodeBadRequest           WireErrorCode = "bad_request"
+)
+
+// WireEnvelope is the outer WebSocket JSON message envelope.
+// Notice DocumentCipher is opaque encrypted bytes; relays forward and store it blindly.
+type WireEnvelope struct {
+	Type           WireMessageType `json:"type"`
+	Seq            uint64          `json:"seq,omitempty"`
+	RoomID         string          `json:"roomId,omitempty"`
+	PeerID         string          `json:"peerId,omitempty"`
+	KeyEpoch       uint64          `json:"keyEpoch,omitempty"`
+	SentAtUnixMs   int64           `json:"sentAtUnixMs,omitempty"`
+	CipherPayload  []byte          `json:"cipherPayload,omitempty"`  // AES-256-GCM ciphertext (never plaintext)
+	PlainStateVec  []byte          `json:"plainStateVec,omitempty"`  // CRDT state vector (clocks only, zero text)
+	EncryptedItems [][]byte        `json:"encryptedItems,omitempty"` // batch of ciphertext updates / snapshot chunks
+	Hello          *HelloPayload   `json:"hello,omitempty"`
+	HelloAck       *HelloAck       `json:"helloAck,omitempty"`
+	Error          *ErrorPayload   `json:"error,omitempty"`
+	RotateKey      *RotatePayload  `json:"rotateKey,omitempty"`
+}
+
+type HelloPayload struct {
+	ProtocolMin    string   `json:"protocolMin"`
+	ProtocolMax    string   `json:"protocolMax"`
+	ClientVersion  string   `json:"clientVersion"`
+	RoomID         string   `json:"roomId"`
+	PeerID         string   `json:"peerId"`
+	AuthToken      string   `json:"authToken"`      // base64/hex of EditToken or ViewToken (never E2EEKey)
+	EditTokenHash  string   `json:"editTokenHash"`  // SHA256(EditToken) set when creating/initializing room
+	ViewTokenHash  string   `json:"viewTokenHash"`  // SHA256(ViewToken) set when creating/initializing room
+	HostTokenHash  string   `json:"hostTokenHash"`  // SHA256(HostSecret) optional host marker
+	CreateIfAbsent bool     `json:"createIfAbsent"` // host/first writer can initialize missing room
+	RequestedRole  RoomRole `json:"requestedRole"`
+	NoteTitleHint  string   `json:"noteTitleHint,omitempty"`
+}
+
+type HelloAck struct {
+	Accepted           bool     `json:"accepted"`
+	NegotiatedProtocol string   `json:"negotiatedProtocol"`
+	ServerVersion      string   `json:"serverVersion"`
+	ServerMinProtocol  string   `json:"serverMinProtocol"`
+	ServerMaxProtocol  string   `json:"serverMaxProtocol"`
+	RoomID             string   `json:"roomId"`
+	Role               RoomRole `json:"role"`
+	KeyEpoch           uint64   `json:"keyEpoch"`
+	HasSnapshot        bool     `json:"hasSnapshot"`
+	EncryptedSnapshot  []byte   `json:"encryptedSnapshot,omitempty"`
+	EncryptedUpdates   [][]byte `json:"encryptedUpdates,omitempty"`
+	OnlinePeerIDs      []string `json:"onlinePeerIds,omitempty"`
+}
+
+type ErrorPayload struct {
+	Code              WireErrorCode `json:"code"`
+	Message           string        `json:"message"`
+	ServerMinProtocol string        `json:"serverMinProtocol,omitempty"`
+	ServerMaxProtocol string        `json:"serverMaxProtocol,omitempty"`
+	CanFallbackRead   bool          `json:"canFallbackRead,omitempty"`
+}
+
+type RotatePayload struct {
+	NewKeyEpoch       uint64 `json:"newKeyEpoch"`
+	NewEditTokenHash  string `json:"newEditTokenHash"`
+	NewViewTokenHash  string `json:"newViewTokenHash"`
+	ReencryptedState  []byte `json:"reencryptedState"`
+}
+
+// AwarenessPayload is encrypted with E2EEKey inside MsgAwareness before reaching relay!
+type AwarenessPayload struct {
+	PeerID      string   `json:"peerId"`
+	Name        string   `json:"name"`
+	ColorHex    string   `json:"colorHex"`
+	Role        RoomRole `json:"role"`
+	BlockIdx    int      `json:"blockIdx"`
+	FocusOffset int      `json:"focusOffset"` // rune offset inside block
+	AnchorIdx   int      `json:"anchorIdx"`
+	AnchorOff   int      `json:"anchorOff"`
+	CaretRelPos []byte   `json:"caretRelPos,omitempty"` // Yjs RelativePosition in whole MD
+	SelRelPos   []byte   `json:"selRelPos,omitempty"`
+	UpdatedAtMs int64    `json:"updatedAtMs"`
+}
+
+// PeerCursor exposes decoded live collaborator info for rendering avatars & editor carets.
+type PeerCursor struct {
+	PeerID       string
+	Name         string
+	ColorHex     string
+	Role         RoomRole
+	BlockIdx     int
+	FocusOffset  int
+	AnchorIdx          int
+	AnchorOff          int
+	GlobalOffset       int // resolved UTF-16 caret offset via RelativePosition
+	GlobalAnchorOffset int // resolved UTF-16 anchor offset via RelativePosition
+	HasSelection       bool
+	IsSelf       bool
+	LastSeen     time.Time
+}
+
+// CollaboratorPalette lists accessible high-contrast cursor colors paired with Ocean Paper.
+var CollaboratorPalette = []string{
+	"#3b82f6", // 海蓝
+	"#10b981", // 翡翠
+	"#f97316", // 珊瑚橙
+	"#8b5cf6", // 紫罗兰
+	"#ec4899", // 玫红
+	"#06b6d4", // 青碧
+	"#eab308", // 琥珀
+}
+
+func PickCollaboratorColor(peerID string) string {
+	if peerID == "" {
+		return CollaboratorPalette[0]
+	}
+	var sum uint32
+	for i := 0; i < len(peerID); i++ {
+		sum = sum*31 + uint32(peerID[i])
+	}
+	return CollaboratorPalette[int(sum)%len(CollaboratorPalette)]
+}
+
+// DefaultNickname resolves a sensible Chinese-friendly default peer name without accounts.
+func DefaultNickname() string {
+	if v := strings.TrimSpace(os.Getenv("USER")); v != "" {
+		return v
+	}
+	if u, err := user.Current(); err == nil && strings.TrimSpace(u.Username) != "" {
+		return u.Username
+	}
+	if h, err := os.Hostname(); err == nil && strings.TrimSpace(h) != "" {
+		return strings.Split(h, ".")[0]
+	}
+	return "协作者"
+}
+
+// CollabLink represents a parsed block://collab?...#key=...&role=... invite link.
+type CollabLink struct {
+	Raw       string
+	ServerURL string
+	RoomID    string
+	NoteTitle string
+	Secret    string
+	Role      RoomRole
+}
+
+// BuildInviteURL constructs a zero-account block://collab invite URL.
+// Encryption key/passcode always stays strictly in the #fragment so HTTP servers never log it.
+func BuildInviteURL(serverURL, roomID, noteTitle, secret string, role RoomRole) string {
+	q := url.Values{}
+	q.Set("server", NormalizeHTTPBaseURL(serverURL))
+	q.Set("room", roomID)
+	if strings.TrimSpace(noteTitle) != "" {
+		q.Set("name", strings.TrimSpace(noteTitle))
+	}
+	frag := url.Values{}
+	frag.Set("key", secret)
+	if role != "" {
+		frag.Set("role", string(role))
+	}
+	return fmt.Sprintf("block://collab?%s#%s", q.Encode(), frag.Encode())
+}
+
+// ParseCollabURL parses block://collab?...#key=...&role=... (or blockmd://collab).
+func ParseCollabURL(raw string) (CollabLink, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return CollabLink{}, errors.New("邀请链接不能为空")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return CollabLink{}, fmt.Errorf("邀请链接格式无效：%w", err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if (scheme != "block" && scheme != "blockmd") || strings.ToLower(u.Host) != "collab" {
+		return CollabLink{}, errors.New("不是有效的 Block 协同邀请链接")
+	}
+	q := u.Query()
+	frag, _ := url.ParseQuery(u.Fragment)
+	server := NormalizeHTTPBaseURL(q.Get("server"))
+	room := strings.TrimSpace(q.Get("room"))
+	secret := strings.TrimSpace(frag.Get("key"))
+	if secret == "" {
+		secret = strings.TrimSpace(q.Get("key"))
+	}
+	role := RoomRole(strings.TrimSpace(frag.Get("role")))
+	if role != RoleView {
+		role = RoleEdit
+	}
+	if strings.HasPrefix(secret, readOnlySecretPrefix) {
+		role = RoleView
+	}
+	if server == "" || room == "" {
+		return CollabLink{}, errors.New("邀请链接缺少服务器地址或房间 ID")
+	}
+	return CollabLink{
+		Raw:       raw,
+		ServerURL: server,
+		RoomID:    room,
+		NoteTitle: strings.TrimSpace(q.Get("name")),
+		Secret:    secret,
+		Role:      role,
+	}, nil
+}
+
+// NormalizeHTTPBaseURL normalizes http(s)/ws(s)/host:port inputs into canonical http:// or https:// base URL.
+func NormalizeHTTPBaseURL(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimRight(s, "/")
+	if s == "" {
+		return ""
+	}
+	lower := strings.ToLower(s)
+	switch {
+	case strings.HasPrefix(lower, "ws://"):
+		s = "http://" + s[5:]
+	case strings.HasPrefix(lower, "wss://"):
+		s = "https://" + s[6:]
+	case !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://"):
+		if strings.HasPrefix(lower, "127.0.0.1") || strings.HasPrefix(lower, "localhost") || isPrivateOrIPLiteral(s) {
+			s = "http://" + s
+		} else {
+			s = "https://" + s
+		}
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return s
+	}
+	return u.Scheme + "://" + u.Host + strings.TrimRight(u.Path, "/")
+}
+
+// ToWebSocketURL converts an http(s) base URL to a ws(s) /ws endpoint URL.
+func ToWebSocketURL(baseURL string) (string, error) {
+	norm := NormalizeHTTPBaseURL(baseURL)
+	if norm == "" {
+		return "", errors.New("服务器地址不能为空")
+	}
+	u, err := url.Parse(norm)
+	if err != nil || u.Host == "" {
+		return "", errors.New("服务器地址格式无效")
+	}
+	switch u.Scheme {
+	case "http":
+		u.Scheme = "ws"
+	case "https":
+		u.Scheme = "wss"
+	case "ws", "wss":
+	default:
+		return "", fmt.Errorf("不支持的协议：%s", u.Scheme)
+	}
+	basePath := strings.TrimRight(u.Path, "/")
+	if !strings.HasSuffix(basePath, "/ws") {
+		u.Path = basePath + "/ws"
+	}
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String(), nil
+}
+
+func isPrivateOrIPLiteral(hostPort string) bool {
+	host := hostPort
+	if h, _, err := net.SplitHostPort(strings.Split(hostPort, "/")[0]); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	return net.ParseIP(host) != nil
+}
+
+// NegotiateProtocol compares client [min,max] with server [min,max] using semver major.minor.
+func NegotiateProtocol(cMin, cMax, sMin, sMax string) (agreed string, ok bool) {
+	cMinN, err1 := parseSemverMinor(cMin)
+	cMaxN, err2 := parseSemverMinor(cMax)
+	sMinN, err3 := parseSemverMinor(sMin)
+	sMaxN, err4 := parseSemverMinor(sMax)
+	if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
+		return "", false
+	}
+	if cMinN[0] != sMaxN[0] && sMinN[0] != cMaxN[0] && (cMaxN[0] < sMinN[0] || sMaxN[0] < cMinN[0]) {
+		return "", false
+	}
+	low := cMinN
+	if compareSemver(sMinN, low) > 0 {
+		low = sMinN
+	}
+	high := cMaxN
+	if compareSemver(sMaxN, high) < 0 {
+		high = sMaxN
+	}
+	if compareSemver(low, high) > 0 {
+		return "", false
+	}
+	return fmt.Sprintf("%d.%d", high[0], high[1]), true
+}
+
+func parseSemverMinor(v string) ([2]int, error) {
+	var res [2]int
+	v = strings.TrimSpace(strings.TrimPrefix(v, "v"))
+	parts := strings.Split(v, ".")
+	if len(parts) < 2 {
+		return res, errors.New("bad version")
+	}
+	var maj, min int
+	if _, err := fmt.Sscanf(parts[0], "%d", &maj); err != nil {
+		return res, err
+	}
+	if _, err := fmt.Sscanf(parts[1], "%d", &min); err != nil {
+		return res, err
+	}
+	return [2]int{maj, min}, nil
+}
+
+func compareSemver(a, b [2]int) int {
+	if a[0] != b[0] {
+		if a[0] < b[0] {
+			return -1
+		}
+		return 1
+	}
+	if a[1] != b[1] {
+		if a[1] < b[1] {
+			return -1
+		}
+		return 1
+	}
+	return 0
+}
+
+// HealthResponse is returned by GET /health on both Plan 1 host and Plan 2 relay.
+type HealthResponse struct {
+	Status      string `json:"status"`
+	Service     string `json:"service"`
+	Version     string `json:"version"`
+	ProtocolMin string `json:"protocolMin"`
+	ProtocolMax string `json:"protocolMax"`
+	UptimeSec   int64  `json:"uptimeSec"`
+	Mode        string `json:"mode"`
+	TLSEnabled  bool   `json:"tlsEnabled"`
+}
+
+// RoomSummary holds zero-knowledge room telemetry for the Admin panel (no plaintext).
+type RoomSummary struct {
+	RoomID        string    `json:"roomId"`
+	OnlineCount   int       `json:"onlineCount"`
+	CipherBytes   int64     `json:"cipherBytes"`
+	UpdateCount   int       `json:"updateCount"`
+	KeyEpoch      uint64    `json:"keyEpoch"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+	NoteTitleHint string    `json:"noteTitleHint,omitempty"`
+	Active        bool      `json:"active"`
+}
+
+// RelayOverview summarizes the relay state for Plan 2 Admin & Backup UI.
+type RelayOverview struct {
+	ServerURL    string        `json:"serverUrl"`
+	UptimeSec    int64         `json:"uptimeSec"`
+	ProtocolMin  string        `json:"protocolMin"`
+	ProtocolMax  string        `json:"protocolMax"`
+	ActiveConns  int           `json:"activeConns"`
+	RoomCount    int           `json:"roomCount"`
+	TotalBytes   int64         `json:"totalBytes"`
+	BackupDir    string        `json:"backupDir"`
+	AutoBackup   bool          `json:"autoBackup"`
+	Rooms        []RoomSummary `json:"rooms"`
+}
+
+// ServerProfile is a saved Plan 2 standalone server preset in client config.
+type ServerProfile struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	URL        string `json:"url"`
+	AdminToken string `json:"adminToken,omitempty"`
+	LastRoomID string `json:"lastRoomId,omitempty"`
+	Passcode   string `json:"passcode,omitempty"`
+	AutoJoin   bool   `json:"autoJoin,omitempty"`
+}
+
+// ClientConfig persists user collab settings cleanly inside <AppDataDir>/collab.json.
+type ClientConfig struct {
+	Nickname       string          `json:"nickname"`
+	LANAutoDiscover bool           `json:"lanAutoDiscover"`
+	E2EEEnabled    bool            `json:"e2eeEnabled"`
+	LocalSnapshot  bool            `json:"localSnapshot"`
+	PreferredPort  int             `json:"preferredPort"`
+	SessionOnlyTun bool            `json:"sessionOnlyTunnel"`
+	AutoBackup     bool            `json:"autoBackup"`
+	SavedServers   []ServerProfile `json:"savedServers"`
+}
+
+func DefaultClientConfig() ClientConfig {
+	return ClientConfig{
+		Nickname:        DefaultNickname(),
+		LANAutoDiscover: true,
+		E2EEEnabled:     true,
+		LocalSnapshot:   true,
+		PreferredPort:   DefaultRelayPort,
+		SessionOnlyTun:  true,
+		AutoBackup:      true,
+		SavedServers: []ServerProfile{
+			{
+				ID:   "local-docker",
+				Name: "本地 Docker 中继",
+				URL:  fmt.Sprintf("http://127.0.0.1:%d", DefaultRelayPort),
+			},
+		},
+	}
+}
+
+// DiagnosticStepResult reports one stage of the 3-step speedtest or 4-step diagnostic tool.
+type DiagnosticStepResult struct {
+	Step       int    `json:"step"`
+	Title      string `json:"title"`
+	Status     string `json:"status"` // "pending", "running", "ok", "warn", "error"
+	LatencyMs  int64  `json:"latencyMs"`
+	Detail     string `json:"detail"`
+	Hint       string `json:"hint,omitempty"`
+}
+
+// DiagnosticReport aggregates the 4-step network + key + protocol check.
+type DiagnosticReport struct {
+	StartedAt     time.Time              `json:"startedAt"`
+	CompletedAt   time.Time              `json:"completedAt"`
+	ServerURL     string                 `json:"serverUrl"`
+	RoomID        string                 `json:"roomId"`
+	Passed        bool                   `json:"passed"`
+	FailedStep    int                    `json:"failedStep"`
+	Summary       string                 `json:"summary"`
+	TotalRTTMs    int64                  `json:"totalRttMs"`
+	AgreedProto   string                 `json:"agreedProto,omitempty"`
+	Steps         []DiagnosticStepResult `json:"steps"`
+}
+
+func (r DiagnosticReport) FormatCopyReport() string {
+	var sb strings.Builder
+	sb.WriteString("Block 实时协同连接诊断报告\n")
+	sb.WriteString(fmt.Sprintf("时间：%s\n", r.StartedAt.Format("2006-01-02 15:04:05")))
+	sb.WriteString(fmt.Sprintf("服务地址：%s\n", r.ServerURL))
+	if r.RoomID != "" {
+		sb.WriteString(fmt.Sprintf("房间 ID：%s\n", r.RoomID))
+	}
+	sb.WriteString(fmt.Sprintf("结论：%s\n\n", r.Summary))
+	for _, st := range r.Steps {
+		icon := "○"
+		switch st.Status {
+		case "ok":
+			icon = "✓"
+		case "warn":
+			icon = "!"
+		case "error":
+			icon = "✗"
+		}
+		sb.WriteString(fmt.Sprintf("%s 步骤 %d · %s（%d ms）：%s\n", icon, st.Step, st.Title, st.LatencyMs, st.Detail))
+		if st.Hint != "" {
+			sb.WriteString(fmt.Sprintf("  建议：%s\n", st.Hint))
+		}
+	}
+	return sb.String()
+}
+
+// NoteRoomBinding links a local workspace note path to its active or cached room config.
+type NoteRoomBinding struct {
+	NotePath   string     `json:"notePath"`
+	Mode       ServerMode `json:"mode"`
+	ServerURL  string     `json:"serverUrl"`
+	RoomID     string     `json:"roomId"`
+	Secret     string     `json:"secret"`
+	Role       RoomRole   `json:"role"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+}
+
+func RoomCacheDir(dataDir string) string {
+	return filepath.Join(dataDir, "collab")
+}
+
+// Helper for marshaling envelope safely
+func marshalEnvelope(env WireEnvelope) ([]byte, error) {
+	return json.Marshal(env)
+}
+
+func unmarshalEnvelope(data []byte) (WireEnvelope, error) {
+	var env WireEnvelope
+	if err := json.Unmarshal(data, &env); err != nil {
+		return WireEnvelope{}, err
+	}
+	return env, nil
+}

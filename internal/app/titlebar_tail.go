@@ -88,6 +88,8 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 		contextDividerDrawn := false
 		if surface != SurfaceNote {
 			hasContextTools = renderNonNoteTitlebarChrome(c, p, surface, availW)
+		} else if !p.InSettings {
+			renderTitlebarCollabPill(c, p)
 		}
 		ensureContextDivider := func() {
 			if glassMode && hasContextTools && !contextDividerDrawn {

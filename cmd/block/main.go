@@ -45,6 +45,11 @@ func main() {
 		mockAIFlag          bool
 		versionFlag         bool
 		cleanupFileAssocFlg bool
+		relayFlag           bool
+		relayListenFlag     string
+		relayDataFlag       string
+		relayDomainFlag     string
+		relayAdminTokFlag   string
 	)
 	flag.StringVar(&dataDirFlag, "data-dir", "", "Override Block application data directory")
 	flag.StringVar(&notebookFlag, "notebook", "", "Open a specific notebook folder on launch")
@@ -54,6 +59,11 @@ func main() {
 	flag.BoolVar(&mockAIFlag, "mock-ai", false, "Enable deterministic offline AI responder for E2E verification")
 	flag.BoolVar(&versionFlag, "version", false, "Print version and exit")
 	flag.BoolVar(&cleanupFileAssocFlg, "cleanup-file-associations", false, "Remove current user's Block-managed OS file associations and exit")
+	flag.BoolVar(&relayFlag, "relay", false, "Run headless standalone zero-knowledge collaboration relay server")
+	flag.StringVar(&relayListenFlag, "listen", "", "Listen address for --relay server (default :17420 or BLOCK_LISTEN)")
+	flag.StringVar(&relayDataFlag, "data", "", "Encrypted snapshot directory for --relay server (default ./block-relay-data or BLOCK_DATA)")
+	flag.StringVar(&relayDomainFlag, "domain", "", "Public domain advertised by --relay server (or BLOCK_DOMAIN)")
+	flag.StringVar(&relayAdminTokFlag, "admin-token", "", "Admin API token for --relay server (or BLOCK_ADMIN_TOKEN)")
 	var syncSysLinuxDesktopFlg bool
 	var cleanupSysLinuxDesktopFlg bool
 	var syncUserLinuxFileAssocFlg bool
@@ -69,6 +79,9 @@ func main() {
 
 	if *installerUIFlag {
 		os.Exit(installer.Run())
+	}
+	if relayFlag {
+		os.Exit(runRelayCLI(relayListenFlag, relayDataFlag, relayDomainFlag, relayAdminTokFlag))
 	}
 	if versionFlag {
 		fmt.Println(updater.CurrentVersion())
@@ -186,6 +199,8 @@ func main() {
 						if p := u.Query().Get("path"); p != "" {
 							_ = ws.OpenDeepLinkedFile(p)
 						}
+					case "collab":
+						launchStoreLink = strings.TrimSpace(raw)
 					case "store", "install", "settings":
 						launchStoreLink = strings.TrimSpace(raw)
 					}
@@ -618,6 +633,13 @@ func main() {
 		switch u.Host {
 		case "quick":
 			ws.QuickNote().Show()
+		case "collab":
+			if !mygo.App.IsReady() {
+				launchStoreLink = rawURL
+				return
+			}
+			revealMainWindow()
+			ws.OpenCollabInviteURL(rawURL)
 		case "open":
 			if p := u.Query().Get("path"); p != "" {
 				if mygo.App.IsReady() {

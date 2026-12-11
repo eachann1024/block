@@ -116,6 +116,9 @@ func (s *Session) blockHighlightBands(idx int, b *model.Block, pal theme.Palette
 			}
 		}
 	}
+	if extra := s.collabHighlightBands(idx, b, pal); len(extra) > 0 {
+		out = append(out, extra...)
+	}
 	return out
 }
 

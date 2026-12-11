@@ -3704,6 +3704,18 @@ func (n *listNumbering) next(b *model.Block) int {
 	return num
 }
 
+func (n *listNumbering) nextWithAfterBlank(b *model.Block, afterBlank bool) int {
+	val, continued, isOrd := n.advance(b)
+	if !isOrd {
+		return 0
+	}
+	if afterBlank && continued && b.ListIndex > 0 && b.ListIndex != val {
+		n.levels[len(n.levels)-1].num = b.ListIndex
+		return b.ListIndex
+	}
+	return val
+}
+
 func normalizeImportedStarts(blocks []model.Block) {
 	var num listNumbering
 	afterBlank := false

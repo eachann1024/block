@@ -206,6 +206,9 @@ func (w *Workspace) StopExternalSync() {
 	if tracker != nil {
 		_ = tracker.Close()
 	}
+	if w.collab != nil {
+		w.collab.Shutdown()
+	}
 	w.StopPluginDevWatch()
 }
 
@@ -1293,6 +1296,17 @@ func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) exte
 		if !res.merged {
 			sess.MarkSaved()
 		}
+	} else if w.HasActiveCollab(path) {
+		mergedMD, mErr := w.ForkAndMergeCollabDisk(path, diskEditor)
+		doc := note.doc
+		if mErr == nil && mergedMD != "" {
+			if mergedMD != diskEditor {
+				res.merged = true
+			}
+			doc = w.codec.Parse(mergedMD)
+		}
+		sess.SetDiskFingerprint(note.diskFP)
+		sess.ApplyCollabRemoteDoc(doc, diskEditor)
 	} else {
 		base := externalMergeBase(lastDisk, hasLastDisk, note.original, sess.SavedMarkdown(), false)
 		local := sess.Markdown()

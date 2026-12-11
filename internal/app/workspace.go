@@ -131,6 +131,7 @@ type Workspace struct {
 	palette          CommandPalette
 	quick            *modals.QuickNoteController
 	searchWin        *modals.SearchWindowController
+	collab           *workspaceCollab
 
 	// OnAppMenuOrHotkeysChanged is notified whenever Settings updates shortcuts or language
 	// so main.go can live-refresh the native application menu bar and OS global hotkeys.
@@ -2322,6 +2323,7 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 	w.bumpDiskWriteSeqLocked(clean)
 	delete(w.lastDiskMarkdown, clean)
 	w.mu.Unlock()
+	w.NotifyCollabDiskSaved(clean)
 
 	w.RescanNotebook()
 	w.notifyPluginNoteSaved(clean)
@@ -7555,7 +7557,7 @@ func (w *Workspace) isAIPanelVisible(vpW float32) bool {
 // TriggerFind opens find (or find-and-replace) in the active document view:
 // Markdown source view -> external source/SVG TabSurface -> Markdown block editor.
 func (w *Workspace) TriggerFind(replace bool) bool {
-	if w.modals.IsSettingsOpen() || w.modals.HasActiveModal() || w.hasActivePluginModal() ||
+	if w.modals.IsSettingsOpen() || w.modals.HasActiveModal() || w.hasActivePluginModal() || w.HasCollabModalOpen() ||
 		w.palette.IsOpen() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() || w.sidebarUI.RenamingPath != "" {
 		return false
 	}
@@ -7589,7 +7591,7 @@ func (w *Workspace) ToggleCommandPalette() {
 		w.RequestRedraw()
 		return
 	}
-	if w.modals.IsSettingsOpen() || w.modals.HasActiveModal() || w.hasActivePluginModal() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() {
+	if w.modals.IsSettingsOpen() || w.modals.HasActiveModal() || w.hasActivePluginModal() || w.HasCollabModalOpen() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() {
 		return
 	}
 	w.tabMenu.Close()
@@ -7772,7 +7774,7 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		w.modals.ClosePerformance()
 		return
 	}
-	if w.palette.IsOpen() || w.modals.HasActiveModal() || w.hasActivePluginModal() {
+	if w.palette.IsOpen() || w.modals.HasActiveModal() || w.hasActivePluginModal() || w.HasCollabModalOpen() {
 		return
 	}
 	if matchRaw(blockui.DefaultCommandPaletteShortcut) || (!theme.IsMacOS() && c.Shortcut(0, ui.KeyF1)) {
@@ -8045,7 +8047,7 @@ func (w *Workspace) copyActiveMarkdown(svc ui.Services) {
 
 func (w *Workspace) handleEditorZoomShortcuts(c *ui.Context) bool {
 	if w.modals.IsRecordingShortcut() ||
-		w.modals.HasActiveModal() || w.hasActivePluginModal() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() {
+		w.modals.HasActiveModal() || w.hasActivePluginModal() || w.HasCollabModalOpen() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() {
 		return false
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual) {
@@ -8496,6 +8498,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			if inSettings && w.modals.HasSettingsTitlebarTrailing() {
 				settingsTrailing = w.modals.RenderSettingsTitlebarTrailing
 			}
+			collabSum := w.collabSummaryForTitlebar(activeTab)
 			tbProps = TitlebarProps{
 				DeferMenus:               w.deferChromePopup,
 				SidebarWide:              sidebarWide,
@@ -8624,6 +8627,17 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						w.modals.CloseFeedback()
 					} else {
 						w.modals.OpenFeedback()
+					}
+				},
+				CollabActive:     collabSum.Active,
+				CollabOpen:       w.HasCollabModalOpen(),
+				CollabStatusText: collabSum.StatusText,
+				CollabPeers:      collabSum.Peers,
+				OnToggleCollab: func() {
+					if w.HasCollabModalOpen() {
+						w.CloseCollabModal()
+					} else {
+						w.OpenCollabHub(-1)
 					}
 				},
 				OnToggleAI: func() {
@@ -9098,7 +9112,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if w.sidebarUI.RenamingPath != "" && activeSess.HasInlineTitleDraft() {
 													activeSess.CancelInlineTitleEdit()
 												}
-												activeSess.Render(c, effMainW, false)
+												w.syncCollabFrame(activeSess, activeTab)
+												activeSess.Render(c, effMainW, activeSess.IsCollabReadOnly())
 												if w.sidebarUI.RenamingPath != "" && activeSess.InlineTitleFocusEntered() {
 													w.sidebarUI.CancelRename()
 												}
@@ -9145,7 +9160,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 													w.pluginUI.setEditorFocus("", false)
 												}
 												allowGhostFocus := !inSettings && !w.modals.HasActiveModal() && !w.hasActivePluginModal() &&
-													w.sidebarUI.RenamingPath == "" && !layout.SidebarDrawer &&
+													!w.HasCollabModalOpen() && w.sidebarUI.RenamingPath == "" && !layout.SidebarDrawer &&
 													!w.edgeFloat.LeftOpen() && !w.edgeFloat.RightOpen()
 												w.renderEmptyWorkspaceMascot(c, activeNB, len(entries) == 0, allowGhostFocus, effMainW, winBackdrop)
 											}
@@ -9293,8 +9308,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		}
 		w.flushChromePopups()
 
-		// 3. Modal Overlays (Search, About, Performance, Updater).
+		// 3. Modal Overlays (Search, About, Performance, Updater, Collab).
 		w.modals.RenderModals(c)
+		w.RenderCollabModal(c, activeTab)
 		dockID := blockui.CornerDockEditor
 		switch {
 		case aiImmersive:
