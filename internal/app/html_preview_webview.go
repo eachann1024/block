@@ -416,31 +416,57 @@ func htmlPreviewTargetForFileURL(
 	if !ok {
 		return "", false
 	}
+
+	// Decide same-volume vs cross-volume purely from paths before touching the
+	// filesystem so non-user-initiated UNC links never trigger SMB I/O.
+	var (
+		sameVolume bool
+		relSlash   string
+		volumeRoot string
+	)
+	if rel, relErr := filepath.Rel(baseDir, localPath); relErr == nil && isHTMLPreviewRelativeSubpath(rel) {
+		sameVolume = true
+		relSlash = filepath.ToSlash(rel)
+	} else if runtime.GOOS == "windows" {
+		if !userInitiated {
+			return "", false
+		}
+		vol := filepath.VolumeName(localPath)
+		if vol == "" {
+			return "", false
+		}
+		if len(vol) == 2 && isHTMLPreviewASCIIAlpha(vol[0]) && vol[1] == ':' {
+			vol = strings.ToUpper(vol)
+		}
+		volumeRoot = vol + string(os.PathSeparator)
+		volRel, volErr := filepath.Rel(volumeRoot, localPath)
+		if volErr != nil || !isHTMLPreviewRelativeSubpath(volRel) {
+			return "", false
+		}
+		relSlash = filepath.ToSlash(volRel)
+	} else {
+		return "", false
+	}
+
 	info, err := os.Stat(localPath)
 	if err != nil || info.IsDir() {
 		return "", false
 	}
-	var targetToken, relSlash string
-	if rel, relErr := filepath.Rel(baseDir, localPath); relErr == nil && isHTMLPreviewRelativeSubpath(rel) {
-		targetToken = baseToken
-		relSlash = filepath.ToSlash(rel)
-	} else if runtime.GOOS == "windows" && userInitiated {
-		vol := filepath.VolumeName(localPath)
-		if vol != "" {
-			if len(vol) == 2 && isHTMLPreviewASCIIAlpha(vol[0]) && vol[1] == ':' {
-				vol = strings.ToUpper(vol)
-			}
-			volumeRoot := vol + string(os.PathSeparator)
-			if volRel, volErr := filepath.Rel(volumeRoot, localPath); volErr == nil && isHTMLPreviewRelativeSubpath(volRel) {
-				if volTok, tokOK := entry.ensureVolumeToken(volumeRoot, getTheme); tokOK {
-					targetToken = volTok
-					relSlash = filepath.ToSlash(volRel)
-				}
+	if sameVolume && !userInitiated && runtime.GOOS == "windows" {
+		if resolved, evalErr := filepath.EvalSymlinks(localPath); evalErr == nil {
+			if !strings.EqualFold(filepath.VolumeName(resolved), filepath.VolumeName(baseDir)) {
+				return "", false
 			}
 		}
 	}
-	if targetToken == "" || relSlash == "" {
-		return "", false
+
+	targetToken := baseToken
+	if !sameVolume {
+		volTok, tokOK := entry.ensureVolumeToken(volumeRoot, getTheme)
+		if !tokOK {
+			return "", false
+		}
+		targetToken = volTok
 	}
 	return htmlPreviewLocalFileURL(targetToken, relSlash, u.RawQuery, u.EscapedFragment()), true
 }
@@ -798,7 +824,10 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("ETag", etag)
 
 	isEntryDoc := relPath == sess.entryName && (sess.kind == previewKindHTML || sess.isSVG)
-	if isEntryDoc {
+	if viaReferer {
+		w.Header().Add("Vary", "Referer")
+		w.Header().Set("Cache-Control", "no-store")
+	} else if isEntryDoc {
 		w.Header().Set("Cache-Control", "no-cache")
 	} else {
 		w.Header().Set("Cache-Control", "private, max-age=300, must-revalidate")
