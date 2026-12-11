@@ -369,7 +369,7 @@ func downloadAndApplyDelta(
 	}
 	delta := sel.Delta
 	expectedPatchSHA := delta.EffectiveSHA256()
-	cands := CandidateAssetURLsRouted(delta.DownloadURL, mode, mirrorHint, githubHint)
+	cands := downloadCandidates(delta.DownloadURL, delta.COSPath, mode, mirrorHint, githubHint)
 	if len(cands) == 0 {
 		return nil, errors.New("untrusted delta download URL")
 	}
@@ -427,7 +427,7 @@ func downloadAndApplyDelta(
 		return nil, lastErr
 	}
 
-	if usedChannel == ChannelMirror {
+	if usedChannel == ChannelMirror && !entry.signedMirror {
 		if verifyErr := verifyDeltaDigestAgainstOfficialGitHub(ctx, entry, delta); verifyErr != nil {
 			return nil, verifyErr
 		}
@@ -733,9 +733,18 @@ func validateDeltaReadyFromOfficialSourceForChannel(dataDir string, rec *Verifie
 	// and official GitHub Release API (DeltaAssetName official digest == DeltaSHA256).
 	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
 	defer cancel()
-	feedRes, fetchErr := FetchReleasesRoutedForChannel(ctx, SourceGitHub, relCh, ChannelProbe{}, ChannelProbe{}, nil)
-
-	fetchedOfficialFeed := fetchErr == nil && strings.EqualFold(strings.TrimSpace(feedRes.Host), "raw.githubusercontent.com")
+	var feedRes FeedFetchResult
+	var fetchErr error
+	if rec.Channel == ChannelMirror {
+		if release := signedMirrorRelease(ctx, relCh, rec.Tag); release != nil {
+			feedRes = FeedFetchResult{Host: cosHost, Entries: []ReleaseEntry{*release}}
+		}
+	}
+	if len(feedRes.Entries) == 0 {
+		feedRes, fetchErr = FetchReleasesRoutedForChannel(ctx, SourceGitHub, relCh, ChannelProbe{}, ChannelProbe{}, nil)
+	}
+	signed := feedRes.Host == cosHost
+	fetchedOfficialFeed := signed || (fetchErr == nil && strings.EqualFold(strings.TrimSpace(feedRes.Host), "raw.githubusercontent.com"))
 	var feedUnavailableErr error
 	if fetchErr != nil {
 		feedUnavailableErr = fetchErr
@@ -778,6 +787,13 @@ func validateDeltaReadyFromOfficialSourceForChannel(dataDir string, rec *Verifie
 			}
 			break
 		}
+	}
+
+	if signed {
+		if feedDeltaVerified {
+			return nil
+		}
+		return fmt.Errorf("%w: delta differs from signed release", errStagedIntegrity)
 	}
 
 	// Verify official GitHub Release API attachment digest for DeltaAssetName.

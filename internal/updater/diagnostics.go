@@ -20,6 +20,8 @@ import (
 )
 
 var knownPublicUpdaterHosts = map[string]bool{
+	cosHost:                                true,
+	edgeHost:                               true,
 	"gh-proxy.com":                         true,
 	"ghproxy.net":                          true,
 	"raw.githubusercontent.com":            true,

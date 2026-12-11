@@ -49,6 +49,7 @@ func (n TaggedLocalizedNotes) IsEmpty() bool {
 
 // ReleaseAsset describes one downloadable installer attached to a release.
 type ReleaseAsset struct {
+	COSPath     string `json:"cos_path,omitempty"`
 	Name        string `json:"name"`
 	DownloadURL string `json:"browser_download_url"`
 	Size        int64  `json:"size,omitempty"`
@@ -81,6 +82,7 @@ func (a ReleaseAsset) EffectiveSHA256() string {
 
 // DeltaAsset describes one incremental binary patch attached to a release.
 type DeltaAsset struct {
+	COSPath     string `json:"cos_path,omitempty"`
 	Asset       string `json:"asset"`
 	FromVersion string `json:"from_version"`
 	FromSHA256  string `json:"from_sha256"`
@@ -104,16 +106,17 @@ func (d DeltaAsset) EffectiveSHA256() string {
 
 // ReleaseEntry represents one published version in updates/feed.json or GitHub Releases.
 type ReleaseEntry struct {
-	Version     string         `json:"version"`
-	Tag         string         `json:"tag"`
-	PublishedAt string         `json:"published_at,omitempty"`
-	HTMLURL     string         `json:"html_url,omitempty"`
-	Prerelease  bool           `json:"prerelease,omitempty"`
-	Channel     string         `json:"channel,omitempty"`
-	Zh          LocalizedNotes `json:"zh"`
-	En          LocalizedNotes `json:"en"`
-	Assets      []ReleaseAsset `json:"assets,omitempty"`
-	Deltas      []DeltaAsset   `json:"deltas,omitempty"`
+	signedMirror bool           // Set only after signature verification, never restored from JSON.
+	Version      string         `json:"version"`
+	Tag          string         `json:"tag"`
+	PublishedAt  string         `json:"published_at,omitempty"`
+	HTMLURL      string         `json:"html_url,omitempty"`
+	Prerelease   bool           `json:"prerelease,omitempty"`
+	Channel      string         `json:"channel,omitempty"`
+	Zh           LocalizedNotes `json:"zh"`
+	En           LocalizedNotes `json:"en"`
+	Assets       []ReleaseAsset `json:"assets,omitempty"`
+	Deltas       []DeltaAsset   `json:"deltas,omitempty"`
 }
 
 // IsNightly reports whether this release entry is marked as a nightly prerelease.

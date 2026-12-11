@@ -163,7 +163,7 @@ type ghAPIRawRelease struct {
 	Assets      []ReleaseAsset `json:"assets"`
 }
 
-var mirrorHosts = []string{"gh-proxy.com", "ghproxy.net"}
+var mirrorHosts = []string{cosHost, edgeHost}
 
 func rawFeedURL() string {
 	return rawFeedURLForChannel(ReleaseStable)
@@ -251,17 +251,10 @@ func mirrorFeedCandidates(hint ChannelProbe) []LabeledURL {
 
 func mirrorFeedCandidatesForChannel(hint ChannelProbe, ch ReleaseChannel) []LabeledURL {
 	relCh := NormalizeReleaseChannel(string(ch))
-	raw := rawFeedURLForChannel(relCh)
 	hosts := orderedMirrorHosts(hint)
 	out := make([]LabeledURL, 0, len(hosts))
 	for _, h := range hosts {
-		out = append(out, LabeledURL{
-			URL:            "https://" + h + "/" + raw,
-			Host:           h,
-			Channel:        ChannelMirror,
-			Kind:           "feed",
-			ReleaseChannel: relCh,
-		})
+		out = append(out, mirrorFeed(h, relCh))
 	}
 	return out
 }
@@ -294,16 +287,7 @@ func CandidateAssetURLsRouted(canonicalURL string, mode SourceMode, mirrorHint, 
 	if !strings.HasPrefix(canonicalURL, "https://github.com/"+PublicRepo+"/releases/download/") {
 		return nil
 	}
-	hosts := orderedMirrorHosts(mirrorHint)
-	mirrors := make([]LabeledURL, 0, len(hosts))
-	for _, h := range hosts {
-		mirrors = append(mirrors, LabeledURL{
-			URL:     "https://" + h + "/" + canonicalURL,
-			Host:    h,
-			Channel: ChannelMirror,
-			Kind:    "asset",
-		})
-	}
+	mirrors := []LabeledURL{{URL: edgeAssetURL(canonicalURL), Host: edgeHost, Channel: ChannelMirror, Kind: "asset"}}
 	gh := LabeledURL{URL: canonicalURL, Host: "github.com", Channel: ChannelGitHub, Kind: "asset"}
 
 	switch mode {
@@ -528,6 +512,13 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 	var entries []ReleaseEntry
 	var feedBytes []byte
 	if cand.Kind == "feed" {
+		if host == cosHost {
+			if err := verifyMirrorFeed(relCh, raw, resp.Header.Get("X-Cos-Meta-Ed25519")); err != nil {
+				node.LatencyMs, node.ProbedAt = elapsedMs, time.Now()
+				node.ErrorKind, node.Error = "integrity", err.Error()
+				return nil, nil, node, err
+			}
+		}
 		var parseErr error
 		entries, parseErr = ParseFeedBytesForChannel(raw, relCh)
 		if parseErr != nil {
@@ -535,6 +526,9 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 			node.ProbedAt = time.Now()
 			node.ErrorKind, node.Error = classifyNetworkError(parseErr, resp.StatusCode)
 			return nil, nil, node, parseErr
+		}
+		if host == cosHost && len(entries) > 0 {
+			entries[0].signedMirror = true
 		}
 		feedBytes = raw
 	} else {
@@ -990,7 +984,11 @@ func fetchChannelSequential(
 		if ctx.Err() != nil {
 			return summarizeChannelProbe(channel, cp.Nodes), nil, nil, ctx.Err()
 		}
-		entries, raw, node, fErr := fetchOneCandidateDetailed(ctx, cand, headerTimeout, useETag)
+		timeout := headerTimeout
+		if channel == ChannelMirror {
+			timeout = 3 * time.Second
+		}
+		entries, raw, node, fErr := fetchOneCandidateDetailed(ctx, cand, timeout, useETag)
 		if idx, ok := nodeIndex[node.Host]; ok {
 			cp.Nodes[idx] = node
 		} else {
@@ -1066,12 +1064,11 @@ func FetchReleasesRoutedForChannel(
 		}, nil
 
 	case SourceMirror:
-		cp, entries, raw := ProbeChannelForReleaseChannel(ctx, ChannelMirror, relCh, mirrorHint, false, func(upd ChannelProbe) {
-			if onProbeUpdate != nil {
-				onProbeUpdate(ChannelMirror, upd)
-			}
-		})
-		if len(entries) == 0 || cp.Status != ProbeOK {
+		cp, entries, raw, mirrorErr := fetchChannelSequential(ctx, ChannelMirror, relCh, mirrorHint, false)
+		if onProbeUpdate != nil {
+			onProbeUpdate(ChannelMirror, cp)
+		}
+		if mirrorErr != nil || len(entries) == 0 || cp.Status != ProbeOK {
 			err := errors.New("all mirror sources failed")
 			if cp.Error != "" {
 				err = errors.New(cp.Error)
@@ -1333,7 +1330,7 @@ type stalledBody struct {
 	timer   *time.Timer
 }
 
-func openDownloadStream(ctx context.Context, rawURL string) (io.ReadCloser, int64, error) {
+func openDownloadStream(ctx context.Context, rawURL, expectedSHA string) (io.ReadCloser, int64, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, 0, err
@@ -1364,6 +1361,11 @@ func openDownloadStream(ctx context.Context, rawURL string) (io.ReadCloser, int6
 		resp.Body.Close()
 		cancel()
 		return nil, 0, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	if u.Hostname() == cosHost && !strings.EqualFold(resp.Header.Get("X-Cos-Meta-Sha256"), expectedSHA) {
+		resp.Body.Close()
+		cancel()
+		return nil, 0, errors.New("mirror slot no longer matches this release")
 	}
 	sb := &stalledBody{
 		body:    resp.Body,

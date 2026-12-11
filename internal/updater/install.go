@@ -604,7 +604,7 @@ func downloadAndStageInternal(
 		}
 	}
 
-	cands := CandidateAssetURLsRouted(asset.DownloadURL, mode, mirrorHint, githubHint)
+	cands := downloadCandidates(asset.DownloadURL, asset.COSPath, mode, mirrorHint, githubHint)
 	if len(cands) == 0 {
 		logError("download.untrusted_url", "version", entry.Version, "url", asset.DownloadURL)
 		return nil, nil, errors.New("untrusted release download URL")
@@ -671,9 +671,9 @@ func downloadAndStageInternal(
 		return nil, attempts, lastErr
 	}
 
-	// Independently corroborate asset digest against official GitHub when downloading
-	// through a mirror or when handing a non-in-place installer (e.g. .deb) to the user.
-	if usedChannel == ChannelMirror || !inPlace {
+	// A freshly verified signed manifest already binds this installer to the
+	// GitHub release digest. Unsigned feeds still need independent corroboration.
+	if !entry.signedMirror && (usedChannel == ChannelMirror || !inPlace) {
 		if verifyErr := verifyAssetDigestAgainstOfficialGitHub(ctx, entry, asset); verifyErr != nil {
 			_ = os.Remove(partPath)
 			return nil, attempts, verifyErr
@@ -740,12 +740,15 @@ func downloadOneSource(
 	expectedSHA string,
 	onProgress DownloadProgressCallback,
 ) error {
-	body, contentLen, err := openDownloadStream(ctx, cand.URL)
+	body, contentLen, err := openDownloadStream(ctx, cand.URL, expectedSHA)
 	if err != nil {
 		return err
 	}
 	defer body.Close()
 
+	if expectedSize > 0 && contentLen >= 0 && contentLen != expectedSize {
+		return errors.New("download response length differs from manifest")
+	}
 	if expectedSize > maxUpdateBytes || contentLen > maxUpdateBytes {
 		return errors.New("update package is too large")
 	}
@@ -1262,6 +1265,18 @@ func validateReadyFromOfficialSourceForChannel(dataDir, runningVersion string, r
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
 	defer cancel()
+	if rec.Channel == ChannelMirror {
+		if release := signedMirrorRelease(ctx, relCh, rec.Tag); release != nil {
+			official, ok := matchOfficialReleaseAsset(*release, rec, info.Size())
+			if !ok {
+				return fmt.Errorf("%w: installer differs from signed release", errStagedIntegrity)
+			}
+			if err := VerifyFileSHA256(expected, official.EffectiveSHA256()); err != nil {
+				return fmt.Errorf("%w: %v", errStagedIntegrity, err)
+			}
+			return nil
+		}
+	}
 	releases, _, _, _, fetchErr := FetchReleasesForChannel(ctx, SourceGitHub, relCh)
 	checkedPlatformAsset := false
 	if fetchErr == nil {
