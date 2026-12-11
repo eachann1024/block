@@ -2945,7 +2945,11 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					_, selEnd := ta.TextSelection()
 					s.applyBlockTextEdit(idx, draft, selEnd)
 					_ = oldCode
-				} else if !s.selSyncPending && !taDragging && ta.Focused() && s.selAnchor.Block == s.selHead.Block {
+				} else if !s.selSyncPending && !taDragging && ta.Focused() && s.selAnchor.Block == s.selHead.Block &&
+					(s.mouseMode == mouseSelNone || s.mouseOriginBlock == idx) {
+					// A press on the canvas (another block, the margin) has just set
+					// the selection there: the input still focused until the release
+					// must not pull it back into the code block.
 					selStart, selEnd := ta.TextSelection()
 					s.selAnchor = Position{Block: idx, Offset: selStart}
 					s.selHead = Position{Block: idx, Offset: selEnd}
