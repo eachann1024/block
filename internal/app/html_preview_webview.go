@@ -402,6 +402,44 @@ func htmlPreviewLocalFileURL(token, relSlash, rawQuery, escapedFragment string) 
 	return target
 }
 
+// hasCrossVolumeSymlinkSegment walks each existing path component with os.Lstat
+// (never following reparse points into remote/other volumes) and reports whether
+// any symlink/junction points outside expectedVol on Windows.
+func hasCrossVolumeSymlinkSegment(localPath, expectedVol string) bool {
+	vol := filepath.VolumeName(localPath)
+	if !strings.EqualFold(vol, expectedVol) {
+		return true
+	}
+	rest := strings.TrimPrefix(localPath[len(vol):], string(os.PathSeparator))
+	if rest == "" {
+		return false
+	}
+	cur := vol + string(os.PathSeparator)
+	for _, seg := range strings.Split(rest, string(os.PathSeparator)) {
+		if seg == "" {
+			continue
+		}
+		cur = filepath.Join(cur, seg)
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			return true
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			linkTarget, err := os.Readlink(cur)
+			if err != nil {
+				return true
+			}
+			linkTarget = strings.TrimPrefix(linkTarget, `\??\`)
+			if filepath.IsAbs(linkTarget) || strings.HasPrefix(linkTarget, `\\`) {
+				if !strings.EqualFold(filepath.VolumeName(linkTarget), expectedVol) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func htmlPreviewTargetForFileURL(
 	u *url.URL,
 	baseDir, baseToken string,
@@ -448,15 +486,20 @@ func htmlPreviewTargetForFileURL(
 		return "", false
 	}
 
+	if sameVolume && !userInitiated && runtime.GOOS == "windows" {
+		if hasCrossVolumeSymlinkSegment(localPath, filepath.VolumeName(baseDir)) {
+			return "", false
+		}
+	}
+
 	info, err := os.Stat(localPath)
 	if err != nil || info.IsDir() {
 		return "", false
 	}
 	if sameVolume && !userInitiated && runtime.GOOS == "windows" {
-		if resolved, evalErr := filepath.EvalSymlinks(localPath); evalErr == nil {
-			if !strings.EqualFold(filepath.VolumeName(resolved), filepath.VolumeName(baseDir)) {
-				return "", false
-			}
+		if resolved, evalErr := filepath.EvalSymlinks(localPath); evalErr != nil ||
+			!strings.EqualFold(filepath.VolumeName(resolved), filepath.VolumeName(baseDir)) {
+			return "", false
 		}
 	}
 
@@ -703,6 +746,7 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 
 	token, restPath, ok := parsePreviewTokenAndPath(r.URL.Path)
 	viaReferer := false
+	refRestPath := ""
 	if !ok {
 		// Support root-relative asset URLs (e.g. /assets/app.js) referenced by
 		// same-origin preview pages via their same-origin Referer token.
@@ -710,9 +754,10 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 			if refURL, err := url.Parse(ref); err == nil &&
 				strings.EqualFold(refURL.Scheme, "http") &&
 				strings.EqualFold(refURL.Host, htmlPreviewBaseHost) {
-				if refToken, _, refOK := parsePreviewTokenAndPath(refURL.Path); refOK {
+				if refToken, refRest, refOK := parsePreviewTokenAndPath(refURL.Path); refOK {
 					token = refToken
 					restPath = r.URL.Path
+					refRestPath = refRest
 					ok = true
 					viaReferer = true
 				}
@@ -738,9 +783,15 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	// 根相对路径（/assets/x）仍优先按入口文件所在目录找，找不到再回到预览根。
+	// 根相对路径（/assets/x）仍优先按发起页所在目录找，找不到再回到预览根。
 	if viaReferer {
-		if entryDir := path.Dir(sess.entryName); entryDir != "." && entryDir != "" {
+		baseEntry := sess.entryName
+		if baseEntry == "" && refRestPath != "" {
+			if normRef, refErr := normalizeHTMLPreviewRelPath(refRestPath, ""); refErr == nil {
+				baseEntry = normRef
+			}
+		}
+		if entryDir := path.Dir(baseEntry); entryDir != "." && entryDir != "" {
 			cand := path.Join(entryDir, relPath)
 			if info, statErr := os.Stat(filepath.Join(sess.dir, filepath.FromSlash(cand))); statErr == nil && info.Mode().IsRegular() {
 				relPath = cand
