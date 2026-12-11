@@ -209,9 +209,10 @@ type Manager struct {
 	wasStoreDetail         bool
 	settingsFocusHandle    ui.Handle
 	fontSearchHandle       ui.Handle
-	defaultMdAppMu         sync.Mutex
-	defaultMdAppIsDefault  bool
-	defaultMdAppBusy       bool
+	defaultMdAppMu        sync.Mutex
+	defaultMdAppChecked   bool
+	defaultMdAppIsDefault bool
+	defaultMdAppBusy      bool
 
 	// Performance modal state.
 	perfOffset     ui.Point
@@ -421,6 +422,7 @@ func (m *Manager) refreshDefaultMarkdownAppAsync() {
 			isDefault = false
 		}
 		m.defaultMdAppMu.Lock()
+		m.defaultMdAppChecked = true
 		m.defaultMdAppIsDefault = isDefault
 		m.defaultMdAppMu.Unlock()
 		m.requestRedraw()
@@ -429,7 +431,7 @@ func (m *Manager) refreshDefaultMarkdownAppAsync() {
 
 func (m *Manager) setDefaultMarkdownAppAsync() {
 	m.defaultMdAppMu.Lock()
-	if m.defaultMdAppBusy {
+	if m.defaultMdAppBusy || !m.defaultMdAppChecked || m.defaultMdAppIsDefault {
 		m.defaultMdAppMu.Unlock()
 		return
 	}
@@ -438,6 +440,16 @@ func (m *Manager) setDefaultMarkdownAppAsync() {
 	m.requestRedraw()
 
 	go func() {
+		if alreadyDefault, checkErr := systemintegration.IsDefaultMarkdownApp(); checkErr == nil && alreadyDefault {
+			m.defaultMdAppMu.Lock()
+			m.defaultMdAppBusy = false
+			m.defaultMdAppChecked = true
+			m.defaultMdAppIsDefault = true
+			m.defaultMdAppMu.Unlock()
+			m.requestRedraw()
+			return
+		}
+
 		outcome, err := systemintegration.ApplyDefaultMarkdownApp()
 		isDefault, checkErr := systemintegration.IsDefaultMarkdownApp()
 		if checkErr != nil {
@@ -449,6 +461,7 @@ func (m *Manager) setDefaultMarkdownAppAsync() {
 
 		m.defaultMdAppMu.Lock()
 		m.defaultMdAppBusy = false
+		m.defaultMdAppChecked = true
 		m.defaultMdAppIsDefault = isDefault
 		m.defaultMdAppMu.Unlock()
 
@@ -1479,10 +1492,17 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 		internalui.SettingsGroup(c, theme.Tr("系统联动", "System Integration"), nil, func() {
 			internalui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown App"), func() {
 				m.defaultMdAppMu.Lock()
+				checked := m.defaultMdAppChecked
 				isDefault := m.defaultMdAppIsDefault
 				busy := m.defaultMdAppBusy
 				m.defaultMdAppMu.Unlock()
 
+				if !checked {
+					ui.Text(c, theme.Tr("检查中…", "Checking…")).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+					return
+				}
 				if busy {
 					busyLabel := theme.Tr("设置中…", "Setting…")
 					if runtime.GOOS == "windows" {

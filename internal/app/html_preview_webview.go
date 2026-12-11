@@ -36,7 +36,6 @@ const (
 	htmlPreviewShellName        = "__block_shell.html"
 	htmlPreviewVideoPosterName  = "__block_poster.jpg"
 	htmlPreviewPathPrefix       = "/__p/"
-	htmlPreviewDrivePrefix      = "__block_drive/"
 )
 
 const htmlPreviewPreloadScript = `(function(){
@@ -340,6 +339,13 @@ func isHTMLPreviewASCIIAlpha(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
 
+func isHTMLPreviewRelativeSubpath(rel string) bool {
+	if rel == "" || rel == "." || rel == ".." || filepath.IsAbs(rel) {
+		return false
+	}
+	return !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
+}
+
 func htmlPreviewFileURLToLocalPath(u *url.URL) (string, bool) {
 	if u == nil || !strings.EqualFold(u.Scheme, "file") {
 		return "", false
@@ -381,51 +387,69 @@ func htmlPreviewFileURLToLocalPath(u *url.URL) (string, bool) {
 	return localPath, true
 }
 
-func htmlPreviewLocalURLForFile(u *url.URL, baseDir, token string, kind previewShellKind) (target string, mapped bool, validLocal bool) {
+func htmlPreviewLocalFileURL(token, relSlash, rawQuery, escapedFragment string) string {
+	segs := strings.Split(relSlash, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	target := fmt.Sprintf("http://%s%s%s/%s", htmlPreviewBaseHost, htmlPreviewPathPrefix, token, strings.Join(segs, "/"))
+	if rawQuery != "" {
+		target += "?" + rawQuery
+	}
+	if escapedFragment != "" {
+		target += "#" + escapedFragment
+	}
+	return target
+}
+
+func htmlPreviewTargetForFileURL(
+	u *url.URL,
+	baseDir, baseToken string,
+	entry *htmlPreviewEntry,
+	getTheme func() previewThemeColors,
+	userInitiated bool,
+) (string, bool) {
+	if entry == nil || entry.kind != previewKindHTML {
+		return "", false
+	}
 	localPath, ok := htmlPreviewFileURLToLocalPath(u)
 	if !ok {
-		return "", false, false
+		return "", false
 	}
-	var relSlash string
-	if rel, err := filepath.Rel(baseDir, localPath); err == nil && rel != "." && rel != "" && !strings.HasPrefix(rel, "..") {
+	info, err := os.Stat(localPath)
+	if err != nil || info.IsDir() {
+		return "", false
+	}
+	var targetToken, relSlash string
+	if rel, relErr := filepath.Rel(baseDir, localPath); relErr == nil && isHTMLPreviewRelativeSubpath(rel) {
+		targetToken = baseToken
 		relSlash = filepath.ToSlash(rel)
-	} else if runtime.GOOS == "windows" {
+	} else if runtime.GOOS == "windows" && userInitiated {
 		vol := filepath.VolumeName(localPath)
-		if len(vol) == 2 && isHTMLPreviewASCIIAlpha(vol[0]) && vol[1] == ':' {
-			driveLetter := strings.ToUpper(vol[:1])
-			driveRoot := driveLetter + `:\`
-			if driveRel, err := filepath.Rel(driveRoot, localPath); err == nil && driveRel != "." && driveRel != "" && !strings.HasPrefix(driveRel, "..") {
-				relSlash = htmlPreviewDrivePrefix + driveLetter + "/" + filepath.ToSlash(driveRel)
+		if vol != "" {
+			if len(vol) == 2 && isHTMLPreviewASCIIAlpha(vol[0]) && vol[1] == ':' {
+				vol = strings.ToUpper(vol)
+			}
+			volumeRoot := vol + string(os.PathSeparator)
+			if volRel, volErr := filepath.Rel(volumeRoot, localPath); volErr == nil && isHTMLPreviewRelativeSubpath(volRel) {
+				if volTok, tokOK := entry.ensureVolumeToken(volumeRoot, getTheme); tokOK {
+					targetToken = volTok
+					relSlash = filepath.ToSlash(volRel)
+				}
 			}
 		}
 	}
-	if relSlash == "" {
-		return "", false, true
+	if targetToken == "" || relSlash == "" {
+		return "", false
 	}
-	target = htmlPreviewEntryURL(token, relSlash, kind, 0)
-	if u.RawQuery != "" {
-		target += "&" + u.RawQuery
-	}
-	if u.Fragment != "" {
-		target += "#" + u.Fragment
-	}
-	return target, true, true
+	return htmlPreviewLocalFileURL(targetToken, relSlash, u.RawQuery, u.EscapedFragment()), true
 }
 
 func openHTMLPreviewFile(baseDir, relPath string) (*os.File, os.FileInfo, error) {
 	if strings.TrimSpace(baseDir) == "" {
 		return nil, nil, errHTMLPreviewPathBlocked
 	}
-	targetPath := filepath.Join(baseDir, filepath.FromSlash(relPath))
-	if runtime.GOOS == "windows" && strings.HasPrefix(relPath, htmlPreviewDrivePrefix) {
-		rest := strings.TrimPrefix(relPath, htmlPreviewDrivePrefix)
-		if len(rest) < 3 || !isHTMLPreviewASCIIAlpha(rest[0]) || rest[1] != '/' {
-			return nil, nil, os.ErrNotExist
-		}
-		driveRoot := strings.ToUpper(rest[:1]) + `:\`
-		targetPath = filepath.Join(driveRoot, filepath.FromSlash(rest[2:]))
-	}
-	f, err := os.Open(targetPath)
+	f, err := os.Open(filepath.Join(baseDir, filepath.FromSlash(relPath)))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -867,13 +891,90 @@ type htmlPreviewEntry struct {
 	lastZoomFit bool
 	zoomSynced  bool
 	surf        atomic.Pointer[TabSurface]
+
+	extraMu     sync.Mutex
+	extraTokens map[string]string
+	destroyed   bool
+}
+
+func (e *htmlPreviewEntry) ensureVolumeToken(volumeRoot string, getTheme func() previewThemeColors) (string, bool) {
+	if e == nil || e.kind != previewKindHTML || strings.TrimSpace(volumeRoot) == "" {
+		return "", false
+	}
+	key := strings.ToLower(volumeRoot)
+	e.extraMu.Lock()
+	if e.destroyed {
+		e.extraMu.Unlock()
+		return "", false
+	}
+	if tok, ok := e.extraTokens[key]; ok {
+		e.extraMu.Unlock()
+		return tok, true
+	}
+	e.extraMu.Unlock()
+
+	tok, err := newHTMLPreviewToken()
+	if err != nil {
+		return "", false
+	}
+
+	e.extraMu.Lock()
+	if e.destroyed {
+		e.extraMu.Unlock()
+		return "", false
+	}
+	if existing, ok := e.extraTokens[key]; ok {
+		e.extraMu.Unlock()
+		return existing, true
+	}
+	if e.extraTokens == nil {
+		e.extraTokens = make(map[string]string)
+	}
+	e.extraTokens[key] = tok
+	registerHTMLPreviewSession(tok, &htmlPreviewSession{
+		page:     e.page,
+		dir:      volumeRoot,
+		kind:     previewKindHTML,
+		getTheme: getTheme,
+	})
+	e.extraMu.Unlock()
+	return tok, true
+}
+
+func (e *htmlPreviewEntry) isLocalURL(rawURL string) bool {
+	if e == nil {
+		return isHTMLPreviewLocalURL(rawURL, "")
+	}
+	if isHTMLPreviewLocalURL(rawURL, e.token) {
+		return true
+	}
+	e.extraMu.Lock()
+	defer e.extraMu.Unlock()
+	for _, tok := range e.extraTokens {
+		if isHTMLPreviewLocalURL(rawURL, tok) {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *htmlPreviewEntry) destroy() {
 	if e == nil {
 		return
 	}
+	e.extraMu.Lock()
+	e.destroyed = true
+	extra := make([]string, 0, len(e.extraTokens))
+	for _, tok := range e.extraTokens {
+		extra = append(extra, tok)
+	}
+	e.extraTokens = nil
+	e.extraMu.Unlock()
+
 	unregisterHTMLPreviewSession(e.token)
+	for _, tok := range extra {
+		unregisterHTMLPreviewSession(tok)
+	}
 	if e.unsubNav != nil {
 		e.unsubNav()
 		e.unsubNav = nil
@@ -933,14 +1034,14 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 			page := existing.page
 			needReload := existing.lastRev != rev
 			// 用户正在预览里浏览外部网页时不把他拽回来，等退回本地页再刷新。
-			if needReload && page != nil && !isHTMLPreviewLocalURL(page.URL(), existing.token) {
+			if needReload && page != nil && !existing.isLocalURL(page.URL()) {
 				needReload = false
 			} else {
 				existing.lastRev = rev
 			}
 			targetURL := htmlPreviewEntryURL(existing.token, existing.entryName, existing.kind, rev)
 			c.mu.Unlock()
-			if needReload && page != nil && existing.kind == previewKindHTML && isHTMLPreviewLocalURL(page.URL(), existing.token) && page.URL() != "" && !strings.EqualFold(page.URL(), "about:blank") {
+			if needReload && page != nil && existing.kind == previewKindHTML && existing.isLocalURL(page.URL()) && page.URL() != "" && !strings.EqualFold(page.URL(), "about:blank") {
 				// 原地刷新，不往浏览历史里塞一条同页记录。
 				page.ReloadIgnoringCache()
 			} else if needReload && page != nil {
@@ -1054,14 +1155,14 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 				files.LogWarnf("open html preview link %s failed: %v", req.URL, err)
 			}
 		} else if u, err := url.Parse(strings.TrimSpace(req.URL)); err == nil && strings.EqualFold(u.Scheme, "file") && kind == previewKindHTML {
-			if target, mapped, validLocal := htmlPreviewLocalURLForFile(u, baseDir, token, kind); mapped {
-				if err := page.LoadURL(target); err != nil {
-					files.LogWarnf("open html preview file link %s failed: %v", req.URL, err)
+			if req.UserInitiated {
+				if target, ok := htmlPreviewTargetForFileURL(u, baseDir, token, entry, c.currentTheme, true); ok {
+					if err := page.LoadURL(target); err != nil {
+						files.LogWarnf("open html preview file link %s failed: %v", req.URL, err)
+					}
 				}
-			} else if validLocal {
-				go func(raw string) { _ = mygo.Shell.OpenExternal(raw) }(req.URL)
 			}
-		} else if isHTMLPreviewAppScheme(req.URL) {
+		} else if req.UserInitiated && isHTMLPreviewAppScheme(req.URL) {
 			go func(u string) { _ = mygo.Shell.OpenExternal(u) }(req.URL)
 		}
 		return nil
@@ -1081,10 +1182,8 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 			// file:// 链接转成本地预览地址，继续在预览区里打开。
 			if kind == previewKindHTML {
 				e.PreventDefault()
-				if target, mapped, validLocal := htmlPreviewLocalURLForFile(u, baseDir, token, kind); mapped {
+				if target, ok := htmlPreviewTargetForFileURL(u, baseDir, token, entry, c.currentTheme, e.UserInitiated); ok {
 					go func() { _ = page.LoadURL(target) }()
-				} else if validLocal && e.UserInitiated {
-					go func(raw string) { _ = mygo.Shell.OpenExternal(raw) }(e.URL)
 				}
 			}
 			return
@@ -1174,14 +1273,22 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	return entry, "", false
 }
 
-func (c *htmlPreviewController) livePage(p string) (*mygo.Page, string) {
+func (c *htmlPreviewController) liveEntry(p string) *htmlPreviewEntry {
 	if c == nil || strings.TrimSpace(p) == "" {
-		return nil, ""
+		return nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry := c.entries[filepath.Clean(p)]
 	if entry == nil || entry.wv == nil || entry.wv.IsDestroyed() || entry.page == nil {
+		return nil
+	}
+	return entry
+}
+
+func (c *htmlPreviewController) livePage(p string) (*mygo.Page, string) {
+	entry := c.liveEntry(p)
+	if entry == nil {
 		return nil, ""
 	}
 	return entry.page, entry.token
@@ -1221,11 +1328,11 @@ func (c *htmlPreviewController) GoForward(p string) bool {
 
 // ExternalURL 返回预览区当前正在浏览的外部网址；仍停在本地文件时返回空。
 func (c *htmlPreviewController) ExternalURL(p string) string {
-	page, token := c.livePage(p)
-	if page == nil {
+	entry := c.liveEntry(p)
+	if entry == nil || entry.page == nil {
 		return ""
 	}
-	if u := page.URL(); isExternalHTTPURL(u) && !isHTMLPreviewLocalURL(u, token) {
+	if u := entry.page.URL(); isExternalHTTPURL(u) && !entry.isLocalURL(u) {
 		return u
 	}
 	return ""
