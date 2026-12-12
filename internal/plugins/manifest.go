@@ -609,13 +609,27 @@ func (m *Manifest) CategoryNotice() string {
 	return ""
 }
 
-// IsDeclarativeOnly reports whether m is a zero-process declarative plugin
-// (language pack and/or pure offline file_viewers) that needs no JS/Wasm backend.
+// IsDeclarativeOnly reports whether a plugin needs no persistent RPC backend.
 func (m *Manifest) IsDeclarativeOnly() bool {
 	if m == nil {
 		return false
 	}
-	if !m.Entry.IsEmpty() || len(m.Surfaces) > 0 || m.Contributes == nil || m.Contributes.hasRuntimeContributions() {
+	if !m.Entry.IsEmpty() || len(m.Surfaces) > 0 || m.Contributes == nil {
+		return false
+	}
+	c := *m.Contributes
+	if len(c.BlockDecorators) > 0 && len(m.Permissions) == 0 {
+		// Standalone renderers use short-lived, isolated JS instances. They
+		// need neither a persistent RPC backend nor host API permissions.
+		for _, b := range c.BlockDecorators {
+			if b.BlockKind != "code" {
+				return false
+			}
+		}
+		c.BlockDecorators = nil
+		return !c.hasRuntimeContributions()
+	}
+	if c.hasRuntimeContributions() {
 		return false
 	}
 	if len(m.Contributes.FileViewers) > 0 {
@@ -706,17 +720,32 @@ func loadManifestWithOptions(pluginDir string, localDev bool) (*Manifest, error)
 	if err != nil {
 		return nil, err
 	}
+	var m *Manifest
 	if localDev && !isPluginCheckCLI() {
-		m, warnings, err := ParseManifestLenient(raw)
+		var warnings []string
+		m, warnings, err = ParseManifestLenient(raw)
 		if err != nil {
 			return nil, err
 		}
 		if len(warnings) > 0 {
 			files.LogWarnf("dev manifest %s normalized (%d warnings): %s", pluginDir, len(warnings), strings.Join(warnings, "; "))
 		}
-		return m, nil
+	} else {
+		m, err = DecodeManifestStrict(raw)
+		if err != nil {
+			return nil, err
+		}
 	}
-	return DecodeManifestStrict(raw)
+	if m.Contributes != nil {
+		for _, d := range m.Contributes.BlockDecorators {
+			if d.BlockKind == "code" {
+				if err := wasmrt.ValidateEntryFile(pluginDir, d.Renderer, 2<<20, ".js", ".mjs"); err != nil {
+					return nil, fmt.Errorf("block_decorators %q: %w", d.ID, err)
+				}
+			}
+		}
+	}
+	return m, nil
 }
 
 // LoadManifestLenient reads manifest.json using the local-dev lenient track,
@@ -1373,7 +1402,7 @@ func (m *Manifest) validateWithOptions(retiredEntry bool, opts ValidateOptions) 
 			return warnings, fmt.Errorf("manifest.entry.wasm: %w（请填写相对路径，例如 \"plugin.wasm\"）", err)
 		}
 	case !retiredEntry && !m.IsDeclarativeOnly():
-		return warnings, errors.New("manifest.entry must specify one of js or wasm（需配置 \"entry\": {\"js\": \"main.js\"}，或声明纯声明式 contributes.file_viewers / languages）")
+		return warnings, errors.New("manifest.entry must specify one of js or wasm（需配置 \"entry\": {\"js\": \"main.js\"}，或声明纯声明式 contributes.file_viewers / languages / block_decorators(code)）")
 	}
 	seenPerm := map[Permission]bool{}
 	for _, p := range m.Permissions {

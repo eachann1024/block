@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"block/internal/blockview"
 	"block/internal/collab"
 	"block/internal/editor"
 	"block/internal/files"
@@ -43,6 +44,9 @@ type collabNote struct {
 	lastAnchor, lastHead   int
 	copyOnConnect, joining bool
 	phase                  collab.ConnectionPhase
+	guestDecorators        []editor.BlockDecorator
+	nextCatalog            time.Time
+	catalogJSON            string
 }
 
 type collabSettings struct {
@@ -104,6 +108,7 @@ func (wc *workspaceCollab) start(path string) {
 		w.RequestRedraw()
 		return
 	}
+	wc.provideBlocks(rc, sess)
 	wc.notes[path] = &collabNote{client: rc, session: sess, lastPushedRev: sess.DocRev(), copyOnConnect: true, lastHead: -1, lastAnchor: -1}
 	w.RequestRedraw()
 }
@@ -227,6 +232,7 @@ func (wc *workspaceCollab) join(link collab.CollabLink) {
 		return
 	}
 	sess.SetCollabReadOnly(true)
+	sess.SetRemoteBlocks(blockview.Catalog{}, rc.FetchPreview)
 	wc.notes[path] = &collabNote{client: rc, session: sess, lastPushedRev: sess.DocRev(), joining: true, lastHead: -1, lastAnchor: -1}
 	wc.show(path)
 }
@@ -272,6 +278,9 @@ func (wc *workspaceCollab) syncNotes(tabs []string, active string) {
 		n.phase = s.Phase
 		if changed && wc.panelPath == path && s.Phase != collab.PhaseConnected {
 			wc.code = inviteCode{}
+		}
+		if s.Mode == collab.ModePlan1Guest && s.Phase == collab.PhaseConnected && (changed || time.Now().After(n.nextCatalog)) {
+			wc.fetchCatalog(n, changed)
 		}
 		if changed && s.Phase == collab.PhaseConnected {
 			n.lastAnchor, n.lastHead = -1, -1
@@ -453,6 +462,7 @@ func (w *Workspace) SeedCollabPreview(scene string) {
 		if sess := w.ActiveSession(); sess != nil {
 			rc, err := wc.mgr.StartPlan1Host(path, files.DisplayName(filepath.Base(path)), sess.Markdown(), "")
 			if err == nil {
+				wc.provideBlocks(rc, sess)
 				wc.notes[path] = &collabNote{client: rc, session: sess, lastPushedRev: sess.DocRev()}
 			}
 		}

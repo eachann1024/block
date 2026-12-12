@@ -15,15 +15,22 @@ import (
 )
 
 const (
-	rasterPadDIP     float32 = 40
-	rasterMaxSide            = 8192
-	rasterMaxPixels          = 8 * 1024 * 1024
+	rasterPadDIP    float32 = 40
+	rasterMaxSide           = 8192
+	rasterMaxPixels         = 8 * 1024 * 1024
 )
 
 // RenderRaster lays out and renders the mind map at up to 2x resolution onto a
 // padded canvas, returning the RGBA bitmap alongside its 1x logical page size.
 func RenderRaster(root *Node, layout LayoutMode, pal theme.Palette) (*image.RGBA, int, int, error) {
-	return renderMindmapRaster(root, layout, pal)
+	return renderMindmapRaster(root, layout, pal, nil)
+}
+
+// RenderInteractive also exposes the exact logical coordinates of the painted
+// nodes, including the export padding and canvas scale, for guest hit testing.
+func RenderInteractive(root *Node, layout LayoutMode, pal theme.Palette, visit func(*Node, [4]float32)) (*image.RGBA, error) {
+	rgba, _, _, err := renderMindmapRaster(root, layout, pal, visit)
+	return rgba, err
 }
 
 // RenderMarkdownRaster parses Markdown source and renders the MindMap raster,
@@ -33,7 +40,7 @@ func RenderMarkdownRaster(code, layout string, pal theme.Palette) (*image.RGBA, 
 	if root == nil {
 		return nil, 0, 0, "", errors.New("empty mindmap")
 	}
-	rgba, pageW, pageH, err := renderMindmapRaster(root, LayoutMode(layout), pal)
+	rgba, pageW, pageH, err := renderMindmapRaster(root, LayoutMode(layout), pal, nil)
 	if err != nil {
 		return nil, 0, 0, "", err
 	}
@@ -58,7 +65,7 @@ func EncodePNG(rgba *image.RGBA) ([]byte, error) {
 
 // ExportPNG renders the mind map at up to 2x resolution onto a padded canvas and encodes it as PNG.
 func ExportPNG(root *Node, layout LayoutMode, pal theme.Palette) ([]byte, error) {
-	rgba, _, _, err := renderMindmapRaster(root, layout, pal)
+	rgba, _, _, err := renderMindmapRaster(root, layout, pal, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +74,7 @@ func ExportPNG(root *Node, layout LayoutMode, pal theme.Palette) ([]byte, error)
 
 // ExportPDF renders the mind map at high resolution and wraps it in a single-page FlateDecode PDF-1.4 document.
 func ExportPDF(root *Node, layout LayoutMode, pal theme.Palette) ([]byte, error) {
-	rgba, pageW, pageH, err := renderMindmapRaster(root, layout, pal)
+	rgba, pageW, pageH, err := renderMindmapRaster(root, layout, pal, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +141,7 @@ func ExportPDF(root *Node, layout LayoutMode, pal theme.Palette) ([]byte, error)
 	return out.Bytes(), nil
 }
 
-func renderMindmapRaster(root *Node, layout LayoutMode, pal theme.Palette) (*image.RGBA, int, int, error) {
+func renderMindmapRaster(root *Node, layout LayoutMode, pal theme.Palette, visit func(*Node, [4]float32)) (*image.RGBA, int, int, error) {
 	if root == nil {
 		return nil, 0, 0, errors.New("cannot render nil mindmap")
 	}
@@ -209,6 +216,21 @@ func renderMindmapRaster(root *Node, layout LayoutMode, pal theme.Palette) (*ima
 	}, renderW, renderH, renderScale)
 	if rgba == nil || rgba.Bounds().Empty() {
 		return nil, 0, 0, errors.New("mindmap raster render returned empty image")
+	}
+	if visit != nil {
+		sx, sy := camScale/float32(renderW), camScale/float32(renderH)
+		var walk func(*Node)
+		walk = func(n *Node) {
+			if !n.Virtual {
+				visit(n, [4]float32{(n.X - bounds.MinX + rasterPadDIP) * sx, (n.Y - n.H/2 - bounds.MinY + rasterPadDIP) * sy, n.W * sx, n.H * sy})
+			}
+			if !n.Folded {
+				for _, child := range n.Children {
+					walk(child)
+				}
+			}
+		}
+		walk(cloned)
 	}
 	return rgba, pageW, pageH, nil
 }

@@ -6,7 +6,7 @@
 ---
 <!-- ai-guide:skip-end -->
 
-Match what the user asks for below, then copy that section as a minimal runnable plugin. All 21 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation; only read-only `file_viewers` and `languages` omit `main.js`.
+Match what the user asks for below, then copy that section as a minimal runnable plugin. All 21 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
 
 | What Users Say | Mount Point | Host API to Push Data / Control | Required Permissions |
 | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ Match what the user asks for below, then copy that section as a minimal runnable
 | Syntax highlighting for files/blocks | `languages` | No host API (declarative) | `permissions: []`, no `main.js` |
 | Custom light/dark app skin | `themes` | `ui.set_theme_skin`/`theme_skin_state` | Exempt (`ui:appearance`) |
 | Dot/grid paper behind editor | `backdrops` | `ui.set_backdrop`/`backdrop` | Exempt (`ui:appearance`) |
-| Comment-tagged callout blocks | `block_decorators` | Manifest-driven (`editor.insert`) | Exempt (`editor:write`) |
+| Code blocks and comment-tagged callouts | `block_decorators` | Renderer or comment signature | Exempt (`editor:write`) |
 
 <!-- recipe:start commands -->
 ## `commands` · Commands & Shortcuts
@@ -787,6 +787,8 @@ return{ok:true};
 
 <!-- recipe:start block_decorators -->
 ## `block_decorators` · Block Decorators
+
+For a custom fence, use `{"id":"tasks","block_kind":"code","language":"daily","renderer":"render.js"}`. The default export of `render.js` can be `({code}) => ({rows: code.split('\\n').map((label, i) => ({label, line: i+1}))})`. Block handles web and mobile collaboration. For images, task rows and limits see `reference/manifest-and-ui-schema.md`.
 **Users say**: "Render quotes tagged with a hidden HTML comment as callout cards."
 **Key points**: Cap: 8; matches `<!-- <signature_prefix>:<kind> -->`; callouts: `note`/`tip`/`important`/`warning`/`caution`. Requires `entry` (`main.js`); includes a companion command to insert a tagged quote.
 

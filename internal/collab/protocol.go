@@ -63,21 +63,23 @@ const (
 type WireMessageType string
 
 const (
-	MsgHello       WireMessageType = "hello"
-	MsgHelloAck    WireMessageType = "hello_ack"
-	MsgError       WireMessageType = "error"
-	MsgSyncStep1   WireMessageType = "sync_step1"
-	MsgSyncStep2   WireMessageType = "sync_step2"
-	MsgSyncUpdate  WireMessageType = "sync_update"
-	MsgSyncAck     WireMessageType = "sync_ack"
-	MsgAwareness   WireMessageType = "awareness"
-	MsgPeerLeft    WireMessageType = "peer_left"
-	MsgPing        WireMessageType = "ping"
-	MsgPong        WireMessageType = "pong"
-	MsgCompactRoom WireMessageType = "compact_room"
-	MsgRotateKey   WireMessageType = "rotate_key"
-	MsgRevoked     WireMessageType = "revoked"
-	MsgRequestSync WireMessageType = "request_sync"
+	MsgHello          WireMessageType = "hello"
+	MsgHelloAck       WireMessageType = "hello_ack"
+	MsgError          WireMessageType = "error"
+	MsgSyncStep1      WireMessageType = "sync_step1"
+	MsgSyncStep2      WireMessageType = "sync_step2"
+	MsgSyncUpdate     WireMessageType = "sync_update"
+	MsgSyncAck        WireMessageType = "sync_ack"
+	MsgAwareness      WireMessageType = "awareness"
+	MsgPeerLeft       WireMessageType = "peer_left"
+	MsgPing           WireMessageType = "ping"
+	MsgPong           WireMessageType = "pong"
+	MsgCompactRoom    WireMessageType = "compact_room"
+	MsgRotateKey      WireMessageType = "rotate_key"
+	MsgRevoked        WireMessageType = "revoked"
+	MsgPreviewRequest WireMessageType = "preview_request"
+	MsgPreview        WireMessageType = "preview"
+	MsgRequestSync    WireMessageType = "request_sync"
 )
 
 // WireErrorCode provides machine-readable failure classifications for diagnostics & recovery.
@@ -131,6 +133,7 @@ type HelloPayload struct {
 type HelloAck struct {
 	Accepted           bool     `json:"accepted"`
 	WebClient          bool     `json:"webClient"`
+	BlockPreviews      bool     `json:"blockPreviews"`
 	NegotiatedProtocol string   `json:"negotiatedProtocol"`
 	ServerVersion      string   `json:"serverVersion"`
 	ServerMinProtocol  string   `json:"serverMinProtocol"`

@@ -41,7 +41,7 @@ User Action (Tree/Tab/Menu/Palette/Titlebar/Settings/Menubar)
 
 | Status | Scenario / Boundary | Rule / Correct Approach |
 | --- | --- | --- |
-| Green | Pure declarative (omit `entry`) | **Only** `file_viewers` (Range stream) and `languages` (RE2 grammars) omit `entry` |
+| Green | Pure declarative (omit `entry`) | `file_viewers`, `languages`, standalone `block_decorators(code)` |
 | Green | UI, notes, AI, menus, themes, stages | `entry.js` (sync/`async`) + 16 `UIPage` controls + 21 `contributes` (**`themes` requires `entry`**) |
 | Green | Open inside Block vs OS app | `host.workspace.open_file` (Block tab) vs `host.system.open_file` (OS safe allowlist) |
 | Yellow | HTTP / local CLI | `host.http.request` (`network`+`network_domains`); `host.exec.run` (`system:exec`+`exec_allowlist`) |

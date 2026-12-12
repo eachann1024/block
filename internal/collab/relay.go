@@ -601,6 +601,7 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		HelloAck: &HelloAck{
 			Accepted:           true,
 			WebClient:          true,
+			BlockPreviews:      true,
 			NegotiatedProtocol: agreedProto,
 			ServerVersion:      rs.cfg.Version,
 			ServerMinProtocol:  ProtocolMinVersion,
@@ -662,6 +663,27 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 			SentAtUnixMs: env.SentAtUnixMs,
 		})
 		conn.enqueue(pong)
+
+	case MsgPreviewRequest, MsgPreview:
+		// Ephemeral, targeted data. Only the authenticated host may answer.
+		// Never append previews to a document snapshot or its update log.
+		rs.mu.Lock()
+		rm := rs.rooms[conn.roomID]
+		var to *relayConn
+		if rm != nil && rm.host != nil && rm.peers[conn.id] == conn && env.KeyEpoch == rm.meta.KeyEpoch {
+			if env.Type == MsgPreviewRequest && conn != rm.host && len(env.CipherPayload) <= 128 {
+				to = rm.host
+			} else if env.Type == MsgPreview && conn == rm.host {
+				to = rm.peers[env.PeerID]
+			}
+		}
+		rs.mu.Unlock()
+		if to != nil && to != conn && len(env.CipherPayload) > 0 {
+			raw, err := marshalEnvelope(WireEnvelope{Type: env.Type, RoomID: conn.roomID, PeerID: conn.id, KeyEpoch: env.KeyEpoch, Seq: env.Seq, CipherPayload: env.CipherPayload})
+			if err == nil {
+				to.enqueue(raw)
+			}
+		}
 
 	case MsgAwareness, MsgRequestSync, MsgSyncStep1:
 		// Both edit and view roles can exchange ephemeral encrypted awareness & sync requests.

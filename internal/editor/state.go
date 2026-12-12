@@ -321,6 +321,8 @@ type Session struct {
 	railWheelTo     float32
 	bgStyle         BackgroundStyle
 	blockDecorators []BlockDecorator
+	blockViews      blockPreviewState
+	sharedBlocks    *SharedBlocks
 
 	// Annotations
 	annotations           []*model.Annotation

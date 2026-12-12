@@ -313,6 +313,11 @@ func (s *Session) insertImportedBlocks(inserted []model.Block, targetID model.Bl
 	if len(inserted) == 0 || s.doc == nil || len(s.doc.Blocks) == 0 {
 		return 0
 	}
+	if s.sharedBlocks != nil {
+		for _, b := range inserted {
+			eachAsset(b, s.sharedBlocks.allow)
+		}
+	}
 	count := len(inserted)
 	idx := s.blockIndexByID(targetID)
 	if idx < 0 {

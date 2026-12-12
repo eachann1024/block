@@ -19,6 +19,7 @@ import (
 
 	"block/internal/files"
 	"block/internal/icons"
+	"block/internal/plugins/wasmrt"
 	"block/internal/theme"
 )
 
@@ -284,6 +285,8 @@ type BackdropContrib struct {
 // signature (or legacy bracket tag prefix) to apply callout styling and an
 // optional empty placeholder in the editor.
 type BlockDecoratorContrib struct {
+	Language         string            `json:"language,omitempty"`
+	Renderer         string            `json:"renderer,omitempty"`
 	ID               string            `json:"id"`
 	BlockKind        string            `json:"block_kind,omitempty"`
 	SignaturePrefix  string            `json:"signature_prefix"`
@@ -913,9 +916,23 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 			return warnings, fmt.Errorf("contributes.backdrops %q opacity must be between 0.01 and 0.35", bg.ID)
 		}
 	}
+	renderers := map[string]bool{}
 	for _, bd := range c.BlockDecorators {
 		if err := id("block_decorators", bd.ID); err != nil {
 			return warnings, err
+		}
+		if bd.BlockKind == "code" {
+			if !blockLanguage.MatchString(bd.Language) || renderers[bd.Language] || reservedPreview(bd.Language) {
+				return warnings, fmt.Errorf("block_decorators %q needs a unique, non-reserved lowercase language", bd.ID)
+			}
+			if _, err := wasmrt.ValidateEntryPath(bd.Renderer, ".js", ".mjs"); err != nil {
+				return warnings, fmt.Errorf("block_decorators %q renderer: %w", bd.ID, err)
+			}
+			renderers[bd.Language] = true
+			continue
+		}
+		if bd.Renderer != "" || bd.Language != "" {
+			return warnings, fmt.Errorf("block_decorators %q renderer requires block_kind code", bd.ID)
 		}
 		if bd.BlockKind != "" && !validDecoratorBlockKind(bd.BlockKind) {
 			return warnings, fmt.Errorf("contributes.block_decorators %q block_kind %q must be quote, paragraph, or callout", bd.ID, bd.BlockKind)
@@ -2413,6 +2430,9 @@ func (s *Supervisor) ActiveBlockDecorators() []ResolvedBlockDecorator {
 			continue
 		}
 		for _, bd := range a.Manifest.Contributes.BlockDecorators {
+			if bd.BlockKind == "code" {
+				continue
+			}
 			kind := strings.ToLower(strings.TrimSpace(bd.BlockKind))
 			if kind == "" {
 				kind = "quote"

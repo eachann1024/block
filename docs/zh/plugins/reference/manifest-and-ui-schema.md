@@ -12,7 +12,7 @@
 
 ## 1. 目录结构与 `manifest.json` 完整 Schema
 
-插件根目录放 `manifest.json` 及入口或静态资产（**仅**纯声明式语言扩展 `languages` 改放 `grammars/*.json` 与纯离线 `file_viewers` 改放 `web/*.html` 可省略 `entry`；`themes` 皮肤插件**必须**包含 `entry`；单文件工具也可用 `/* @block-plugin {...} */` 内嵌清单粘贴安装）。
+插件根目录放 `manifest.json` 及入口或静态资产（纯语言扩展 `languages`、纯离线 `file_viewers` 和独立代码块渲染器 `block_decorators`（`block_kind: "code"`）可省略 `entry`；`themes` 皮肤插件**必须**包含 `entry`；单文件工具也可用 `/* @block-plugin {...} */` 内嵌清单粘贴安装）。
 
 ```json
 {
@@ -58,7 +58,7 @@
 | `author` | 是 | 非空字符串，禁 Emoji |
 | `summary` | 是 | `LocalizedText`（`zh <= 80` 字符，`en <= 140` 字符，禁 Emoji）；说大白话描述解决什么问题，禁写内部实现或免责声明 |
 | `category` | 推荐（语言包必填） | 商店 5 个展示分类：`"appearance"`（外观）、`"edit"`（编辑）、`"organize"`（整理）、`"ai"`（AI）、`"tools"`（工具，未填默认）；另有 `"language"`（代码高亮，仅搜索或已安装时可见）。已停用的 `"sync"` / `"publish"` 归入 `"tools"`，官方插件须显式填写现行分类 |
-| `entry` | 非纯声明式必填 | `{"js": "main.js"}`（`.js`/`.mjs`，内置 `quickjs-ng` ES module + `/runtime/block-sdk.js`）或 `{"wasm": "plugin.wasm"}`（WASI Preview 1，`.wasm <= 32 MiB`），二选一。**已废弃并拒绝 `entry.command`（含 `null`）**。路径须插件内相对路径、无首尾空白、无任意 `..` 子串、无 `\`/`:`/符号链接。**仅**纯语言扩展与纯离线 `file_viewers` 可省略（`themes` 必填 `entry`） |
+| `entry` | 非纯声明式必填 | `{"js": "main.js"}`（`.js`/`.mjs`，内置 `quickjs-ng` ES module + `/runtime/block-sdk.js`）或 `{"wasm": "plugin.wasm"}`（WASI Preview 1，`.wasm <= 32 MiB`），二选一。**已废弃并拒绝 `entry.command`（含 `null`）**。路径须插件内相对路径、无首尾空白、无任意 `..` 子串、无 `\`/`:`/符号链接。纯语言扩展、纯离线 `file_viewers` 与独立代码块渲染器可省略（`themes` 必填 `entry`） |
 | `surfaces` | 否 | 仅允许 `["settings_page"]` 或 `[]`（省略等同 `[]`）；其余表面由 `contributes` 自动派生 |
 | `permissions` | 否 | 去重字符串数组，共 **30 项**合法权限（见 §1.2） |
 | `network_domains` | 否 | `<= 64` 项（大小写不敏感去重），约束 `host.http.request` 目标主机与重定向：精确主机（`"api.example.com"`）、显式端口（`"127.0.0.1:8080"`）或单前缀通配（`"*.example.com"`，不含裸域），禁协议前缀/路径/空白。运行时始终拦截未指定/链路本地/`0.0.0.0/8`；配置本字段后普通域名解析到私网/回环 IP 也会被拒（显式 IP 与 `localhost`/`*.localhost` 除外） |
@@ -926,11 +926,28 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `status_items` | 底部状态栏（`text <= 40` 禁 Emoji、`tooltip <= 200`，空 `text` 隐藏，**不支持自绘复杂图标组合**）：`id`、可选 `text`（`LocalizedText`）、`command`、`icon`；经 `host.status.set` 动态更新 |
 | `dialogs` | 模态弹窗：`id`、`title`、可选 `width`（`320`–`720`，默认 `460`）、`icon`；表面 `dialog:<id>`，经 `host.ui.open_dialog` 打开并返回 `dialog_token` |
 | `menubar_items` | 系统菜单栏图标（**仅绘制 `stroke_paths`/`accent_paths`，只写 `fill_paths` 会隐形！**）：`id`、`icon`、`tooltip` 及 `command`/`menu`（互斥，`menu <= 16`，支持 `separator: true` 与 `input: "clipboard"` 需 `system:clipboard_read`；动态 `host.menubar.set <= 20` 项、`title <= 16`、`payload <= 4096B` 仅内存态）/`drop`（`command`、`accept`、`extensions <= 32`，**拖放仅 macOS 支持**）至少其一。命令触发显 `…`，结束短显 `status` **4 秒**（后台发系统通知，macOS 裸二进制无法发系统通知） |
-| `block_decorators` | 隐藏 HTML 注释签名块装饰：`id`、`signature_prefix`（`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`）、`default_callout`（`note`\|`tip`\|`important`\|`warning`\|`caution`）、可选 `block_kind`（`quote`\|`paragraph`\|`callout`）、`legacy_tag_prefix`、`callout_by_kind`、`empty_placeholder` |
+| `block_decorators` | `block_kind: "code"` 用 `id`、`language`、`renderer` 注册代码块，下文有示例。普通装饰用`id`、`signature_prefix`（`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`）、`default_callout`（`note`\|`tip`\|`important`\|`warning`\|`caution`）、可选 `block_kind`（`quote`\|`paragraph`\|`callout`）、`legacy_tag_prefix`、`callout_by_kind`、`empty_placeholder` |
 | `themes` | 外部 JSON 主题皮肤（**必须搭配 `entry`**，全局单活互斥）：`id`、`title`、`file`（相对 `.json <= 512 KiB`，严格解码禁未知字段，规范见 §4.5）；经 `host.ui.set_theme_skin` 切换 |
 | `stages` | 离线 WebView 舞台（全局单活，不随 `appZoom` 缩放，`Esc` 可关闭）：`id`、`title`、`entry`（`web/` 内 HTML）、`full_window`（`true` 时 `:root` 注入 `--stage-titlebar-height`/`--stage-inset-left`/`--stage-inset-right`，顶栏写 `--app-region: drag`、按钮 `no-drag`） |
 | `file_viewers` | 按标签页隔离的离线文件查看器/编辑器（LRU 最多 6 页，独立缩放 `0.25..4.0`；只读零 `main.js` 零权限；启用后扩展名自动显于文件树即使开启隐藏非 MD 文件）：`id`、`title`、`extensions`（1–32 项）、`entry`（`web/` 内路径）、可选 `icon`、`editable`（`true` 需 `notes:write`/`system:fs` 解锁 `markDirty`/`save`）、`os_assoc`（默认 `true`）、`priority`（`-1000`..`1000`，默认 `85` 高于通用源码 `80`、低于内置 MD/PDF/媒体 `100`） |
 | `languages` | 零进程零权限语法高亮（`category: "language"`、`permissions: []`），单行正则超时 `15ms`，详见 §6 |
+
+### 一个渲染器适配桌面、协同网页和手机
+
+在 `contributes.block_decorators` 中加入 `{"id":"tasks","block_kind":"code","language":"daily","renderer":"render.js"}`。`daily` 对应 Markdown 围栏标签。独立渲染器用 `permissions: []`，可省 `entry` 和 `surfaces`。
+
+```js
+// render.js
+export default function render({code, language}) {
+  return {rows: code.split('\n').map((label, i) => ({label, line: i + 1}))}
+}
+```
+
+- `language` 用 `^[a-z][a-z0-9_-]{0,47}$`，避开内置预览、别名和 `plaintext`。同名时优先使用首个启用的渲染器。
+- `renderer` 指向插件内的 `.js` 或 `.mjs` 文件，最多 2 MiB。默认导出同步函数。每次使用独立 QuickJS 实例，只传本块 `code`（最多 128 KiB）和 `language`。无 `host.*`、网络或笔记本访问。执行限时 3 秒，JSON 结果最多 2 MiB。
+- 可返回 `title`、`rows`（最多 256 行）和一张图。`image` 传 PNG 的 Base64 正文，`svg` 传静态 SVG 字符串，两者选一。SVG 用基础形状、路径、文本和颜色属性，省去脚本、样式、事件和外部引用。
+- `rows` 每项用 `label`、可选 `value` 展示文字。`line` 从 1 开始，绑定围栏内的原文行。带 `task: true` 时，行内须有 Markdown 任务标记，如 `- [ ] 带相机`。Block 负责更改、撤销、只读权限和协同同步。
+- 发起人的 Block 为访客提供加密预览。访客设备只显示结果。未安装、超限或渲染失败时保留源码。
 
 ### 4.3 `plugin.command` 的 `context` 全量字段表
 

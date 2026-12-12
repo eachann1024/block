@@ -41,7 +41,7 @@
 
 | 灯色 | 场景 / 边界 | 正确方式与红线 |
 | --- | --- | --- |
-| 绿灯 | 纯声明式（可省 `entry`） | **仅** `file_viewers`（Range 流）与 `languages`（RE2 语法）可省 `entry` |
+| 绿灯 | 纯声明式（可省 `entry`） | `file_viewers` / `languages` / 独立 `block_decorators(code)` |
 | 绿灯 | 表单、笔记、AI、菜单、主题、舞台 | `entry.js`（同步/`async`）+ 16 控件 + 21 扩展点（**`themes` 须带 `entry`**）+ `host.*` |
 | 绿灯 | 内开 vs 系统默认软件 | `host.workspace.open_file`（内开）vs `host.system.open_file`（安全白名单） |
 | 黄灯 | 外网 HTTP / 本机 CLI | `host.http.request`（`network`+`network_domains`）；`host.exec.run`（`system:exec`+`exec_allowlist`） |
@@ -79,7 +79,7 @@ AI 原文根地址：`https://docs.block.cooool.top/zh/plugins/`
 ## 6. 快速交付格式与最小起步骨架
 
 - **单文件工具**：输出 1 个 `main.js`，顶部写 `/* @block-plugin {"id":"my-tool","name":{"zh":"工具","en":"Tool"},"summary":{"zh":"简介","en":"Summary"},"permissions":[]} */`。
-- **多文件或带 `web/` 资源**：使用严格分隔行 `=== FILE: manifest.json ===`、`=== FILE: main.js ===`、`=== FILE: web/viewer.html ===`（纯声明式 `file_viewers` 与 `languages` 可省略 `main.js`）。
+- **多文件或带 `web/` 资源**：使用严格分隔行 `=== FILE: manifest.json ===`、`=== FILE: main.js ===`、`=== FILE: web/viewer.html ===`（纯声明式 `file_viewers`、`languages` 与独立代码块渲染器可省略 `main.js`）。
 
 ```javascript
 import { serve, callHost } from "/runtime/block-sdk.js";

@@ -1041,6 +1041,17 @@ func paintDiagramBlock(p *ui.Painter, b paintedBlock) {
 	}
 }
 
+// MermaidSVG shares the same graph layout and label escaping as document exports.
+func MermaidSVG(code string) string {
+	d, w, h, ok := layoutMermaidDiagram(code, 680, monoTheme())
+	if !ok {
+		return ""
+	}
+	var out strings.Builder
+	writeMermaidSVG(&out, d, w, h, "")
+	return out.String()
+}
+
 func renderHTMLMermaid(out *strings.Builder, b *model.Block, pageWidth int, pal PaperThemeSpec, legacy bool) bool {
 	avail := float32(pageWidth) - pal.PadLeft - pal.PadRight
 	if !legacy && pal.Style.Sections != nil {
@@ -1061,6 +1072,13 @@ func renderHTMLMermaid(out *strings.Builder, b *model.Block, pageWidth int, pal 
 		return false
 	}
 
+	out.WriteString(`<div class="mermaid-diagram" style="margin:16px 0">`)
+	writeMermaidSVG(out, d, w, h, ` style="max-width:100%;height:auto;display:block;margin:0 auto"`)
+	out.WriteString("</div>\n")
+	return true
+}
+
+func writeMermaidSVG(out *strings.Builder, d *paintedDiagram, w, h float32, style string) {
 	edgeCol := uiColorCSS(d.edgeCol)
 	nodeFill := uiColorCSS(d.nodeFill)
 	nodeStroke := uiColorCSS(d.nodeStroke)
@@ -1070,8 +1088,8 @@ func renderHTMLMermaid(out *strings.Builder, b *model.Block, pageWidth int, pal 
 	fontFam := escapeAttrValue(htmlFontStack(d.fontFamily))
 
 	out.WriteString(fmt.Sprintf(
-		`<div class="mermaid-diagram" style="margin:16px 0"><svg viewBox="0 0 %.1f %.1f" width="%.1f" style="max-width:100%%;height:auto;display:block;margin:0 auto" role="img">`,
-		w, h, w,
+		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.1f %.1f" width="%.1f"%s role="img">`,
+		w, h, w, style,
 	))
 
 	// 1. Edges and arrowheads.
@@ -1151,8 +1169,7 @@ func renderHTMLMermaid(out *strings.Builder, b *model.Block, pageWidth int, pal 
 		}
 	}
 
-	out.WriteString("</svg></div>\n")
-	return true
+	out.WriteString("</svg>")
 }
 
 func writeSVGCenteredText(out *strings.Builder, text string, cx, cy float32, fontFam string, fontSize float32, weight int, fill string) {

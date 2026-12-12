@@ -2659,7 +2659,8 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 		s.renderMindMapCodeBlock(c, idx, b, isFocused, isHovered, readOnly)
 		return
 	}
-	previewable := codepreview.IsPreviewLanguage(canon)
+	custom := s.pluginPreview(canon, b.Code)
+	previewable := codepreview.IsPreviewLanguage(canon) || custom != nil
 	previewOnly := s.isPreviewOnlyCodeBlock(idx)
 	glassShell := theme.GlassShellEnabled()
 
@@ -2818,7 +2819,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 		})
 
 		// Preview rendering for Mermaid / LaTeX / CSV
-		if previewable {
+		if custom != nil {
+			s.renderPluginPreview(c, idx, b, custom, readOnly)
+		} else if previewable {
 			s.renderCodePreview(c, id, canon, b.Code)
 		}
 
@@ -4296,7 +4299,7 @@ func (s *Session) canResolveImageSource(src string) bool {
 	if strings.TrimSpace(src) == "" {
 		return false
 	}
-	if isDataImageURI(src) || isRemoteImageSource(src) {
+	if isDataImageURI(src) || isRemoteImageSource(src) || s.blockViews.remote != nil {
 		return true
 	}
 	return canResolveLocalImageInScope(s.mediaDir(), s.projectRootDir(), src)
@@ -4320,6 +4323,9 @@ func themedImageSource(src ui.ImageSource, dark bool) ui.ImageSource {
 }
 
 func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
+	if s.blockViews.remote != nil && !isDataImageURI(src) {
+		return s.remoteImage(src)
+	}
 	if strings.TrimSpace(src) == "" {
 		return nil, false
 	}

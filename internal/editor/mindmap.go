@@ -683,11 +683,18 @@ func (s *Session) renderMindMapCodeBlock(c *ui.Context, idx int, b *model.Block,
 		}
 		return s.handleOutlinePanelKey(c, key, mods)
 	}
+	prevLayout := st.Layout
+	if s.blockViews.remote != nil {
+		cfg.DefaultLayout = s.sharedLayout(b.Code)
+	}
 	appUi.WithMenuScale(1, func() {
 		if st.RenderInline(c, id, b.Code, cfg, isFocused, cb) {
 			s.mindMapHistoryKeys(c, b.ID, false)
 		}
 	})
+	if s.sharedBlocks != nil && (st.Layout != prevLayout || s.sharedBlocks.layoutRev != s.DocRev()) {
+		s.publishSharedLayouts()
+	}
 	if st.HasTabFocus(c) {
 		s.frameTabChildFocused = true
 	}
@@ -711,12 +718,19 @@ func (s *Session) renderMindMapFullscreen(c *ui.Context, readOnly bool) {
 		st.SetEditorBounds(s.editorRect)
 		id := fmt.Sprintf("block-%d", b.ID)
 		cb := s.mindMapCallbacks(c, b.ID, readOnly)
+		prevLayout := st.Layout
+		if s.blockViews.remote != nil {
+			cfg.DefaultLayout = s.sharedLayout(b.Code)
+		}
 		appUi.WithMenuScale(1, func() {
 			st.RenderFullscreen(c, id, b.Code, cfg, cb)
 			if st.Fullscreen {
 				s.mindMapHistoryKeys(c, b.ID, true)
 			}
 		})
+		if s.sharedBlocks != nil && st.Layout != prevLayout {
+			s.publishSharedLayouts()
+		}
 		if st.HasTabFocus(c) {
 			s.frameTabChildFocused = true
 		}

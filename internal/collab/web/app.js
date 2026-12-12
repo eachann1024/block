@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { baseURL, encode, random, roomCrypto } from './crypto.js'
 import { editor, presence } from './editor.js'
+import { PreviewStore } from './previews.js'
 
 const byId = (id) => document.getElementById(id)
 const params = new URLSearchParams(location.hash.slice(1))
@@ -31,6 +32,9 @@ let online = false,
   seq = 0,
   retries = 0
 const awareness = presence(doc, scheduleCursor)
+const previews = new PreviewStore((seq, key) =>
+  send('preview_request', { seq, cipherPayload: crypt.seal(`request:${peerId}:${seq}`, epoch, encode(key)) }),
+)
 
 function message(status, description = '', retry = false) {
   byId('status').textContent = status
@@ -79,7 +83,9 @@ function pause(reason, terminal = false) {
   old?.close()
   online = false
   finished = terminal
+  previews.pause(terminal)
   setEditable?.(false)
+  document.querySelector('dialog[open]')?.close()
   peers.clear()
   awareness.remove()
   if (pending.size) reason += ' 有改动尚未同步，请先保留此页面。'
@@ -107,9 +113,10 @@ function joined(ack) {
   for (const id of ack.onlinePeerIds ?? []) peers.add(id)
   peers.add(peerId)
   byId('editor').hidden = false
-  setEditable ??= editor(text, awareness)
+  setEditable ??= editor(text, awareness, previews)
   setEditable(writable)
   online = true
+  previews.resume()
   retries = 0
   if (writable) for (const [id, bytes] of pending) sendUpdate(id, bytes)
   connectedStatus()
@@ -127,6 +134,15 @@ function receive(frame) {
     case 'sync_step2':
       apply(frame.cipherPayload)
       break
+    case 'preview': {
+      if (frame.keyEpoch !== epoch || !previews.waiting.has(frame.seq)) break
+      try {
+        previews.accept(frame.seq, crypt.open(`preview:${peerId}:${frame.seq}`, frame.cipherPayload))
+      } catch {
+        previews.accept(frame.seq, null)
+      }
+      break
+    }
     case 'sync_ack':
       pending.delete(frame.seq)
       connectedStatus()

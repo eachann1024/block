@@ -17,6 +17,7 @@ import (
 	"weak"
 
 	"block/internal/ai"
+	"block/internal/blockview"
 	"block/internal/editor"
 	"block/internal/export"
 	"block/internal/feedback"
@@ -9150,7 +9151,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												activeSess.SetOutlineForceNarrow(!layout.ShowOutline || w.edgeFloat.LeftOpen())
 												activeSess.SetOutlineViewMode(stSnap.OutlineView)
 												activeSess.SetBackground(editor.BackgroundStyle{Backdrop: frameBackdrop})
-												activeSess.SetBlockDecorators(w.pluginBlockDecorators())
+												activeSess.SetBlockDecorators(w.blockDecoratorsForNote(activeTab))
+												activeSess.SetBlockRenderers(w.Plugins().BlockRenderers())
 												activeSess.SetMindMapConfig(w.nativeMindMapConfig())
 												activeSess.SetMindMapTutorialSeenFunc(w.markMindMapTutorialSeen)
 												activeSess.SetNotifyFunc(w.notify)
@@ -9447,38 +9449,33 @@ func (w *Workspace) pluginEditorBackground() editor.BackgroundStyle {
 	return editor.BackgroundStyle{Backdrop: spec}
 }
 
-func (w *Workspace) pluginBlockDecorators() []editor.BlockDecorator {
-	sup := w.Plugins()
-	if sup == nil {
-		return nil
-	}
-	decs := sup.ActiveBlockDecorators()
+func blockDecorators(decs []blockview.Decoration) []editor.BlockDecorator {
 	if len(decs) == 0 {
 		return nil
 	}
 	out := make([]editor.BlockDecorator, 0, len(decs))
 	for _, d := range decs {
 		kind := model.BlockQuote
-		switch d.BlockKind {
+		switch d.Kind {
 		case "paragraph":
 			kind = model.BlockParagraph
 		case "callout":
 			kind = model.BlockCallout
 		}
 		var byKind map[string]model.CalloutKind
-		if len(d.CalloutByKind) > 0 {
-			byKind = make(map[string]model.CalloutKind, len(d.CalloutByKind))
-			for k, v := range d.CalloutByKind {
+		if len(d.ByKind) > 0 {
+			byKind = make(map[string]model.CalloutKind, len(d.ByKind))
+			for k, v := range d.ByKind {
 				byKind[k] = model.CalloutKind(strings.ToUpper(v))
 			}
 		}
 		out = append(out, editor.BlockDecorator{
 			BlockKind:        kind,
-			SignaturePrefix:  d.SignaturePrefix,
-			LegacyTagPrefix:  d.LegacyTagPrefix,
-			DefaultCallout:   model.CalloutKind(strings.ToUpper(d.DefaultCallout)),
+			SignaturePrefix:  d.Signature,
+			LegacyTagPrefix:  d.Legacy,
+			DefaultCallout:   model.CalloutKind(strings.ToUpper(d.Callout)),
 			CalloutByKind:    byKind,
-			EmptyPlaceholder: d.EmptyPlaceholder,
+			EmptyPlaceholder: d.Placeholder,
 		})
 	}
 	return out

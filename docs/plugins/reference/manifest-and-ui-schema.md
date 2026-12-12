@@ -12,7 +12,7 @@ Exhaustive field-by-field reference for `manifest.json`, local-dev vs public-sto
 
 ## 1. Directory Layout & Complete `manifest.json` Schema
 
-Place `manifest.json` at the plugin root alongside the entry file or static assets (**only** pure declarative `languages` packs with `grammars/*.json` and pure offline `file_viewers` with `web/*.html` may omit `entry`; **`themes` plugins require `entry`**; single-file tools may embed `/* @block-plugin {...} */` at the top of `main.js` for paste installation).
+Place `manifest.json` at the plugin root alongside the entry file or static assets (pure `languages` packs, offline `file_viewers` and standalone `block_decorators` with `block_kind: "code"` may omit `entry`; **`themes` plugins require `entry`**; single-file tools may embed `/* @block-plugin {...} */` at the top of `main.js` for paste installation).
 
 ```json
 {
@@ -58,7 +58,7 @@ Place `manifest.json` at the plugin root alongside the entry file or static asse
 | `author` | Yes | Non-empty string, zero Emoji |
 | `summary` | Yes | `LocalizedText` (`zh <= 80` runes, `en <= 140` runes, zero Emoji); plain user-facing copy, no internal implementation details or disclaimers |
 | `category` | Recommended (required for language) | 5 display tabs: `"appearance"`, `"edit"`, `"organize"`, `"ai"`, `"tools"` (default if omitted); plus `"language"` (hidden from main tabs, shown in search/installed). Retired `"sync"` / `"publish"` map to `"tools"`; official plugins must specify a current category |
-| `entry` | Yes unless pure declarative | Exclusively `{"js": "main.js"}` (`.js`/`.mjs`, ES module in embedded `quickjs-ng` + `/runtime/block-sdk.js`) or `{"wasm": "plugin.wasm"}` (WASI Preview 1, `.wasm <= 32 MiB`). **`entry.command` is retired and rejected (including `null`)**. Relative path inside plugin dir, no whitespace, no `..` substring anywhere, no `\`/`:`/symlinks. **Only** pure `languages` and pure `file_viewers` may omit (`themes` requires `entry`) |
+| `entry` | Yes unless pure declarative | Exclusively `{"js": "main.js"}` (`.js`/`.mjs`, ES module in embedded `quickjs-ng` + `/runtime/block-sdk.js`) or `{"wasm": "plugin.wasm"}` (WASI Preview 1, `.wasm <= 32 MiB`). **`entry.command` is retired and rejected (including `null`)**. Relative path inside plugin dir, no whitespace, no `..` substring anywhere, no `\`/`:`/symlinks. Pure `languages`, offline `file_viewers` and standalone code renderers may omit it (`themes` requires `entry`) |
 | `surfaces` | No | Only `["settings_page"]` or `[]` (other surfaces derive automatically from `contributes`) |
 | `permissions` | No | Deduplicated array of **30 valid permissions** across 3 tiers (see §1.2) |
 | `network_domains` | No | `<= 64` entries (case-insensitive dedup) restricting `host.http.request` targets and redirects: exact host (`"api.example.com"`), explicit host:port (`"127.0.0.1:8080"`), or single-label wildcard (`"*.example.com"`, subdomains only). No scheme/path/whitespace. Runtime always blocks unspecified, link-local, and `0.0.0.0/8`; when set, non-literal/non-`localhost` domains resolving to private/loopback IPs are also blocked |
@@ -926,11 +926,28 @@ No other fields are valid for this kind.
 | `status_items` | Bottom status bar (`text <= 40` no Emoji, `tooltip <= 200`, empty `text` hides; no custom multi-element SVG layouts): `id`, optional `text` (`LocalizedText`), `command`, `icon`; updated via `host.status.set` |
 | `dialogs` | Modal dialog: `id`, `title`, optional `width` (`320`–`720`, default `460`), `icon`; surface `dialog:<id>`, opened via `host.ui.open_dialog` returning `dialog_token` |
 | `menubar_items` | OS menu bar icon (**renders `stroke_paths`/`accent_paths` only—`fill_paths` alone will be invisible!**): `id`, `icon`, `tooltip`, plus `command`/`menu` (mutually exclusive, `menu <= 16`, supports `separator: true` & `input: "clipboard"` needing `system:clipboard_read`; dynamic `host.menubar.set <= 20`, `title <= 16`, `payload <= 4096B`, in-memory) or `drop` (`command`, `accept`, `extensions <= 32`; **macOS only**). Shows `…` while running and `status` for **4s** (OS notification when backgrounded; bare macOS binaries cannot post notifications) |
-| `block_decorators` | Hidden HTML comment signature block styling: `id`, `signature_prefix` (`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`), `default_callout` (`note`\|`tip`\|`important`\|`warning`\|`caution`), optional `block_kind` (`quote`\|`paragraph`\|`callout`), `legacy_tag_prefix`, `callout_by_kind`, `empty_placeholder` |
+| `block_decorators` | `block_kind: "code"` takes `id`, `language` and `renderer` as described below. Comment-based decorators use `id`, `signature_prefix` (`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`), `default_callout` (`note`\|`tip`\|`important`\|`warning`\|`caution`), optional `block_kind` (`quote`\|`paragraph`\|`callout`), `legacy_tag_prefix`, `callout_by_kind`, `empty_placeholder` |
 | `themes` | External JSON skin (**must pair with `entry`**, globally single-active): `id`, `title`, `file` (relative `.json <= 512 KiB`, always strict; see §4.5); switched via `host.ui.set_theme_skin` |
 | `stages` | Offline WebView stage (globally single-active, independent of `appZoom`, `Esc` closes): `id`, `title`, `entry` (relative path under `web/`), `full_window` (`true` injects `--stage-titlebar-height`, `--stage-inset-left`, `--stage-inset-right` on `:root`; style top bar with `--app-region: drag`, buttons `no-drag`) |
 | `file_viewers` | Per-tab offline WebView viewer/editor (LRU cache of 6, independent zoom `0.25..4.0`; zero `main.js` & zero perms for read-only; enabled extensions auto-show in tree even with `HideNonMarkdownFiles`): `id`, `title`, `extensions` (1–32), `entry` (inside `web/`), optional `icon`, `editable` (`true` needs `notes:write`/`system:fs` for `markDirty`/`save`), `os_assoc` (default `true`), `priority` (`-1000`..`1000`, default `85`, above code `80`, below built-in `100`) |
 | `languages` | Zero-process, zero-permission syntax highlighting (`category: "language"`, `permissions: []`), `15ms`/line regex cap; see §6 |
+
+### One renderer for desktop, web and mobile collaboration
+
+Add `{"id":"tasks","block_kind":"code","language":"daily","renderer":"render.js"}` to `contributes.block_decorators`. Use `daily` as the Markdown fence language. Standalone renderers declare `permissions: []` and can omit `entry` and `surfaces`.
+
+```js
+// render.js
+export default function render({code, language}) {
+  return {rows: code.split('\n').map((label, i) => ({label, line: i + 1}))}
+}
+```
+
+- `language` matches `^[a-z][a-z0-9_-]{0,47}$`. Avoid built-in previews, aliases and `plaintext`. The first enabled renderer for a language wins.
+- `renderer` points to a local `.js` or `.mjs` file up to 2 MiB. Export a synchronous default function. Each invocation runs in a fresh QuickJS instance with only `code` (up to 128 KiB) and `language`. No `host.*`, network or notebook access. The time limit is 3 seconds and the JSON result limit is 2 MiB.
+- Return `title`, `rows` (up to 256 entries) and optionally one image. Use `image` for raw base64 PNG or `svg` for static SVG text. Use basic shapes, paths, text and color attributes. Omit scripts, styles, events and external references.
+- A row displays `label` and optional `value`. Set `line` to the one-based source line inside the fence to bind edits. `task: true` requires a Markdown task mark such as `- [ ] Pack camera` on that line. Block handles updates, undo, permissions and sync.
+- The host sends encrypted previews to guests, who only display the results. Missing or failed renderers and oversized blocks fall back to source.
 
 ### 4.3 `plugin.command` `context` Fields
 

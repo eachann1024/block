@@ -47,10 +47,10 @@ func (rs *RelayServer) webAsset(kind string, body []byte, compressed bool) http.
 		h := w.Header()
 		h.Set("Content-Type", kind+"; charset=utf-8")
 		h.Set("Cache-Control", "no-store")
-		h.Set("X-Block-Web-Client", "1")
+		h.Set("X-Block-Web-Client", "2")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		if compressed {
 			h.Set("Vary", "Accept-Encoding")
 			if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {

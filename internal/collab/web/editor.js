@@ -2,7 +2,8 @@ import * as Y from 'yjs'
 import { EditorState, Compartment } from '@codemirror/state'
 import { EditorView, keymap, placeholder } from '@codemirror/view'
 import { defaultKeymap } from '@codemirror/commands'
-import { markdown } from '@codemirror/lang-markdown'
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
+import { inlineMath, richBlocks } from './rich.js'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
@@ -68,7 +69,7 @@ const highlight = HighlightStyle.define([
   { tag: tags.monospace, fontFamily: 'ui-monospace, monospace', fontSize: '0.9em' },
 ])
 
-export function editor(text, awareness) {
+export function editor(text, awareness, previews) {
   const access = new Compartment()
   const history = new Y.UndoManager(text, { trackedOrigins: new Set() })
   const dock = document.querySelector('#dock')
@@ -89,7 +90,8 @@ export function editor(text, awareness) {
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ 'aria-label': '笔记正文', spellcheck: 'false' }),
       EditorView.scrollMargins.of(() => ({ top: 80, bottom: 100 })),
-      markdown(),
+      markdown({ base: markdownLanguage, extensions: [inlineMath], completeHTMLTags: false }),
+      richBlocks(previews, history),
       syntaxHighlighting(highlight),
       placeholder('开始写作…'),
       access.of([EditorState.readOnly.of(true), EditorView.editable.of(false)]),
@@ -97,6 +99,7 @@ export function editor(text, awareness) {
       yCollab(text, awareness, { undoManager: history }),
     ],
   })
+  previews.changed = () => view.dispatch({ effects: previews.refresh.of(null) })
   function format(action) {
     const { state } = view
     if (state.readOnly) return false

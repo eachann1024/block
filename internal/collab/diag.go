@@ -116,7 +116,7 @@ func TestServerQuick(ctx context.Context, serverURL string) QuickServerTestResul
 	t1 := time.Now()
 	req2, _ := http.NewRequestWithContext(ctx, http.MethodHead, base+"/collab/", nil)
 	if resp2, err := httpClient.Do(req2); err == nil {
-		res.WebClient = h.WebClient && resp2.StatusCode == http.StatusOK && resp2.Header.Get("X-Block-Web-Client") == "1" && resp2.Request.URL.String() == req2.URL.String()
+		res.WebClient = h.WebClient && resp2.StatusCode == http.StatusOK && resp2.Header.Get("X-Block-Web-Client") == "2" && resp2.Request.URL.String() == req2.URL.String()
 		_ = resp2.Body.Close()
 		res.LatencyMs = max(time.Since(t1).Milliseconds(), 1)
 	} else {

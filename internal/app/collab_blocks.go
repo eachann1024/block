@@ -1,0 +1,58 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"block/internal/blockview"
+	"block/internal/collab"
+	"block/internal/editor"
+	"block/internal/plugins"
+)
+
+func pluginDecorations(sup *plugins.Supervisor) []blockview.Decoration {
+	var out []blockview.Decoration
+	for _, d := range sup.ActiveBlockDecorators() {
+		out = append(out, blockview.Decoration{
+			Kind: d.BlockKind, Signature: d.SignaturePrefix, Legacy: d.LegacyTagPrefix,
+			Callout: d.DefaultCallout, ByKind: d.CalloutByKind, Placeholder: d.EmptyPlaceholder,
+		})
+	}
+	return out
+}
+
+func (w *Workspace) blockDecoratorsForNote(path string) []editor.BlockDecorator {
+	if w.collab != nil {
+		if n := w.collab.notes[path]; n != nil && n.guestDecorators != nil {
+			return n.guestDecorators
+		}
+	}
+	return blockDecorators(pluginDecorations(w.Plugins()))
+}
+
+func (wc *workspaceCollab) provideBlocks(rc *collab.RoomClient, s *editor.Session) {
+	sup := wc.w.Plugins()
+	source := s.ShareBlocks(sup.BlockRenderers, func() []blockview.Decoration { return pluginDecorations(sup) })
+	rc.SetPreviewProvider(source.Resolve)
+}
+
+func (wc *workspaceCollab) fetchCatalog(n *collabNote, reconnected bool) {
+	n.nextCatalog = time.Now().Add(20 * time.Second)
+	go func() {
+		raw := n.client.FetchPreview(context.Background(), "catalog")
+		var cat blockview.Catalog
+		if len(raw) > 256<<10 || json.Unmarshal(raw, &cat) != nil {
+			return
+		}
+		wc.w.RunOnMain(func() {
+			if wc.notes[n.session.NotePath()] != n || !reconnected && string(raw) == n.catalogJSON {
+				return
+			}
+			n.catalogJSON = string(raw)
+			n.session.SetRemoteBlocks(cat, n.client.FetchPreview)
+			n.guestDecorators = append([]editor.BlockDecorator{}, blockDecorators(cat.Decorations)...)
+			wc.w.RequestRedraw()
+		})
+	}()
+}

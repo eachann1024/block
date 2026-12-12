@@ -66,10 +66,13 @@ type RoomClient struct {
 	lanUnavailable    bool
 	needsCompact      bool
 
-	ws       *websocket.Conn
-	sendCh   chan []byte
-	peers    map[string]PeerCursor
-	presence []byte
+	ws              *websocket.Conn
+	sendCh          chan []byte
+	peers           map[string]PeerCursor
+	presence        []byte
+	previewProvider PreviewProvider
+	previewSeq      uint64
+	previewPending  map[uint64]chan []byte
 
 	callbacks RoomClientCallbacks
 	ctx       context.Context
@@ -688,7 +691,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		return errors.New("服务端拒绝协同握手"), ErrCodeBadRequest
 	}
 	ack := ackEnv.HelloAck
-	if ack.NegotiatedProtocol != CurrentProtocolVersion || ack.RoomID != roomID || (hostToken != "" && !ack.WebClient) {
+	if ack.NegotiatedProtocol != CurrentProtocolVersion || ack.RoomID != roomID || (hostToken != "" && (!ack.WebClient || !ack.BlockPreviews)) {
 		err := errors.New("请更新协同服务后重试")
 		rc.setPhaseError(PhaseIncompatible, err.Error())
 		return err, ErrCodeProtocolIncompatible
@@ -855,6 +858,11 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		}
 	}()
 
+	var previews chan WireEnvelope
+	if hostToken != "" {
+		previews = make(chan WireEnvelope, 64)
+		go rc.servePreviews(connCtx, previews)
+	}
 	var exitCode WireErrorCode
 	for {
 		_ = ws.SetReadDeadline(time.Now().Add(heartbeatTimeout))
@@ -869,6 +877,17 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		}
 		env, uErr := unmarshalEnvelope(raw)
 		if uErr != nil {
+			continue
+		}
+		if env.Type == MsgPreviewRequest {
+			select {
+			case previews <- env:
+			default:
+			}
+			continue
+		}
+		if env.Type == MsgPreview && hostToken == "" {
+			rc.receivePreview(env)
 			continue
 		}
 		code, terminal := rc.handleIncomingEnvelope(env)

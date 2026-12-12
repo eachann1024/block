@@ -81,7 +81,7 @@ func (s *Session) isPreviewOnlyCodeBlock(idx int) bool {
 		return false
 	}
 	canon := codepreview.CanonicalLanguage(b.Language)
-	return codepreview.IsPreviewLanguage(canon) && !b.ShowSource && strings.TrimSpace(b.Code) != ""
+	return !b.ShowSource && strings.TrimSpace(b.Code) != "" && (codepreview.IsPreviewLanguage(canon) || s.pluginPreview(canon, b.Code) != nil)
 }
 
 func (s *Session) hasWholeAtomicSelection() bool {

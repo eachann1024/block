@@ -41,7 +41,7 @@
 
 | 灯色 | 场景 / 边界 | 正确方式与红线 |
 | --- | --- | --- |
-| 绿灯 | 纯声明式（可省 `entry`） | **仅** `file_viewers`（Range 流）与 `languages`（RE2 语法）可省 `entry` |
+| 绿灯 | 纯声明式（可省 `entry`） | `file_viewers` / `languages` / 独立 `block_decorators(code)` |
 | 绿灯 | 表单、笔记、AI、菜单、主题、舞台 | `entry.js`（同步/`async`）+ 16 控件 + 21 扩展点（**`themes` 须带 `entry`**）+ `host.*` |
 | 绿灯 | 内开 vs 系统默认软件 | `host.workspace.open_file`（内开）vs `host.system.open_file`（安全白名单） |
 | 黄灯 | 外网 HTTP / 本机 CLI | `host.http.request`（`network`+`network_domains`）；`host.exec.run`（`system:exec`+`exec_allowlist`） |

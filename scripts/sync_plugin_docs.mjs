@@ -85,7 +85,7 @@ const CONTRIBUTES_GLOSSARY = {
   languages: { zh: "语法高亮", en: "syntax highlighting" },
   themes: { zh: "主题皮肤", en: "theme skin" },
   backdrops: { zh: "编辑区背景", en: "editor background" },
-  block_decorators: { zh: "特殊块装饰", en: "custom block decorator" },
+  block_decorators: { zh: "特殊块装饰与跨端渲染", en: "block decorators and cross-platform rendering" },
 };
 
 const LOCALES = [
@@ -176,7 +176,7 @@ ${l0Body}
 ## 6. 快速交付格式与最小起步骨架
 
 - **单文件工具**：输出 1 个 \`main.js\`，顶部写 \`/* @block-plugin {"id":"my-tool","name":{"zh":"工具","en":"Tool"},"summary":{"zh":"简介","en":"Summary"},"permissions":[]} */\`。
-- **多文件或带 \`web/\` 资源**：使用严格分隔行 \`=== FILE: manifest.json ===\`、\`=== FILE: main.js ===\`、\`=== FILE: web/viewer.html ===\`（纯声明式 \`file_viewers\` 与 \`languages\` 可省略 \`main.js\`）。
+- **多文件或带 \`web/\` 资源**：使用严格分隔行 \`=== FILE: manifest.json ===\`、\`=== FILE: main.js ===\`、\`=== FILE: web/viewer.html ===\`（纯声明式 \`file_viewers\`、\`languages\` 与独立代码块渲染器可省略 \`main.js\`）。
 
 \`\`\`javascript
 import { serve, callHost } from "/runtime/block-sdk.js";
@@ -245,7 +245,7 @@ ${l0Body}
 ## 6. Delivery Protocol & Minimal Starter Skeleton
 
 - **Single-file tool**: Output one \`main.js\` starting with \`/* @block-plugin {"id":"my-tool","name":{"zh":"工具","en":"Tool"},"summary":{"zh":"简介","en":"Summary"},"permissions":[]} */\`.
-- **Multi-file or \`web/\` assets**: Use strict delimiter lines \`=== FILE: manifest.json ===\`, \`=== FILE: main.js ===\`, \`=== FILE: web/viewer.html ===\` (pure declarative \`file_viewers\` and \`languages\` may omit \`main.js\`).
+- **Multi-file or \`web/\` assets**: Use strict delimiter lines \`=== FILE: manifest.json ===\`, \`=== FILE: main.js ===\`, \`=== FILE: web/viewer.html ===\` (pure \`file_viewers\`, \`languages\` and standalone code renderers may omit \`main.js\`).
 
 \`\`\`javascript
 import { serve, callHost } from "/runtime/block-sdk.js";
@@ -429,7 +429,7 @@ function buildUnifiedPromptTemplates(facts) {
 
 ## 2. 协议与骨架（serve 同步/async 通吃）
 单文件：main.js 顶注 /* @block-plugin {"id":"my-tool","name":{"zh":"工具","en":"Tool"},"summary":{"zh":"简介","en":"Summary"},"permissions":[]} */
-多文件/web/：=== FILE: manifest.json === / === FILE: main.js === / === FILE: web/viewer.html ===（纯声明式 file_viewers/languages 可省 main.js）。
+多文件/web/：=== FILE: manifest.json === / === FILE: main.js === / === FILE: web/viewer.html ===（纯声明式 file_viewers/languages 和独立代码块渲染器可省 main.js）。
 import { serve, callHost } from '/runtime/block-sdk.js';
 let loc='zh'; const tr=(z,e)=>String(loc).startsWith('en')?e:z;
 serve(async(m,p)=>{
@@ -476,7 +476,7 @@ serve(async(m,p)=>{
 
 ## 2. Protocol & Skeleton (sync/async serve)
 Single file: main.js top /* @block-plugin {"id":"my-tool","name":{"zh":"工具","en":"Tool"},"summary":{"zh":"简介","en":"Summary"},"permissions":[]} */
-Multi-file/web/: === FILE: manifest.json === / === FILE: main.js === / === FILE: web/viewer.html === (declarative file_viewers/languages may omit main.js).
+Multi-file/web/: === FILE: manifest.json === / === FILE: main.js === / === FILE: web/viewer.html === (declarative file_viewers/languages and standalone code renderers may omit main.js).
 import { serve, callHost } from '/runtime/block-sdk.js';
 let loc='en'; const tr=(z,e)=>String(loc).startsWith('en')?e:z;
 serve(async(m,p)=>{

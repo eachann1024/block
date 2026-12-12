@@ -64,6 +64,8 @@ func (s *Session) ClearCollabState() {
 	if s == nil {
 		return
 	}
+	s.sharedBlocks = nil
+	s.blockViews = blockPreviewState{}
 	collabMu.Lock()
 	delete(collabSessions, s)
 	collabMu.Unlock()
@@ -216,6 +218,7 @@ func (s *Session) ApplyCollabRemoteDoc(doc *model.Doc, diskMarkdown string) {
 	s.undoStack = rebasedUndo
 	s.redoStack = rebasedRedo
 	s.bumpDocRev()
+	s.publishSharedLayouts()
 	if diskMarkdown != "" {
 		s.savedMarkdown = diskMarkdown
 		s.setDirty(s.Markdown() != diskMarkdown)
