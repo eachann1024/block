@@ -149,6 +149,7 @@ type Manager struct {
 	GetState              func() model.AppState
 	OnStateChanged        func(func(*model.AppState))
 	RenderAISettings      func(c *ui.Context)
+	CollabTab             string
 	RenderCollabSettings  func(c *ui.Context)
 	OnCollabSettings      func(open bool)
 	AIEnabled             func() bool
@@ -392,7 +393,7 @@ func (m *Manager) OpenSettings(tab string) {
 		previous = m.ActiveSettingsTab()
 	}
 	switch {
-	case tab == "extensions" || tab == "ai" || tab == "appearance" || tab == "folders" || tab == "collab" || tab == "shortcuts" || tab == "about":
+	case tab == "extensions" || tab == "ai" || tab == "appearance" || tab == "folders" || tab == "shortcuts" || tab == "about":
 		m.settingsTab = tab
 	case tab == TabStoreInstalled:
 		m.settingsTab = TabAppStore
@@ -537,7 +538,6 @@ var settingsTabs = []settingsTabSpec{
 	{id: "appearance", icon: icons.SettingsAppearance, zh: "外观与字体", en: "Appearance & Fonts"},
 	{id: "ai", icon: icons.SettingsAI, zh: "AI Agent", en: "AI Agent"},
 	{id: "folders", icon: icons.SettingsFolder, zh: "文件夹", en: "Folders"},
-	{id: "collab", icon: icons.Collab, zh: "协同", en: "Collaboration"},
 	{id: "shortcuts", icon: icons.SettingsShortcuts, zh: "快捷键", en: "Shortcuts"},
 	{id: "extensions", icon: icons.Package, zh: "插件管理", en: "Plugin Controls"},
 }
@@ -1236,16 +1236,15 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 						}
 					case "folders":
 						m.renderSettingsFoldersTab(c)
-					case "collab":
-						if m.RenderCollabSettings != nil {
-							m.RenderCollabSettings(c)
-						}
 					case "shortcuts":
 						m.renderSettingsShortcutsTab(c)
 					case "about":
 						m.renderSettingsAboutTab(c)
 					default:
 						if IsPluginSystemTab(tab) && m.PluginHost != nil {
+							if tab == m.CollabTab && m.RenderCollabSettings != nil {
+								m.RenderCollabSettings(c)
+							}
 							m.PluginHost.RenderTabBody(c, tab, m.selectSettingsTab)
 							if pluginID, ok := strings.CutPrefix(tab, TabPluginPrefix); ok && pluginID != "" {
 								m.renderPluginShortcutsSection(c, pluginID)
@@ -1311,13 +1310,13 @@ func (m *Manager) notifySettingsTabChanged(previous, current string) {
 	if previous == current {
 		return
 	}
-	if m.OnCollabSettings != nil && (previous == "collab" || current == "collab") {
-		m.OnCollabSettings(current == "collab")
+	if m.OnCollabSettings != nil && m.CollabTab != "" && (previous == m.CollabTab || current == m.CollabTab) {
+		m.OnCollabSettings(current == m.CollabTab)
 	}
 	if IsStoreTab(current) {
 		m.storeScroll.ScrollTo(0, 0, ui.Animation{})
 	}
-	if current == "collab" {
+	if current != "" && current == m.CollabTab {
 		m.settingsScroll.ScrollTo(0, 0, ui.Animation{})
 	}
 	if m.PluginHost != nil {

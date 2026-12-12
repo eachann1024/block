@@ -174,6 +174,9 @@ func drawerTools(p TitlebarProps) []drawerTool {
 			Hint: p.feedbackHint(), Disabled: p.OnToggleFeedback == nil, OnClick: p.OnToggleFeedback,
 		}},
 	}
+	if p.OnToggleCollab == nil {
+		return tools[1:]
+	}
 	if len(p.PinnedTools) > 0 && p.PinnedTools[0] == toolFeedback {
 		tools[0], tools[1] = tools[1], tools[0]
 	}

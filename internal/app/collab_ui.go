@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	collabPanelWidth  float32 = 296
-	collabQRCodeSize  float32 = 160
+	collabPanelWidth float32 = 296
+	collabQRCodeSize float32 = 160
 )
 
 // The bitmap and the fragment that generated it live only while this panel is open.
@@ -529,7 +529,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				dismiss()
 				wc.returnOpen = true
 				wc.returnTo = path
-				wc.w.OpenSettings("collab")
+				wc.w.OpenSettings(wc.w.modals.CollabTab)
 			}
 		}
 	})
@@ -587,7 +587,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, paths []string, 
 				}
 				rowKey := fmt.Sprintf("collab-item-%d", i)
 				ui.Row(c.Key(rowKey)).FillWidth().AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
-					jumpBtn := ui.ButtonBase(c.Key(rowKey+"-open")).Grow(1).MinWidth(0).Height(theme.HeightCompact).
+					jumpBtn := ui.ButtonBase(c.Key(rowKey + "-open")).Grow(1).MinWidth(0).Height(theme.HeightCompact).
 						PaddingX(theme.Space8).Gap(theme.Space8).Radius(theme.RadiusMD).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 						Label(itemName + " · " + meta)
 					hov, prs := jumpBtn.Hovered(), jumpBtn.Pressed()
@@ -666,6 +666,9 @@ func (w *Workspace) openCollabNotePath(path string) {
 }
 
 func (w *Workspace) renderCollabSettings(c *ui.Context) {
+	if !w.collaborationEnabled() {
+		return
+	}
 	wc := w.ensureCollab()
 	if wc.settings == nil {
 		w.collabSettingsChanged(true)

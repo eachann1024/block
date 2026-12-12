@@ -15,6 +15,7 @@ import (
 	"block/internal/collab"
 	"block/internal/editor"
 	"block/internal/files"
+	"block/internal/plugins"
 	"block/internal/theme"
 	"block/internal/updater"
 	"github.com/egoist/mygo"
@@ -36,6 +37,7 @@ type workspaceCollab struct {
 	mgr               *collab.Manager
 	notes             map[string]*collabNote
 	remote, awareness sync.Map
+	preview           bool
 	panelOpen         bool
 	lastActiveTab     string
 	keepPanelOnSwitch bool
@@ -74,6 +76,10 @@ type collabSettings struct {
 	public, checking bool
 	server, problem  string
 	cancel           context.CancelFunc
+}
+
+func (w *Workspace) collaborationEnabled() bool {
+	return (w.collab != nil && w.collab.preview) || w.Plugins().CollaborationEnabled()
 }
 
 func (w *Workspace) ensureCollab() *workspaceCollab {
@@ -130,6 +136,9 @@ func (wc *workspaceCollab) show(path string) {
 // toggleCollab only opens or closes the collaboration panel; starting a session
 // requires an explicit action inside the panel or from the sidebar menu.
 func (w *Workspace) toggleCollab(path string) {
+	if !w.collaborationEnabled() {
+		return
+	}
 	wc := w.ensureCollab()
 	if wc.panelOpen {
 		wc.closePanel()
@@ -139,6 +148,9 @@ func (w *Workspace) toggleCollab(path string) {
 }
 
 func (w *Workspace) startCollabForNote(path string) {
+	if !w.collaborationEnabled() {
+		return
+	}
 	clean := filepath.Clean(strings.TrimSpace(path))
 	if clean == "" {
 		return
@@ -222,6 +234,9 @@ func (wc *workspaceCollab) stopAll() {
 }
 
 func (wc *workspaceCollab) start(path string) {
+	if wc.w.collab != wc || !wc.w.collaborationEnabled() {
+		return
+	}
 	clean := filepath.Clean(strings.TrimSpace(path))
 	if clean == "" {
 		wc.setProblem("", theme.Tr("请先打开一篇已保存的笔记。", "Open a saved note first."))
@@ -398,6 +413,16 @@ func (w *Workspace) OpenCollabInviteURL(raw string) {
 		w.setNotice(theme.Tr("邀请链接不完整或无效，请向发起人索取新链接。", "Invalid invitation. Ask for a new link."))
 		return
 	}
+	if !w.collaborationEnabled() {
+		id := plugins.CollaborationEntry().ID
+		if sup := w.Plugins(); sup != nil && sup.IsInstalled(id) {
+			w.OpenSettings(w.modals.CollabTab)
+		} else {
+			w.OpenPluginStoreSource(id)
+		}
+		w.notify(theme.Tr("请先安装并启用「协同」，再打开邀请链接。", "Install and enable Collaboration, then reopen the invitation."), "info")
+		return
+	}
 	w.modals.CloseSettings()
 	w.exportCtrl.Close()
 	w.historyView.Close()
@@ -409,6 +434,9 @@ func (w *Workspace) OpenCollabInviteURL(raw string) {
 }
 
 func (wc *workspaceCollab) join(link collab.CollabLink) {
+	if wc.w.collab != wc || !wc.w.collaborationEnabled() {
+		return
+	}
 	for path, n := range wc.notes {
 		s := n.client.Snapshot()
 		if s.RoomID == link.RoomID && s.Secret == link.Secret {
@@ -741,6 +769,9 @@ func (w *Workspace) syncCollabFrame(sess *editor.Session, path string) {
 }
 
 func (w *Workspace) collabSettingsChanged(open bool) {
+	if open && !w.collaborationEnabled() {
+		return
+	}
 	if open {
 		wc := w.ensureCollab()
 		cfg := wc.mgr.Config()
@@ -786,7 +817,7 @@ func (wc *workspaceCollab) saveSettings(d *collabSettings) {
 		defer cancel()
 		result := collab.TestServerQuick(ctx, base)
 		wc.w.RunOnMain(func() {
-			if wc.settings != d {
+			if wc.settings != d || wc.w.collab != wc || !wc.w.collaborationEnabled() {
 				return
 			}
 			d.checking = false
@@ -848,13 +879,14 @@ func (w *Workspace) ShutdownCollab() {
 // SeedCollabPreview uses the real note and controls without writing to the clipboard.
 func (w *Workspace) SeedCollabPreview(scene string) {
 	wc := w.ensureCollab()
+	wc.preview = true
 	path := ""
 	if cur := w.ActiveNotePath(); cur != "" {
 		path = filepath.Clean(cur)
 	}
 	switch scene {
 	case "collab-plan2", "collab-settings":
-		w.OpenSettings("collab")
+		w.OpenSettings(w.modals.CollabTab)
 		wc.settings.public = true
 	case "collab-join":
 		wc.invite = &collab.CollabLink{NoteTitle: files.DisplayName(filepath.Base(path)), ServerURL: "https://collab.example.com"}

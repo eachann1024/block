@@ -1196,6 +1196,7 @@ func (w *Workspace) wireModalCallbacks() {
 	w.modals.RenderAISettings = func(c *ui.Context) {
 		w.ai.RenderSettingsTab(c)
 	}
+	w.modals.CollabTab = modals.TabPluginPrefix + plugins.CollaborationEntry().ID
 	w.modals.RenderCollabSettings = w.renderCollabSettings
 	w.modals.OnCollabSettings = w.collabSettingsChanged
 	w.modals.PluginHost = w.pluginsUI
@@ -8154,6 +8155,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	c.SetTheme(&uiTheme)
 	c.SetMenuPresentation(ui.PopoverMenus)
 	blockui.BeginCornerDocks(c)
+	if w.collab != nil && !w.collaborationEnabled() {
+		w.ShutdownCollab()
+	}
 
 	// Full-window 12-theme A-Export stage covers the entire window when active.
 	if w.exportCtrl.IsOpen() {
@@ -8548,6 +8552,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			if inSettings && w.modals.HasSettingsTitlebarTrailing() {
 				settingsTrailing = w.modals.RenderSettingsTitlebarTrailing
 			}
+			var toggleCollab func()
+			if w.collaborationEnabled() {
+				toggleCollab = func() { w.toggleCollab(activeTab) }
+			}
 			collabSum := w.collabSummaryForTitlebar(activeTab)
 			var scrollNote func(ui.InputEvent) bool
 			if !inSettings && noteEditorLive {
@@ -8696,7 +8704,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				CollabStatusText: collabSum.StatusText,
 				CollabPeers:      collabSum.Peers,
 				CollabBadge:      w.collabBadgeForPath,
-				OnToggleCollab:   func() { w.toggleCollab(activeTab) },
+				OnToggleCollab:   toggleCollab,
 				OnCollabPinLocked: func() {
 					w.notify(theme.Tr("协同进行中，暂不可收回顶栏", "Collaboration stays in the titlebar while active"), "info")
 				},
@@ -9837,6 +9845,10 @@ func (w *Workspace) renderSidebarColumn(
 			pauseScene = sess.IsScrollingForHover(c.Now())
 		}
 	}
+	var startCollab func(string)
+	if w.collaborationEnabled() {
+		startCollab = w.startCollabForNote
+	}
 	RenderSidebar(c, SidebarProps{
 		DeferPopups:      w.deferChromePopup,
 		State:            w.sidebarUI,
@@ -9851,28 +9863,28 @@ func (w *Workspace) renderSidebarColumn(
 		OnWidthChanged: func(nw float32) {
 			w.scheduleSaveSidebarWidth(ClampSidebarWidth(nw))
 		},
-		ActiveNotebook:    activeNB,
-		Notebooks:         notebooks,
-		Entries:           entries,
+		ActiveNotebook:     activeNB,
+		Notebooks:          notebooks,
+		Entries:            entries,
 		ActiveNote:         activeNote,
 		CollabState:        w.collabBadgeForPath,
 		CollabDirState:     w.collabBadgeForDir,
 		CollabDirCount:     w.collabCountUnderDir,
 		CollabCanCopyLink:  w.collabCanCopyLink,
 		CollabIsGuest:      w.collabIsGuest,
-		OnStartCollab:      w.startCollabForNote,
+		OnStartCollab:      startCollab,
 		OnCopyCollabLink:   w.copyCollabLinkForNote,
 		OnStopCollab:       w.stopCollabForNote,
 		OnStopCollabFolder: w.stopCollabUnderDir,
-		SettingsOpen:      w.modals.IsSettingsOpen(),
-		SearchOpen:        w.modals.IsSearchOpen(),
-		SortMode:          stSnap.TreeSort,
-		HideNonMarkdown:   hideNonMD,
-		HideAssets:        hideAssets,
-		ShowHiddenFiles:   stSnap.ShowHiddenFiles,
-		ShortcutSearch:    modals.EffectiveShortcut(stSnap, "search"),
-		ShortcutNewFolder: "cmd-shift-n",
-		ShortcutNewNote:   modals.EffectiveShortcut(stSnap, "new_note"),
+		SettingsOpen:       w.modals.IsSettingsOpen(),
+		SearchOpen:         w.modals.IsSearchOpen(),
+		SortMode:           stSnap.TreeSort,
+		HideNonMarkdown:    hideNonMD,
+		HideAssets:         hideAssets,
+		ShowHiddenFiles:    stSnap.ShowHiddenFiles,
+		ShortcutSearch:     modals.EffectiveShortcut(stSnap, "search"),
+		ShortcutNewFolder:  "cmd-shift-n",
+		ShortcutNewNote:    modals.EffectiveShortcut(stSnap, "new_note"),
 		OnOpenSearch: func() {
 			if isDrawer {
 				w.mu.Lock()

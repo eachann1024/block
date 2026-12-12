@@ -80,6 +80,7 @@ type InstalledApp struct {
 	Enabled     bool      `json:"enabled"`
 	NeedsUpdate bool      `json:"needs_update,omitempty"`
 	Dev         bool      `json:"dev,omitempty"`
+	nativeCollaboration bool
 	InstalledAt time.Time `json:"installed_at"`
 }
 
@@ -765,6 +766,9 @@ func (s *StoreManager) RefreshCatalog(ctx context.Context) (*StoreIndex, error) 
 }
 
 func hiddenCatalogEntry(entry StoreAppEntry) bool {
+	if entry.ID == collaborationEntry.ID && entry.DownloadURL != collaborationEntry.DownloadURL {
+		return true
+	}
 	return entry.ID == "" || entry.ID == DiagnosticsPluginID || storedata.Blocklisted(entry.ID, entry.Repo)
 }
 
@@ -885,6 +889,7 @@ func (s *StoreManager) ListInstalled() ([]InstalledApp, error) {
 			Enabled:     !needsUpdate && stateErr == nil && m.ID != DiagnosticsPluginID && !disabled[m.ID],
 			NeedsUpdate: needsUpdate,
 			Dev:         dev,
+			nativeCollaboration: isNativeCollaboration(m.ID, dir),
 			InstalledAt: pluginInstalledAt(dir),
 		}
 		if prevIdx, exists := seenID[m.ID]; exists {
@@ -2410,6 +2415,7 @@ func (s *StoreManager) commitInstallDirLocked(m *Manifest, tmpDir, dstDir, backu
 		DataDir:     filepath.Join(s.DataRoot, m.ID),
 		Enabled:     s.IsEnabled(m.ID),
 		Dev:         isDevInstalled(dstDir, m.ID),
+		nativeCollaboration: isNativeCollaboration(m.ID, dstDir),
 		InstalledAt: pluginInstalledAt(dstDir),
 	}, nil
 }

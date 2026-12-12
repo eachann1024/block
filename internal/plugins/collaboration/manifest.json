@@ -1,0 +1,19 @@
+{
+  "app": "blockmd",
+  "schema_version": 1,
+  "id": "block-collab",
+  "version": "1.0.0",
+  "name": {"zh": "协同", "en": "Collaboration"},
+  "author": "Block",
+  "category": "tools",
+  "summary": {"zh": "邀请伙伴实时编辑同一篇笔记。默认仅限局域网，也可使用自部署服务。", "en": "Edit a note together on your local network or through your own relay."},
+  "permissions": [],
+  "surfaces": ["settings_page"],
+  "entry": {"js": "main.js"},
+  "icon": {
+    "view_box": "0 0 24 24",
+    "fill_paths": ["M5 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z"],
+    "stroke_paths": ["M5 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z", "M2 20C2 12 16 12 16 20"],
+    "accent_paths": ["M16 4C20 5 20 11 16 12", "M18 14Q22 16 22 20"]
+  }
+}
