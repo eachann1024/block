@@ -151,6 +151,7 @@ type BlockState struct {
 	FindBarHandle    ui.Handle
 
 	ExportMenuOpen   bool
+	moreMenu         bool // The first page of the toolbar menu, before export options.
 	ExportMenuScroll ui.ScrollState
 	ExportTheme      ExportTheme
 	ShortcutsOpen    bool
@@ -802,6 +803,17 @@ func (st *BlockState) restoreCanvasFocusAfterEdit(cb Callbacks) {
 // swallowScroll keeps wheel/trackpad scrolling over block chrome (header, status
 // bars) from leaking out and scrolling the note around the block.
 func swallowScroll(ev ui.InputEvent) bool { return ev.Kind == ui.InputScroll }
+
+// Keep the entire wheel gesture inside the popover, including at either edge.
+func containListScroll(el ui.Element, scroll *ui.ScrollState) {
+	el.HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind != ui.InputScroll {
+			return false
+		}
+		scroll.Y = clampFloat32(scroll.Y+ev.DY, 0, scroll.MaxY)
+		return true
+	})
+}
 
 func (st *BlockState) keepCanvasButtonFocus(c *ui.Context, btn ui.Element) ui.Element {
 	if st != nil && c != nil && st.EditingID == 0 && st.LinkNodeID == 0 && !st.FindHandle.Focused(c) {
@@ -2155,6 +2167,34 @@ func (st *BlockState) opToggleTaskDoneOrCreate(n *Node, cb Callbacks) {
 	st.opFlipTaskDone(n, cb)
 }
 
+// NavigateHistory applies side buttons to the same history as the toolbar.
+// Commit a pending rename before undo so redo can restore it, but never
+// interrupt an IME session or a drag.
+func (st *BlockState) NavigateHistory(forward bool, cb Callbacks) {
+	if cb.ReadOnly || st.TutorialOpen || st.View == ViewSource || st.EditCompose != "" || st.LinkNodeID != 0 ||
+		st.FindComposing || st.OutlineComposing || st.ComposeText != "" || st.Panning || st.BoxSelecting || st.DragNodeID != 0 || st.TopicDragID != 0 {
+		return
+	}
+	if st.EditingID != 0 {
+		if forward {
+			return
+		}
+		st.finishEdit(true, cb)
+	}
+	if forward {
+		if !st.canRedo(cb) {
+			return
+		}
+		st.opRedo(cb)
+	} else {
+		if !st.canUndo(cb) {
+			return
+		}
+		st.opUndo(cb)
+	}
+	st.focusCanvas(nil, cb)
+}
+
 func (st *BlockState) opUndo(cb Callbacks) {
 	if cb.ReadOnly {
 		return
@@ -2831,6 +2871,7 @@ func (st *BlockState) OpenExportMenu() {
 	st.ImportUndoBefore = ""
 	st.ImportUndoAfter = ""
 	st.ExportMenuScroll.Y = 0
+	st.moreMenu = false
 	st.ExportMenuOpen = true
 }
 
@@ -3485,8 +3526,8 @@ func lerpCameraViewport(from, to Camera, fromW, fromH, toW, toH, curW, curH, t f
 
 // --- Inline & Fullscreen Render Entry Points ---
 
-// RenderInline renders the interactive Ocean Paper MindMap block inside the note editor.
-func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg Config, focused bool, cb Callbacks) {
+// RenderInline renders the map and reports whether the pointer is over its live card.
+func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg Config, focused bool, cb Callbacks) bool {
 	st.tabFocusClaimedThisFrame = false
 	st.inlineRenderedThisFrame = true
 	st.inlineRenderedLastFrame = true
@@ -3573,6 +3614,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 			st.renderHintBar(c, id, cb)
 		}
 	})
+	return !st.IsFullscreenOverlayActive() && card.Hovered()
 }
 
 // RenderFullscreen renders the full-window interactive MindMap overlay when Fullscreen is active.
@@ -4014,62 +4056,6 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			}
 
 			switch st.View {
-			case ViewMap:
-				findTip := theme.Tr("查找节点", "Find in map")
-				findBtn := bui.IconButton(c, icons.FindSearch, bui.IconButtonOptions{
-					ID:       "mm-find-" + id,
-					Label:    findTip,
-					Tooltip:  findTip,
-					Shortcut: mmShortcutLabel("⌘F", "Ctrl+F"),
-					Size:     btnSize,
-					IconSize: theme.IconAction,
-					Radius:   btnRadius,
-					Active:   st.FindOpen,
-				})
-				if findBtn.Clicked() {
-					if st.FindOpen {
-						st.CloseFind()
-						st.focusCanvas(c, cb)
-					} else {
-						st.OpenFind()
-					}
-				}
-
-				layIcon := icons.AlignLeft
-				layTip := theme.Tr("切换为左右平衡布局", "Switch to balanced layout")
-				if st.Layout == LayoutBoth {
-					layIcon = icons.Columns
-					layTip = theme.Tr("切换为向右布局", "Switch to right-side layout")
-				}
-				layBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, layIcon, bui.IconButtonOptions{
-					ID:       "mm-layout-" + id,
-					Label:    layTip,
-					Tooltip:  layTip,
-					Shortcut: mmShortcutLabel("⌘⇧L", "Ctrl+Shift+L"),
-					Size:     btnSize,
-					IconSize: theme.IconAction,
-					Radius:   btnRadius,
-				}))
-				if layBtn.Clicked() {
-					st.ToggleLayout()
-					st.focusCanvas(c, cb)
-				}
-
-				fitTip := theme.Tr("适配画布", "Fit to view")
-				fitBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.TbReset, bui.IconButtonOptions{
-					ID:       "mm-fit-" + id,
-					Label:    fitTip,
-					Tooltip:  fitTip,
-					Shortcut: mmShortcutLabel("⌘0", "Ctrl+0"),
-					Size:     btnSize,
-					IconSize: theme.IconAction,
-					Radius:   btnRadius,
-				}))
-				if fitBtn.Clicked() {
-					st.AutoFitPending = true
-					st.focusCanvas(c, cb)
-				}
-
 			case ViewOutline:
 				hasExpanded := st.outlineHasAnyExpanded()
 				foldIcon := icons.UnfoldAll
@@ -4127,51 +4113,6 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				}
 			}
 
-			// Import & Export apply to structured views (Map & Outline); Source stays clean (Copy + Fullscreen).
-			if st.View != ViewSource {
-				if !cb.ReadOnly {
-					impSpec := bui.TooltipSpec{
-						Rows: []bui.TooltipRow{{
-							Trigger: theme.Tr("导入", "Import"),
-							Detail:  ".md / .opml / .mm / .xmind",
-						}},
-					}
-					impBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.Upload, bui.IconButtonOptions{
-						ID:          "mm-import-" + id,
-						Label:       theme.Tr("导入 (.md / .opml / .mm / .xmind)", "Import (.md / .opml / .mm / .xmind)"),
-						TooltipSpec: &impSpec,
-						Size:        btnSize,
-						IconSize:    theme.IconAction,
-						Radius:      btnRadius,
-					}))
-					if impBtn.Clicked() {
-						st.triggerImport(cb)
-					}
-				}
-
-				expTip := theme.Tr("导出", "Export")
-				expOpts := bui.IconButtonOptions{
-					ID:       "mm-export-" + id,
-					Label:    expTip,
-					Size:     btnSize,
-					IconSize: theme.IconAction,
-					Radius:   btnRadius,
-					Active:   st.ExportMenuOpen,
-				}
-				if !st.ExportMenuOpen {
-					expOpts.Tooltip = expTip
-				}
-				expBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.Download, expOpts))
-				if expBtn.Clicked() {
-					st.ExportMenuOpen = !st.ExportMenuOpen
-					if st.ExportMenuOpen {
-						st.ShortcutsOpen = false
-						st.LinkNodeID = 0
-					}
-					st.focusCanvas(c, cb)
-				}
-			}
-
 			if st.View != ViewSource && !st.effectiveCfg().ShowHints {
 				scOpts := bui.IconButtonOptions{
 					ID:       "mm-sc-hdr-" + id,
@@ -4196,6 +4137,25 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					if st.View == ViewMap {
 						st.focusCanvas(c, cb)
 					}
+				}
+			}
+
+			if st.View != ViewSource {
+				label := theme.Tr("更多操作", "More actions")
+				opts := bui.IconButtonOptions{ID: "mm-more-" + id, Label: label, Size: btnSize,
+					IconSize: theme.IconAction, Radius: btnRadius, Active: st.ExportMenuOpen}
+				if !st.ExportMenuOpen {
+					opts.Tooltip = label
+				}
+				if st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.More, opts)).Clicked() {
+					if st.ExportMenuOpen {
+						st.ExportMenuOpen = false
+						st.restoreFocusAfterPopover(c, cb)
+					} else {
+						st.OpenExportMenu()
+						st.moreMenu = st.View == ViewMap
+					}
+					c.Invalidate()
 				}
 			}
 
@@ -6569,6 +6529,44 @@ func (st *BlockState) restoreFocusAfterPopover(c *ui.Context, cb Callbacks) {
 	st.focusCanvas(c, cb)
 }
 
+func (st *BlockState) renderMoreActions(c *ui.Context, content ui.Element, id string, cb Callbacks) {
+	item := func(key string, icon icons.Icon, label, shortcut string, run func()) bui.MenuItemSpec {
+		return bui.MenuItemSpec{ID: "mm-" + key + "-" + id, Icon: &icon, Label: label, Shortcut: shortcut,
+			OnClick: func() {
+				st.ExportMenuOpen = false
+				run()
+				if !st.ExportMenuOpen && !st.FindFocusPending {
+					st.restoreFocusAfterPopover(c, cb)
+				}
+				c.Invalidate()
+			}}
+	}
+	layoutIcon, layoutLabel := icons.Columns, theme.Tr("左右平衡布局", "Balanced layout")
+	if st.Layout == LayoutBoth {
+		layoutIcon, layoutLabel = icons.AlignLeft, theme.Tr("向右布局", "Right-side layout")
+	}
+	items := []bui.MenuItemSpec{
+		item("find", icons.FindSearch, theme.Tr("查找节点", "Find in map"), mmShortcutLabel("⌘F", "Ctrl+F"), st.OpenFind),
+		item("layout", layoutIcon, layoutLabel, mmShortcutLabel("⌘⇧L", "Ctrl+Shift+L"), st.ToggleLayout),
+		item("fit", icons.TbReset, theme.Tr("适配画布", "Fit to view"), mmShortcutLabel("⌘0", "Ctrl+0"), st.FitCanvas),
+		item("zoom-in", icons.Plus, theme.Tr("放大画布", "Zoom in"), mmShortcutLabel("⌘+", "Ctrl++"), func() { st.ZoomBy(1.15) }),
+		item("zoom-out", icons.Minus, theme.Tr("缩小画布", "Zoom out"), mmShortcutLabel("⌘-", "Ctrl+-"), func() { st.ZoomBy(1 / 1.15) }),
+		{Separator: true},
+	}
+	if !cb.ReadOnly {
+		items = append(items, item("import", icons.Upload, theme.Tr("导入文件", "Import file"), "", func() { st.triggerImport(cb) }))
+	}
+	export := item("export", icons.Download, theme.Tr("导出与复制", "Export and copy"), "", st.OpenExportMenu)
+	export.HasSubmenu = true
+	items = append(items, export)
+	type cursorKey struct{}
+	cursor := ui.Local(content, cursorKey{}, func() int { return -1 })
+	bui.NavigateMenu(c, content, items, cursor)
+	for i, entry := range items {
+		st.keepCanvasButtonFocus(c, bui.MenuRow(c, entry, i == *cursor))
+	}
+}
+
 func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight float32, cb Callbacks) {
 	pal := theme.Ocean()
 	// Backdrop to close on outside click or Escape.
@@ -6602,13 +6600,32 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight flo
 		Width(menuWidth).MaxHeight(maxMenuH).Padding(theme.MenuPadding).
 		TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition())
 	bui.FloatingSurface(panel, bui.FloatingMenu)
+	panel.HandleInput(swallowScroll)
 	panel.Children(func() {
 		scrollMaxH := max(float32(120), maxMenuH-theme.MenuPadding*2)
 		scr := bui.Scroll(c.Key("mm-exp-scroll-"+id), &st.ExportMenuScroll).
 			FillWidth().MaxHeight(scrollMaxH)
+		containListScroll(scr, &st.ExportMenuScroll)
 		scr.Children(func() {
 			content := ui.Column(c.Key("mm-exp-content-" + id)).FillWidth().Gap(theme.MenuGap)
 			content.Children(func() {
+				if st.moreMenu {
+					st.renderMoreActions(c, content, id, cb)
+					return
+				}
+				if st.View == ViewMap {
+					back := icons.ChevronLeft
+					goBack := func() {
+						st.moreMenu = true
+						st.ExportMenuScroll.Y = 0
+						c.Invalidate()
+					}
+					row := bui.MenuRow(c, bui.MenuItemSpec{ID: "mm-more-back-" + id, Icon: &back, Label: theme.Tr("更多操作", "More actions"), OnClick: goBack}, false)
+					st.keepCanvasButtonFocus(c, row)
+					if content.OverlayShortcut(0, ui.KeyLeft) {
+						goBack()
+					}
+				}
 				// Background theme selector for raster/PDF exports.
 				ui.Text(c, theme.Tr("导出背景", "Export background")).
 					FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
@@ -6722,7 +6739,7 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight flo
 				renderFmtRow(theme.Tr("PNG 图片", "PNG Image"), "png", FormatPNG)
 				renderFmtRow("PDF", "pdf", FormatPDF)
 
-				if !cb.ReadOnly {
+				if !cb.ReadOnly && st.View == ViewOutline {
 					bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
 					impRow := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-exp-imp-"+id)).
 						FillWidth().Height(rowHeight).PaddingX(theme.Space8).Radius(rowRadius).
@@ -7039,15 +7056,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 			sb := bui.StandardScrollbarStyle(pal)
 			sb.TrackWidth, sb.ThumbWidth, sb.Square, sb.Flush = linkGutter, 3, false, false
 			list.PaddingX(linkGutter).ScrollbarStyle(sb)
-			// Moved here rather than by the scroll container, so a list at either
-			// end does not pass the wheel on to the note behind.
-			list.HandleInput(func(ev ui.InputEvent) bool {
-				if ev.Kind != ui.InputScroll {
-					return false
-				}
-				st.LinkListScroll.Y = clampFloat32(st.LinkListScroll.Y+ev.DY, 0, st.LinkListScroll.MaxY)
-				return true
-			})
+			containListScroll(list, &st.LinkListScroll)
 		}
 
 		// Footer action bar: [Remove] [Open] ... [Cancel] [Apply]
@@ -7152,6 +7161,13 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 	}
 	groups := []scGroup{
 		{
+			title: theme.Tr("编辑历史", "History"),
+			items: []scEntry{
+				{[]string{theme.Tr("鼠标后退键", "Mouse Back"), k("⌘Z", "Ctrl+Z")}, theme.Tr("撤销", "Undo")},
+				{[]string{theme.Tr("鼠标前进键", "Mouse Forward"), k("⌘⇧Z", "Ctrl+Y / Ctrl+Shift+Z")}, theme.Tr("重做", "Redo")},
+			},
+		},
+		{
 			title: theme.Tr("视图与全局", "Views & Window"),
 			items: []scEntry{
 				{[]string{k("⌘1/2/3", "Ctrl+1/2/3")}, theme.Tr("切换导图 / 大纲 / 源码", "Map / Outline / Source")},
@@ -7175,7 +7191,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 			},
 		},
 		{
-			title: theme.Tr("层级、选中与历史", "Structure, Selection & History"),
+			title: theme.Tr("层级与选中", "Structure & Selection"),
 			items: []scEntry{
 				{[]string{k("⌥↑↓", "Alt+↑↓")}, theme.Tr("同级上下移动", "Move up / down")},
 				{[]string{k("⌥←→", "Alt+←→")}, theme.Tr("升级 / 降级节点", "Promote / demote")},
@@ -7184,8 +7200,6 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 				{[]string{k("⌘⌥A", "Ctrl+Alt+A")}, theme.Tr("选中当前分支", "Select subtree")},
 				{[]string{k("⌘C / X / V", "Ctrl+C / X / V")}, theme.Tr("复制 / 剪切 / 粘贴分支", "Copy / cut / paste")},
 				{[]string{k("⌘D", "Ctrl+D")}, theme.Tr("创建分支副本", "Duplicate branch")},
-				{[]string{k("⌘Z", "Ctrl+Z")}, theme.Tr("撤销", "Undo")},
-				{[]string{k("⌘⇧Z", "Ctrl+Y / Ctrl+Shift+Z")}, theme.Tr("重做", "Redo")},
 			},
 		},
 		{
@@ -7227,11 +7241,12 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 	}
 	maxPopH := min(float32(380), max(float32(180), availH-theme.Space16))
 	glassShell := theme.GlassShellEnabled()
-	panelWidth := float32(356)
-	if glassShell && st.LastCanvasW > 0 {
-		panelWidth = min(panelWidth, max(st.LastCanvasW-2*theme.GlassShellPad, 1))
+	panelWidth := float32(320)
+	if st.LastCanvasW > 0 {
+		panelWidth = min(panelWidth, max(st.LastCanvasW-2*theme.Space10, 1))
 	}
 	panel := ui.Column(c.Key("mm-sc-pop-" + id)).Absolute().Right(theme.Space10)
+	panel.HandleInput(swallowScroll)
 	if glassShell {
 		panel.Right(theme.GlassShellPad)
 	}
@@ -7288,29 +7303,20 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 		})
 
 		scr := bui.Scroll(c.Key("mm-sc-scroll-"+id), &st.ShortcutsScroll).FillWidth().Grow(1).MinHeight(0)
+		containListScroll(scr, &st.ShortcutsScroll)
 		scr.Children(func() {
-			list := ui.Column(c).FillWidth().Gap(theme.Space10)
-			if glassShell {
-				list.Gap(theme.GlassGroupGap)
-			}
+			list := ui.Column(c).FillWidth().Gap(theme.Space16).PaddingX(theme.Space6)
 			list.Children(func() {
 				for _, g := range groups {
-					grp := ui.Column(c).FillWidth().Gap(theme.Space4)
-					if glassShell {
-						bui.GroupCardSurface(grp).Padding(theme.Space8).Radius(theme.RadiusSM)
-					}
+					grp := ui.Column(c).FillWidth().Gap(theme.Space8)
 					grp.Children(func() {
 						ui.Text(c, g.title).FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).
 							TextColor(pal.TextSecondary).SingleLine()
 						for _, it := range g.items {
 							row := ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
 							row.Children(func() {
-								label := ui.Text(c, it.label).FontSize(theme.FontSmall).TextColor(pal.Text).Shrink(1).MinWidth(0)
-								if glassShell {
-									label.Grow(1).MinWidth(0).FixedLineHeight(theme.LineSmall)
-								} else {
-									label.SingleLine()
-								}
+								ui.Text(c, it.label).FontSize(theme.FontSmall).TextColor(pal.Text).
+									Grow(1).Shrink(1).MinWidth(0).FixedLineHeight(theme.LineSmall)
 								keysRow := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
 								keysRow.Children(func() {
 									for _, kk := range it.keys {

@@ -367,6 +367,7 @@ type Session struct {
 
 	// MindMap block UI
 	mindMapStates            map[model.BlockID]*mindmap.BlockState
+	mindMapHistoryTarget     model.BlockID // hovered or fullscreen in the last rendered frame
 	mindMapCfg               mindmap.Config
 	mindMapCfgSet            bool
 	mindMapTutorialAutoShown bool

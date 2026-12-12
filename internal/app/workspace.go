@@ -6322,6 +6322,22 @@ func (w *Workspace) activeWebPreviewPath() string {
 	return surf.Path
 }
 
+// HandleNavigationShortcut also covers mouse drivers that emit Cmd+[ / Cmd+]
+// instead of native side buttons. Explicit title bar clicks still navigate notes.
+func (w *Workspace) HandleNavigationShortcut(forward bool) {
+	if w.ActiveSurface() == nil && !w.noteSourceActive(w.ActiveNotePath()) && !w.modals.HasActiveModal() && !w.exportCtrl.IsOpen() && !w.IsPageHistoryOpen() {
+		if sess := w.ActiveSession(); sess != nil && sess.HandleMindMapNavigation(forward) {
+			w.RequestRedraw()
+			return
+		}
+	}
+	if forward {
+		w.NavigateForward()
+	} else {
+		w.NavigateBack()
+	}
+}
+
 // NavigateBack navigates backward: first inside the active web preview, then in note history (`Cmd+[`).
 func (w *Workspace) NavigateBack() {
 	if w.modals != nil && w.modals.IsSettingsOpen() {
@@ -7886,11 +7902,11 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		mindMapCanvasFocused = sess.HasMindMapCanvasFocus(c)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyBracketLeft) || (!theme.IsMacOS() && !mindMapCanvasFocused && c.Shortcut(ui.Alt, ui.KeyLeft)) {
-		w.NavigateBack()
+		w.HandleNavigationShortcut(false)
 		return
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyBracketRight) || (!theme.IsMacOS() && !mindMapCanvasFocused && c.Shortcut(ui.Alt, ui.KeyRight)) {
-		w.NavigateForward()
+		w.HandleNavigationShortcut(true)
 		return
 	}
 	for n := 1; n <= 9; n++ {

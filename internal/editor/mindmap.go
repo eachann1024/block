@@ -631,6 +631,40 @@ func readFileBounded(path string, maxBytes int64) ([]byte, error) {
 	return data, nil
 }
 
+// HandleMindMapNavigation also handles mice that send the system navigation
+// shortcuts. Consume them even when there is no edit to undo or redo.
+func (s *Session) HandleMindMapNavigation(forward bool) bool {
+	if s == nil || s.doc == nil || s.mindMapHistoryTarget == 0 || s.lightbox.Open || s.previewMedia != nil {
+		return false
+	}
+	id := s.mindMapHistoryTarget
+	st := s.mindMapStates[id]
+	i := s.blockIndexByID(id)
+	if st == nil || i < 0 || i >= len(s.doc.Blocks) {
+		return false
+	}
+	b := &s.doc.Blocks[i]
+	if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
+		return false
+	}
+	st.NavigateHistory(forward, s.mindMapCallbacks(nil, id, s.readOnly))
+	return true
+}
+
+func (s *Session) mindMapHistoryKeys(c *ui.Context, id model.BlockID, fullscreen bool) {
+	s.mindMapHistoryTarget = id
+	// MyGo delivers mouse side buttons as keys, independent of text focus.
+	back, forward := c.Shortcut(0, ui.KeyBack), c.Shortcut(0, ui.KeyForward)
+	if fullscreen {
+		// The workspace suspends its own shortcuts in fullscreen.
+		back = back || c.Shortcut(ui.Cmd, ui.KeyBracketLeft)
+		forward = forward || c.Shortcut(ui.Cmd, ui.KeyBracketRight)
+	}
+	if (back || forward) && !c.ShortcutRepeated() && s.HandleMindMapNavigation(forward) {
+		c.Invalidate()
+	}
+}
+
 func (s *Session) renderMindMapCodeBlock(c *ui.Context, idx int, b *model.Block, isFocused, _ bool, readOnly bool) {
 	st := s.mindMapState(b.ID)
 	st.SetEditorBounds(s.editorRect)
@@ -650,7 +684,9 @@ func (s *Session) renderMindMapCodeBlock(c *ui.Context, idx int, b *model.Block,
 		return s.handleOutlinePanelKey(c, key, mods)
 	}
 	appUi.WithMenuScale(1, func() {
-		st.RenderInline(c, id, b.Code, cfg, isFocused, cb)
+		if st.RenderInline(c, id, b.Code, cfg, isFocused, cb) {
+			s.mindMapHistoryKeys(c, b.ID, false)
+		}
 	})
 	if st.HasTabFocus(c) {
 		s.frameTabChildFocused = true
@@ -677,6 +713,9 @@ func (s *Session) renderMindMapFullscreen(c *ui.Context, readOnly bool) {
 		cb := s.mindMapCallbacks(c, b.ID, readOnly)
 		appUi.WithMenuScale(1, func() {
 			st.RenderFullscreen(c, id, b.Code, cfg, cb)
+			if st.Fullscreen {
+				s.mindMapHistoryKeys(c, b.ID, true)
+			}
 		})
 		if st.HasTabFocus(c) {
 			s.frameTabChildFocused = true

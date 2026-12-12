@@ -406,10 +406,10 @@ func main() {
 		OnNextTab: func() { ws.StepTab(1) },
 		OnPrevTab: func() { ws.StepTab(-1) },
 		OnNavigateBack: func() {
-			ws.NavigateBack()
+			ws.HandleNavigationShortcut(false)
 		},
 		OnNavigateFwd: func() {
-			ws.NavigateForward()
+			ws.HandleNavigationShortcut(true)
 		},
 	}
 

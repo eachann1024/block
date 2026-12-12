@@ -66,6 +66,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	s.frameTabChildFocused = false
 	s.frameCodeComposing = false
 	s.frameImageToolbarBlock = 0
+	s.mindMapHistoryTarget = 0
 	s.frameDeferredMutations = s.frameDeferredMutations[:0]
 	if s.lastPressCmdIntact && (!c.WindowActive() || c.Modifiers() != ui.Cmd) {
 		s.lastPressCmdIntact = false
