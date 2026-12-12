@@ -89,6 +89,17 @@ func WindowTitleBarHeight() float32 {
 	return 2 * center
 }
 
+// WindowTitleBarRow is shared by full-window views. Paint the divider inside
+// the row so a bottom border doesn't shift the controls by half a point.
+func WindowTitleBarRow(c *ui.Context) ui.Element {
+	bar := ui.Row(c).FillWidth().Height(WindowTitleBarHeight()).Shrink(0).AlignItems(ui.Center)
+	if !theme.GlassShellEnabled() {
+		pal := theme.Ocean()
+		bar.Background(pal.Shell).InsetShadow(0, -1, 0, 0, pal.SidebarBorder)
+	}
+	return bar
+}
+
 var macLaunchTrafficX atomic.Int32
 
 // SetMacLaunchTrafficX records the inset MyGo continues to report after a theme change.

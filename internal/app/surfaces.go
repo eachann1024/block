@@ -1301,11 +1301,7 @@ func (h *PageHistoryView) Render(
 
 	root.Children(func() {
 		glassShell := theme.GlassShellEnabled()
-		bar := ui.Row(c).FillWidth().Height(blockui.WindowTitleBarHeight()).Shrink(0).AlignItems(ui.Center)
-		if !glassShell {
-			bar.Background(pal.Shell).BorderWidth(0, 0, 1, 0).BorderColor(pal.SidebarBorder)
-		}
-		bar.Children(func() {
+		blockui.WindowTitleBarRow(c).Children(func() {
 			left := ui.Row(c).FillHeight().Shrink(0).Padding(0, 12, 0, leftLead).AlignItems(ui.Center).Gap(8).DragWindow()
 			if !glassShell {
 				left.BorderWidth(0, 1, 0, 0).BorderColor(pal.SidebarBorder)

@@ -750,9 +750,7 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 		leftMinW = 0
 	}
 
-	bar := ui.Row(ctx).FillWidth().Height(theme.TitleBarHeight).Shrink(0).AlignItems(ui.Center).
-		Background(pal.Shell).BorderWidth(0, 0, 1, 0).BorderColor(pal.SidebarBorder).DragWindow()
-	bar.Children(func() {
+	internalui.WindowTitleBarRow(ctx).DragWindow().Children(func() {
 		// Left: macOS clearance + divider + export-back
 		ui.Row(ctx).MinWidth(leftMinW).FillHeight().Shrink(0).AlignItems(ui.Center).
 			Padding(0, 8, 0, leftLead).Gap(10).Children(func() {
