@@ -18,6 +18,11 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 )
 
+const (
+	collabPanelWidth  float32 = 296
+	collabQRCodeSize  float32 = 160
+)
+
 // The bitmap and the fragment that generated it live only while this panel is open.
 type inviteCode struct {
 	link   string
@@ -289,12 +294,16 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 	dismiss := func() { wc.closePanel() }
 	bui.WithMenuScale(1, func() {
 		anchor := m.CollabAnchor
-		if anchor.W == 0 {
+		inCapsule := anchor.W > 0
+		if !inCapsule {
 			vw, _ := bui.MenuViewport(c)
 			anchor = ui.Rect{X: vw - theme.Space24, Y: theme.GlassTitlebarHeight, W: 1, H: 1}
 		}
-		spec := bui.PlaceBelow(anchor).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(bui.MenuPx(theme.Space8))
-		estHeight := bui.MenuPx(186)
+		spec := placeBelowTitlebarAnchor(anchor, inCapsule).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+		if !inCapsule || !theme.GlassShellEnabled() {
+			spec = spec.WithGap(bui.MenuPx(theme.Space6))
+		}
+		estHeight := bui.MenuPx(148)
 		if cleanPath != "" {
 			if n := wc.notes[cleanPath]; n != nil && n.phase == collab.PhaseConnected {
 				if (wc.code.link == "" || wc.codePath != cleanPath) && n.client.Snapshot().Mode != collab.ModePlan1Guest {
@@ -302,7 +311,7 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 					wc.code.set(wc.mgr.BuildInviteURL(n.client, collab.RoleEdit))
 				}
 				if wc.codePath == cleanPath && wc.code.bitmap != nil {
-					estHeight = bui.MenuPx(392)
+					estHeight = bui.MenuPx(332)
 				}
 			}
 		}
@@ -313,11 +322,11 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 			}
 		}
 		if cleanPath == "" {
-			estHeight = bui.MenuPx(112) + bui.MenuPx(float32(min(otherCount, 5))*36)
+			estHeight = bui.MenuPx(96) + bui.MenuPx(float32(min(otherCount, 5))*30)
 		} else if otherCount > 0 {
-			estHeight += bui.MenuPx(52) + bui.MenuPx(float32(min(otherCount, 4))*36)
+			estHeight += bui.MenuPx(44) + bui.MenuPx(float32(min(otherCount, 4))*30)
 		}
-		bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{ID: "collab-panel", Spec: spec, Width: bui.MenuPx(356), EstHeight: estHeight, Role: ui.RoleDialog, NoPadding: true, OnClose: dismiss}, func(card ui.Element, layout bui.FloatingMenuLayout) {
+		bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{ID: "collab-panel", Spec: spec, Width: bui.MenuPx(collabPanelWidth), EstHeight: estHeight, Role: ui.RoleDialog, NoPadding: true, OnClose: dismiss}, func(card ui.Element, layout bui.FloatingMenuLayout) {
 			card.Label(theme.Tr("实时协同", "Collaboration")).Children(func() {
 				if layout.MaxHeight < estHeight {
 					bui.Scroll(c.Key("collab-panel-scroll")).Column().FillWidth().MaxHeight(layout.MaxHeight).Children(func() { wc.renderPanel(c, cleanPath, dismiss) })
@@ -404,28 +413,28 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 			activeProblem = wc.problem
 			desc = activeProblem
 		}
-		ui.Column(c).FillWidth().Padding(theme.Space16).Gap(theme.Space16).Children(func() {
-			ui.Row(c).FillWidth().Gap(theme.Space10).AlignItems(ui.Start).Children(func() {
-				ic := pal.DuoIconColors(pal.TextSecondary)
-				if ready {
-					ic = pal.LitDuoIconColors(pal.Accent)
-				}
-				icons.DrawAnimated(c, icons.Collab, theme.Space24, ic, ready)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space4).Children(func() {
-					ui.Text(c, heading).FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…").FillWidth()
-					fg := pal.TextSecondary
-					if activeProblem != "" {
-						fg = pal.Danger
+		ui.Column(c).FillWidth().Padding(theme.Space12, theme.Space16).Gap(theme.Space12).Children(func() {
+			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
+				ui.Row(c).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+					ic := pal.DuoIconColors(pal.TextSecondary)
+					if ready {
+						ic = pal.LitDuoIconColors(pal.Accent)
 					}
-					ui.Text(c, desc).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(fg).FillWidth().Wrap()
+					icons.DrawAnimated(c, icons.Collab, theme.IconRow, ic, ready)
+					ui.Text(c, heading).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Margin(0, -theme.Space4, 0, 0).Clicked() {
+						dismiss()
+					}
 				})
-				if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.HeightChrome, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Clicked() {
-					dismiss()
+				fg := pal.TextSecondary
+				if activeProblem != "" {
+					fg = pal.Danger
 				}
+				ui.Text(c, desc).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg).FillWidth().Wrap()
 			})
 			if ready && !guest && wc.codePath == path && wc.code.bitmap != nil {
-				ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-					qr := ui.Image(c, wc.code.bitmap).Size(176, 176).Radius(theme.RadiusMD).Label(theme.Tr("手机扫码，用浏览器打开笔记", "Scan to open in a browser"))
+				ui.Row(c).FillWidth().PaddingY(theme.Space4).Justify(ui.Center).Children(func() {
+					qr := ui.Image(c, wc.code.bitmap).Size(collabQRCodeSize, collabQRCodeSize).Radius(theme.RadiusMD).Label(theme.Tr("手机扫码，用浏览器打开笔记", "Scan to open in a browser"))
 					bui.Probe(qr, "collab-qr")
 				})
 			}
@@ -451,7 +460,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 							}
 						}
 					}
-					button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: label, Leading: &icon, Style: style, Loading: busy, Height: theme.HeightLarge, Pill: true, Grow: 1, Truncate: true})
+					button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: label, Leading: &icon, Style: style, Loading: busy, Height: theme.ModalButtonHeight, Pill: true, Grow: 1, Truncate: true})
 					if button.Clicked() && !busy {
 						if n == nil {
 							wc.start(path)
@@ -470,7 +479,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 					} else if busy {
 						label = theme.Tr("取消", "Cancel")
 					}
-					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-end", Label: label, Style: bui.ButtonSecondary, Height: theme.HeightLarge, Pill: true}).Clicked() {
+					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-end", Label: label, Style: bui.ButtonSecondary, Height: theme.ModalButtonHeight, Pill: true}).Clicked() {
 						wc.stop(path)
 						if len(wc.notes) == 0 {
 							dismiss()
@@ -498,11 +507,25 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 	}
 
 	bui.MenuDivider(c, pal.Hairline, 0)
-	ui.Row(c).FillWidth().Padding(theme.Space8, theme.Space16).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+	footer := ui.Row(c).FillWidth().Gap(theme.Space8).AlignItems(ui.Center)
+	if guest {
+		footer.Padding(theme.Space10, theme.Space16)
+	} else {
+		footer.Padding(theme.Space4, theme.Space12, theme.Space4, theme.Space16)
+	}
+	footer.Children(func() {
 		ui.Text(c, hint).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).Wrap()
 		if !guest {
 			icon := icons.LinkOpen
-			if bui.ActionButton(c, "collab-settings", theme.Tr("协同设置", "Settings"), &icon, bui.ButtonLink, false).Clicked() {
+			if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+				ID:          "collab-settings",
+				Label:       theme.Tr("协同设置", "Settings"),
+				Leading:     &icon,
+				Style:       bui.ButtonLink,
+				Height:      theme.HeightCompact,
+				PaddingX:    theme.Space4,
+				CompactText: true,
+			}).Clicked() {
 				dismiss()
 				wc.returnOpen = true
 				wc.returnTo = path
@@ -518,21 +541,28 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, paths []string, 
 	if standalone {
 		title = fmt.Sprintf(theme.Tr("正在协同的笔记（%d）", "Active Collaborations (%d)"), len(paths))
 	}
-	padY := theme.Space12
+	padY := theme.Space10
 	if standalone {
-		padY = theme.Space16
+		padY = theme.Space12
 	}
-	ui.Column(c).FillWidth().Padding(padY, theme.Space16).Gap(theme.Space8).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+	ui.Column(c).FillWidth().Padding(padY, theme.Space8).Gap(theme.Space6).Children(func() {
+		ui.Row(c).FillWidth().PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			ui.Text(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 			if len(wc.notes) > 1 {
-				if bui.ActionButton(c, "collab-stop-all", theme.Tr("全部结束", "End All"), nil, bui.ButtonLink, false).Clicked() {
+				if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+					ID:          "collab-stop-all",
+					Label:       theme.Tr("全部结束", "End All"),
+					Style:       bui.ButtonLink,
+					Height:      theme.HeightCompact,
+					PaddingX:    theme.Space4,
+					CompactText: true,
+				}).Clicked() {
 					wc.stopAll()
 				}
 			}
 			if standalone {
-				if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.HeightChrome, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Clicked() {
+				if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Margin(0, -theme.Space4, 0, 0).Clicked() {
 					dismiss()
 				}
 			}
@@ -557,7 +587,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, paths []string, 
 				}
 				rowKey := fmt.Sprintf("collab-item-%d", i)
 				ui.Row(c.Key(rowKey)).FillWidth().AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
-					jumpBtn := ui.ButtonBase(c.Key(rowKey+"-open")).Grow(1).MinWidth(0).Height(theme.HeightControl).
+					jumpBtn := ui.ButtonBase(c.Key(rowKey+"-open")).Grow(1).MinWidth(0).Height(theme.HeightCompact).
 						PaddingX(theme.Space8).Gap(theme.Space8).Radius(theme.RadiusMD).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 						Label(itemName + " · " + meta)
 					hov, prs := jumpBtn.Hovered(), jumpBtn.Pressed()
