@@ -14,7 +14,27 @@ import (
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
+	qrcode "github.com/skip2/go-qrcode"
 )
+
+// The bitmap and the fragment that generated it live only while this panel is open.
+type inviteCode struct {
+	link   string
+	bitmap *ui.Bitmap
+}
+
+func (q *inviteCode) set(link string) {
+	if q.link == link {
+		return
+	}
+	*q = inviteCode{link: link}
+	if link == "" {
+		return
+	}
+	if code, err := qrcode.New(link, qrcode.Medium); err == nil {
+		q.bitmap = ui.NewBitmap(code.Image(-6))
+	}
+}
 
 func (w *Workspace) HasCollabModalOpen() bool {
 	return w.collab != nil && (w.collab.invite != nil || w.collab.panelPath != "")
@@ -174,8 +194,17 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, canShow bool
 			anchor = ui.Rect{X: vw - theme.Space24, Y: theme.GlassTitlebarHeight, W: 1, H: 1}
 		}
 		spec := bui.PlaceBelow(anchor).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(bui.MenuPx(theme.Space8))
+		estHeight := bui.MenuPx(186)
+		if n := wc.notes[path]; n != nil && n.phase == collab.PhaseConnected {
+			if wc.code.link == "" && n.client.Snapshot().Mode != collab.ModePlan1Guest {
+				wc.code.set(wc.mgr.BuildInviteURL(n.client, collab.RoleEdit))
+			}
+			if wc.code.bitmap != nil {
+				estHeight = bui.MenuPx(392)
+			}
+		}
 		panel := func() {
-			bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{ID: "collab-panel", Spec: spec, Width: bui.MenuPx(352), EstHeight: bui.MenuPx(186), Role: ui.RoleDialog, NoPadding: true, Inline: preview, OnClose: dismiss}, func(card ui.Element, _ bui.FloatingMenuLayout) {
+			bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{ID: "collab-panel", Spec: spec, Width: bui.MenuPx(352), EstHeight: estHeight, Role: ui.RoleDialog, NoPadding: true, Inline: preview, OnClose: dismiss}, func(card ui.Element, layout bui.FloatingMenuLayout) {
 				if preview {
 					if card.Hovered() {
 						m.collabLeaveAfter = time.Now().Add(250 * time.Millisecond)
@@ -187,7 +216,13 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, canShow bool
 						c.After(wait)
 					}
 				}
-				card.Label(theme.Tr("实时协同", "Collaboration")).Children(func() { wc.renderPanel(c, path, dismiss) })
+				card.Label(theme.Tr("实时协同", "Collaboration")).Children(func() {
+					if layout.MaxHeight < estHeight {
+						bui.Scroll(c.Key("collab-panel-scroll")).Column().FillWidth().MaxHeight(layout.MaxHeight).Children(func() { wc.renderPanel(c, path, dismiss) })
+					} else {
+						wc.renderPanel(c, path, dismiss)
+					}
+				})
 			})
 		}
 		if preview {
@@ -228,6 +263,12 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 		heading = theme.Tr("正在连接…", "Connecting…")
 	case ready:
 		heading = fmt.Sprintf(theme.Tr("「%s」协同中", "Sharing “%s”"), name)
+		if !guest && wc.code.bitmap != nil {
+			desc = theme.Tr("同一局域网内，扫码或打开链接即可编辑。", "Scan or open the link on this network to edit.")
+			if public {
+				desc = theme.Tr("任何人扫码或打开链接都可通过公网编辑。", "Anyone can scan or open this link to edit online.")
+			}
+		}
 		if guest {
 			desc = theme.Tr("你可以和发起人一起编辑这篇笔记。", "You can edit this note together.")
 			if snap.Role == collab.RoleView {
@@ -275,6 +316,12 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				dismiss()
 			}
 		})
+		if ready && !guest && wc.code.bitmap != nil {
+			ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+				qr := ui.Image(c, wc.code.bitmap).Size(176, 176).Radius(theme.RadiusMD).Label(theme.Tr("手机扫码，用浏览器打开笔记", "Scan to open in a browser"))
+				bui.Probe(qr, "collab-qr")
+			})
+		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			if n == nil || !guest && ready || retry || busy {
 				label := theme.Tr("开启协同并复制链接", "Share and Copy Link")

@@ -30,6 +30,7 @@ type workspaceCollab struct {
 	copiedUntil       time.Time
 	problem           string
 	invite            *collab.CollabLink
+	code              inviteCode
 	settings          *collabSettings
 	returnTo          string
 }
@@ -65,6 +66,7 @@ func (w *Workspace) ensureCollab() *workspaceCollab {
 
 func (wc *workspaceCollab) show(path string) {
 	wc.panelPath = path
+	wc.code = inviteCode{}
 	wc.copiedUntil = time.Time{}
 	wc.problem = ""
 	wc.w.RequestRedraw()
@@ -110,6 +112,9 @@ func (wc *workspaceCollab) copyInvite(path string, rc *collab.RoomClient) {
 	wc.copiedUntil = time.Time{}
 	wc.problem = ""
 	link := wc.mgr.BuildInviteURL(rc, collab.RoleEdit)
+	if wc.panelPath == path {
+		wc.code.set(link)
+	}
 	if link == "" {
 		wc.problem = theme.Tr("暂时无法生成链接，请检查网络后重试。", "Check your connection and try again.")
 	} else if err := mygo.Clipboard.Write(transfer.TextData(link)); err != nil {
@@ -149,6 +154,7 @@ func (wc *workspaceCollab) rebase(from, to string) {
 			wc.notes[next] = n
 			if wc.panelPath == path {
 				wc.panelPath = next
+				wc.code = inviteCode{}
 			}
 		}
 	}
@@ -264,6 +270,9 @@ func (wc *workspaceCollab) syncNotes(tabs []string, active string) {
 		sess := n.session
 		changed := n.phase != s.Phase
 		n.phase = s.Phase
+		if changed && wc.panelPath == path && s.Phase != collab.PhaseConnected {
+			wc.code = inviteCode{}
+		}
 		if changed && s.Phase == collab.PhaseConnected {
 			n.lastAnchor, n.lastHead = -1, -1
 		}
@@ -383,6 +392,8 @@ func (wc *workspaceCollab) saveSettings(d *collabSettings) {
 				d.problem = theme.Tr("无法连接自部署服务，请检查地址后重试。", "Could not reach your server. Check the address and try again.")
 			case !result.ProtoOK:
 				d.problem = theme.Tr("请先更新自部署服务，以便在发起人离线时暂停协同。", "Update the server to pause sharing when the host goes offline.")
+			case !result.WebClient:
+				d.problem = theme.Tr("无法打开网页版，请检查自部署服务是否已更新，并开放了 /collab/ 路径。", "Update the server and make sure /collab/ is accessible.")
 			case !result.OK:
 				d.problem = theme.Tr("连接失败，请稍后重试。", "Connection failed. Please try again.")
 			default:

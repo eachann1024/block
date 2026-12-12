@@ -31,14 +31,15 @@ const (
 
 // QuickServerTestResult reports Plan 2 "连接并测试" 3-step live connectivity status.
 type QuickServerTestResult struct {
-	OK           bool                   `json:"ok"`
-	HealthOK     bool                   `json:"healthOk"`
-	ProtoOK      bool                   `json:"protoOk"`
-	LatencyMs    int64                  `json:"latencyMs"`
-	ServerProto  string                 `json:"serverProto"`
-	ServerMode   string                 `json:"serverMode"`
-	Summary      string                 `json:"summary"`
-	Steps        []DiagnosticStepResult `json:"steps"`
+	OK          bool                   `json:"ok"`
+	HealthOK    bool                   `json:"healthOk"`
+	WebClient   bool                   `json:"webClient"`
+	ProtoOK     bool                   `json:"protoOk"`
+	LatencyMs   int64                  `json:"latencyMs"`
+	ServerProto string                 `json:"serverProto"`
+	ServerMode  string                 `json:"serverMode"`
+	Summary     string                 `json:"summary"`
+	Steps       []DiagnosticStepResult `json:"steps"`
 }
 
 // TestServerQuick runs the 3-step Plan 2 live connectivity check:
@@ -110,10 +111,12 @@ func TestServerQuick(ctx context.Context, serverURL string) QuickServerTestResul
 	res.Steps[1].Status = "ok"
 	res.Steps[1].Detail = fmt.Sprintf("协议兼容（协商版本 %s）", agreed)
 
-	// Step 3: Warm RTT measurement over /health
+	// Step 3: Check the actual invitation route as well as the warm RTT. A proxy
+	// may expose /health and /ws but omit the browser page or redirect it.
 	t1 := time.Now()
-	req2, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/health", nil)
+	req2, _ := http.NewRequestWithContext(ctx, http.MethodHead, base+"/collab/", nil)
 	if resp2, err := httpClient.Do(req2); err == nil {
+		res.WebClient = h.WebClient && resp2.StatusCode == http.StatusOK && resp2.Header.Get("X-Block-Web-Client") == "1" && resp2.Request.URL.String() == req2.URL.String()
 		_ = resp2.Body.Close()
 		res.LatencyMs = max(time.Since(t1).Milliseconds(), 1)
 	} else {

@@ -43,8 +43,8 @@ func (c *relayConn) enqueue(msg []byte) {
 	select {
 	case c.sendCh <- msg:
 	default:
-		// Drop stalled awareness/burst rather than blocking room broadcast;
-		// reliable resync handles dropped deltas.
+		// Reconnect from the room snapshot rather than silently losing an edit or its acknowledgement.
+		c.close()
 	}
 }
 
@@ -135,6 +135,7 @@ func (rs *RelayServer) Start() error {
 		return fmt.Errorf("监听端口失败（%s）：%w", rs.cfg.ListenAddr, err)
 	}
 	mux := http.NewServeMux()
+	rs.registerWebClient(mux)
 	mux.HandleFunc("/health", rs.handleHealth)
 	mux.HandleFunc("/ws", rs.handleWS)
 	mux.HandleFunc("/api/admin/overview", rs.handleAdminOverview)
@@ -252,6 +253,7 @@ func (rs *RelayServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 	resp := HealthResponse{
 		Status:      "ok",
 		Service:     "block-collab-relay",
+		WebClient:   true,
 		Version:     rs.cfg.Version,
 		ProtocolMin: ProtocolMinVersion,
 		ProtocolMax: ProtocolMaxVersion,
@@ -403,7 +405,7 @@ func (rs *RelayServer) handleAdminBackup(w http.ResponseWriter, r *http.Request)
 func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	remote, _, _ := net.SplitHostPort(r.RemoteAddr)
 	ip := net.ParseIP(remote)
-	if rs.cfg.Mode == "embedded" && !ip.IsLoopback() && !isLANPeer(ip) {
+	if !rs.allowPeer(r) {
 		http.Error(w, "仅限局域网", http.StatusForbidden)
 		return
 	}
@@ -598,6 +600,7 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		KeyEpoch: epoch,
 		HelloAck: &HelloAck{
 			Accepted:           true,
+			WebClient:          true,
 			NegotiatedProtocol: agreedProto,
 			ServerVersion:      rs.cfg.Version,
 			ServerMinProtocol:  ProtocolMinVersion,
@@ -714,6 +717,11 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 		if err == nil {
 			for _, p := range peers {
 				p.enqueue(raw)
+			}
+			// Browser clients retain unacknowledged edits in memory for reconnect.
+			if env.Seq != 0 && len(env.CipherPayload) > 0 {
+				ack, _ := marshalEnvelope(WireEnvelope{Type: MsgSyncAck, RoomID: conn.roomID, Seq: env.Seq})
+				conn.enqueue(ack)
 			}
 		}
 

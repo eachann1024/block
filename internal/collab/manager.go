@@ -543,7 +543,7 @@ func (m *Manager) TunnelManager() *TunnelManager {
 	return m.tunnels
 }
 
-// BuildInviteURL returns the copyable block://collab invite link for the active client & selected role.
+// BuildInviteURL returns a browser invitation for the active client and selected role.
 func (m *Manager) BuildInviteURL(client *RoomClient, role RoomRole) string {
 	if client == nil {
 		return ""

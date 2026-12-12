@@ -69,6 +69,7 @@ const (
 	MsgSyncStep1   WireMessageType = "sync_step1"
 	MsgSyncStep2   WireMessageType = "sync_step2"
 	MsgSyncUpdate  WireMessageType = "sync_update"
+	MsgSyncAck     WireMessageType = "sync_ack"
 	MsgAwareness   WireMessageType = "awareness"
 	MsgPeerLeft    WireMessageType = "peer_left"
 	MsgPing        WireMessageType = "ping"
@@ -129,6 +130,7 @@ type HelloPayload struct {
 
 type HelloAck struct {
 	Accepted           bool     `json:"accepted"`
+	WebClient          bool     `json:"webClient"`
 	NegotiatedProtocol string   `json:"negotiatedProtocol"`
 	ServerVersion      string   `json:"serverVersion"`
 	ServerMinProtocol  string   `json:"serverMinProtocol"`
@@ -225,7 +227,7 @@ func DefaultNickname() string {
 	return "协作者"
 }
 
-// CollabLink represents a parsed block://collab?...#key=...&role=... invite link.
+// CollabLink represents a browser invitation or a native Block deep link.
 type CollabLink struct {
 	Raw       string
 	ServerURL string
@@ -235,24 +237,21 @@ type CollabLink struct {
 	Role      RoomRole
 }
 
-// BuildInviteURL constructs a zero-account block://collab invite URL.
-// Encryption key/passcode always stays strictly in the #fragment so HTTP servers never log it.
+// BuildInviteURL keeps the whole invitation in the fragment. HTTP receives only /collab/.
 func BuildInviteURL(serverURL, roomID, noteTitle, secret string, role RoomRole) string {
-	q := url.Values{}
-	q.Set("server", NormalizeHTTPBaseURL(serverURL))
-	q.Set("room", roomID)
-	if strings.TrimSpace(noteTitle) != "" {
-		q.Set("name", strings.TrimSpace(noteTitle))
-	}
 	frag := url.Values{}
+	frag.Set("room", roomID)
+	if title := strings.TrimSpace(noteTitle); title != "" {
+		frag.Set("name", title)
+	}
 	frag.Set("key", secret)
 	if role != "" {
 		frag.Set("role", string(role))
 	}
-	return fmt.Sprintf("block://collab?%s#%s", q.Encode(), frag.Encode())
+	return NormalizeHTTPBaseURL(serverURL) + "/collab/#" + frag.Encode()
 }
 
-// ParseCollabURL parses block://collab?...#key=...&role=... (or blockmd://collab).
+// ParseCollabURL also accepts block://collab and blockmd://collab links from older clients.
 func ParseCollabURL(raw string) (CollabLink, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -263,11 +262,19 @@ func ParseCollabURL(raw string) (CollabLink, error) {
 		return CollabLink{}, fmt.Errorf("邀请链接格式无效：%w", err)
 	}
 	scheme := strings.ToLower(u.Scheme)
-	if (scheme != "block" && scheme != "blockmd") || strings.ToLower(u.Host) != "collab" {
+	q := u.Query()
+	frag, _ := url.ParseQuery(u.EscapedFragment())
+	switch {
+	case (scheme == "http" || scheme == "https") && strings.HasSuffix(u.Path, "/collab/"):
+		u.Path = strings.TrimSuffix(u.Path, "/collab/")
+		u.Fragment, u.RawFragment = "", ""
+		q.Set("server", u.String())
+		q.Set("room", frag.Get("room"))
+		q.Set("name", frag.Get("name"))
+	case (scheme == "block" || scheme == "blockmd") && strings.EqualFold(u.Host, "collab"):
+	default:
 		return CollabLink{}, errors.New("不是有效的 Block 协同邀请链接")
 	}
-	q := u.Query()
-	frag, _ := url.ParseQuery(u.Fragment)
 	server := NormalizeHTTPBaseURL(q.Get("server"))
 	room := strings.TrimSpace(q.Get("room"))
 	secret := strings.TrimSpace(frag.Get("key"))
@@ -444,6 +451,7 @@ type HealthResponse struct {
 	UptimeSec   int64  `json:"uptimeSec"`
 	Mode        string `json:"mode"`
 	TLSEnabled  bool   `json:"tlsEnabled"`
+	WebClient   bool   `json:"webClient"`
 }
 
 // RoomSummary holds zero-knowledge room telemetry for the Admin panel (no plaintext).

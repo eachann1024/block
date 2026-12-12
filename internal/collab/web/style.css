@@ -1,0 +1,62 @@
+@import 'tailwindcss' source(none);
+@source "./index.html";
+@theme {
+  --color-paper: #fff;
+  --color-ink: #181818;
+  --color-muted: #666662;
+  --color-link: #315eb2;
+  --color-hair: #1616161a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-paper: #1a1b1d;
+    --color-ink: #eeeeed;
+    --color-muted: #b4b4b2;
+    --color-hair: #ffffff24;
+    --color-link: #9dbfff;
+  }
+}
+#native:not([hidden]) {
+  display: inline-flex;
+}
+#dock {
+  bottom: var(--keyboard, 0px);
+}
+#tools button {
+  @apply grid place-items-center size-12 shrink-0 rounded-full cursor-pointer hover:bg-hair active:bg-hair disabled:opacity-35 disabled:cursor-default;
+}
+#tools svg {
+  @apply size-5 fill-none stroke-current;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.85;
+}
+#editor .cm-editor {
+  font-size: 17px;
+  outline: none;
+  min-height: 45dvh;
+}
+#editor .cm-scroller {
+  font: inherit;
+  line-height: 1.82;
+  overflow: visible;
+}
+#editor .cm-content {
+  padding: 0;
+  caret-color: var(--color-link);
+  overflow-wrap: anywhere;
+}
+#editor .cm-line {
+  padding: 0;
+  scroll-margin: 5rem 0 7rem;
+}
+#editor .cm-placeholder {
+  color: var(--color-muted);
+}
+#editor .cm-ySelectionInfo {
+  font: 500 12px/1.5 system-ui;
+  max-width: 9rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

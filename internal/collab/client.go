@@ -688,7 +688,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		return errors.New("服务端拒绝协同握手"), ErrCodeBadRequest
 	}
 	ack := ackEnv.HelloAck
-	if ack.NegotiatedProtocol != CurrentProtocolVersion || ack.RoomID != roomID {
+	if ack.NegotiatedProtocol != CurrentProtocolVersion || ack.RoomID != roomID || (hostToken != "" && !ack.WebClient) {
 		err := errors.New("请更新协同服务后重试")
 		rc.setPhaseError(PhaseIncompatible, err.Error())
 		return err, ErrCodeProtocolIncompatible

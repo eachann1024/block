@@ -1,0 +1,49 @@
+// Same byte formats as crypto.go. HTTP LAN origins have getRandomValues but
+// usually no SubtleCrypto. No keys, names or note contents go in HTTP requests.
+import { gcm } from '@noble/ciphers/aes.js'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { hmac } from '@noble/hashes/hmac.js'
+
+const utf8 = new TextEncoder()
+export const encode = (text) => utf8.encode(text)
+export const random = (n) => crypto.getRandomValues(new Uint8Array(n))
+export const unbase = (text) =>
+  Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0))
+export function base(bytes) {
+  let s = ''
+  for (let i = 0; i < bytes.length; i += 16384) s += String.fromCharCode(...bytes.subarray(i, i + 16384))
+  return btoa(s)
+}
+export const baseURL = (bytes) => base(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+
+export function roomCrypto(room, key, role) {
+  let aes, token
+  if (key.startsWith('ro1.')) {
+    const raw = unbase(key.slice(4))
+    if (raw.length !== 64) throw Error('invalid key')
+    aes = raw.subarray(0, 32)
+    token = raw.subarray(32)
+  } else {
+    const master = sha256(encode(`block-collab-master-v1:${room}:${key}`))
+    aes = sha256.create().update(encode('block-collab-e2ee-v1:')).update(master).digest()
+    token = hmac(sha256, master, encode(`block-collab-auth-${role}:${room}`))
+  }
+  function cipher(kind, data) {
+    const aad = new Uint8Array([...data.subarray(0, 8), ...encode(`${kind}:${room}`)])
+    return gcm(aes, data.subarray(8, 20), aad)
+  }
+  return {
+    authToken: baseURL(token),
+    seal(kind, epoch, bytes) {
+      const packed = new Uint8Array(36 + bytes.length)
+      new DataView(packed.buffer).setBigUint64(0, BigInt(epoch))
+      packed.set(random(12), 8)
+      packed.set(cipher(kind, packed).encrypt(bytes), 20)
+      return base(packed)
+    },
+    open(kind, payload) {
+      const packed = unbase(payload)
+      return cipher(kind, packed).decrypt(packed.subarray(20))
+    },
+  }
+}
