@@ -54,8 +54,9 @@ func planTitlebar(c *ui.Context, p TitlebarProps, width float32, glass bool) {
 	m.showFeedback, m.showCollab = false, false
 	collabLocked := p.CollabAnyActive && p.OnToggleCollab != nil
 	if collabLocked {
-		cost := size + gap + divider
-		budget = max(0, budget-cost)
+		// A locked button still occupies its full width when the tabs overflow.
+		// Clamping here would feed the deficit back into the fixed rail next frame.
+		budget -= size + gap + divider
 		m.showCollab = true
 	}
 	for _, id := range p.PinnedTools {
