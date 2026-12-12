@@ -180,13 +180,13 @@ func (s *Session) renderPluginPreview(c *ui.Context, idx int, b *model.Block, e 
 			el.Cursor(ui.CursorPointer)
 		}
 		el.Children(func() {
-			ui.Text(c, row.Label).FontSize(s.scale(theme.FontBody)).TextColor(pal.Text).Grow(1)
+			ui.Text(c, row.Label).FontSize(s.scale(theme.FontBody)).TextColor(pal.Text).Grow(1).Shrink(1).MinWidth(0)
 			value := row.Value
 			if row.Line > 0 && value == "" {
 				value = lines[row.Line-1]
 			}
 			if value != "" && value != row.Label {
-				ui.Text(c, value).FontSize(s.scale(theme.FontBody)).TextColor(pal.TextSecondary)
+				ui.Text(c, value).FontSize(s.scale(theme.FontBody)).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0)
 			}
 		})
 		if row.Line > 0 && !readOnly && el.Clicked() {
