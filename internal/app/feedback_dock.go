@@ -55,7 +55,7 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, car
 			host = wrap(host)
 		}
 		host.Children(func() {
-			if blockui.VerticalResizeHandle(c, "feedback-panel-resize", &pw, ChatMinW, maxW, true) {
+			if blockui.ResizeHandle(c, "feedback-panel-resize", &pw, ChatMinW, maxW, true, ChatDefaultW) {
 				w.feedbackPanelW = ClampChatWidth(pw)
 				c.Invalidate()
 			}
@@ -67,20 +67,7 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, car
 			}
 			blockui.Probe(col, "feedback-side-panel")
 			col.Children(func() {
-				hdrHeight := theme.TitleBarHeight
-				rightPad := theme.Space12
-				if glassShell {
-					hdrHeight = theme.GlassTopOverlayClear
-					rightPad = theme.Space8
-				}
-				header := ui.Row(c.Key("feedback-panel-header")).FillWidth().Height(hdrHeight).Shrink(0).
-					Padding(0, rightPad, 0, theme.Space16).Gap(theme.Space8).AlignItems(ui.Center)
-				if glassEdges {
-					header.Absolute().Top(0).Left(0).Right(0).ZIndex(5).PassThrough()
-				} else if !glassShell {
-					header.Background(pal.Paper)
-				}
-				header.Children(func() {
+				blockui.DockHeader(c, "feedback-panel-header", glassEdges, false).Children(func() {
 					viewingLog := w.modals.IsFeedbackViewingLog()
 					title := theme.Tr("反馈", "Feedback")
 					if viewingLog {
@@ -90,12 +77,7 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, car
 							title = theme.Tr("诊断日志", "Diagnostic log")
 						}
 					}
-					titleSize, titleLine, titleWeight, titleColor := theme.FontSmall, theme.LineSmall, theme.WeightControl, pal.TextSecondary
-					if glassShell {
-						titleSize, titleLine, titleWeight, titleColor = theme.FontBody, theme.LineBody, theme.WeightTitle, pal.Text
-					}
-					ui.Text(c, title).FontSize(titleSize).FixedLineHeight(titleLine).
-						FontWeight(titleWeight).TextColor(titleColor).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+					blockui.DockTitle(c, title, false)
 					ui.Spacer(c)
 					btnSize, btnRad := float32(0), float32(0)
 					if glassShell {
@@ -136,7 +118,7 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, car
 				})
 				padTop := float32(0)
 				if glassEdges {
-					padTop = hdrHeight
+					padTop = theme.GlassTopOverlayClear
 				}
 				w.modals.RenderFeedbackPanel(c, padTop)
 			})

@@ -4,8 +4,65 @@ import (
 	"testing"
 	"time"
 
+	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
+
+// DockHeader aligns the right-hand panels. Only glass panels share a row
+// with the window controls. Solid panels start below the title bar.
+func DockHeader(c *ui.Context, key string, overlay, fullscreen bool) ui.Element {
+	glass := theme.GlassShellEnabled()
+	left, right, height := theme.Space16, theme.DockPanelInset, theme.DockHeaderHeight
+	if glass {
+		right, height = theme.GlassShellPad, theme.GlassTitlebarHeight
+	}
+	if fullscreen {
+		tb := TitleBar(c)
+		if !glass {
+			height = theme.TitleBarHeight
+		}
+		if theme.IsMacOS() {
+			left = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
+			if !glass {
+				right = theme.TitleBarActionTrailing()
+			}
+		} else if tb.Right > 0 {
+			right = tb.Right + theme.Space8
+		}
+	}
+	header := ui.Row(c.Key(key)).FillWidth().Height(height).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center)
+	if glass && !fullscreen && WindowControlsDrawn() {
+		if w, _ := c.Size(); w > 0 {
+			if r := header.LayoutBounds(); r.W > 0 && r.Y < theme.GlassTitlebarHeight {
+				edge := max(w-r.X-r.W, 0)
+				right = max(right, TitleBar(c).Right-edge+theme.Space8)
+			}
+		}
+	}
+	header.Padding(0, right, 0, left)
+	if !glass {
+		header.Background(theme.Ocean().Paper)
+	} else if overlay {
+		header.Absolute().Top(0).Left(0).Right(0).ZIndex(5)
+		if !fullscreen {
+			header.PassThrough()
+		}
+	}
+	if fullscreen {
+		header.DragWindow()
+	}
+	return header
+}
+
+// DockTitle yields to the action buttons when the panel narrows.
+func DockTitle(c *ui.Context, title string, fullscreen bool) {
+	size, line := theme.FontBody, theme.LineBody
+	if fullscreen {
+		size, line = theme.FontTitle, theme.LineTitle
+	}
+	ui.Text(c, title).FontSize(size).FixedLineHeight(line).FontWeight(theme.WeightTitle).
+		TextColor(theme.Ocean().Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+}
 
 // DockPanel renders a docked side panel whose layout width eases open and
 // shut along the OS-native dock curve (DockRevealTo), so the neighbouring

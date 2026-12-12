@@ -78,6 +78,9 @@ func SidebarLimit(in ShellInput) float32 {
 		return max(min(maxW/theme.SettingsSidebarScale(in.WindowWidth), SidebarMaxW), SidebarMinW)
 	case in.ChatVisible && !in.ChatFullscreen:
 		floor = ThreeColumnNoteFloor + ChatMinW + gap
+		if !in.GlassShell {
+			floor += theme.SolidShellInset
+		}
 	}
 	return max(min(in.WindowWidth-floor-3*gap, SidebarMaxW), SidebarMinW)
 }
@@ -152,14 +155,14 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	}
 
 	chatVis := in.ChatVisible && !in.InSettings
-	if in.GlassShell && chatVis && in.ChatFullscreen {
+	if chatVis && in.ChatFullscreen {
 		out.ChatFullscreen = true
 		out.ChatDocked = true
 		out.ChatWidth = bodyW
 		return out
 	}
 	sidebarSlot := sbW + gap
-	if !chatVis || in.ChatFullscreen {
+	if !chatVis {
 		if in.SidebarVisible {
 			if sidebarSlot+floor <= bodyW+0.5 {
 				out.SidebarDocked = true
@@ -172,21 +175,19 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 		if out.SidebarDocked {
 			availAfterSidebar -= sidebarSlot
 		}
-		if chatVis && in.ChatFullscreen {
-			out.ChatFullscreen = true
-			out.ChatDocked = true
-			out.ChatWidth = availAfterSidebar
-			out.MainWidth = 0
-			out.ShowOutline = false
-			return out
-		}
 		out.MainWidth = max(availAfterSidebar, 0)
 		out.ShowOutline = !in.InSettings && winW >= OutlineShowMin && out.MainWidth >= 620
 		return out
 	}
 
 	threeColFloor := max(floor, ThreeColumnNoteFloor)
-	canDockSidebar := in.SidebarVisible && sidebarSlot+threeColFloor+ChatMinW+gap <= bodyW+0.5
+	// The solid shell shares one paper card with the dock. Reserve the
+	// exposed card edges before deciding whether the sidebar fits.
+	rightInset, leftInset := float32(0), float32(0)
+	if !in.GlassShell {
+		rightInset, leftInset = theme.SolidShellInset, theme.SolidShellInset
+	}
+	canDockSidebar := in.SidebarVisible && sidebarSlot+threeColFloor+ChatMinW+gap+rightInset <= bodyW+0.5
 	if canDockSidebar {
 		out.SidebarDocked = true
 	} else if in.SidebarVisible {
@@ -199,9 +200,10 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	if out.SidebarDocked {
 		dockedSidebar = sidebarSlot
 		pageFloor = threeColFloor
+		leftInset = 0
 	}
 
-	free := bodyW - dockedSidebar - pageFloor - gap
+	free := bodyW - dockedSidebar - pageFloor - gap - leftInset - rightInset
 	cw := free
 	if cw < ChatMinW {
 		cw = ChatMinW

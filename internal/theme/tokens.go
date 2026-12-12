@@ -216,7 +216,10 @@ const (
 	// Edge hot-zone & floating Sidebar / AI card metrics (Scheme A).
 	EdgeHotZoneWidth     float32 = 8      // outer window-edge pointer sensor width
 	EdgeStripIdleWidth   float32 = 3      // resting colored edge indicator bar width
-	EdgeFloatInset               = Space4 // = stage card side/bottom gutter; floating cards sit flush on the card (top 0)
+	SolidShellInset              = Space8 // exposed edges of the paper, settings and floating drawers
+	DockHeaderHeight             = HeightLarge + Space8
+	DockPanelInset               = Space12
+	EdgeFloatInset               = SolidShellInset
 	EdgeFloatGutterGap           = Space6
 	EdgeFloatSafeClear   float32 = 10 // minimum clearance between edge strip and 54px handle gutter
 	EdgeFloatHoverBuffer         = Space6
@@ -421,7 +424,7 @@ const (
 	AIChatInnerGapFull   float32 = 16
 	AIChatColumnMax      float32 = 720
 	AIChatBubbleMaxPct   float32 = 85
-	AIComposerInset      float32 = 8
+	AIComposerInset              = DockPanelInset
 	AIComposerActionSize float32 = 28
 	AIComposerColumnMax  float32 = 736
 

@@ -171,50 +171,7 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 	c.mu.RUnlock()
 
 	glassShell := theme.GlassShellEnabled()
-	leftPad := theme.AIChatPadX
-	rightPad := theme.Space12
-	hdrHeight := theme.TitleBarHeight
-	if glassShell {
-		hdrHeight = theme.GlassTitlebarHeight
-		rightPad = theme.GlassShellPad
-	}
-	if fullscreen {
-		tb := bui.TitleBar(cUI)
-		if theme.IsMacOS() {
-			leftPad = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
-			if !glassShell {
-				rightPad = theme.TitleBarActionTrailing()
-			}
-		} else if tb.Right > 0 {
-			rightPad = tb.Right + theme.Space8
-		}
-	}
-
-	header := ui.Row(cUI.Key("ai-header")).FillWidth().Height(hdrHeight).Shrink(0).
-		Padding(0, rightPad, 0, leftPad).Gap(theme.Space4).
-		AlignItems(ui.Center)
-	if !fullscreen && bui.WindowControlsDrawn() {
-		// Docked against the window's right edge, the header runs under the
-		// drawn window controls: keep its buttons clear of them.
-		if vpW, _ := cUI.Size(); vpW > 0 {
-			if r := header.LayoutBounds(); r.W > 0 {
-				if edge := vpW - (r.X + r.W); edge <= theme.GlassShellPad+1 {
-					header.Padding(0, max(rightPad, bui.TitleBar(cUI).Right-edge+theme.Space8), 0, leftPad)
-				}
-			}
-		}
-	}
-	if !glassShell {
-		header.Background(pal.Paper)
-	} else if !blocked && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) {
-		header.Absolute().Top(0).Left(0).Right(0).ZIndex(5)
-		if !fullscreen {
-			header.PassThrough()
-		}
-	}
-	if fullscreen {
-		header.DragWindow()
-	}
+	header := bui.DockHeader(cUI, "ai-header", !blocked && !theme.GlassUsesOpaqueSurface(cUI.Preferences()), fullscreen)
 
 	var histAnchor ui.Element
 	renderHeaderButtons := func() {
@@ -282,28 +239,10 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 		}
 	}
 	header.Children(func() {
-		titleSize, titleLine, titleWeight, titleColor := theme.FontSmall, theme.LineSmall/theme.FontSmall, theme.WeightControl, pal.TextSecondary
-		if glassShell {
-			titleSize, titleLine, titleWeight, titleColor = theme.FontBody, theme.LineBody/theme.FontBody, theme.WeightTitle, pal.Text
-		}
-		if fullscreen {
-			titleSize, titleLine = theme.FontTitle, theme.LineTitle/theme.FontTitle
-		}
 		if pluginMode {
 			icons.Draw(cUI, icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.Accent)).Shrink(0)
 		}
-		titleEl := ui.Text(cUI, title).
-			FontSize(titleSize).
-			LineHeight(titleLine).
-			FontWeight(titleWeight).
-			TextColor(titleColor).
-			Shrink(1).
-			MinWidth(0).
-			SingleLine().
-			Ellipsis("…")
-		if !glassShell {
-			titleEl.MaxWidth(theme.TitleBarTitleMaxWidth)
-		}
+		bui.DockTitle(cUI, title, fullscreen)
 		ui.Spacer(cUI)
 
 		if glassShell {
@@ -355,7 +294,10 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 		panelBox = ui.Rect{X: px, Y: 0, W: panelW, H: winH}
 	}
 	glassShell := theme.GlassShellEnabled()
-	headerH, inset, buttonSize := theme.TitleBarHeight, theme.Space8, theme.ChromeBoxSize
+	headerH, inset, buttonSize := theme.DockHeaderHeight, theme.Space8, theme.ChromeBoxSize
+	if fullscreen {
+		headerH = theme.TitleBarHeight
+	}
 	if glassShell {
 		headerH, inset, buttonSize = theme.GlassTitlebarHeight, theme.GlassShellPad, theme.GlassCapsuleBtnSize
 	}

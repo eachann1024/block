@@ -8939,11 +8939,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					})
 
 					// Right Floating Paper Card (Settings Canvas, or Note Editor + Docked AI Panel).
-					cardLeft := theme.Space4
+					cardLeft := theme.SolidShellInset
 					if layout.SidebarDocked || glassShell {
 						cardLeft = 0
 					}
-					cardPadRight, cardPadBottom := theme.Space4, theme.Space4
+					cardPadRight, cardPadBottom := theme.SolidShellInset, theme.SolidShellInset
 					if glassShell {
 						cardPadRight, cardPadBottom = 0, 0
 					}
@@ -9229,7 +9229,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 											Transition(blockui.AIDockMorphTransition()).Children(func() {
 											chatW := w.ai.PanelWidth()
 											maxChat := ChatLimit(vpW-cardHorizMargin, w.sidebarWidth, w.state.SidebarCollapsed, ChatMinW, ChatMaxW)
-											if blockui.VerticalResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, true) {
+											if blockui.ResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, true, theme.AIPanelDefaultWidth) {
 												w.ai.SyncPanelWidth(chatW)
 												c.Invalidate()
 											}

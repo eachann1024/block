@@ -167,7 +167,7 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 			host = wrap(host)
 		}
 		host.Children(func() {
-			if blockui.VerticalResizeHandle(c, "plugin-panel-resize", &pw, ChatMinW, maxW, true) {
+			if blockui.ResizeHandle(c, "plugin-panel-resize", &pw, ChatMinW, maxW, true, ChatDefaultW) {
 				h.setPanelWidth(pw)
 				c.Invalidate()
 			}
@@ -181,40 +181,12 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 			}
 			blockui.Probe(col, "plugin-side-panel")
 			col.Children(func() {
-				hdrHeight := theme.TitleBarHeight
-				rightPad := theme.Space12
-				if glassShell {
-					hdrHeight = theme.GlassTopOverlayClear
-					rightPad = theme.Space8
-				}
-				header := ui.Row(c.Key("plugin-panel-header")).FillWidth().Height(hdrHeight).Shrink(0).
-					Padding(0, rightPad, 0, theme.Space16).Gap(theme.Space8).
-					AlignItems(ui.Center)
-				if glassEdges {
-					header.Absolute().Top(0).Left(0).Right(0).ZIndex(5).PassThrough()
-				} else if !glassShell {
-					header.Background(pal.Paper)
-				}
-				header.Children(func() {
+				const hdrHeight = theme.GlassTopOverlayClear
+				blockui.DockHeader(c, "plugin-panel-header", glassEdges, false).Children(func() {
 					if len(panel.Icon.StrokePaths) > 0 {
 						pluginui.DrawDuoSpec(c, panel.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
 					}
-					titleSize, titleLine, titleWeight, titleColor := theme.FontSmall, theme.LineSmall, theme.WeightControl, pal.TextSecondary
-					if glassShell {
-						titleSize, titleLine, titleWeight, titleColor = theme.FontBody, theme.LineBody, theme.WeightTitle, pal.Text
-					}
-					title := ui.Text(c, panel.Title).
-						FontSize(titleSize).
-						FixedLineHeight(titleLine).
-						FontWeight(titleWeight).
-						TextColor(titleColor).
-						Shrink(1).
-						MinWidth(0).
-						SingleLine().
-						Ellipsis("…")
-					if !glassShell {
-						title.MaxWidth(theme.TitleBarTitleMaxWidth)
-					}
+					blockui.DockTitle(c, panel.Title, false)
 					ui.Spacer(c)
 					renderActions := func() {
 						btnSize := float32(0)

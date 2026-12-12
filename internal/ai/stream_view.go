@@ -468,9 +468,12 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	panelW := c.panelWidth
 	if !fullscreen && c.renderWidth > 0 {
 		panelW = c.renderWidth
-	} else if glassShell && fullscreen {
+	} else if fullscreen {
 		winW, _ := cUI.Size()
-		panelW = max(winW-2*theme.GlassShellPad, 1)
+		if glassShell {
+			winW -= 2 * theme.GlassShellPad
+		}
+		panelW = max(winW, 1)
 	}
 	if c.streamCache.lastWidth != panelW || c.streamCache.lastFullscreen != fullscreen {
 		c.streamCache.lastWidth = panelW
@@ -639,8 +642,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 				const virtualizeThreshold = 8
 				contentW := panelW - 2*m.padX
 				if fullscreen {
-					winW, _ := cUI.Size()
-					contentW = min(winW, theme.AIChatColumnMax) - 2*m.padX
+					contentW = min(panelW, theme.AIChatColumnMax) - 2*m.padX
 				}
 				curY := m.padTop
 				for ti := range turns {

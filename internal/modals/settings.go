@@ -597,6 +597,12 @@ func (m *Manager) RenderSettings(c *ui.Context) {
 	standaloneRoot := ui.Row(c.Key("settings-standalone-root")).Fill().Background(ground)
 	if glassShell {
 		standaloneRoot.Padding(theme.GlassShellPad).Gap(theme.GlassShellPad)
+	} else {
+		left := theme.SolidShellInset
+		if showDockedSidebar {
+			left = 0
+		}
+		standaloneRoot.Padding(theme.SolidShellInset, theme.SolidShellInset, theme.SolidShellInset, left)
 	}
 	internalui.ApplyUIFontFeatures(standaloneRoot)
 	standaloneRoot.Children(func() {
@@ -624,7 +630,10 @@ func (m *Manager) RenderSettings(c *ui.Context) {
 				m.renderSettingsBody(c, false, nil, true)
 			})
 		} else {
-			m.renderSettingsBody(c, false, nil, true)
+			internalui.Elevate(ui.Column(c.Key("settings-standalone-body")).Grow(1).MinWidth(0).FillHeight().
+				Radius(theme.RadiusLG).Clip().Background(pal.ShellChrome().Card), theme.ElevationCard).Children(func() {
+				m.renderSettingsBody(c, false, nil, true)
+			})
 		}
 	})
 }
