@@ -658,6 +658,16 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 					visTop, visBot = bottom-viewportH-overscan, bottom+overscan
 				}
 				curY := m.padTop
+				// A run of offscreen turns occupies one spacer, regardless of
+				// history length. Split at visible or pinned interactive turns.
+				spacerStart := -1
+				var spacerY float32
+				flushSpacer := func() {
+					if spacerStart >= 0 {
+						ui.Box(cUI.Key("ai-turn-ph-" + turns[spacerStart].key)).FillWidth().Height(curY - spacerY).Shrink(0)
+						spacerStart = -1
+					}
+				}
 				for ti := range turns {
 					t := &turns[ti]
 					isLastTurn := ti == len(turns)-1
@@ -677,12 +687,15 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 						}
 						yBottom := curY + phH
 						if yBottom < visTop || curY > visBot {
-							ui.Box(cUI.Key("ai-turn-ph-" + t.key)).FillWidth().Height(phH)
+							if spacerStart < 0 {
+								spacerStart, spacerY = ti, curY
+							}
 							curY = yBottom
 							continue
 						}
 					}
 
+					flushSpacer()
 					hasCopyRow := !turnStreaming && !t.hasPendingPlan && len(t.replies) > 0
 					turnPadBottom := m.turnGap
 					if hasCopyRow {
@@ -771,6 +784,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 						curY += t.estimateHeight(m, contentW)
 					}
 				}
+				flushSpacer()
 				contentH = curY
 			})
 			anchor := ui.Box(cUI.Key("ai-chat-bottom")).Height(0)
