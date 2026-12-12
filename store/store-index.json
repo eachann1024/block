@@ -624,22 +624,22 @@
       "app": "blockmd",
       "id": "block-solid-shell",
       "name": {
-        "zh": "经典实心",
-        "en": "Classic Solid"
+        "zh": "素笺",
+        "en": "Vellum"
       },
-      "version": "1.0.0",
+      "version": "1.0.11",
       "author": "Block Community",
       "repo": "blockmd-plugins/block-solid-shell",
       "summary": {
-        "zh": "关闭液态玻璃外壳，切回经典实心 Ocean Paper 界面，提供经典实心与高对比实心两套外观，禁用即恢复玻璃",
-        "en": "Disable the Liquid Glass shell and restore the classic solid Ocean Paper interface with Classic Solid and High-Contrast presets"
+        "zh": "去除玻璃效果，用不透明的侧栏、面板和菜单专注书写。可选柔和与高对比两种风格。",
+        "en": "A classic opaque theme with a full-width title bar, solid panels and menus. Choose Soft or High Contrast."
       },
-      "download_url": "https://codeload.github.com/blockmd-plugins/block-solid-shell/tar.gz/main",
-      "sha256": "305664b18e379f9de670b3fe1f9eaa2877fb25aa6ea906d594395dd4fd6ae419",
-      "downloads": 0,
+      "download_url": "https://github.com/blockmd-plugins/block-solid-shell/releases/download/v1.0.11/block-solid-shell-v1.0.11.tar.gz",
+      "sha256": "1c7ec2a6dc05678847f45f69d6128f71f39f8370c82947e7bdb72e5589bad036",
+      "downloads": 32,
       "stars": 0,
       "verified": true,
-      "updated_at": "2026-12-02T10:40:28Z",
+      "updated_at": "2026-12-12T11:17:44Z",
       "permissions": [
         "ui:appearance"
       ],
@@ -663,8 +663,8 @@
       "category": "appearance",
       "permission_reasons": {
         "ui:appearance": {
-          "zh": "将应用界面切换为经典实心外壳，并在经典实心与高对比实心外观间实时切换",
-          "en": "Switch the app chrome to the classic solid shell and toggle between Classic Solid and High-Contrast presets"
+          "zh": "关闭玻璃效果，并在柔和与高对比两种界面风格之间切换。",
+          "en": "Remove glass effects and switch between Soft and High Contrast."
         }
       }
     },

@@ -1384,8 +1384,9 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 				}
 			})
 
+			paletteLabel := theme.Tr("界面配色", "Color palette")
 			if theme.SkinControlsColors() {
-				internalui.SettingsRow(c, theme.Tr("界面主题", "Theme"), func() {
+				internalui.SettingsRow(c, paletteLabel, func() {
 					ui.Text(c, theme.Tr("由主题插件管理", "Managed by a theme plugin")).
 						FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 				})
@@ -1394,10 +1395,10 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 				if st.InterfaceTheme == model.InterfaceOcean {
 					style = 1
 				}
-				internalui.SettingsRow(c, theme.Tr("界面主题", "Theme"), func() {
+				internalui.SettingsRow(c, paletteLabel, func() {
 					if internalui.SettingsSegmented(c, "settings-style", &style, []internalui.SegmentOption{
-						{ID: "settings-style-classic", Label: theme.Tr("经典", "Classic")},
-						{ID: "settings-style-ocean", Label: theme.Tr("海洋", "Ocean")},
+						{ID: "settings-style-classic", Label: theme.Tr("云雾灰", "Mist Gray")},
+						{ID: "settings-style-ocean", Label: theme.Tr("海盐蓝", "Sea Salt Blue")},
 					}) {
 						picked := [...]model.InterfaceTheme{model.InterfaceClassic, model.InterfaceOcean}[style]
 						m.mutateState(func(s *model.AppState) { s.InterfaceTheme = picked })

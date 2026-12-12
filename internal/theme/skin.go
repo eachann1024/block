@@ -63,7 +63,7 @@ type ThemeSkinAIIndicator struct {
 // ThemeSkinSpec describes a declarative plugin theme skin loaded from JSON.
 type ThemeSkinSpec struct {
 	ID          string                       `json:"id"`
-	ShellStyle  string                       `json:"shell_style,omitempty"` // "" (default glass) | "glass" | "solid"
+	ShellStyle  string                       `json:"shell_style,omitempty"` // "" (platform default) | "glass" | "solid"
 	Fonts       ThemeSkinFonts               `json:"fonts,omitempty"`
 	ChromeDark  bool                         `json:"chrome_dark,omitempty"`
 	Light       map[string]string            `json:"light,omitempty"`
@@ -327,11 +327,16 @@ func ActiveShellStyle() string {
 	return activeSkin.ShellStyle
 }
 
-// GlassShellEnabled reports whether the Liquid Glass floating shell (Scheme C)
-// is active. It defaults to true unless an enabled plugin theme skin explicitly
-// opts into the classic "solid" shell.
+// GlassShellEnabled respects explicit shell styles on every platform.
 func GlassShellEnabled() bool {
-	return ActiveShellStyle() != "solid"
+	switch ActiveShellStyle() {
+	case "glass":
+		return true
+	case "solid":
+		return false
+	default:
+		return !SolidShellDefault()
+	}
 }
 
 // SkinControlsColors lets a plugin color scheme take priority without making

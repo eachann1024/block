@@ -19,6 +19,12 @@ const (
 
 var glassAtLaunch atomic.Bool
 
+// SolidShellDefault selects the desktop layout before plugin startup and
+// whenever a skin only supplies colors, fonts or other surface overrides.
+func SolidShellDefault() bool {
+	return runtime.GOOS == "windows" || runtime.GOOS == "linux"
+}
+
 // WindowGlassSupported reports whether the OS draws a window material at all.
 func WindowGlassSupported() bool {
 	return runtime.GOOS == "darwin" || runtime.GOOS == "windows"

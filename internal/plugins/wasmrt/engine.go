@@ -42,6 +42,7 @@ type Engine struct {
 	warmupErr  error
 
 	rtMu      sync.Mutex
+	closed    bool // guarded by rtMu, including during background plugin startup
 	rt        wazero.Runtime
 	wasiReady bool
 	compiled  wazero.CompiledModule
@@ -109,6 +110,10 @@ func (e *Engine) qjsWasm() ([]byte, error) {
 func (e *Engine) sharedRuntime(ctx context.Context) (wazero.Runtime, error) {
 	e.rtMu.Lock()
 	defer e.rtMu.Unlock()
+	// A late startup must not recreate a runtime using a closed cache.
+	if e.closed {
+		return nil, os.ErrClosed
+	}
 	if e.rt == nil {
 		e.rt = wazero.NewRuntimeWithConfig(context.Background(), e.runtimeConfig())
 	}
@@ -129,6 +134,9 @@ func (e *Engine) compileShared(ctx context.Context, wasmBytes []byte) (wazero.Co
 	}
 	e.rtMu.Lock()
 	defer e.rtMu.Unlock()
+	if e.closed {
+		return nil, os.ErrClosed
+	}
 	if e.compiled != nil {
 		return e.compiled, nil
 	}
@@ -165,6 +173,7 @@ func (e *Engine) Warmup(ctx context.Context) error {
 func (e *Engine) Close(ctx context.Context) error {
 	e.closedOnce.Do(func() {
 		e.rtMu.Lock()
+		e.closed = true
 		rt := e.rt
 		e.rt = nil
 		e.compiled = nil
@@ -241,8 +250,17 @@ func (e *Engine) startWasmSession(ctx context.Context, pluginRoot *os.Root, wasm
 	var compiled wazero.CompiledModule
 	if reuseCompiled {
 		compiled, err = e.compileShared(sessCtx, wasmBytes)
-	} else if compiled, err = r.CompileModule(sessCtx, wasmBytes); err != nil {
-		err = fmt.Errorf("compile wasm module: %w", err)
+	} else {
+		e.rtMu.Lock()
+		if e.closed {
+			e.rtMu.Unlock()
+			return nil, os.ErrClosed
+		}
+		compiled, err = r.CompileModule(sessCtx, wasmBytes)
+		e.rtMu.Unlock()
+		if err != nil {
+			err = fmt.Errorf("compile wasm module: %w", err)
+		}
 	}
 	if err != nil {
 		return nil, err

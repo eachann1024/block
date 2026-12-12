@@ -1,0 +1,66 @@
+{
+  "app": "blockmd",
+  "schema_version": 1,
+  "id": "block-solid-shell",
+  "category": "appearance",
+  "name": {
+    "zh": "素笺",
+    "en": "Vellum"
+  },
+  "version": "1.0.11",
+  "author": "Block Community",
+  "repo": "blockmd-plugins/block-solid-shell",
+  "summary": {
+    "zh": "去除玻璃效果，用不透明的侧栏、面板和菜单专注书写。可选柔和与高对比两种风格。",
+    "en": "A classic opaque theme with a full-width title bar, solid panels and menus. Choose Soft or High Contrast."
+  },
+  "entry": {
+    "js": "main.js"
+  },
+  "permissions": [
+    "ui:appearance"
+  ],
+  "permission_reasons": {
+    "ui:appearance": {
+      "zh": "关闭玻璃效果，并在柔和与高对比两种界面风格之间切换。",
+      "en": "Remove glass effects and switch between Soft and High Contrast."
+    }
+  },
+  "surfaces": [
+    "settings_page"
+  ],
+  "contributes": {
+    "themes": [
+      {
+        "id": "classic-solid",
+        "title": {
+          "zh": "柔和",
+          "en": "Soft"
+        },
+        "file": "themes/classic-solid.json"
+      },
+      {
+        "id": "classic-solid-contrast",
+        "title": {
+          "zh": "高对比",
+          "en": "High Contrast"
+        },
+        "file": "themes/classic-solid-contrast.json"
+      }
+    ]
+  },
+  "icon": {
+    "view_box": "0 0 24 24",
+    "fill_paths": [
+      "M4.5 5.5A2 2 0 0 1 6.5 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-13Z"
+    ],
+    "stroke_paths": [
+      "M4.5 5.5A2 2 0 0 1 6.5 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-13Z",
+      "M9.25 3.5v17",
+      "M4.5 8h15"
+    ],
+    "accent_paths": [
+      "M4.5 5.5A2 2 0 0 1 6.5 3.5h2.75V20.5H6.5a2 2 0 0 1-2-2v-13Z"
+    ]
+  }
+}

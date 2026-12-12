@@ -282,7 +282,10 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	sm := NewStoreManager(cfg.AppDataDir)
 	sm.OnStoreError = cfg.ReportStoreError
 	_ = sm.EnsureDirs()
-	installed, _ := sm.ListInstalled()
+	installed, listErr := sm.ListInstalled()
+	if listErr == nil {
+		installed = sm.preinstallShell(installed)
+	}
 	wasmCtx, wasmCancel := context.WithCancel(context.Background())
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	wasmEng, err := wasmrt.NewEngine(filepath.Join(sm.CacheRoot, "wasm-cache"))
@@ -1089,6 +1092,9 @@ func (s *Supervisor) SetPluginEnabled(pluginID string, enabled bool) {
 		}()
 	}
 	if enabled {
+		if changed {
+			s.disableOtherShell(pluginID)
+		}
 		s.warmupPluginAsync(pluginID)
 	} else {
 		s.clearPluginThemeSkin(pluginID)
@@ -1926,6 +1932,9 @@ func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp
 		go s.reloadSurfaceViewForNotebookAsync(k.pluginID, k.notebookRoot, k.surface)
 	}
 	s.syncActiveLanguagesAndViewers(langSnap, langSeq)
+	if !wasUpdate && inst.Enabled {
+		s.disableOtherShell(inst.Manifest.ID)
+	}
 	if onInstalled != nil {
 		onInstalled(inst.Manifest.ID)
 	}

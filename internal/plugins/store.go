@@ -107,8 +107,18 @@ var (
 	builtinSeeds = map[string]builtinSeed{}
 )
 
-// RegisterBuiltinCatalogApp registers an embedded official catalog package so the App Store
-// works seamlessly offline (extracting into apps/<id> ONLY when the user clicks Install).
+// IsBundled identifies entries backed by the application's own packages.
+func (e StoreAppEntry) IsBundled() bool {
+	if !e.Verified || e.DownloadURL != "builtin://"+e.ID {
+		return false
+	}
+	builtinMu.RLock()
+	defer builtinMu.RUnlock()
+	seed, ok := builtinSeeds[e.ID]
+	return ok && seed.Entry.Verified && seed.Entry.Version == e.Version && seed.Entry.Repo == e.Repo
+}
+
+// RegisterBuiltinCatalogApp registers an embedded official catalog package.
 func RegisterBuiltinCatalogApp(entry StoreAppEntry, files fs.FS, subDir string) {
 	builtinMu.Lock()
 	defer builtinMu.Unlock()

@@ -322,7 +322,8 @@ func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab s
 			})
 		}
 
-		if refreshing {
+		// Bundled themes and cached entries remain usable during refresh.
+		if catalog := ctrl.sup.Catalog(); refreshing && (catalog == nil || len(catalog.Apps) == 0) {
 			renderStoreSkeleton(c)
 			if fileDragOver {
 				renderStoreDropOverlay(c)
@@ -681,6 +682,9 @@ func storeAppSource(ctrl *Controller, entry plugins.StoreAppEntry, installed plu
 }
 
 func storeAppIsOfficial(ctrl *Controller, entry plugins.StoreAppEntry, installed plugins.InstalledApp, isInstalled bool) bool {
+	if entry.IsBundled() {
+		return !isInstalled || (ctrl != nil && ctrl.sup != nil && ctrl.sup.MatchesEntrySource(installed, entry))
+	}
 	if !isInstalled {
 		return entry.Verified && plugins.IsOfficialRepo(entry.Repo)
 	}
