@@ -1,167 +1,69 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="528" viewBox="0 0 1200 528" role="img" aria-label="Block Highlights: Instant Long Docs, Quick Capture &amp; History, Visual AI Diff, 12 Export Themes" preserveAspectRatio="xMidYMid meet">
-  <defs>
-    <clipPath id="frFED"><rect x="0" y="0" width="1200" height="528" rx="18"/></clipPath>
-  </defs>
-  <style>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="350" viewBox="0 0 1080 350" role="img" aria-label="Save a Quick Note, then review an AI edit before replacing a sentence.">
+<title>Save a Quick Note, then review an AI edit before replacing a sentence.</title>
+<style>
+svg{--sky:#26395b;--sea:#244e69;--sand:#6c5b6a;--shell:#2a323f;--side:#222832;--paper:#191b20;--ink:#f4f5f7;--text:#e0e5ed;--muted:#b1bac8;--subtle:#768093;--select:#354051;--border:#434b57;--accent:#8ab4ff;--accentBg:#273958;--shadow:#05080f;--hill:#485d80;--sun:#ffe2ad;--deleted:#45292d;--red:#ffada9;--added:#153c32;--green:#94e6be;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Arial,sans-serif}
+.sky{fill:var(--sky);color:var(--sky)}
+.sea{fill:var(--sea);color:var(--sea)}
+.sand{fill:var(--sand);color:var(--sand)}
+.shell{fill:var(--shell);color:var(--shell)}
+.side{fill:var(--side);color:var(--side)}
+.paper{fill:var(--paper);color:var(--paper)}
+.ink{fill:var(--ink);color:var(--ink)}
+.text{fill:var(--text);color:var(--text)}
+.muted{fill:var(--muted);color:var(--muted)}
+.subtle{fill:var(--subtle);color:var(--subtle)}
+.select{fill:var(--select);color:var(--select)}
+.border{fill:var(--border);color:var(--border)}
+.accent{fill:var(--accent);color:var(--accent)}
+.accentBg{fill:var(--accentBg);color:var(--accentBg)}
+.shadow{fill:var(--shadow);color:var(--shadow)}
+.hill{fill:var(--hill);color:var(--hill)}
+.sun{fill:var(--sun);color:var(--sun)}
+.deleted{fill:var(--deleted);color:var(--deleted)}
+.red{fill:var(--red);color:var(--red)}
+.added{fill:var(--added);color:var(--added)}
+.green{fill:var(--green);color:var(--green)}
+@media (prefers-reduced-motion:no-preference) {
 
-  .sans{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Helvetica Neue",sans-serif}
-  .mono{font-family:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+#notice, #store, #review, #accept, #result {animation:9s ease-in-out infinite}
+#notice {animation-name:saved}
+#store {animation-name:store;transform-origin:427px 72px}
+#review {animation-name:review}
+#accept {animation-name:accept;transform-origin:585px 259px}
+#result {animation-name:result}
+@keyframes store {0%,13%,18%,100%{transform:none} 16%{transform:scale(.7)}}
+@keyframes saved {0%,16%,92%,100%{opacity:0;transform:translateY(6px)} 21%,85%{opacity:1;transform:none}}
+@keyframes review {0%,65%,100%{opacity:1;transform:none} 69%,92%{opacity:0;transform:translateY(-4px)}}
+@keyframes accept {0%,59%,65%,100%{transform:none} 62%{transform:scale(.92)}}
+@keyframes result {0%,67%,94%,100%{opacity:0} 71%,90%{opacity:1}}
 
-  .f-bar{transform-origin:132px 190px;animation:f-bar 5.5s cubic-bezier(.22,1,.36,1) infinite}
-  .f-note{animation:f-note 6.5s cubic-bezier(.22,1,.36,1) infinite}
-  .f-key{animation:f-key 6.5s cubic-bezier(.22,1,.36,1) infinite}
-  .f-v1{animation:f-vp 6.5s ease-in-out infinite}
-  .f-v2{animation:f-vp 6.5s ease-in-out 1.4s infinite}
-  .f-acc{transform-origin:495px 416px;animation:f-acc 5s ease-in-out infinite}
-  .f-c1{animation:f-fan 7s ease-in-out infinite}
-  .f-c2{animation:f-fan 7s ease-in-out .35s infinite}
-  .f-c3{animation:f-fan 7s ease-in-out .7s infinite}
-  .f-c4{animation:f-fan 7s ease-in-out 1.05s infinite}
-  .f-c5{animation:f-fan 7s ease-in-out 1.4s infinite}
-  @keyframes f-bar{0%,12%{transform:scaleX(.18)}35%,80%{transform:scaleX(1)}95%,100%{transform:scaleX(.18)}}
-  @keyframes f-note{0%,18%,100%{transform:translateY(0)}46%,74%{transform:translateY(-6px)}}
-  @keyframes f-key{0%,16%,34%,100%{transform:translateY(0)}24%{transform:translateY(2.5px)}}
-  @keyframes f-vp{0%,100%{opacity:.45}45%,60%{opacity:1}}
-  @keyframes f-acc{0%,100%{opacity:.88;transform:scale(1)}50%{opacity:1;transform:scale(1.04)}}
-  @keyframes f-fan{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
-
-  @media(prefers-reduced-motion:reduce){*{animation:none!important}}
-  </style>
-  <g clip-path="url(#frFED)">
-    <rect width="1200" height="528" fill="#15171c"/>
-    <!-- Card 1 (TL): Fast Local .md -->
-    <rect x="28" y="28" width="562" height="226" rx="14" fill="#1e2128" stroke="#2d323d" stroke-width="1.2"/>
-    <text class="sans" x="56" y="68" font-size="22" font-weight="700" fill="#f0f2f5">Instant on 100k-word notes</text>
-    <text class="sans" x="56" y="96" font-size="15.5" fill="#a9b1bf">Direct local .md folders, zero lock-in</text>
-
-    <rect x="56" y="116" width="506" height="114" rx="10" fill="#15171c" stroke="#2d323d" stroke-width="1"/>
-    <rect x="76" y="142" width="44" height="58" rx="7" fill="#31456a"/>
-    <rect x="76" y="142" width="44" height="58" rx="7" fill="none" stroke="#779de8" stroke-width="1.6"/>
-    <text class="mono" x="98" y="177" text-anchor="middle" font-size="14" font-weight="700" fill="#9cbaf2">.md</text>
-
-    <rect x="138" y="146" width="214" height="7" rx="3.5" fill="#7d8699"/>
-    <rect x="138" y="162" width="168" height="6" rx="3" fill="#4c5364"/>
-    <rect x="138" y="177" width="244" height="6" rx="3" fill="#313744"/>
-    <rect x="138" y="194" width="244" height="6" rx="3" fill="#313744"/>
-    <rect class="f-bar" x="138" y="194" width="244" height="6" rx="3" fill="#779de8"/>
-
-    <rect x="404" y="156" width="138" height="34" rx="17" fill="#1e2c47"/>
-    <text class="mono" x="473" y="178" text-anchor="middle" font-size="14" font-weight="600" fill="#9cbaf2">100% Local</text>
-
-    <!-- Card 2 (TR): Quick Note & History -->
-    <rect x="610" y="28" width="562" height="226" rx="14" fill="#1e2128" stroke="#2d323d" stroke-width="1.2"/>
-    <text class="sans" x="638" y="68" font-size="22" font-weight="700" fill="#f0f2f5">Quick capture, safe history</text>
-    <text class="sans" x="638" y="96" font-size="15.5" fill="#a9b1bf">⌥N floating scratchpad · restore any revision</text>
-
-    <rect x="638" y="116" width="506" height="114" rx="10" fill="#15171c" stroke="#2d323d" stroke-width="1"/>
-    <g class="f-key">
-      <rect x="660" y="152" width="72" height="44" rx="9" fill="#111318"/>
-      <rect x="660" y="148" width="72" height="42" rx="9" fill="#282c36" stroke="#3d4352" stroke-width="1.2"/>
-      <text class="mono" x="696" y="175" text-anchor="middle" font-size="16" font-weight="600" fill="#f0f2f5">⌥ N</text>
-    </g>
-
-    <rect x="756" y="144" width="150" height="66" rx="8" fill="#252932" stroke="#2d323d" stroke-width="1"/>
-    <g class="f-note">
-      <rect x="766" y="136" width="150" height="66" rx="8" fill="#1e2128" stroke="#779de8" stroke-width="1.3"/>
-      <rect x="782" y="152" width="54" height="7" rx="3.5" fill="#f0f2f5" opacity=".85"/>
-      <rect x="782" y="168" width="114" height="6" rx="3" fill="#4c5364"/>
-      <rect x="782" y="182" width="84" height="6" rx="3" fill="#313744"/>
-    </g>
-
-    <line x1="956" y1="144" x2="956" y2="202" stroke="#2d323d" stroke-width="2"/>
-    <circle cx="956" cy="148" r="5" fill="#779de8"/>
-    <circle class="f-v1" cx="956" cy="173" r="4.5" fill="#779de8"/>
-    <circle class="f-v2" cx="956" cy="198" r="4.5" fill="#4c5364"/>
-    <rect x="974" y="144" width="136" height="7" rx="3.5" fill="#7d8699"/>
-    <rect x="974" y="169" width="108" height="6.5" rx="3.2" fill="#4c5364"/>
-    <rect x="974" y="194" width="90" height="6" rx="3" fill="#313744"/>
-
-    <!-- Card 3 (BL): AI Diff Review + Local Agents -->
-    <rect x="28" y="274" width="562" height="226" rx="14" fill="#1e2128" stroke="#2d323d" stroke-width="1.2"/>
-    <text class="sans" x="56" y="314" font-size="22" font-weight="700" fill="#f0f2f5">AI edits with visual diff</text>
-    <text class="sans" x="56" y="342" font-size="15.5" fill="#a9b1bf">Inline, sidebar &amp; full-screen · bring your local AI</text>
-
-    <rect x="56" y="362" width="506" height="114" rx="10" fill="#15171c" stroke="#2d323d" stroke-width="1"/>
-    <rect x="72" y="374" width="356" height="24" rx="6" fill="#381e22"/>
-    <text class="mono" x="84" y="391" font-size="14" font-weight="700" fill="#f28b82">-</text>
-    <rect x="102" y="383" width="212" height="6.5" rx="3.2" fill="#f28b82" opacity=".55"/>
-
-    <rect x="72" y="404" width="356" height="24" rx="6" fill="#173125"/>
-    <text class="mono" x="84" y="421" font-size="14" font-weight="700" fill="#6dd59c">+</text>
-    <rect x="102" y="413" width="268" height="6.5" rx="3.2" fill="#6dd59c" opacity=".75"/>
-
-    <g class="f-acc">
-      <rect x="444" y="402" width="102" height="28" rx="14" fill="#4770c4"/>
-      <text class="sans" x="495" y="421" text-anchor="middle" font-size="14" font-weight="600" fill="#ffffff">Accept</text>
-    </g>
-
-    <rect x="72" y="440" width="128" height="26" rx="13" fill="#1e2128" stroke="#2d323d" stroke-width="1"/>
-    <text class="mono" x="136" y="458" text-anchor="middle" font-size="14" fill="#a9b1bf">Claude Code</text>
-
-    <rect x="208" y="440" width="78" height="26" rx="13" fill="#1e2128" stroke="#2d323d" stroke-width="1"/>
-    <text class="mono" x="247" y="458" text-anchor="middle" font-size="14" fill="#a9b1bf">Codex</text>
-
-    <rect x="294" y="440" width="124" height="26" rx="13" fill="#1e2128" stroke="#2d323d" stroke-width="1"/>
-    <text class="mono" x="356" y="458" text-anchor="middle" font-size="14" fill="#a9b1bf">Antigravity</text>
-
-    <rect x="426" y="440" width="54" height="26" rx="13" fill="#1e2128" stroke="#2d323d" stroke-width="1"/>
-    <text class="mono" x="453" y="458" text-anchor="middle" font-size="14" fill="#a9b1bf">pi</text>
-
-    <rect x="488" y="440" width="58" height="26" rx="13" fill="#1e2128" stroke="#2d323d" stroke-width="1"/>
-    <text class="mono" x="517" y="458" text-anchor="middle" font-size="14" fill="#a9b1bf">dsh</text>
-
-    <!-- Card 4 (BR): 12 Paper Export -->
-    <rect x="610" y="274" width="562" height="226" rx="14" fill="#1e2128" stroke="#2d323d" stroke-width="1.2"/>
-    <text class="sans" x="638" y="314" font-size="22" font-weight="700" fill="#f0f2f5">12 themes, one-click export</text>
-    <text class="sans" x="638" y="342" font-size="15.5" fill="#a9b1bf">6 light &amp; 6 dark styles · whole note or selection</text>
-
-    <rect x="638" y="362" width="506" height="114" rx="10" fill="#15171c" stroke="#2d323d" stroke-width="1"/>
-
-    <g class="f-c1">
-      <rect x="658" y="380" width="58" height="78" rx="7" fill="#ffffff" stroke="#d5dae3" stroke-width="1.2"/>
-      <rect x="668" y="394" width="28" height="5" rx="2.5" fill="#161922"/>
-      <rect x="668" y="407" width="38" height="4" rx="2" fill="#c4cad6"/>
-      <rect x="668" y="416" width="30" height="4" rx="2" fill="#dfe3eb"/>
-      <rect x="668" y="438" width="22" height="4" rx="2" fill="#547dd0"/>
-    </g>
-    <g class="f-c2">
-      <rect x="724" y="380" width="58" height="78" rx="7" fill="#f7f1e3" stroke="#e2d5bc" stroke-width="1.2"/>
-      <rect x="734" y="394" width="32" height="5" rx="2.5" fill="#2f57a6"/>
-      <rect x="734" y="407" width="36" height="4" rx="2" fill="#c79f66"/>
-      <rect x="734" y="416" width="28" height="4" rx="2" fill="#dccab0"/>
-      <circle cx="766" cy="440" r="5" fill="#e06d53"/>
-    </g>
-    <g class="f-c3">
-      <rect x="790" y="380" width="58" height="78" rx="7" fill="#eceae4" stroke="#cfcbb8" stroke-width="1.2"/>
-      <rect x="800" y="392" width="38" height="7" rx="2" fill="#1f1e1d"/>
-      <line x1="800" y1="405" x2="838" y2="405" stroke="#8a8477" stroke-width="1"/>
-      <rect x="800" y="412" width="16" height="28" rx="2" fill="#c8c3b6"/>
-      <rect x="820" y="412" width="18" height="28" rx="2" fill="#d8d4c8"/>
-    </g>
-    <g class="f-c4">
-      <rect x="856" y="380" width="58" height="78" rx="7" fill="#1d2028" stroke="#363c4b" stroke-width="1.2"/>
-      <rect x="866" y="394" width="30" height="5" rx="2.5" fill="#f0f2f5"/>
-      <rect x="866" y="407" width="38" height="4" rx="2" fill="#5f677a"/>
-      <rect x="866" y="416" width="26" height="4" rx="2" fill="#3f4656"/>
-      <rect x="866" y="438" width="24" height="4" rx="2" fill="#779de8"/>
-    </g>
-    <g class="f-c5">
-      <rect x="922" y="380" width="58" height="78" rx="7" fill="#0f1713" stroke="#223a2c" stroke-width="1.2"/>
-      <rect x="932" y="394" width="14" height="4" rx="2" fill="#4ade80"/>
-      <rect x="932" y="405" width="36" height="4" rx="2" fill="#2e7d4f"/>
-      <rect x="932" y="415" width="28" height="4" rx="2" fill="#215437"/>
-      <rect x="932" y="436" width="32" height="5" rx="2.5" fill="#4ade80" opacity=".85"/>
-    </g>
-
-    <rect x="996" y="386" width="62" height="28" rx="8" fill="#1e2c47"/>
-    <text class="mono" x="1027" y="405" text-anchor="middle" font-size="14" font-weight="600" fill="#9cbaf2">PNG</text>
-    <rect x="1066" y="386" width="62" height="28" rx="8" fill="#1e2128" stroke="#2d323d" stroke-width="1"/>
-    <text class="mono" x="1097" y="405" text-anchor="middle" font-size="14" fill="#a9b1bf">PDF</text>
-
-    <rect x="996" y="424" width="62" height="28" rx="8" fill="#1e2128" stroke="#2d323d" stroke-width="1"/>
-    <text class="mono" x="1027" y="443" text-anchor="middle" font-size="14" fill="#a9b1bf">Word</text>
-    <rect x="1066" y="424" width="62" height="28" rx="8" fill="#1e2128" stroke="#2d323d" stroke-width="1"/>
-    <text class="mono" x="1097" y="443" text-anchor="middle" font-size="14" fill="#a9b1bf">HTML</text>
-  </g>
-  <rect x="0.75" y="0.75" width="1198.5" height="526.5" rx="17.25" fill="none" stroke="#2d323d" stroke-width="1.5"/>
+}
+</style>
+<defs>
+  <linearGradient id="skyline" x2=".8" y2="1"><stop stop-color="#26395b"/><stop offset=".62" stop-color="#244e69"/><stop offset="1" stop-color="#6c5b6a"/></linearGradient>
+  <filter id="shadow" x="-30%" y="-40%" width="160%" height="195%"><feDropShadow dx="0" dy="9" stdDeviation="13" flood-color="#05080f" flood-opacity=".22"/></filter>
+  <g id="close"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.75 6.75L17.25 17.25"/></g><g fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17.25 6.75L6.75 17.25"/></g></g><g id="sparkles"><g fill="var(--select)" fill-rule="evenodd" stroke="none"><path d="M10 3.75C11.08 8.12 12.38 9.42 16.75 10.5C12.38 11.58 11.08 12.88 10 17.25C8.92 12.88 7.62 11.58 3.25 10.5C7.62 9.42 8.92 8.12 10 3.75Z"/></g><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.75C11.08 8.12 12.38 9.42 16.75 10.5C12.38 11.58 11.08 12.88 10 17.25C8.92 12.88 7.62 11.58 3.25 10.5C7.62 9.42 8.92 8.12 10 3.75Z"/></g><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 17.5V19.5M4.5 18.5H6.5"/></g><g fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18.75 3.25V6.75M17 5H20.5"/></g><g fill="var(--accent)" fill-rule="evenodd" stroke="none"><path d="M17.25 13.25C17.85 15.68 18.57 16.4 21 17C18.57 17.6 17.85 18.32 17.25 20.75C16.65 18.32 15.93 17.6 13.5 17C15.93 16.4 16.65 15.68 17.25 13.25Z"/></g></g><g id="tray-in"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.25v6.5"/><path d="M9.25 8.25 12 11l2.75-2.75"/><path d="M4.25 13.25v3.75a2 2 0 0 0 2 2h11.5a2 2 0 0 0 2-2v-3.75"/><path d="M4.25 13.25h4.35l1.15 2h4.5l1.15-2h4.35"/></g></g>
+</defs>
+<rect width="1080" height="350" rx="25" fill="url(#skyline)"/>
+<g filter="url(#shadow)" class="paper">
+  <rect x="38" y="38" width="460" height="274" rx="15"/>
+  <rect x="520" y="38" width="522" height="274" rx="15"/>
+</g>
+<text x="65" y="78" class="muted" text-anchor="start" font-size="16" font-weight="500">Quick Note</text>
+<rect x="185" y="59" width="28" height="28" rx="7" class="accentBg"/><text x="199" y="78" class="accent" text-anchor="middle" font-size="15" font-weight="600">1</text><text x="231" y="78" class="muted" text-anchor="middle" font-size="15" font-weight="600">2</text><text x="263" y="78" class="muted" text-anchor="middle" font-size="15" font-weight="600">3</text><text x="295" y="78" class="muted" text-anchor="middle" font-size="15" font-weight="600">4</text><text x="327" y="78" class="muted" text-anchor="middle" font-size="15" font-weight="600">5</text>
+<g id="store"><use href="#tray-in" transform="translate(415.5 60.5) scale(0.9583)" class="accent"/></g><use href="#close" transform="translate(455 62) scale(0.8333)" class="muted"/>
+<text x="66" y="142" class="ink" text-anchor="start" font-size="26" font-weight="650">Seaside Books</text>
+<text x="66" y="184" class="text" text-anchor="start" font-size="18" font-weight="400">A wooden sign by the door read,</text><text x="66" y="216" class="text" text-anchor="start" font-size="18" font-weight="400">“We close when the rain stops.”</text>
+<g id="notice"><circle cx="78" cy="272" r="4.5" class="green"/><text x="92" y="277" class="muted" text-anchor="start" font-size="15" font-weight="500">Saved to Seaside Books.md</text></g>
+<use href="#sparkles" transform="translate(549.5 61.5) scale(1.0417)" class="accent"/><text x="584" y="80" class="text" text-anchor="start" font-size="17" font-weight="600">Make this shorter</text>
+<g id="review">
+  <rect x="547" y="113" width="468" height="103" rx="8" fill="none" stroke="var(--subtle)" stroke-width="1.4" stroke-dasharray="5 5"/>
+  <rect x="558" y="124" width="446" height="36" rx="4" class="deleted"/>
+  <g text-decoration="line-through" class="red"><text x="570" y="148" class="red" text-anchor="start" font-size="16.2" font-weight="400">It was raining so hard that we stayed in the bookshop.</text></g>
+  <rect x="558" y="169" width="446" height="36" rx="4" class="added"/>
+  <text x="570" y="193" class="green" text-anchor="start" font-size="16.2" font-weight="500">The rain kept us in the bookshop.</text>
+  <rect id="accept" x="538" y="239" width="94" height="39" rx="19.5" class="ink"/>
+  <text x="585" y="264" class="paper" text-anchor="middle" font-size="15" font-weight="500">Replace</text><text x="704" y="264" class="muted" text-anchor="middle" font-size="15" font-weight="500">Insert Below</text><text x="829" y="264" class="muted" text-anchor="middle" font-size="15" font-weight="500">Regenerate</text><text x="973" y="264" class="muted" text-anchor="middle" font-size="15" font-weight="500">Discard</text>
+</g>
+<g id="result" opacity="0"><text x="559" y="153" class="ink" text-anchor="start" font-size="20" font-weight="500">The rain kept us in the bookshop.</text></g>
 </svg>

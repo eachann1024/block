@@ -1,84 +1,87 @@
 <p align="center">
-  <a href="README.md">English</a> · <strong>简体中文</strong>
-</p>
-
-<div align="center">
-
-[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/block)
-
-</div>
-
-<a href="https://block.cooool.top/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/hero.svg"><source media="(prefers-color-scheme: light)" srcset="docs/readme/light/hero.svg"><img alt="Block — 落笔成块，快若无物" src="docs/readme/light/hero.svg"></picture></a>
-
-<a href="https://block.cooool.top/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/features.svg"><source media="(prefers-color-scheme: light)" srcset="docs/readme/light/features.svg"><img alt="Block 核心体验" src="docs/readme/light/features.svg"></picture></a>
-
-<a href="https://docs.block.cooool.top/zh/plugins/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/ecosystem.svg"><source media="(prefers-color-scheme: light)" srcset="docs/readme/light/ecosystem.svg"><img alt="Block 应用商店扩展" src="docs/readme/light/ecosystem.svg"></picture></a>
-
-<a href="https://block.cooool.top/#compare"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/compare.svg"><source media="(prefers-color-scheme: light)" srcset="docs/readme/light/compare.svg"><img alt="Block 核心优势对比" src="docs/readme/light/compare.svg"></picture></a>
-
-<p align="center">
-  <a href="https://block.cooool.top/">官网下载</a> ·
-  <a href="https://github.com/eachann1024/block/releases/latest">最新版本</a> ·
-  <a href="https://block.cooool.top/#compare">软件对比</a> ·
-  <a href="https://docs.block.cooool.top/zh/">完整文档</a> ·
-  <a href="https://docs.block.cooool.top/zh/plugins/">插件开发指南</a> ·
-  <a href="https://block.cooool.top/privacy/">隐私政策</a>
+  <a href="https://block.cooool.top/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/block.webp">
+      <img src="docs/readme/light/block.webp" alt="Block" width="420">
+    </picture>
+  </a>
 </p>
 
 <p align="center">
-  <sub>Apache License 2.0 © 2026 eachann1024 · 使用或修改请保留 <a href="NOTICE">NOTICE</a> 并标明来自 Block / eachann1024 · 第三方声明见 <a href="THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a></sub>
+  <strong>先写下来，顺序慢慢排。</strong><br>
+  Block 是一款免费开源的 Markdown 块笔记。段落可以拖动，文件就存在你的电脑里。
 </p>
+
+<p align="center">
+  <a href="README.md">English</a> · <strong>简体中文</strong> ·
+  <a href="#下载-block">下载</a> · <a href="https://block.cooool.top/">官网</a> · <a href="https://docs.block.cooool.top/zh/">文档</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/eachann1024/block/releases/latest"><img src="https://img.shields.io/github/v/release/eachann1024/block?label=Block&amp;color=4778c7" height="17" alt="最新稳定版"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-48745b" height="17" alt="Apache 2.0 开源协议"></a>
+  <a href="https://awesomemygo.dev/apps/block"><img src="https://awesomemygo.dev/badge.svg" height="17" alt="已收录至 Awesome MyGo"></a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/hero.svg">
+    <img src="docs/readme/light/hero.svg" width="100%" alt="在《海边周末散记》里写完一句话，把清晨的行程整块拖到最前，再勾选完成">
+  </picture>
+</p>
+
+## 下载 Block
+
+| 平台 | 直接下载安装包 |
+| --- | --- |
+| **macOS** | [Apple 芯片](https://block.cooool.top/download?k=mac-arm64) · [Intel](https://block.cooool.top/download?k=mac-x64) |
+| **Windows** | [x64 安装程序](https://block.cooool.top/download?k=win-x64) |
+| **Linux** | [AppImage](https://block.cooool.top/download?k=linux-appimage-x64) · [Debian / Ubuntu](https://block.cooool.top/download?k=linux-deb-x64)（x64） |
+
+[官网下载](https://block.cooool.top/) · [版本与更新记录](https://github.com/eachann1024/block/releases) · [与其他笔记软件对比](https://block.cooool.top/#compare)
+
+## 为什么做 Block
+
+有时写到最后，才发现这一句最适合做开头。我们希望把它移到文章最前面，和写下它一样容易。
+
+在 Block 里，每段文字都是一个可以移动的块。拖住左侧的把手调整顺序，点标题旁的箭头收起整节。写到十万字，也可以从大纲直接跳回第一章。输入 `/` 就能插入清单、表格、公式或代码块。
+
+**笔记就是文件夹里的 `.md` 文件。** 打开已有的 Obsidian 笔记库或 Typora 文稿就能接着写，不用注册，断网也能用。以后换编辑器，原来的文件照样能打开。
+
+## 从一句速记到一篇游记
+
+**随手记下一句话。** 翻照片时，想把书店招牌上的「雨停了就打烊」写进游记？按 <kbd>⌥</kbd> + <kbd>N</kbd>（Windows 和 Linux 用 <kbd>Alt</kbd> + <kbd>N</kbd>）就能在当前应用上方打开速记小窗。五张便签可以来回切换，想留的那张一键存成笔记。
+
+**改哪一句，由你决定。** 选中一段让 AI 精简或翻译，先看改前和改后的文字，点「替换」才写入正文。也可以在侧栏逐项审阅整篇文章的修改建议。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/features.svg">
+  <img src="docs/readme/light/features.svg" width="100%" alt="速记小窗把书店的招牌存成笔记，行内 AI 建议把原句精简为“雨把我们留在了书店。”">
+</picture>
+
+**想念上一稿的结尾？** 从右上角的「⋯」打开「页面历史」，选一份本地旧稿，对照差异，再决定是否恢复。恢复后还可以撤销。
+
+### 把喜欢的几段寄给朋友
+
+选中几段或导出整篇，用 13 款纸面生成 PNG 长图。下面是同一篇《海边周末散记》的手账便签、暗房胶片和大字海报。需要继续编辑或打印时，也可以导出 Word、Markdown、HTML 或 PDF。
+
+[![《海边周末散记》的三种导出效果，从左到右依次为手账便签、暗房胶片、大字海报](docs/readme/papers.webp)](https://block.cooool.top/#image)
+
+## 按需扩展
+
+- **同步和图床**　在「设置 → 应用商店」安装[官方认证扩展](store/verified.json)。同步支持目录镜像、WebDAV 和 Git，图床支持 Cloudflare R2、兼容 S3 的存储和 GitHub。
+- **接入 AI**　可以配置自己的 API，也可以连接电脑上已有的 Claude Code、Codex、Cursor、Copilot、OpenCode、pi 等工具。写笔记无需配置 AI。
+- **开发插件**　在应用商店里用「导入与开发」本地调试。公开发布时，在独立 GitHub 仓库添加 `blockmd-plugin` 主题并发布正式 Release，商店会自动采集，无需向主仓库提 PR。
+
+[插件开发指南](https://docs.block.cooool.top/zh/plugins/) · [给 AI 的插件开发规范](https://docs.block.cooool.top/zh/plugin-dev-for-ai.md) · [反馈问题](https://github.com/eachann1024/block/issues)
+
+<details>
+<summary>给开发者和 AI 工具的链接</summary>
+
+[最新版本 JSON](https://block.cooool.top/api/latest.json) · [文档索引](https://docs.block.cooool.top/zh/llms.txt) · [官网索引](https://block.cooool.top/llms.txt) · [完整产品说明](https://block.cooool.top/llms-full.txt)
+
+</details>
 
 ---
 
-## 关于 Block
-
-**Block** 是一款免费、开源（Apache 2.0）、本地优先的 Markdown 块笔记桌面软件，支持 **macOS、Windows 与 Linux**。不用注册登录，打开就能写，每篇笔记都作为通用纯文本 `.md` 文件直接保存在你的本地电脑文件夹中，断网也能正常使用。
-
-## 核心体验
-
-- **十万字长文秒开不卡**：长篇文档打开、滚动与翻页依然流畅。
-- **块级编辑体验**：支持列清单、插表格（表头列、对齐与单元格着色）、按住把手整段拖动与章节折叠。
-- **桌面速记小窗与旧稿找回**：快捷键（`⌥N` / `Alt+N`）呼出 3 张独立桌面速记便签并一键存为正式笔记；每次改稿自动本地留底，支持对照版本记录找回。
-- **AI 对照改稿**：内置行内 AI 助理、侧栏变更计划审阅与全屏 AI 对话，删改先看对比、点确认才写入正文；支持内置 API 及直连本机 Claude Code、Codex、Antigravity、pi、dsh、Cursor、Copilot、OpenCode、CodeBuddy、Kimi Code、Qwen Code。
-- **13 款浅深色纸面导出**：内置浅色 7 款与深色 6 款独立纸面，支持整篇或选中段落导出 PNG 长图、PDF、Word、HTML 与 Markdown。
-
-## 与常见笔记软件的差异
-
-| 核心维度 | Block | Notion | Obsidian | Typora | 思源笔记 | 语雀 / 飞书 |
-| --- | --- | --- | --- | --- | --- | --- |
-| 段落整块拖动与折叠 | 随手拖 | 支持 | 需找插件 | 不支持 | 支持 | 支持 |
-| 本地通用 `.md` 存储 | 直接存电脑，换软件也能开 | 存海外云端 | 可共用文件夹 | 直接存 | 专属格式 | 存平台云端 |
-| 免登录、断网照常写 | 100% 本地免登录 | 需登录联网 | 免登录 | 免登录 | 免登录 | 强制登录 |
-| 十万字长文流畅度 | 秒开不卡 | 常转圈加载 | 插件多易变慢 | 长文易卡 | 较占内存 | 弱网易卡 |
-| 速记小窗 + 版本找回 | 开箱自带 | 无桌面小窗 | 需配插件 | 无 | 无速记小窗 | 仅限云端 |
-| AI 改稿先看对比 | 点确认才改，可接本机 AI | 按月加购 | 需配插件自配 | 无 | 覆盖写入 / 自配 Key | 会员额度 |
-| 跨平台授权与开源 | 全平台永久免费 · Apache 2.0 | 团队付费 · 闭源 | 个人免费 · 闭源 | 买断收费 · 闭源 | 同步付费 · AGPL | 会员收费 · 闭源 |
-
-## 全平台下载
-
-- **官网下载页**：[https://block.cooool.top/](https://block.cooool.top/)
-- **macOS (Apple Silicon / M 系列)**：[mac-arm64](https://block.cooool.top/download?k=mac-arm64)
-- **macOS (Intel)**：[mac-x64](https://block.cooool.top/download?k=mac-x64)
-- **Windows (x64)**：[win-x64](https://block.cooool.top/download?k=win-x64)
-- **Linux (AppImage x64)**：[linux-appimage-x64](https://block.cooool.top/download?k=linux-appimage-x64)
-- **Linux (deb x64)**：[linux-deb-x64](https://block.cooool.top/download?k=linux-deb-x64)
-- **GitHub Releases**：[releases/latest](https://github.com/eachann1024/block/releases/latest)
-- **最新版本元数据 API**：[`https://block.cooool.top/api/latest.json`](https://block.cooool.top/api/latest.json)
-
-## 插件生态与 AI 开发指南
-
-开发与上架社区插件**无需向主仓提 PR**：建独立公开 GitHub 仓库，添加 `blockmd-plugin` Topic 并发布正式 Release 即可参与商店无审批自动采集（也可在客户端「设置 → 应用商店」的「开发与安装」里直接开发，或从链接/本地目录安装）。写作开箱即用，在「设置 → 应用商店」可按需安装并启用扩展：
-
-- **官方认证扩展**：
-  - **同步 (`block-sync`)**：将笔记本增量同步到目录镜像、WebDAV 或 Git 仓库，文件仍为普通 Markdown。
-  - **图床上传 (`block-image-host`)**：自动上传本地图片到 Cloudflare R2、S3 兼容存储或 GitHub 并替换外链。
-  - **更多官方认证扩展**：完整清单见 [`store/verified.json`](store/verified.json)。
-- **社区与语言扩展**：任意独立公开仓库按规范添加 `blockmd-plugin` Topic 发布正式 Release 即可参与商店自动采集（也可在客户端「开发与安装」里直接开发，或从链接/本地目录安装）。
-
-开发者与 AI 入口：
-
-- **文档中心**：[https://docs.block.cooool.top/zh/](https://docs.block.cooool.top/zh/)
-- **模块化插件开发文档体系（1+6+3）**：[https://docs.block.cooool.top/zh/plugins/](https://docs.block.cooool.top/zh/plugins/)
-- **AI 全量单文件规范**：[https://docs.block.cooool.top/zh/plugin-dev-for-ai.md](https://docs.block.cooool.top/zh/plugin-dev-for-ai.md)
-- **Agent 索引（llms.txt）**：[docs.block.cooool.top/zh/llms.txt](https://docs.block.cooool.top/zh/llms.txt) · [block.cooool.top/llms.txt](https://block.cooool.top/llms.txt) · [block.cooool.top/llms-full.txt](https://block.cooool.top/llms-full.txt)
+[Apache 2.0](LICENSE) © 2026 eachann1024 · 使用或修改时请保留 [NOTICE](NOTICE) 并注明 Block / eachann1024。[第三方声明](THIRD_PARTY_NOTICES.md) · [隐私政策](https://block.cooool.top/privacy/)
