@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,14 @@ import (
 	"github.com/egoist/mygo/transfer"
 )
 
+type collabBadgeState uint8
+
+const (
+	collabBadgeNone collabBadgeState = iota
+	collabBadgeLive
+	collabBadgePaused
+)
+
 // Only the UI thread touches notes, panels and editor sessions. Transport callbacks
 // mark the latest document/presence dirty, so an old room cannot overwrite a new one.
 type workspaceCollab struct {
@@ -27,20 +36,29 @@ type workspaceCollab struct {
 	mgr               *collab.Manager
 	notes             map[string]*collabNote
 	remote, awareness sync.Map
-	panelPath         string
+	panelOpen         bool
+	lastActiveTab     string
+	keepPanelOnSwitch bool
+	codePath          string
+	code              inviteCode
+	copiedPath        string
 	copiedUntil       time.Time
+	problemPath       string
 	problem           string
 	invite            *collab.CollabLink
-	code              inviteCode
 	settings          *collabSettings
 	returnTo          string
+	returnOpen        bool
 }
 
 type collabNote struct {
 	client                 *collab.RoomClient
 	session                *editor.Session
+	startedAt              time.Time
 	lastPushedRev          uint64
 	lastCursorAt           time.Time
+	lastStatAt             time.Time
+	lastDiskMD             string
 	lastAnchor, lastHead   int
 	copyOnConnect, joining bool
 	phase                  collab.ConnectionPhase
@@ -68,101 +86,307 @@ func (w *Workspace) ensureCollab() *workspaceCollab {
 	return w.collab
 }
 
-func (wc *workspaceCollab) show(path string) {
-	wc.panelPath = path
+func (wc *workspaceCollab) openPanel(active string) {
+	wc.panelOpen = true
+	wc.lastActiveTab = filepath.Clean(active)
+	if active == "" {
+		wc.lastActiveTab = ""
+	}
 	wc.code = inviteCode{}
+	wc.codePath = ""
+	wc.copiedPath = ""
 	wc.copiedUntil = time.Time{}
+	wc.problemPath = ""
 	wc.problem = ""
 	wc.w.RequestRedraw()
 }
 
-func (w *Workspace) toggleCollab(path string) {
-	wc := w.ensureCollab()
-	if wc.panelPath == path {
-		wc.show("")
+func (wc *workspaceCollab) closePanel() {
+	if !wc.panelOpen && wc.problem == "" && wc.code.link == "" {
 		return
 	}
-	wc.show(path)
-	if wc.notes[path] == nil {
-		wc.start(path)
+	wc.panelOpen = false
+	wc.keepPanelOnSwitch = false
+	wc.code = inviteCode{}
+	wc.codePath = ""
+	wc.copiedPath = ""
+	wc.copiedUntil = time.Time{}
+	wc.problemPath = ""
+	wc.problem = ""
+	wc.w.RequestRedraw()
+}
+
+func (wc *workspaceCollab) show(path string) {
+	if path == "" {
+		wc.closePanel()
+		return
 	}
+	wc.openPanel(path)
+}
+
+// toggleCollab only opens or closes the collaboration panel; starting a session
+// requires an explicit action inside the panel or from the sidebar menu.
+func (w *Workspace) toggleCollab(path string) {
+	wc := w.ensureCollab()
+	if wc.panelOpen {
+		wc.closePanel()
+		return
+	}
+	wc.openPanel(path)
+}
+
+func (w *Workspace) startCollabForNote(path string) {
+	clean := filepath.Clean(strings.TrimSpace(path))
+	if clean == "" {
+		return
+	}
+	wc := w.ensureCollab()
+	active := ""
+	if cur := w.ActiveNotePath(); cur != "" {
+		active = filepath.Clean(cur)
+	}
+	if active == clean {
+		wc.openPanel(clean)
+	}
+	wc.start(clean)
+}
+
+func (w *Workspace) stopCollabForNote(path string) {
+	clean := filepath.Clean(strings.TrimSpace(path))
+	if clean == "" || w.collab == nil {
+		return
+	}
+	n := w.collab.notes[clean]
+	if n == nil {
+		return
+	}
+	snap := n.client.Snapshot()
+	guest := snap.Mode == collab.ModePlan1Guest
+	busy := snap.Phase == collab.PhaseConnecting
+	w.collab.stop(clean)
+	if !guest && !busy {
+		w.notify(theme.Tr("协同已结束，原链接已失效", "Sharing ended. The link has expired."), "success")
+	} else if guest {
+		w.notify(theme.Tr("已退出协同", "Left collaboration"), "success")
+	}
+}
+
+func (w *Workspace) copyCollabLinkForNote(path string) {
+	clean := filepath.Clean(strings.TrimSpace(path))
+	if clean == "" || w.collab == nil {
+		return
+	}
+	n := w.collab.notes[clean]
+	if n == nil {
+		return
+	}
+	w.collab.copyInvite(clean, n.client)
+}
+
+func (w *Workspace) stopCollabUnderDir(dir string) {
+	cleanDir := filepath.Clean(strings.TrimSpace(dir))
+	if cleanDir == "" || w.collab == nil {
+		return
+	}
+	var targets []string
+	for p := range w.collab.notes {
+		if p != cleanDir && isSameOrDescendant(p, cleanDir) {
+			targets = append(targets, p)
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+	for _, p := range targets {
+		w.collab.stop(p)
+	}
+	w.notify(fmt.Sprintf(theme.Tr("已结束文件夹内 %d 篇笔记的协同", "Ended sharing for %d notes in folder"), len(targets)), "success")
+}
+
+func (wc *workspaceCollab) stopAll() {
+	if len(wc.notes) == 0 {
+		return
+	}
+	paths := make([]string, 0, len(wc.notes))
+	for p := range wc.notes {
+		paths = append(paths, p)
+	}
+	for _, p := range paths {
+		wc.stop(p)
+	}
+	wc.closePanel()
+	wc.w.notify(theme.Tr("已结束全部协同，原链接均已失效", "Ended all sharing. Previous links have expired."), "success")
 }
 
 func (wc *workspaceCollab) start(path string) {
-	w := wc.w
-	w.mu.RLock()
-	sess := w.sessions[path]
-	unsupported := w.virtualPreview[path] || w.draftTabs[path]
-	w.mu.RUnlock()
-	if sess == nil || unsupported || isDraftTabPath(path) {
-		wc.problem = theme.Tr("请先打开一篇已保存的笔记。", "Open a saved note first.")
+	clean := filepath.Clean(strings.TrimSpace(path))
+	if clean == "" {
+		wc.setProblem("", theme.Tr("请先打开一篇已保存的笔记。", "Open a saved note first."))
 		return
 	}
-	if w.noteSourceActive(path) {
-		w.syncNoteSourceBuffer()
+	if wc.notes[clean] != nil {
+		return
 	}
-	wc.problem = ""
-	rc, err := wc.mgr.StartShare(path, files.DisplayName(filepath.Base(path)), sess.Markdown())
+	w := wc.w
+	w.mu.RLock()
+	sess := w.sessions[clean]
+	unsupported := w.virtualPreview[clean] || w.draftTabs[clean]
+	w.mu.RUnlock()
+	if unsupported || isDraftTabPath(clean) {
+		wc.setProblem(clean, theme.Tr("请先打开一篇已保存的笔记。", "Open a saved note first."))
+		return
+	}
+	var initialMD string
+	if sess != nil {
+		if w.noteSourceActive(clean) {
+			w.syncNoteSourceBuffer()
+		}
+		initialMD = sess.Markdown()
+	} else {
+		if !files.IsMarkdown(clean) {
+			wc.setProblem(clean, theme.Tr("仅支持对 Markdown 笔记开启协同。", "Collaboration is only available for Markdown notes."))
+			return
+		}
+		raw, err := os.ReadFile(clean)
+		if err != nil {
+			wc.setProblem(clean, theme.Tr("无法读取笔记文件，请重试。", "Could not read the note file. Please try again."))
+			return
+		}
+		initialMD = strings.ReplaceAll(string(raw), "\r\n", "\n")
+	}
+	wc.setProblem("", "")
+	rc, err := wc.mgr.StartShare(clean, files.DisplayName(filepath.Base(clean)), initialMD)
 	if err != nil {
-		wc.problem = err.Error()
+		wc.setProblem(clean, err.Error())
+		if !wc.panelOpen {
+			w.setNotice(err.Error())
+		}
 		w.RequestRedraw()
 		return
 	}
-	wc.provideBlocks(rc, sess)
-	wc.notes[path] = &collabNote{client: rc, session: sess, lastPushedRev: sess.DocRev(), copyOnConnect: true, lastHead: -1, lastAnchor: -1}
+	var pushedRev uint64
+	if sess != nil {
+		wc.provideBlocks(rc, sess)
+		pushedRev = sess.DocRev()
+	}
+	wc.notes[clean] = &collabNote{
+		client:        rc,
+		session:       sess,
+		startedAt:     time.Now(),
+		lastPushedRev: pushedRev,
+		lastStatAt:    time.Now(),
+		lastDiskMD:    initialMD,
+		copyOnConnect: true,
+		lastHead:      -1,
+		lastAnchor:    -1,
+	}
 	w.RequestRedraw()
 }
 
+func (wc *workspaceCollab) setProblem(path, msg string) {
+	wc.problemPath = path
+	wc.problem = msg
+}
+
 func (wc *workspaceCollab) copyInvite(path string, rc *collab.RoomClient) {
+	clean := filepath.Clean(path)
+	wc.copiedPath = ""
 	wc.copiedUntil = time.Time{}
-	wc.problem = ""
+	wc.setProblem("", "")
 	link := wc.mgr.BuildInviteURL(rc, collab.RoleEdit)
-	if wc.panelPath == path {
+	active := ""
+	if cur := wc.w.ActiveNotePath(); cur != "" {
+		active = filepath.Clean(cur)
+	}
+	if wc.panelOpen && active == clean {
+		wc.codePath = clean
 		wc.code.set(link)
 	}
+	name := files.DisplayName(filepath.Base(clean))
 	if link == "" {
-		wc.problem = theme.Tr("暂时无法生成链接，请检查网络后重试。", "Check your connection and try again.")
+		wc.setProblem(clean, theme.Tr("暂时无法生成链接，请检查网络后重试。", "Check your connection and try again."))
 	} else if err := mygo.Clipboard.Write(transfer.TextData(link)); err != nil {
-		wc.problem = theme.Tr("协同已开启，链接复制失败，请再试一次。", "Sharing is on. Try copying the link again.")
-	} else if wc.panelPath == path {
+		wc.setProblem(clean, theme.Tr("协同已开启，链接复制失败，请再试一次。", "Sharing is on. Try copying the link again."))
+	} else if wc.panelOpen {
+		wc.copiedPath = clean
 		wc.copiedUntil = time.Now().Add(2600 * time.Millisecond)
+		if active != clean {
+			wc.w.notify(fmt.Sprintf(theme.Tr("已复制「%s」的邀请链接", "Copied link for “%s”"), name), "success")
+		}
 	} else {
-		wc.w.notify(theme.Tr("邀请链接已复制", "Invitation link copied"), "success")
+		wc.w.notify(fmt.Sprintf(theme.Tr("「%s」邀请链接已复制", "Link copied for “%s”"), name), "success")
 	}
-	if wc.problem != "" && wc.panelPath != path {
+	if wc.problem != "" && !wc.panelOpen {
 		wc.w.setNotice(wc.problem)
 	}
 	wc.w.RequestRedraw()
 }
 
 func (wc *workspaceCollab) stop(path string) {
-	n := wc.notes[path]
+	clean := filepath.Clean(path)
+	n := wc.notes[clean]
 	if n == nil {
 		return
 	}
-	delete(wc.notes, path)
-	if wc.panelPath == path {
-		wc.show("")
+	delete(wc.notes, clean)
+	if wc.codePath == clean {
+		wc.code = inviteCode{}
+		wc.codePath = ""
 	}
-	n.session.ClearCollabState()
+	if wc.copiedPath == clean {
+		wc.copiedPath = ""
+		wc.copiedUntil = time.Time{}
+	}
+	if wc.problemPath == clean {
+		wc.setProblem("", "")
+	}
+	if n.session != nil {
+		n.session.ClearCollabState()
+	}
 	room := n.client.Snapshot().RoomID
-	wc.mgr.StopNoteCollab(path)
+	wc.mgr.StopNoteCollab(clean)
 	wc.remote.Delete(room)
 	wc.awareness.Delete(room)
+	wc.w.RequestRedraw()
 }
 
 func (wc *workspaceCollab) rebase(from, to string) {
 	for path, n := range wc.notes {
 		if next, ok := rebasePath(path, from, to); ok && next != path {
-			wc.mgr.RebindNotePath(path, next, files.DisplayName(filepath.Base(next)))
+			cleanNext := filepath.Clean(next)
+			wc.mgr.RebindNotePath(path, cleanNext, files.DisplayName(filepath.Base(cleanNext)))
 			delete(wc.notes, path)
-			wc.notes[next] = n
-			if wc.panelPath == path {
-				wc.panelPath = next
+			wc.notes[cleanNext] = n
+			if wc.codePath == path {
+				wc.codePath = cleanNext
 				wc.code = inviteCode{}
+			}
+			if wc.copiedPath == path {
+				wc.copiedPath = cleanNext
+			}
+			if wc.problemPath == path {
+				wc.problemPath = cleanNext
 			}
 		}
 	}
+}
+
+func (wc *workspaceCollab) sortedNotePaths() []string {
+	if len(wc.notes) == 0 {
+		return nil
+	}
+	paths := make([]string, 0, len(wc.notes))
+	for p := range wc.notes {
+		paths = append(paths, p)
+	}
+	sort.Slice(paths, func(i, j int) bool {
+		ni, nj := wc.notes[paths[i]], wc.notes[paths[j]]
+		if !ni.startedAt.Equal(nj.startedAt) {
+			return ni.startedAt.Before(nj.startedAt)
+		}
+		return paths[i] < paths[j]
+	})
+	return paths
 }
 
 func (w *Workspace) OpenCollabInviteURL(raw string) {
@@ -176,7 +400,7 @@ func (w *Workspace) OpenCollabInviteURL(raw string) {
 	w.historyView.Close()
 	w.tabMenu.Close()
 	wc := w.ensureCollab()
-	wc.show("")
+	wc.closePanel()
 	wc.invite = &link
 	w.RequestRedraw()
 }
@@ -207,7 +431,7 @@ func (wc *workspaceCollab) join(link collab.CollabLink) {
 	if name == "" || len(name) > 200 || strings.HasPrefix(name, ".") || strings.ContainsAny(name, `/\:*?"<>|`) || strings.IndexFunc(name, func(r rune) bool { return r < 32 }) >= 0 || !filepath.IsLocal(name+".md") {
 		name = theme.Tr("协同笔记", "Shared note")
 	}
-	path := filepath.Join(folder, name+".md")
+	path := filepath.Clean(filepath.Join(folder, name+".md"))
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		_ = os.Remove(folder)
@@ -233,12 +457,92 @@ func (wc *workspaceCollab) join(link collab.CollabLink) {
 	}
 	sess.SetCollabReadOnly(true)
 	sess.SetRemoteBlocks(blockview.Catalog{}, rc.FetchPreview)
-	wc.notes[path] = &collabNote{client: rc, session: sess, lastPushedRev: sess.DocRev(), joining: true, lastHead: -1, lastAnchor: -1}
-	wc.show(path)
+	wc.notes[path] = &collabNote{
+		client:        rc,
+		session:       sess,
+		startedAt:     time.Now(),
+		lastPushedRev: sess.DocRev(),
+		lastStatAt:    time.Now(),
+		joining:       true,
+		lastHead:      -1,
+		lastAnchor:    -1,
+	}
+	wc.openPanel(path)
 }
 
 func (w *Workspace) HasActiveCollab(path string) bool {
 	return w != nil && w.collab != nil && w.collab.mgr.ClientForNote(path) != nil
+}
+
+func (w *Workspace) hasAnyActiveCollab() bool {
+	return w != nil && w.collab != nil && len(w.collab.notes) > 0
+}
+
+func (w *Workspace) collabBadgeForPath(path string) collabBadgeState {
+	if w == nil || w.collab == nil || path == "" {
+		return collabBadgeNone
+	}
+	n := w.collab.notes[filepath.Clean(path)]
+	if n == nil {
+		return collabBadgeNone
+	}
+	if n.phase == collab.PhaseConnected || n.phase == collab.PhaseConnecting {
+		return collabBadgeLive
+	}
+	return collabBadgePaused
+}
+
+func (w *Workspace) collabBadgeForDir(dir string) collabBadgeState {
+	if w == nil || w.collab == nil || len(w.collab.notes) == 0 || dir == "" {
+		return collabBadgeNone
+	}
+	cleanDir := filepath.Clean(dir)
+	state := collabBadgeNone
+	for p, n := range w.collab.notes {
+		if p != cleanDir && isSameOrDescendant(p, cleanDir) {
+			if n.phase == collab.PhaseConnected || n.phase == collab.PhaseConnecting {
+				return collabBadgeLive
+			}
+			state = collabBadgePaused
+		}
+	}
+	return state
+}
+
+func (w *Workspace) collabCountUnderDir(dir string) int {
+	if w == nil || w.collab == nil || len(w.collab.notes) == 0 || dir == "" {
+		return 0
+	}
+	cleanDir := filepath.Clean(dir)
+	count := 0
+	for p := range w.collab.notes {
+		if p != cleanDir && isSameOrDescendant(p, cleanDir) {
+			count++
+		}
+	}
+	return count
+}
+
+func (w *Workspace) collabCanCopyLink(path string) bool {
+	if w == nil || w.collab == nil || path == "" {
+		return false
+	}
+	n := w.collab.notes[filepath.Clean(path)]
+	if n == nil || n.phase != collab.PhaseConnected {
+		return false
+	}
+	return n.client.Snapshot().Mode != collab.ModePlan1Guest
+}
+
+func (w *Workspace) collabIsGuest(path string) bool {
+	if w == nil || w.collab == nil || path == "" {
+		return false
+	}
+	n := w.collab.notes[filepath.Clean(path)]
+	if n == nil {
+		return false
+	}
+	return n.client.Snapshot().Mode == collab.ModePlan1Guest
 }
 
 func (w *Workspace) ForkAndMergeCollabDisk(path, disk string) (string, error) {
@@ -259,87 +563,161 @@ func (w *Workspace) NotifyCollabDiskSaved(path string) {
 	}
 }
 
-func (wc *workspaceCollab) syncNotes(tabs []string, active string) {
-	if wc.panelPath != "" && wc.panelPath != active {
-		wc.show("")
+func (wc *workspaceCollab) persistBackgroundMarkdown(path, md string) {
+	clean := filepath.Clean(path)
+	if !files.IsMarkdown(clean) {
+		return
 	}
-	for path, n := range wc.notes {
-		wc.w.mu.RLock()
-		open := wc.w.sessions[path] == n.session && slices.Contains(tabs, path)
-		wc.w.mu.RUnlock()
-		if !open {
-			wc.stop(path)
-			continue
+	go func() {
+		wc.w.bgSaveMu.Lock()
+		defer wc.w.bgSaveMu.Unlock()
+		if _, err := os.Stat(clean); err != nil {
+			return
 		}
+		if _, err := files.WriteNoteAtomic(clean, md); err != nil {
+			files.LogWarnf("background collab save failed: path=%s err=%v", clean, err)
+			return
+		}
+		wc.w.NotifyCollabDiskSaved(clean)
+	}()
+}
+
+func (wc *workspaceCollab) syncNotes(tabs []string, active string) {
+	cleanActive := ""
+	if active != "" {
+		cleanActive = filepath.Clean(active)
+	}
+	if wc.panelOpen && wc.lastActiveTab != cleanActive {
+		if wc.keepPanelOnSwitch {
+			wc.keepPanelOnSwitch = false
+			wc.lastActiveTab = cleanActive
+			wc.code = inviteCode{}
+			wc.codePath = ""
+		} else {
+			wc.closePanel()
+		}
+	}
+	now := time.Now()
+	for path, n := range wc.notes {
 		rc := n.client
 		s := rc.Snapshot()
-		sess := n.session
+
+		wc.w.mu.RLock()
+		sess := wc.w.sessions[path]
+		open := sess != nil && slices.Contains(tabs, path)
+		wc.w.mu.RUnlock()
+
+		// Periodically check that hosted background files still exist on disk.
+		if !open && s.Mode != collab.ModePlan1Guest && now.Sub(n.lastStatAt) >= 2*time.Second {
+			n.lastStatAt = now
+			if _, err := os.Stat(path); os.IsNotExist(err) {
+				wc.stop(path)
+				continue
+			}
+		}
+
+		reattached := false
+		if open {
+			if n.session != sess {
+				n.session = sess
+				reattached = true
+				n.lastAnchor, n.lastHead = -1, -1
+				if s.Mode == collab.ModePlan1Guest {
+					sess.SetRemoteBlocks(blockview.Catalog{}, rc.FetchPreview)
+					n.nextCatalog = time.Time{}
+				} else {
+					wc.provideBlocks(rc, sess)
+				}
+			}
+		} else if n.session != nil {
+			n.session = nil
+			n.lastAnchor, n.lastHead = -1, -1
+		}
+
 		changed := n.phase != s.Phase
 		n.phase = s.Phase
-		if changed && wc.panelPath == path && s.Phase != collab.PhaseConnected {
+		if changed && wc.codePath == path && s.Phase != collab.PhaseConnected {
 			wc.code = inviteCode{}
+			wc.codePath = ""
 		}
-		if s.Mode == collab.ModePlan1Guest && s.Phase == collab.PhaseConnected && (changed || time.Now().After(n.nextCatalog)) {
-			wc.fetchCatalog(n, changed)
+		if open && s.Mode == collab.ModePlan1Guest && s.Phase == collab.PhaseConnected && (changed || reattached || now.After(n.nextCatalog)) {
+			wc.fetchCatalog(n, changed || reattached)
 		}
 		if changed && s.Phase == collab.PhaseConnected {
 			n.lastAnchor, n.lastHead = -1, -1
 		}
-		if n.copyOnConnect && s.Phase != collab.PhaseConnecting && (s.Phase != collab.PhaseReconnecting || wc.panelPath != path) {
+		if n.copyOnConnect && s.Phase != collab.PhaseConnecting && (s.Phase != collab.PhaseReconnecting || !wc.panelOpen || cleanActive != path) {
 			n.copyOnConnect = false
-			if s.Phase == collab.PhaseConnected && path == active {
+			if s.Phase == collab.PhaseConnected {
 				wc.copyInvite(path, rc)
 			}
 		}
 		_, remote := wc.remote.LoadAndDelete(s.RoomID)
-		if remote || n.joining && s.Phase == collab.PhaseConnected {
-			md := rc.Markdown()
-			if sess.Markdown() != md {
-				wc.w.mu.RLock()
-				disk := wc.w.lastDiskMarkdown[path].editorText
-				wc.w.mu.RUnlock()
-				sess.ApplyCollabRemoteDoc(wc.w.codec.Parse(md), disk)
-			}
-			n.lastPushedRev = sess.DocRev()
-		}
-		if n.joining && s.Phase == collab.PhaseConnected {
-			n.joining = false
-			if wc.panelPath == path {
-				wc.show("")
-			}
-		}
-		sess.SetCollabReadOnly(n.joining || s.Role == collab.RoleView)
-		if _, ok := wc.awareness.LoadAndDelete(s.RoomID); ok || changed {
-			var peers []editor.CollabPeerOverlay
-			for _, p := range s.Peers {
-				if p.IsSelf || s.Phase != collab.PhaseConnected {
-					continue
+		if open {
+			if remote || reattached || (n.joining && s.Phase == collab.PhaseConnected) {
+				md := rc.Markdown()
+				if md != "" && sess.Markdown() != md {
+					wc.w.mu.RLock()
+					disk := wc.w.lastDiskMarkdown[path].editorText
+					wc.w.mu.RUnlock()
+					sess.ApplyCollabRemoteDoc(wc.w.codec.Parse(md), disk)
 				}
-				head, anchor := p.GlobalOffset, p.GlobalAnchorOffset
-				if head < 0 {
-					head = 0
-				}
-				if anchor < 0 {
-					anchor = head
-				}
-				peers = append(peers, editor.CollabPeerOverlay{ClientID: p.PeerID, Name: p.Name, ColorHex: p.ColorHex, Anchor: anchor, Head: head, ReadOnly: p.Role == collab.RoleView, LastSeen: p.LastSeen})
+				n.lastPushedRev = sess.DocRev()
+				n.lastDiskMD = md
 			}
-			sess.SetCollabPeers(peers)
+			if n.joining && s.Phase == collab.PhaseConnected {
+				n.joining = false
+				if wc.panelOpen && cleanActive == path {
+					wc.closePanel()
+				}
+			}
+			sess.SetCollabReadOnly(n.joining || s.Role == collab.RoleView)
+			if _, ok := wc.awareness.LoadAndDelete(s.RoomID); ok || changed || reattached {
+				var peers []editor.CollabPeerOverlay
+				for _, p := range s.Peers {
+					if p.IsSelf || s.Phase != collab.PhaseConnected {
+						continue
+					}
+					head, anchor := p.GlobalOffset, p.GlobalAnchorOffset
+					if head < 0 {
+						head = 0
+					}
+					if anchor < 0 {
+						anchor = head
+					}
+					peers = append(peers, editor.CollabPeerOverlay{ClientID: p.PeerID, Name: p.Name, ColorHex: p.ColorHex, Anchor: anchor, Head: head, ReadOnly: p.Role == collab.RoleView, LastSeen: p.LastSeen})
+				}
+				sess.SetCollabPeers(peers)
+			}
+		} else {
+			wc.awareness.Delete(s.RoomID)
+			if remote && s.Phase == collab.PhaseConnected {
+				md := rc.Markdown()
+				if md != "" && md != n.lastDiskMD {
+					n.lastDiskMD = md
+					wc.persistBackgroundMarkdown(path, md)
+				}
+			}
+			if n.joining && s.Phase == collab.PhaseConnected {
+				n.joining = false
+			}
 		}
 	}
 }
 
 func (w *Workspace) syncCollabFrame(sess *editor.Session, path string) {
-	if w.collab == nil || sess == nil {
+	if w.collab == nil || sess == nil || path == "" {
 		return
 	}
-	n := w.collab.notes[path]
+	n := w.collab.notes[filepath.Clean(path)]
 	if n == nil || n.joining || sess != n.session {
 		return
 	}
 	if rev := sess.DocRev(); rev != n.lastPushedRev && !sess.IsCollabReadOnly() {
 		n.lastPushedRev = rev
-		n.client.PushLocalMarkdown(sess.Markdown())
+		md := sess.Markdown()
+		n.lastDiskMD = md
+		n.client.PushLocalMarkdown(md)
 	}
 	if n.phase != collab.PhaseConnected || time.Since(n.lastCursorAt) < 80*time.Millisecond {
 		return
@@ -362,10 +740,14 @@ func (w *Workspace) collabSettingsChanged(open bool) {
 			wc.settings.cancel()
 		}
 		wc.settings = nil
+		reopen := wc.returnOpen
 		path := wc.returnTo
 		wc.returnTo = ""
-		if path != "" && path == w.ActiveNotePath() && !w.modals.IsSettingsOpen() {
-			wc.show(path)
+		wc.returnOpen = false
+		if reopen && !w.modals.IsSettingsOpen() {
+			if path == "" || filepath.Clean(path) == filepath.Clean(w.ActiveNotePath()) {
+				wc.openPanel(w.ActiveNotePath())
+			}
 		}
 	}
 }
@@ -418,15 +800,18 @@ func (wc *workspaceCollab) applyAccess(d *collabSettings) {
 		d.problem = theme.Tr("未能保存协同设置，请重试。", "Could not save sharing settings. Please retry.")
 		return
 	}
-	path := wc.w.ActiveNotePath()
+	path := ""
+	if cur := wc.w.ActiveNotePath(); cur != "" {
+		path = filepath.Clean(cur)
+	}
 	hosts := wc.mgr.HostedNotes()
 	// Never publish other open notes to a newly selected public service.
 	for _, p := range hosts {
 		wc.stop(p)
 	}
 	wc.w.modals.CloseSettings()
-	if slices.Contains(hosts, path) {
-		wc.show(path)
+	if path != "" && slices.Contains(hosts, path) {
+		wc.openPanel(path)
 		wc.start(path)
 	}
 	wc.w.RequestRedraw()
@@ -439,7 +824,9 @@ func (w *Workspace) ShutdownCollab() {
 			wc.settings.cancel()
 		}
 		for _, n := range wc.notes {
-			n.session.ClearCollabState()
+			if n.session != nil {
+				n.session.ClearCollabState()
+			}
 		}
 		wc.mgr.Shutdown()
 		w.collab = nil
@@ -449,7 +836,10 @@ func (w *Workspace) ShutdownCollab() {
 // SeedCollabPreview uses the real note and controls without writing to the clipboard.
 func (w *Workspace) SeedCollabPreview(scene string) {
 	wc := w.ensureCollab()
-	path := w.ActiveNotePath()
+	path := ""
+	if cur := w.ActiveNotePath(); cur != "" {
+		path = filepath.Clean(cur)
+	}
 	switch scene {
 	case "collab-plan2", "collab-settings":
 		w.OpenSettings("collab")
@@ -457,16 +847,24 @@ func (w *Workspace) SeedCollabPreview(scene string) {
 	case "collab-join":
 		wc.invite = &collab.CollabLink{NoteTitle: files.DisplayName(filepath.Base(path)), ServerURL: "https://collab.example.com"}
 	case "collab-plan1", "collab-start":
-		wc.show(path)
+		wc.openPanel(path)
 	default:
-		if sess := w.ActiveSession(); sess != nil {
+		if sess := w.ActiveSession(); sess != nil && path != "" {
 			rc, err := wc.mgr.StartPlan1Host(path, files.DisplayName(filepath.Base(path)), sess.Markdown(), "")
 			if err == nil {
 				wc.provideBlocks(rc, sess)
-				wc.notes[path] = &collabNote{client: rc, session: sess, lastPushedRev: sess.DocRev()}
+				wc.notes[path] = &collabNote{
+					client:        rc,
+					session:       sess,
+					startedAt:     time.Now(),
+					lastPushedRev: sess.DocRev(),
+					lastStatAt:    time.Now(),
+					lastDiskMD:    sess.Markdown(),
+				}
 			}
 		}
-		wc.show(path)
+		wc.openPanel(path)
+		wc.copiedPath = path
 		wc.copiedUntil = time.Now().Add(time.Minute)
 	}
 	w.RequestRedraw()

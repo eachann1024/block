@@ -8684,10 +8684,17 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					}
 				},
 				CollabActive:     collabSum.Active,
+				CollabAnyActive:  collabSum.AnyActive,
+				CollabPaused:     collabSum.Paused,
+				CollabTotalCount: collabSum.TotalCount,
 				CollabOpen:       w.HasCollabModalOpen(),
 				CollabStatusText: collabSum.StatusText,
 				CollabPeers:      collabSum.Peers,
+				CollabBadge:      w.collabBadgeForPath,
 				OnToggleCollab:   func() { w.toggleCollab(activeTab) },
+				OnCollabPinLocked: func() {
+					w.notify(theme.Tr("协同进行中，暂不可收回顶栏", "Collaboration stays in the titlebar while active"), "info")
+				},
 				OnToggleAI: func() {
 					w.ToggleAIPanel()
 				},
@@ -9360,7 +9367,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 		// 3. Modal Overlays (Search, About, Performance, Updater, Collab).
 		w.modals.RenderModals(c)
-		w.renderCollabOverlay(c, activeTab, !inSettings && !aiImmersive && tbSurface == SurfaceNote)
+		w.renderCollabOverlay(c, activeTab, tbSurface == SurfaceNote, !inSettings && !aiImmersive && (tbSurface == SurfaceNote || w.hasAnyActiveCollab()))
 		dockID := blockui.CornerDockEditor
 		switch {
 		case aiImmersive:
@@ -9882,8 +9889,16 @@ func (w *Workspace) renderSidebarColumn(
 		ActiveNotebook:    activeNB,
 		Notebooks:         notebooks,
 		Entries:           entries,
-		ActiveNote:        activeNote,
-		CollabLive:        w.collabLive,
+		ActiveNote:         activeNote,
+		CollabState:        w.collabBadgeForPath,
+		CollabDirState:     w.collabBadgeForDir,
+		CollabDirCount:     w.collabCountUnderDir,
+		CollabCanCopyLink:  w.collabCanCopyLink,
+		CollabIsGuest:      w.collabIsGuest,
+		OnStartCollab:      w.startCollabForNote,
+		OnCopyCollabLink:   w.copyCollabLinkForNote,
+		OnStopCollab:       w.stopCollabForNote,
+		OnStopCollabFolder: w.stopCollabUnderDir,
 		SettingsOpen:      w.modals.IsSettingsOpen(),
 		SearchOpen:        w.modals.IsSearchOpen(),
 		SortMode:          stSnap.TreeSort,
@@ -10032,8 +10047,13 @@ func (w *Workspace) Updater() *updater.Service {
 
 func (w *Workspace) unpinAllTitlebarTools() bool {
 	buttons := w.pluginTitlebarButtons()
+	keepCollab := w.hasAnyActiveCollab()
 	next, err := w.updateStateSync(func(s *model.AppState) {
-		s.PinnedTitlebarTools = nil
+		if keepCollab && slices.Contains(s.PinnedTitlebarTools, toolCollab) {
+			s.PinnedTitlebarTools = []string{toolCollab}
+		} else {
+			s.PinnedTitlebarTools = nil
+		}
 		pinned, rest, _ := partitionPluginButtons(buttons, s.PinnedPluginButtons, s.UnpinnedPluginButtons)
 		live := make(map[string]bool, len(buttons))
 		ids := make([]string, 0, len(buttons))
@@ -10058,8 +10078,13 @@ func (w *Workspace) unpinAllTitlebarTools() bool {
 }
 
 func (w *Workspace) setPinnedTitlebarTools(ids []string) bool {
+	keepCollab := w.hasAnyActiveCollab()
 	next, err := w.updateStateSync(func(s *model.AppState) {
-		s.PinnedTitlebarTools = ids
+		updated := append([]string(nil), ids...)
+		if keepCollab && slices.Contains(s.PinnedTitlebarTools, toolCollab) && !slices.Contains(updated, toolCollab) {
+			updated = append([]string{toolCollab}, updated...)
+		}
+		s.PinnedTitlebarTools = updated
 	})
 	if err != nil {
 		files.LogWarnf("save pinned titlebar tools: %v", err)

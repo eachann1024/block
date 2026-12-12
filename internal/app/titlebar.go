@@ -56,10 +56,7 @@ type TabMenuState struct {
 	ToolDrawerAnchor ui.Rect
 	PageMenuOpen     bool
 	PageMenuAnchor   ui.Rect
-	CollabAnchor     ui.Rect
-	collabHoverSince time.Time
-	collabLeaveAfter time.Time
-	collabPreview    bool
+	CollabAnchor ui.Rect
 
 	// Brand menu (cat mark) and context menu for plugin titlebar buttons.
 	BrandMenuOpen     bool
@@ -100,6 +97,7 @@ type TabMenuState struct {
 	natGlassShell   bool
 	natNotebookPath string
 	natFileIconsLen int
+	natCollabKey    string
 	natWidths       []float32
 
 	// Ghost slot drag-and-drop state (Ghost Slot Reflow).
@@ -307,10 +305,15 @@ type TitlebarProps struct {
 	OnToggleFeedback   func()
 	OnToggleAI         func()
 	CollabActive       bool
+	CollabAnyActive    bool
+	CollabPaused       bool
+	CollabTotalCount   int
 	CollabOpen         bool
 	CollabStatusText   string
 	CollabPeers        []collab.PeerCursor
+	CollabBadge        func(path string) collabBadgeState
 	OnToggleCollab     func()
+	OnCollabPinLocked  func()
 	OnOpenHistory      func()
 	OnOpenExport       func()
 	OnCopyMarkdown     func()

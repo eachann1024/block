@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"time"
 
 	"block/internal/blockview"
@@ -23,8 +24,8 @@ func pluginDecorations(sup *plugins.Supervisor) []blockview.Decoration {
 }
 
 func (w *Workspace) blockDecoratorsForNote(path string) []editor.BlockDecorator {
-	if w.collab != nil {
-		if n := w.collab.notes[path]; n != nil && n.guestDecorators != nil {
+	if w.collab != nil && path != "" {
+		if n := w.collab.notes[filepath.Clean(path)]; n != nil && n.guestDecorators != nil {
 			return n.guestDecorators
 		}
 	}
@@ -46,7 +47,7 @@ func (wc *workspaceCollab) fetchCatalog(n *collabNote, reconnected bool) {
 			return
 		}
 		wc.w.RunOnMain(func() {
-			if wc.notes[n.session.NotePath()] != n || !reconnected && string(raw) == n.catalogJSON {
+			if n.session == nil || wc.notes[filepath.Clean(n.session.NotePath())] != n || !reconnected && string(raw) == n.catalogJSON {
 				return
 			}
 			n.catalogJSON = string(raw)

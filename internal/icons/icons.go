@@ -115,6 +115,7 @@ const (
 	TbReset          Icon = "tb-reset"
 	NoteCheck        Icon = "note-check"
 	ToolDrawer       Icon = "tool-drawer"
+	Collab           Icon = "collab"
 	TrayIn           Icon = "tray-in"
 	HelpCircle       Icon = "help-circle"
 	PauseCircle      Icon = "pause-circle"

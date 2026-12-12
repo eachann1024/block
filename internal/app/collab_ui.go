@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,116 +38,209 @@ func (q *inviteCode) set(link string) {
 }
 
 func (w *Workspace) HasCollabModalOpen() bool {
-	return w.collab != nil && (w.collab.invite != nil || w.collab.panelPath != "")
+	return w.collab != nil && (w.collab.invite != nil || w.collab.panelOpen)
 }
 
 func (w *Workspace) collabLive(path string) bool {
-	return w.collab != nil && w.collab.notes[path] != nil && w.collab.notes[path].phase == collab.PhaseConnected
+	return w.collabBadgeForPath(path) == collabBadgeLive
 }
 
 type collabTitlebarSummary struct {
 	Active     bool
+	AnyActive  bool
+	Paused     bool
+	TotalCount int
 	StatusText string
 	Peers      []collab.PeerCursor
 }
 
-func (w *Workspace) collabSummaryForTitlebar(path string) collabTitlebarSummary {
-	if w.collab == nil || w.collab.notes[path] == nil {
-		return collabTitlebarSummary{}
-	}
-	s := w.collab.notes[path].client.Snapshot()
-	label := theme.Tr("协同中", "Sharing")
+func collabPhaseLabel(s collab.ClientSnapshot) string {
 	switch s.Phase {
 	case collab.PhaseConnected:
 		if s.Role == collab.RoleView {
-			label = theme.Tr("只读协同", "Viewing")
-		} else if len(s.Peers) > 1 {
-			label = fmt.Sprintf(theme.Tr("%d 人协同", "%d online"), len(s.Peers))
+			return theme.Tr("只读协同", "Viewing")
 		}
+		if len(s.Peers) > 1 {
+			return fmt.Sprintf(theme.Tr("%d 人协同", "%d online"), len(s.Peers))
+		}
+		return theme.Tr("协同中", "Sharing")
 	case collab.PhaseConnecting:
-		label = theme.Tr("连接中…", "Connecting…")
+		return theme.Tr("连接中…", "Connecting…")
 	case collab.PhaseRevoked:
-		label = theme.Tr("协同已结束", "Sharing ended")
+		return theme.Tr("协同已结束", "Sharing ended")
 	default:
-		label = theme.Tr("协同暂停", "Paused")
+		return theme.Tr("协同暂停", "Paused")
 	}
-	if s.Phase != collab.PhaseConnected {
-		s.Peers = nil
-	}
-	return collabTitlebarSummary{Active: true, StatusText: label, Peers: s.Peers}
 }
 
-func renderTitlebarCollabPill(c *ui.Context, p TitlebarProps) {
+func collabRowMeta(s collab.ClientSnapshot) string {
+	switch s.Phase {
+	case collab.PhaseConnected:
+		if s.Role == collab.RoleView {
+			return theme.Tr("只读", "View")
+		}
+		if len(s.Peers) > 1 {
+			return fmt.Sprintf(theme.Tr("%d 人", "%d"), len(s.Peers))
+		}
+		return theme.Tr("在线", "Live")
+	case collab.PhaseConnecting:
+		return theme.Tr("连接中", "Connecting")
+	case collab.PhaseRevoked:
+		return theme.Tr("已失效", "Expired")
+	default:
+		return theme.Tr("暂停", "Paused")
+	}
+}
+
+func (w *Workspace) collabSummaryForTitlebar(path string) collabTitlebarSummary {
+	if w.collab == nil || len(w.collab.notes) == 0 {
+		return collabTitlebarSummary{}
+	}
+	total := len(w.collab.notes)
+	anyHealthy := false
+	for _, n := range w.collab.notes {
+		if n.phase == collab.PhaseConnected || n.phase == collab.PhaseConnecting {
+			anyHealthy = true
+			break
+		}
+	}
+	clean := ""
+	if path != "" {
+		clean = filepath.Clean(path)
+	}
+	if clean != "" {
+		if n := w.collab.notes[clean]; n != nil {
+			s := n.client.Snapshot()
+			peers := s.Peers
+			if s.Phase != collab.PhaseConnected {
+				peers = nil
+			}
+			return collabTitlebarSummary{
+				Active:     true,
+				AnyActive:  true,
+				Paused:     s.Phase != collab.PhaseConnected && s.Phase != collab.PhaseConnecting,
+				TotalCount: total,
+				StatusText: collabPhaseLabel(s),
+				Peers:      peers,
+			}
+		}
+	}
+	status := fmt.Sprintf(theme.Tr("%d 篇协同中", "%d sharing"), total)
+	if !anyHealthy {
+		status = fmt.Sprintf(theme.Tr("%d 篇协同暂停", "%d paused"), total)
+	}
+	return collabTitlebarSummary{
+		AnyActive:  true,
+		Paused:     !anyHealthy,
+		TotalCount: total,
+		StatusText: status,
+	}
+}
+
+func renderTitlebarCollabButton(c *ui.Context, p TitlebarProps) {
 	if p.OnToggleCollab == nil || p.MenuState == nil {
 		return
 	}
 	m := p.MenuState
 	pal := theme.Ocean()
-	label := theme.Tr("开启协同", "Share")
-	access := theme.Tr("开启协同并复制链接", "Start sharing and copy link")
-	if p.CollabActive {
-		label, access = p.CollabStatusText, theme.Tr("查看协同状态", "Manage collaboration")
+	active := p.CollabAnyActive
+	label := theme.Tr("协同", "Collaboration")
+	if active && p.CollabStatusText != "" {
+		label = theme.Tr("协同", "Collaboration") + " · " + p.CollabStatusText
 	}
-	btn := ui.ButtonBase(c.Key("titlebar-collab")).Height(theme.HeightChrome).PaddingX(theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(access)
-	hover, press := btn.Hovered(), btn.Pressed()
+	var tipSpec *bui.TooltipSpec
+	if !p.CollabOpen {
+		first := bui.TooltipRow{Trigger: theme.Tr("协同", "Collaboration")}
+		rows := []bui.TooltipRow{first}
+		if active {
+			rows[0].Badge = p.CollabStatusText
+			if p.CollabActive && p.CollabTotalCount > 1 {
+				rows = append(rows, bui.TooltipRow{
+					Detail: fmt.Sprintf(theme.Tr("另有 %d 篇笔记正在协同", "%d other notes sharing"), p.CollabTotalCount-1),
+				})
+			} else if !p.CollabActive && p.CollabTotalCount > 0 {
+				rows = append(rows, bui.TooltipRow{
+					Detail: fmt.Sprintf(theme.Tr("当前笔记未开启 · 共 %d 篇正在协同", "Current note not shared · %d active"), p.CollabTotalCount),
+				})
+			}
+		}
+		tipSpec = &bui.TooltipSpec{
+			Placement: bui.TooltipBelow,
+			Rows:      rows,
+		}
+	}
+
+	activeStyle := bui.ActiveAccentFlat
+	if active {
+		activeStyle = bui.ActiveAccent
+	}
+	opts := bui.IconButtonOptions{
+		ID:          "titlebar-collab",
+		Label:       label,
+		TooltipSpec: tipSpec,
+		Active:      active || p.CollabOpen,
+		ActiveStyle: activeStyle,
+		AlwaysDuo:   active,
+		ChromeHover: true,
+	}
+	if active && p.CollabPaused {
+		opts.RestColor = pal.Warning
+	}
+	if theme.GlassShellEnabled() {
+		opts.Size = theme.GlassCapsuleBtnSize
+		opts.Radius = theme.RadiusPill
+	}
+	btn := bui.IconButton(c, icons.Collab, opts)
 	if b := btn.Bounds(); b.W > 0 {
 		m.CollabAnchor = b
 	}
-	if hover && !p.CollabActive && !p.CollabOpen && !m.anyOpen() {
-		now := time.Now()
-		if m.collabHoverSince.IsZero() {
-			m.collabHoverSince = now
-		}
-		if wait := 320*time.Millisecond - now.Sub(m.collabHoverSince); wait > 0 {
-			c.After(wait)
-		} else {
-			m.collabPreview = true
-			m.collabLeaveAfter = now.Add(250 * time.Millisecond)
-		}
-	} else {
-		m.collabHoverSince = time.Time{}
-		if p.CollabActive || p.CollabOpen || m.anyOpen() {
-			m.collabPreview = false
+	if active {
+		showCount := p.CollabTotalCount > 1
+		showPausedDot := !showCount && p.CollabPaused
+		showPeerDot := !showCount && !showPausedDot && (len(p.CollabPeers) > 1 || !p.CollabActive)
+		if showCount {
+			btn.Children(func() {
+				chipBG := pal.Accent
+				chipFG := pal.AccentText
+				if p.CollabPaused {
+					chipBG = pal.Warning
+				}
+				chip := ui.Box(c).Absolute().Top(0).Right(0).Height(13).MinWidth(13).PaddingX(theme.Space2).
+					Center().Radius(theme.RadiusPill).Background(chipBG).IgnoreInput(true)
+				if theme.GlassShellEnabled() {
+					chip.Top(-1).Right(-1).Height(15).MinWidth(15).Border(theme.GlassBadgeRingWidth, titlebarBadgeRim(c, pal))
+				}
+				chip.Children(func() {
+					ui.Text(c, strconv.Itoa(p.CollabTotalCount)).FontSize(theme.FontMicro).LineHeight(1).
+						FontWeight(theme.WeightControl).TextColor(chipFG).SingleLine()
+				})
+			})
+		} else if showPausedDot || showPeerDot {
+			dotColor := pal.Accent
+			if showPausedDot {
+				dotColor = pal.Warning
+			}
+			ring := titlebarBadgeRim(c, pal)
+			btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+				bui.RecordBounds("titlebar-collab", r)
+				paintTitlebarBadgeDot(pt, r, 5.5, 3, dotColor, ring)
+			})
 		}
 	}
-	bg, fg := ui.Transparent, pal.Text
-	switch {
-	case len(p.CollabPeers) != 0:
-		bg, fg = pal.Accent.Alpha(0.13), pal.AccentHover
-		if p.CollabOpen || hover || press {
-			bg = pal.Accent.Alpha(0.21)
-		}
-	case p.CollabOpen || press || m.collabPreview:
-		bg = pal.Selected
-	case hover || p.CollabActive:
-		bg = pal.Hover
-	}
-	bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-	bui.TactileButton(btn, hover, press, false)
-	btn.Children(func() {
-		if p.CollabActive {
-			if len(p.CollabPeers) == 0 {
-				ui.Box(c).Size(theme.Space8, theme.Space8).Radius(theme.RadiusPill).Background(pal.TextSecondary).Shrink(0)
-			}
-			for _, peer := range p.CollabPeers[:min(3, len(p.CollabPeers))] {
-				ui.Box(c).Size(theme.Space8, theme.Space8).Radius(theme.RadiusPill).Background(theme.CollabColor(peer.ColorHex, pal)).Shrink(0)
-			}
-		} else {
-			icons.Draw(c, icons.TbLink, theme.IconChrome, pal.MinimalIconColors(pal.TextSecondary))
-		}
-		ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-	})
-	bui.Probe(btn, "titlebar-collab")
 	if btn.RightClicked() {
-		m.collabPreview = false
-		p.toggleToolPin(toolCollab)
+		if p.CollabAnyActive {
+			if p.OnCollabPinLocked != nil {
+				p.OnCollabPinLocked()
+			}
+		} else {
+			p.toggleToolPin(toolCollab)
+		}
 	} else if btn.Clicked() {
-		m.collabPreview = false
 		p.OnToggleCollab()
 	}
 }
 
-func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, canShow bool) {
+func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canShow bool) {
 	m := w.tabMenu
 	if w.collab != nil && w.collab.invite != nil {
 		wc := w.collab
@@ -171,22 +265,28 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, canShow bool
 		return
 	}
 	// Closing settings from within its own frame can already have restored the panel.
-	if !canShow && !w.modals.IsSettingsOpen() && w.collab != nil && w.collab.panelPath == path && path != "" && w.wasInSettings {
+	if !canShow && !w.modals.IsSettingsOpen() && w.collab != nil && w.collab.panelOpen && w.wasInSettings {
 		return
 	}
-	if !canShow || path == "" || m.anyOpen() || w.modals.HasActiveModal() || w.hasActivePluginModal() {
-		m.collabPreview = false
-		if w.collab != nil && w.collab.panelPath != "" {
-			w.collab.show("")
+	if !canShow || m.anyOpen() || w.modals.HasActiveModal() || w.hasActivePluginModal() {
+		if w.collab != nil && w.collab.panelOpen {
+			w.collab.closePanel()
 		}
 		return
 	}
-	if !m.collabPreview && (w.collab == nil || w.collab.panelPath != path) {
+	if w.collab == nil || !w.collab.panelOpen {
 		return
 	}
-	wc := w.ensureCollab()
-	preview := m.collabPreview && wc.panelPath == ""
-	dismiss := func() { m.collabPreview = false; wc.show("") }
+	cleanPath := ""
+	if isNote && path != "" {
+		cleanPath = filepath.Clean(path)
+	}
+	wc := w.collab
+	if !isNote && len(wc.notes) == 0 {
+		wc.closePanel()
+		return
+	}
+	dismiss := func() { wc.closePanel() }
 	bui.WithMenuScale(1, func() {
 		anchor := m.CollabAnchor
 		if anchor.W == 0 {
@@ -195,182 +295,208 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, canShow bool
 		}
 		spec := bui.PlaceBelow(anchor).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(bui.MenuPx(theme.Space8))
 		estHeight := bui.MenuPx(186)
-		if n := wc.notes[path]; n != nil && n.phase == collab.PhaseConnected {
-			if wc.code.link == "" && n.client.Snapshot().Mode != collab.ModePlan1Guest {
-				wc.code.set(wc.mgr.BuildInviteURL(n.client, collab.RoleEdit))
-			}
-			if wc.code.bitmap != nil {
-				estHeight = bui.MenuPx(392)
-			}
-		}
-		panel := func() {
-			bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{ID: "collab-panel", Spec: spec, Width: bui.MenuPx(352), EstHeight: estHeight, Role: ui.RoleDialog, NoPadding: true, Inline: preview, OnClose: dismiss}, func(card ui.Element, layout bui.FloatingMenuLayout) {
-				if preview {
-					if card.Hovered() {
-						m.collabLeaveAfter = time.Now().Add(250 * time.Millisecond)
-					}
-					if wait := time.Until(m.collabLeaveAfter); wait <= 0 {
-						dismiss()
-						return
-					} else {
-						c.After(wait)
-					}
+		if cleanPath != "" {
+			if n := wc.notes[cleanPath]; n != nil && n.phase == collab.PhaseConnected {
+				if (wc.code.link == "" || wc.codePath != cleanPath) && n.client.Snapshot().Mode != collab.ModePlan1Guest {
+					wc.codePath = cleanPath
+					wc.code.set(wc.mgr.BuildInviteURL(n.client, collab.RoleEdit))
 				}
-				card.Label(theme.Tr("实时协同", "Collaboration")).Children(func() {
-					if layout.MaxHeight < estHeight {
-						bui.Scroll(c.Key("collab-panel-scroll")).Column().FillWidth().MaxHeight(layout.MaxHeight).Children(func() { wc.renderPanel(c, path, dismiss) })
-					} else {
-						wc.renderPanel(c, path, dismiss)
-					}
-				})
+				if wc.codePath == cleanPath && wc.code.bitmap != nil {
+					estHeight = bui.MenuPx(392)
+				}
+			}
+		}
+		otherCount := 0
+		for p := range wc.notes {
+			if p != cleanPath {
+				otherCount++
+			}
+		}
+		if cleanPath == "" {
+			estHeight = bui.MenuPx(112) + bui.MenuPx(float32(min(otherCount, 5))*36)
+		} else if otherCount > 0 {
+			estHeight += bui.MenuPx(52) + bui.MenuPx(float32(min(otherCount, 4))*36)
+		}
+		bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{ID: "collab-panel", Spec: spec, Width: bui.MenuPx(356), EstHeight: estHeight, Role: ui.RoleDialog, NoPadding: true, OnClose: dismiss}, func(card ui.Element, layout bui.FloatingMenuLayout) {
+			card.Label(theme.Tr("实时协同", "Collaboration")).Children(func() {
+				if layout.MaxHeight < estHeight {
+					bui.Scroll(c.Key("collab-panel-scroll")).Column().FillWidth().MaxHeight(layout.MaxHeight).Children(func() { wc.renderPanel(c, cleanPath, dismiss) })
+				} else {
+					wc.renderPanel(c, cleanPath, dismiss)
+				}
 			})
-		}
-		if preview {
-			ui.Overlay(c, panel)
-		} else {
-			panel()
-		}
+		})
 	})
 }
 
 func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func()) {
 	pal := theme.Ocean()
-	n := wc.notes[path]
+	var n *collabNote
 	var snap collab.ClientSnapshot
-	if n != nil {
-		snap = n.client.Snapshot()
+	if path != "" {
+		n = wc.notes[path]
+		if n != nil {
+			snap = n.client.Snapshot()
+		}
 	}
 	guest := snap.Mode == collab.ModePlan1Guest
 	public := snap.Mode == collab.ModePlan2Connect || n == nil && wc.mgr.Config().PublicEnabled
-	name := files.DisplayName(filepath.Base(path))
-	if guest && snap.NoteTitle != "" {
-		name = snap.NoteTitle
-	}
-	heading := fmt.Sprintf(theme.Tr("一起编辑「%s」", "Share “%s”"), name)
-	desc := theme.Tr("仅同一局域网内拿到链接的人可编辑。", "Only people on this network with the link can edit.")
-	if public {
-		desc = theme.Tr("拿到链接的人可通过公网一起编辑。", "Anyone with the link can edit over the internet.")
-	}
 	hint := theme.Tr("请保持本机 Block 在线", "Keep Block online on this device")
 	if guest {
 		hint = theme.Tr("发起人需保持 Block 在线", "The host must keep Block online")
 	}
-	busy := snap.Phase == collab.PhaseConnecting
-	ready := snap.Phase == collab.PhaseConnected
-	retry := false
-	switch {
-	case busy:
-		heading = theme.Tr("正在连接…", "Connecting…")
-	case ready:
-		heading = fmt.Sprintf(theme.Tr("「%s」协同中", "Sharing “%s”"), name)
-		if !guest && wc.code.bitmap != nil {
-			desc = theme.Tr("同一局域网内，扫码或打开链接即可编辑。", "Scan or open the link on this network to edit.")
-			if public {
-				desc = theme.Tr("任何人扫码或打开链接都可通过公网编辑。", "Anyone can scan or open this link to edit online.")
-			}
+
+	if path != "" {
+		name := files.DisplayName(filepath.Base(path))
+		if guest && snap.NoteTitle != "" {
+			name = snap.NoteTitle
 		}
-		if guest {
-			desc = theme.Tr("你可以和发起人一起编辑这篇笔记。", "You can edit this note together.")
-			if snap.Role == collab.RoleView {
-				desc = theme.Tr("你可以实时查看这篇笔记。", "You can view this note in real time.")
-			}
+		heading := fmt.Sprintf(theme.Tr("一起编辑「%s」", "Share “%s”"), name)
+		desc := theme.Tr("仅同一局域网内拿到链接的人可编辑。", "Only people on this network with the link can edit.")
+		if public {
+			desc = theme.Tr("拿到链接的人可通过公网一起编辑。", "Anyone with the link can edit over the internet.")
 		}
-		if len(snap.Peers) == 2 {
-			heading = fmt.Sprintf(theme.Tr("正在与%s协同", "Editing with %s"), snap.Peers[1].Name)
-		} else if len(snap.Peers) > 2 {
-			heading = fmt.Sprintf(theme.Tr("%d 人正在协同", "%d people online"), len(snap.Peers))
-		}
-	case snap.Mode == collab.ModePlan1Host && snap.Phase == collab.PhaseHostOffline:
-		heading = theme.Tr("协同已暂停", "Sharing paused")
-		desc = theme.Tr("重新连上局域网后会自动继续。", "Sharing will resume when you rejoin the local network.")
-		hint = theme.Tr("本机已离线", "This device is offline")
-	case snap.Phase == collab.PhaseRevoked:
-		heading = theme.Tr("邀请已失效", "Invitation expired")
-		desc = theme.Tr("请向发起人索取新的邀请链接。", "Ask the host for a new link.")
-	case snap.Phase == collab.PhaseIncompatible:
-		heading = theme.Tr("暂时无法协同", "Cannot connect")
-		desc = theme.Tr("请将 Block 和协同服务更新到最新版本。", "Update Block and the sharing service.")
-	case n != nil:
-		heading = theme.Tr("协同已暂停", "Sharing paused")
-		desc = theme.Tr("暂时无法连接，网络恢复后会自动重试。", "Reconnecting automatically when the network returns.")
-		if guest {
-			desc = theme.Tr("暂时连不上发起人的 Block，正在自动重试。", "Waiting for the host to come back online.")
-		}
-		retry = true
-	}
-	if wc.problem != "" {
-		desc = wc.problem
-	}
-	ui.Column(c).FillWidth().Padding(theme.Space16).Gap(theme.Space16).Children(func() {
-		ui.Row(c).FillWidth().Gap(theme.Space10).AlignItems(ui.Start).Children(func() {
-			icons.Draw(c, icons.Note, theme.Space24, pal.DuoIconColors(pal.TextSecondary))
-			ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space4).Children(func() {
-				ui.Text(c, heading).FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…").FillWidth()
-				fg := pal.TextSecondary
-				if wc.problem != "" {
-					fg = pal.Danger
+		busy := snap.Phase == collab.PhaseConnecting
+		ready := snap.Phase == collab.PhaseConnected
+		retry := false
+		switch {
+		case busy:
+			heading = theme.Tr("正在连接…", "Connecting…")
+		case ready:
+			heading = fmt.Sprintf(theme.Tr("「%s」协同中", "Sharing “%s”"), name)
+			if !guest && wc.codePath == path && wc.code.bitmap != nil {
+				desc = theme.Tr("同一局域网内，扫码或打开链接即可编辑。", "Scan or open the link on this network to edit.")
+				if public {
+					desc = theme.Tr("任何人扫码或打开链接都可通过公网编辑。", "Anyone can scan or open this link to edit online.")
 				}
-				ui.Text(c, desc).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(fg).FillWidth().Wrap()
+			}
+			if guest {
+				desc = theme.Tr("你可以和发起人一起编辑这篇笔记。", "You can edit this note together.")
+				if snap.Role == collab.RoleView {
+					desc = theme.Tr("你可以实时查看这篇笔记。", "You can view this note in real time.")
+				}
+			}
+			if len(snap.Peers) == 2 {
+				heading = fmt.Sprintf(theme.Tr("正在与%s协同", "Editing with %s"), snap.Peers[1].Name)
+			} else if len(snap.Peers) > 2 {
+				heading = fmt.Sprintf(theme.Tr("%d 人正在协同", "%d people online"), len(snap.Peers))
+			}
+		case snap.Mode == collab.ModePlan1Host && snap.Phase == collab.PhaseHostOffline:
+			heading = theme.Tr("协同已暂停", "Sharing paused")
+			desc = theme.Tr("重新连上局域网后会自动继续。", "Sharing will resume when you rejoin the local network.")
+			hint = theme.Tr("本机已离线", "This device is offline")
+		case snap.Phase == collab.PhaseRevoked:
+			heading = theme.Tr("邀请已失效", "Invitation expired")
+			desc = theme.Tr("请向发起人索取新的邀请链接。", "Ask the host for a new link.")
+		case snap.Phase == collab.PhaseIncompatible:
+			heading = theme.Tr("暂时无法协同", "Cannot connect")
+			desc = theme.Tr("请将 Block 和协同服务更新到最新版本。", "Update Block and the sharing service.")
+		case n != nil:
+			heading = theme.Tr("协同已暂停", "Sharing paused")
+			desc = theme.Tr("暂时无法连接，网络恢复后会自动重试。", "Reconnecting automatically when the network returns.")
+			if guest {
+				desc = theme.Tr("暂时连不上发起人的 Block，正在自动重试。", "Waiting for the host to come back online.")
+			}
+			retry = true
+		}
+		activeProblem := ""
+		if wc.problem != "" && (wc.problemPath == "" || wc.problemPath == path) {
+			activeProblem = wc.problem
+			desc = activeProblem
+		}
+		ui.Column(c).FillWidth().Padding(theme.Space16).Gap(theme.Space16).Children(func() {
+			ui.Row(c).FillWidth().Gap(theme.Space10).AlignItems(ui.Start).Children(func() {
+				ic := pal.DuoIconColors(pal.TextSecondary)
+				if ready {
+					ic = pal.LitDuoIconColors(pal.Accent)
+				}
+				icons.DrawAnimated(c, icons.Collab, theme.Space24, ic, ready)
+				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space4).Children(func() {
+					ui.Text(c, heading).FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…").FillWidth()
+					fg := pal.TextSecondary
+					if activeProblem != "" {
+						fg = pal.Danger
+					}
+					ui.Text(c, desc).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(fg).FillWidth().Wrap()
+				})
+				if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.HeightChrome, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Clicked() {
+					dismiss()
+				}
 			})
-			if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.HeightChrome, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Clicked() {
-				dismiss()
+			if ready && !guest && wc.codePath == path && wc.code.bitmap != nil {
+				ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+					qr := ui.Image(c, wc.code.bitmap).Size(176, 176).Radius(theme.RadiusMD).Label(theme.Tr("手机扫码，用浏览器打开笔记", "Scan to open in a browser"))
+					bui.Probe(qr, "collab-qr")
+				})
 			}
-		})
-		if ready && !guest && wc.code.bitmap != nil {
-			ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-				qr := ui.Image(c, wc.code.bitmap).Size(176, 176).Radius(theme.RadiusMD).Label(theme.Tr("手机扫码，用浏览器打开笔记", "Scan to open in a browser"))
-				bui.Probe(qr, "collab-qr")
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+				if n == nil || !guest && ready || retry || busy {
+					label := theme.Tr("开启协同并复制链接", "Share and Copy Link")
+					icon := icons.TbLink
+					style := bui.ButtonPrimary
+					switch {
+					case busy:
+						label = theme.Tr("连接中…", "Connecting…")
+					case retry:
+						label = theme.Tr("立即重试", "Retry")
+						icon = icons.Refresh
+					case ready:
+						label = theme.Tr("复制邀请链接", "Copy Link")
+						if wc.copiedPath == path {
+							if left := time.Until(wc.copiedUntil); left > 0 {
+								c.After(left)
+								label = theme.Tr("邀请链接已复制", "Link Copied")
+								icon = icons.Check
+								style = bui.ButtonAccentSoft
+							}
+						}
+					}
+					button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: label, Leading: &icon, Style: style, Loading: busy, Height: theme.HeightLarge, Pill: true, Grow: 1, Truncate: true})
+					if button.Clicked() && !busy {
+						if n == nil {
+							wc.start(path)
+						} else if retry {
+							n.copyOnConnect = !guest
+							n.client.RetryNow()
+						} else {
+							wc.copyInvite(path, n.client)
+						}
+					}
+				}
+				if n != nil {
+					label := theme.Tr("结束协同", "End Sharing")
+					if guest {
+						label = theme.Tr("退出协同", "Leave")
+					} else if busy {
+						label = theme.Tr("取消", "Cancel")
+					}
+					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-end", Label: label, Style: bui.ButtonSecondary, Height: theme.HeightLarge, Pill: true}).Clicked() {
+						wc.stop(path)
+						if len(wc.notes) == 0 {
+							dismiss()
+						}
+						if !guest && !busy {
+							wc.w.notify(theme.Tr("协同已结束，原链接已失效", "Sharing ended. The link has expired."), "success")
+						}
+					}
+				}
 			})
-		}
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-			if n == nil || !guest && ready || retry || busy {
-				label := theme.Tr("开启协同并复制链接", "Share and Copy Link")
-				icon := icons.TbLink
-				style := bui.ButtonPrimary
-				switch {
-				case busy:
-					label = theme.Tr("连接中…", "Connecting…")
-				case retry:
-					label = theme.Tr("立即重试", "Retry")
-					icon = icons.Refresh
-				case ready:
-					label = theme.Tr("复制邀请链接", "Copy Link")
-					if left := time.Until(wc.copiedUntil); left > 0 {
-						c.After(left)
-						label = theme.Tr("邀请链接已复制", "Link Copied")
-						icon = icons.Check
-						style = bui.ButtonAccentSoft
-					}
-				}
-				button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: label, Leading: &icon, Style: style, Loading: busy, Height: theme.HeightLarge, Pill: true, Grow: 1, Truncate: true})
-				if button.Clicked() && !busy {
-					if n == nil {
-						wc.show(path)
-						wc.start(path)
-					} else if retry {
-						n.copyOnConnect = !guest
-						n.client.RetryNow()
-					} else {
-						wc.copyInvite(path, n.client)
-					}
-				}
-			}
-			if n != nil {
-				label := theme.Tr("结束协同", "End Sharing")
-				if guest {
-					label = theme.Tr("退出协同", "Leave")
-				} else if busy {
-					label = theme.Tr("取消", "Cancel")
-				}
-				if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-end", Label: label, Style: bui.ButtonSecondary, Height: theme.HeightLarge, Pill: true}).Clicked() {
-					wc.stop(path)
-					if !guest && !busy {
-						wc.w.notify(theme.Tr("协同已结束，原链接已失效", "Sharing ended. The link has expired."), "success")
-					}
-				}
-			}
 		})
-	})
+	}
+
+	var listPaths []string
+	for _, p := range wc.sortedNotePaths() {
+		if p != path {
+			listPaths = append(listPaths, p)
+		}
+	}
+	if len(listPaths) > 0 {
+		if path != "" {
+			bui.MenuDivider(c, pal.Hairline, 0)
+		}
+		wc.renderActiveNotesList(c, listPaths, path == "", dismiss)
+	}
+
 	bui.MenuDivider(c, pal.Hairline, 0)
 	ui.Row(c).FillWidth().Padding(theme.Space8, theme.Space16).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, hint).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).Wrap()
@@ -378,11 +504,135 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 			icon := icons.LinkOpen
 			if bui.ActionButton(c, "collab-settings", theme.Tr("协同设置", "Settings"), &icon, bui.ButtonLink, false).Clicked() {
 				dismiss()
+				wc.returnOpen = true
 				wc.returnTo = path
 				wc.w.OpenSettings("collab")
 			}
 		}
 	})
+}
+
+func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, paths []string, standalone bool, dismiss func()) {
+	pal := theme.Ocean()
+	title := fmt.Sprintf(theme.Tr("其他正在协同（%d）", "Other Active (%d)"), len(paths))
+	if standalone {
+		title = fmt.Sprintf(theme.Tr("正在协同的笔记（%d）", "Active Collaborations (%d)"), len(paths))
+	}
+	padY := theme.Space12
+	if standalone {
+		padY = theme.Space16
+	}
+	ui.Column(c).FillWidth().Padding(padY, theme.Space16).Gap(theme.Space8).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+			ui.Text(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			if len(wc.notes) > 1 {
+				if bui.ActionButton(c, "collab-stop-all", theme.Tr("全部结束", "End All"), nil, bui.ButtonLink, false).Clicked() {
+					wc.stopAll()
+				}
+			}
+			if standalone {
+				if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.HeightChrome, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Clicked() {
+					dismiss()
+				}
+			}
+		})
+		ui.Column(c).FillWidth().Gap(theme.Space2).Children(func() {
+			for i, itemPath := range paths {
+				n := wc.notes[itemPath]
+				if n == nil {
+					continue
+				}
+				snap := n.client.Snapshot()
+				itemGuest := snap.Mode == collab.ModePlan1Guest
+				itemReady := snap.Phase == collab.PhaseConnected
+				itemName := files.DisplayName(filepath.Base(itemPath))
+				if itemGuest && snap.NoteTitle != "" {
+					itemName = snap.NoteTitle
+				}
+				meta := collabRowMeta(snap)
+				dotColor := pal.Warning
+				if itemReady || snap.Phase == collab.PhaseConnecting {
+					dotColor = pal.Accent
+				}
+				rowKey := fmt.Sprintf("collab-item-%d", i)
+				ui.Row(c.Key(rowKey)).FillWidth().AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
+					jumpBtn := ui.ButtonBase(c.Key(rowKey+"-open")).Grow(1).MinWidth(0).Height(theme.HeightControl).
+						PaddingX(theme.Space8).Gap(theme.Space8).Radius(theme.RadiusMD).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+						Label(itemName + " · " + meta)
+					hov, prs := jumpBtn.Hovered(), jumpBtn.Pressed()
+					bg := ui.Transparent
+					if prs {
+						bg = pal.Selected
+					} else if hov {
+						bg = pal.Hover
+					}
+					bui.AnimateSurfaceColors(jumpBtn, bg, ui.Transparent, false)
+					jumpBtn.Children(func() {
+						ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
+						ui.Text(c, itemName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+							TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						ui.Text(c, meta).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+							TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+					})
+					if jumpBtn.Clicked() {
+						wc.keepPanelOnSwitch = true
+						wc.w.openCollabNotePath(itemPath)
+					}
+					if !itemGuest && itemReady {
+						copyIcon := icons.LinkCopy
+						copyTip := theme.Tr("复制邀请链接", "Copy Link")
+						if wc.copiedPath == itemPath {
+							if left := time.Until(wc.copiedUntil); left > 0 {
+								c.After(left)
+								copyIcon = icons.Check
+								copyTip = theme.Tr("邀请链接已复制", "Link Copied")
+							}
+						}
+						if bui.IconButton(c, copyIcon, bui.IconButtonOptions{
+							ID:      rowKey + "-copy",
+							Variant: bui.IconPlain,
+							Tooltip: copyTip,
+						}).Clicked() {
+							wc.copyInvite(itemPath, n.client)
+						}
+					}
+					endTip := theme.Tr("结束协同", "End Sharing")
+					if itemGuest {
+						endTip = theme.Tr("退出协同", "Leave")
+					}
+					if bui.IconButton(c, icons.LinkOff, bui.IconButtonOptions{
+						ID:      rowKey + "-stop",
+						Variant: bui.IconPlain,
+						Tooltip: endTip,
+						Danger:  true,
+					}).Clicked() {
+						wc.stop(itemPath)
+						if !itemGuest {
+							wc.w.notify(fmt.Sprintf(theme.Tr("「%s」协同已结束", "Sharing ended for “%s”"), itemName), "success")
+						}
+					}
+				})
+			}
+		})
+	})
+}
+
+func (w *Workspace) openCollabNotePath(path string) {
+	clean := filepath.Clean(path)
+	if clean == "" {
+		return
+	}
+	w.mu.RLock()
+	nb := w.state.Folder
+	w.mu.RUnlock()
+	if nb != "" && isSameOrDescendant(clean, nb) {
+		_ = w.openNoteInternal(clean, false, true, 0)
+		return
+	}
+	if err := w.OpenExternalFile(clean); err != nil {
+		w.setNotice(err.Error())
+	}
 }
 
 func (w *Workspace) renderCollabSettings(c *ui.Context) {
@@ -430,7 +680,11 @@ func (w *Workspace) renderCollabSettings(c *ui.Context) {
 			return
 		}
 		hosts := wc.mgr.HostedNotes()
-		restart := slices.Contains(hosts, w.ActiveNotePath())
+		activeClean := ""
+		if cur := w.ActiveNotePath(); cur != "" {
+			activeClean = filepath.Clean(cur)
+		}
+		restart := activeClean != "" && slices.Contains(hosts, activeClean)
 		label := theme.Tr("保存并返回", "Save and Return")
 		if restart {
 			label = theme.Tr("保存并复制新链接", "Save and Copy New Link")

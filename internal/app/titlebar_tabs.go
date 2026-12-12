@@ -307,10 +307,18 @@ func multiTabNaturalWidths(c *ui.Context, p TitlebarProps) []float32 {
 	glass := theme.GlassShellEnabled()
 	tabsKey := strings.Join(p.Tabs, "\x00")
 	iconsLen := len(p.FileIcons)
+	var collabKey string
+	if p.CollabBadge != nil {
+		buf := make([]byte, len(p.Tabs))
+		for i, path := range p.Tabs {
+			buf[i] = '0' + byte(p.CollabBadge(path))
+		}
+		collabKey = string(buf)
+	}
 	if m := p.MenuState; m != nil && m.natWidths != nil && len(m.natWidths) == len(p.Tabs) &&
 		m.natTabsKey == tabsKey && m.natActiveTab == p.ActiveTab &&
 		m.natGlassShell == glass && m.natNotebookPath == p.NotebookPath &&
-		m.natFileIconsLen == iconsLen {
+		m.natFileIconsLen == iconsLen && m.natCollabKey == collabKey {
 		return m.natWidths
 	}
 	dirSuffixes := tabDirSuffixes(p.Tabs)
@@ -329,6 +337,9 @@ func multiTabNaturalWidths(c *ui.Context, p TitlebarProps) []float32 {
 		} else if _, ok := titlebarTabCustomIcon(p, path); ok {
 			w += theme.IconInline + theme.Space6
 		}
+		if p.CollabBadge != nil && p.CollabBadge(path) != collabBadgeNone {
+			w += theme.IconMicro + theme.Space6
+		}
 		if !glass {
 			w = min(w, tabMaxW)
 		}
@@ -340,9 +351,22 @@ func multiTabNaturalWidths(c *ui.Context, p TitlebarProps) []float32 {
 		m.natGlassShell = glass
 		m.natNotebookPath = p.NotebookPath
 		m.natFileIconsLen = iconsLen
+		m.natCollabKey = collabKey
 		m.natWidths = out
 	}
 	return out
+}
+
+func renderTabCollabBadge(c *ui.Context, state collabBadgeState) {
+	if state == collabBadgeNone {
+		return
+	}
+	pal := theme.Ocean()
+	tint := pal.Accent
+	if state == collabBadgePaused {
+		tint = pal.Warning
+	}
+	icons.DrawStroke(c, icons.Collab, theme.IconMicro, tint)
 }
 
 // multiTabWidths fits pills into the tab cell: all keep their natural width when it
@@ -689,6 +713,9 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 			}
 			ui.Text(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				FontWeight(theme.WeightControl).TextColor(labelColor).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			if p.CollabBadge != nil {
+				renderTabCollabBadge(c, p.CollabBadge(path))
+			}
 			if dirty {
 				tabDirtyDot(c)
 			}
@@ -748,6 +775,9 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 		}
 		ui.Text(c, title).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
 			FontWeight(labelWeight).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+		if p.CollabBadge != nil {
+			renderTabCollabBadge(c, p.CollabBadge(path))
+		}
 		if dirty {
 			tabDirtyDot(c)
 		}
@@ -904,6 +934,9 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 				ui.Text(c, dirSuffix).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
 					FontWeight(theme.WeightRegular).TextColor(pal.MenuMuted).
 					Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+			}
+			if p.CollabBadge != nil {
+				renderTabCollabBadge(c, p.CollabBadge(path))
 			}
 		})
 		// The close slot is always reserved so a pill never changes width on hover.

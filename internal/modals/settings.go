@@ -533,7 +533,7 @@ var settingsTabs = []settingsTabSpec{
 	{id: "appearance", icon: icons.SettingsAppearance, zh: "外观与字体", en: "Appearance & Fonts"},
 	{id: "ai", icon: icons.SettingsAI, zh: "AI Agent", en: "AI Agent"},
 	{id: "folders", icon: icons.SettingsFolder, zh: "文件夹", en: "Folders"},
-	{id: "collab", icon: icons.TbLink, zh: "协同", en: "Collaboration"},
+	{id: "collab", icon: icons.Collab, zh: "协同", en: "Collaboration"},
 	{id: "shortcuts", icon: icons.SettingsShortcuts, zh: "快捷键", en: "Shortcuts"},
 }
 

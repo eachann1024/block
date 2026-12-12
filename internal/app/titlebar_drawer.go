@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"slices"
-	"time"
 
 	"block/internal/icons"
 	"block/internal/model"
@@ -77,13 +76,18 @@ func renderTitlebarTools(c *ui.Context, p TitlebarProps, availW float32, divider
 		}
 	}
 	group.Children(func() {
+		renderedCollab := false
 		for _, id := range p.PinnedTools {
 			if id == toolCollab && showCollab {
-				renderTitlebarCollabPill(c, p)
+				renderTitlebarCollabButton(c, p)
+				renderedCollab = true
 			}
 			if id == toolFeedback && showFeedback {
 				renderFeedbackButton(c, p)
 			}
+		}
+		if showCollab && !renderedCollab {
+			renderTitlebarCollabButton(c, p)
 		}
 		if showCollab || showFeedback {
 			divider()
@@ -94,10 +98,10 @@ func renderTitlebarTools(c *ui.Context, p TitlebarProps, availW float32, divider
 
 func renderToolDrawerButton(c *ui.Context, p TitlebarProps, showCollab, showFeedback bool) {
 	m := p.MenuState
-	sharing := !showCollab && p.CollabActive && resolveTitlebarSurface(p) == SurfaceNote
+	sharing := !showCollab && p.CollabAnyActive
 	feedback := !showFeedback && p.feedbackHint() != ""
 	label := theme.Tr("工具抽屉", "Tools")
-	if sharing {
+	if sharing && p.CollabStatusText != "" {
 		label += " · " + p.CollabStatusText
 	}
 	if feedback {
@@ -119,10 +123,8 @@ func renderToolDrawerButton(c *ui.Context, p TitlebarProps, showCollab, showFeed
 		m.ToolDrawerAnchor = b
 	}
 	if !showCollab {
-		// Anchor the existing collaboration panel to its launcher when the pill is absent.
+		// Anchor the collaboration panel to the drawer launcher when the icon is retracted.
 		m.CollabAnchor = m.ToolDrawerAnchor
-		m.collabHoverSince = time.Time{}
-		m.collabPreview = false
 	}
 	_, overflow, _ := splitPluginTitlebarButtons(p, 0, 0)
 	attention := slices.ContainsFunc(overflow, func(b plugins.ResolvedTitlebarButton) bool { return b.Active || b.Badge != "" })
@@ -152,19 +154,20 @@ type drawerTool struct {
 }
 
 func drawerTools(p TitlebarProps) []drawerTool {
-	link := icons.TbLink
+	collabIcon := icons.Collab
 	feedback, _ := plugins.BuiltinTitlebarSlotDef(toolFeedback)
-	collabLabel := theme.Tr("开启协同并复制链接", "Share and Copy Link")
+	collabLabel := theme.Tr("协同", "Collaboration")
+	collabHint := ""
 	note := resolveTitlebarSurface(p) == SurfaceNote
-	if !note {
-		collabLabel = theme.Tr("协同（请先打开笔记）", "Share (open a note first)")
-	} else if p.CollabActive {
-		collabLabel = p.CollabStatusText
+	if p.CollabAnyActive {
+		collabHint = p.CollabStatusText
+	} else if !note {
+		collabLabel = theme.Tr("协同（请先打开笔记）", "Collaboration (open a note first)")
 	}
 	tools := []drawerTool{
 		{toolCollab, theme.Tr("协同", "Collaboration"), blockui.MenuItemSpec{
-			ID: "tools-collab", Label: collabLabel, Icon: &link, Checked: note && p.CollabActive,
-			Disabled: !note || p.OnToggleCollab == nil, OnClick: p.OnToggleCollab,
+			ID: "tools-collab", Label: collabLabel, Hint: collabHint, Icon: &collabIcon, Checked: p.CollabAnyActive,
+			Disabled: (!note && !p.CollabAnyActive) || p.OnToggleCollab == nil, OnClick: p.OnToggleCollab,
 		}},
 		{toolFeedback, feedback.UIText(), blockui.MenuItemSpec{
 			ID: "tools-feedback", Label: feedback.UIText(), Icon: &feedback.Icon, Checked: p.FeedbackOpen,
@@ -207,7 +210,10 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 			}
 		}})
 	}
-	if (len(p.PinnedTools) > 0 || len(pins) > 0) && p.OnUnpinAllTools != nil {
+	canUnpinTool := slices.ContainsFunc(p.PinnedTools, func(id string) bool {
+		return !(id == toolCollab && p.CollabAnyActive)
+	})
+	if (canUnpinTool || len(pins) > 0) && p.OnUnpinAllTools != nil {
 		fold := icons.FoldAll
 		items = append(items, blockui.MenuItemSpec{Separator: true}, blockui.MenuItemSpec{
 			ID: "tools-unpin-all", Label: theme.Tr("全部收起", "Unpin All"), Icon: &fold,
@@ -257,7 +263,8 @@ func renderDrawerTool(c *ui.Context, p TitlebarProps, tool drawerTool, item bloc
 	row.Children(func() {
 		button := blockui.MenuRow(c, item, selected).Basis(0).Grow(1).MinWidth(0)
 		fixed := slices.Contains(p.PinnedTools, tool.id)
-		if fixed && p.OnSetPinnedTools != nil {
+		locked := tool.id == toolCollab && p.CollabAnyActive
+		if fixed && !locked && p.OnSetPinnedTools != nil {
 			p.MenuState.PluginDragGate.Attach(button, "drawer-tool:"+tool.id, drawerToolDrag{tool.id}, blockui.DefaultDragThreshold)
 			if drag, ok := ui.Drop[drawerToolDrag](row); ok && drag.ID != tool.id && slices.Contains(p.PinnedTools, drag.ID) {
 				after := slices.Index(p.PinnedTools, drag.ID) < slices.Index(p.PinnedTools, tool.id)
@@ -265,17 +272,22 @@ func renderDrawerTool(c *ui.Context, p TitlebarProps, tool drawerTool, item bloc
 			}
 		}
 		tip := fmt.Sprintf(theme.Tr("固定「%s」到顶栏", "Pin %s to titlebar"), tool.name)
-		if fixed {
+		shortcut := "P"
+		if locked {
+			tip = theme.Tr("协同进行中，暂不可收回顶栏", "Stays in titlebar while collaborating")
+			shortcut = ""
+		} else if fixed {
 			tip = fmt.Sprintf(theme.Tr("取消固定「%s」", "Unpin %s"), tool.name)
 			if !p.toolInline(tool.id, availW) && !item.Disabled {
 				tip += theme.Tr("（窗口加宽后显示）", " (shown when wider)")
 			}
 		}
+		pinActive := fixed || locked
 		pin := blockui.IconButton(c, icons.Pin, blockui.IconButtonOptions{
-			ID: "tools-pin-" + tool.id, Tooltip: tip, Shortcut: "P", Size: theme.HeightChrome, IconSize: theme.IconInline,
-			Active: fixed, ActiveStyle: blockui.ActiveAccentFlat, AlwaysDuo: fixed,
+			ID: "tools-pin-" + tool.id, Tooltip: tip, Shortcut: shortcut, Size: theme.HeightChrome, IconSize: theme.IconInline,
+			Active: pinActive, ActiveStyle: blockui.ActiveAccentFlat, AlwaysDuo: pinActive, Disabled: locked,
 		}).KeepFocus()
-		if pin.Clicked() || (pinKey && (selected || p.MenuState.MenuCursor < 0 && row.Hovered())) {
+		if !locked && (pin.Clicked() || (pinKey && (selected || p.MenuState.MenuCursor < 0 && row.Hovered()))) {
 			p.toggleToolPin(tool.id)
 		}
 	})

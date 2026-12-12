@@ -52,21 +52,19 @@ func planTitlebar(c *ui.Context, p TitlebarProps, width float32, glass bool) {
 	initial := budget
 	divider := 1 + 2*theme.Space2 + gap
 	m.showFeedback, m.showCollab = false, false
+	collabLocked := p.CollabAnyActive && p.OnToggleCollab != nil
+	if collabLocked {
+		cost := size + gap + divider
+		budget = max(0, budget-cost)
+		m.showCollab = true
+	}
 	for _, id := range p.PinnedTools {
 		cost := size + gap
 		switch id {
 		case toolCollab:
-			if resolveTitlebarSurface(p) != SurfaceNote || p.OnToggleCollab == nil {
+			if m.showCollab || resolveTitlebarSurface(p) != SurfaceNote || p.OnToggleCollab == nil {
 				continue
 			}
-			label := theme.Tr("开启协同", "Share")
-			lead := float32(theme.IconChrome + theme.Space6)
-			if p.CollabActive {
-				label = p.CollabStatusText
-				lead = float32(max(1, min(3, len(p.CollabPeers)))) * (theme.Space8 + theme.Space6)
-			}
-			text, _ := c.MeasureText(0, ui.Span{Text: label, Size: theme.FontSmall, Weight: theme.WeightControl})
-			cost = text + lead + 2*theme.Space8 + gap
 		case toolFeedback:
 		default:
 			continue
