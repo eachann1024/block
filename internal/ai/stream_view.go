@@ -18,7 +18,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
-	mdparser "github.com/egoist/mygo/ui/markdown/parser"
 )
 
 type mdPaletteKey struct {
@@ -293,16 +292,10 @@ func (sc *chatStreamCache) parseMarkdownMeta(src string) cachedParsedMarkdown {
 	if len(sc.mdMeta) >= 256 {
 		clear(sc.mdMeta)
 	}
-	doc := mdparser.Parse(src)
-	blocks := 0
-	lines := 0
-	for range doc.Children(0) {
-		blocks++
-	}
-	n := doc.Len()
-	for i := 1; i < n; i++ {
-		lines += max(doc.LineCount(i), 1)
-	}
+	// Only the placeholder needs an estimate. Parsing every offscreen reply
+	// here would build the entire history before the first visible frame.
+	blocks := 1 + strings.Count(src, "\n\n")
+	lines := 1 + strings.Count(src, "\n") - (blocks - 1)
 	meta := cachedParsedMarkdown{blockCount: blocks, lineCount: max(lines, 1), ems: textEms(src)}
 	sc.mdMeta[src] = meta
 	return meta
@@ -475,7 +468,9 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 		}
 		panelW = max(winW, 1)
 	}
-	if c.streamCache.lastWidth != panelW || c.streamCache.lastFullscreen != fullscreen {
+	resized := c.streamCache.lastWidth != panelW || c.streamCache.lastFullscreen != fullscreen
+	if resized {
+		c.streamCache.lastScrollSigValid = false
 		c.streamCache.lastWidth = panelW
 		c.streamCache.lastFullscreen = fullscreen
 		clear(turnHeights)
@@ -561,10 +556,9 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	forceScrollBottom := c.scrollToBottomForce && convID != 0
 	emptyCentered := c.emptyCentered
 	composerDockH := c.composerDockH
-	expandedSnap := make(map[string]bool, len(turns))
-	for i := range turns {
-		k := turns[i].key
-		if c.expandedProcess[k] {
+	expandedSnap := make(map[string]bool, len(c.expandedProcess))
+	for k, expanded := range c.expandedProcess {
+		if expanded {
 			expandedSnap[k] = true
 		}
 	}
@@ -603,9 +597,15 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 			c.requestRedraw()
 		}
 		scrollY := min(c.messagesScroll.Y, c.messagesScroll.MaxY)
-		overscan := max(scrollH*1.5, 600)
+		// On mount the scroll node has no bounds yet. Use the window as a
+		// conservative viewport until layout supplies the actual height.
+		viewportH := scrollH
+		if viewportH <= 0 {
+			_, viewportH = cUI.Size()
+		}
+		overscan := max(viewportH*1.5, 600)
 		visTop := scrollY - overscan
-		visBot := scrollY + scrollH + overscan
+		visBot := scrollY + viewportH + overscan
 
 		scroll.Children(func() {
 			skipScrollBottom := false
@@ -644,6 +644,19 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 				if fullscreen {
 					contentW = min(panelW, theme.AIChatColumnMax) - 2*m.padX
 				}
+				// ScrollIntoView runs after layout. Build the destination viewport
+				// immediately instead of mounting every turn while Y is still zero.
+				if len(turns) > virtualizeThreshold && needScrollBottom && (forceScrollBottom || resized || scrollH <= 0) {
+					bottom := m.padTop
+					for i := range turns {
+						h := turnHeights[turns[i].key]
+						if h <= 0 {
+							h = turns[i].estimateHeight(m, contentW)
+						}
+						bottom += h
+					}
+					visTop, visBot = bottom-viewportH-overscan, bottom+overscan
+				}
 				curY := m.padTop
 				for ti := range turns {
 					t := &turns[ti]
@@ -652,12 +665,11 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 
 					h := turnHeights[t.key]
 					canVirtualize := len(turns) > virtualizeThreshold &&
-						scrollH > 0 &&
+						viewportH > 0 &&
 						ti < len(turns)-2 &&
 						!turnStreaming &&
 						!t.hasInteractive &&
-						!expandedSnap[t.key] &&
-						(h > 0 || (scrollY > overscan && ti < len(turns)-4))
+						!expandedSnap[t.key]
 					if canVirtualize {
 						phH := h
 						if phH <= 0 {
@@ -766,7 +778,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 				revealing := chrome != nil && chrome.lastReplyRevealing
 				sigChanged := !lastScrollSigValid || lastScrollSig != scrollSig
 				revealHeightChanged := revealing && (contentH > lastScrollContentH+0.5 || contentH < lastScrollContentH-0.5)
-				if forceScrollBottom || sigChanged || revealHeightChanged {
+				if forceScrollBottom || sigChanged || revealHeightChanged || scrollH <= 0 {
 					var scrollAnim *ui.Animation
 					if (streaming || revealing) && !forceScrollBottom {
 						scrollAnim = streamingScrollAnimation()
