@@ -307,6 +307,7 @@ type Block struct {
 	SourceLine       int         `json:"-"` // 1-based start line in source Markdown
 	SourceEndLine    int         `json:"-"` // 1-based inclusive end line in source Markdown
 	QuoteNewGroup    bool        `json:"-"` // Starts a top-level blockquote distinct from any preceding quote block
+	QuoteSharedDepth int         `json:"-"` // Outer quote levels shared with the preceding group when a nested quote restarts
 	QuoteTightBefore bool        `json:"-"` // Immediately follows a shallower blockquote line with no blank ">" separator
 }
 

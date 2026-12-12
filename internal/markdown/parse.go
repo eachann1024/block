@@ -2229,54 +2229,6 @@ func parseHTMLProseBlock(orig string) model.Block {
 	}
 }
 
-func parseCalloutBlock(lines []string, defs map[string]refDef, usedOut map[string]bool) (model.Block, int, bool) {
-	if len(lines) == 0 {
-		return model.Block{}, 0, false
-	}
-	first := trimLineEnding(lines[0])
-	trimmed := strings.TrimLeft(first, " ")
-	if len(first)-len(trimmed) > 3 || !strings.HasPrefix(trimmed, ">") {
-		return model.Block{}, 0, false
-	}
-	kind, ok := parseAlertTag(trimmed[1:])
-	if !ok {
-		return model.Block{}, 0, false
-	}
-	var bodies []string
-	end := 1
-	for end < len(lines) {
-		line := trimLineEnding(lines[end])
-		rest := strings.TrimLeft(line, " ")
-		if len(line)-len(rest) > 3 || !strings.HasPrefix(rest, ">") {
-			break
-		}
-		after := rest[1:]
-		body := strings.TrimPrefix(after, " ")
-		if _, isNextAlert := parseAlertTag(body); isNextAlert {
-			break
-		}
-		bodies = append(bodies, body)
-		end++
-	}
-	var spans []model.Span
-	for i, body := range bodies {
-		if i > 0 {
-			spans = append(spans, model.Span{Text: "\n"})
-		}
-		if body != "" {
-			spans = append(spans, parseInlineWithDefsAndUsed(body, defs, usedOut)...)
-		}
-	}
-	spans = coalesceSpans(spans)
-	return model.Block{
-		ID:          model.NewBlockID(),
-		Kind:        model.BlockCallout,
-		Callout:     kind,
-		Spans:       spans,
-		CleanSource: strings.Join(lines[:end], ""),
-	}, end, true
-}
-
 func parseCustomContainerBlock(lines []string, defs map[string]refDef, usedOut map[string]bool) (model.Block, int, bool) {
 	if len(lines) == 0 {
 		return model.Block{}, 0, false
@@ -2346,14 +2298,17 @@ func parseCustomContainerBlock(lines []string, defs map[string]refDef, usedOut m
 		}
 		spans = append(spans, tSpans...)
 	}
+	blankLines := 0
 	for i := 1; i < bodyEnd; i++ {
 		body := strings.TrimSpace(trimLineEnding(lines[i]))
 		if body == "" {
+			blankLines++
 			continue
 		}
 		if len(spans) > 0 {
-			spans = append(spans, model.Span{Text: "\n"})
+			spans = append(spans, model.Span{Text: strings.Repeat("\n", blankLines+1)})
 		}
+		blankLines = 0
 		spans = append(spans, parseInlineWithDefsAndUsed(body, defs, usedOut)...)
 	}
 	return model.Block{
@@ -2363,6 +2318,30 @@ func parseCustomContainerBlock(lines []string, defs map[string]refDef, usedOut m
 		Spans:       coalesceSpans(spans),
 		CleanSource: strings.Join(lines[:end], ""),
 	}, end, true
+}
+
+// Keep prose inside one editable quote or list item. Source positions distinguish
+// ordinary line breaks from paragraph breaks, even when separators were removed.
+// The caller restores CleanSource from the original, prefixed lines.
+func joinContainerParagraphs(parent *model.Block, children []model.Block) []model.Block {
+	consumed := 0
+	for i := range children {
+		ch := &children[i]
+		if isBlankBlock(ch) {
+			continue
+		}
+		if ch.QuoteDepth != 0 || !isPlainTextBlock(ch) || ch.SourceLine <= parent.SourceEndLine {
+			break
+		}
+		parent.Spans = append(parent.Spans, model.Span{Text: strings.Repeat("\n", ch.SourceLine-parent.SourceEndLine)})
+		parent.Spans = append(parent.Spans, ch.Spans...)
+		parent.SourceEndLine = ch.SourceEndLine
+		consumed = i + 1
+	}
+	if consumed > 0 {
+		parent.Spans = coalesceSpans(parent.Spans)
+	}
+	return children[consumed:]
 }
 
 func blockquoteNeedsStructuredParse(inner []string) bool {
@@ -2376,7 +2355,7 @@ func blockquoteNeedsStructuredParse(inner []string) bool {
 		}
 		if strings.HasPrefix(trimmed, ">") || strings.HasPrefix(trimmed, "#") ||
 			strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") ||
-			strings.HasPrefix(trimmed, "|") || isThematicBreak(line) {
+			strings.HasPrefix(trimmed, "|") || isThematicBreak(line) || strings.TrimSpace(trimmed) == "$$" {
 			return true
 		}
 		if _, ok := classifyListMarker(line); ok {
@@ -2404,16 +2383,26 @@ func blockquoteHasBlockImage(inner []string, defs map[string]refDef) bool {
 	return false
 }
 
+// An alert tag inside quoted code is literal, even when it occupies a whole line.
+type quoteFence struct {
+	marker byte
+	width  int
+}
+
+func (f *quoteFence) consume(line string) bool {
+	if f.marker != 0 {
+		if closesFenceAnyIndent(line, f.marker, f.width) {
+			f.marker = 0
+		}
+		return true
+	}
+	_, _, f.marker, f.width, _, _ = parseFenceAnyIndent(line)
+	return f.marker != 0
+}
+
 func parseBlockquoteBlocks(lines []string, defs map[string]refDef, usedOut map[string]bool, startLine, depth int) ([]model.Block, int, bool) {
-	if len(lines) == 0 {
-		return nil, 0, false
-	}
-	first := trimLineEnding(lines[0])
-	trimmed := strings.TrimLeft(first, " ")
-	if len(first)-len(trimmed) > 3 || !strings.HasPrefix(trimmed, ">") {
-		return nil, 0, false
-	}
 	var inner []string
+	var fence quoteFence
 	end := 0
 	for end < len(lines) {
 		line := trimLineEnding(lines[end])
@@ -2422,7 +2411,7 @@ func parseBlockquoteBlocks(lines []string, defs map[string]refDef, usedOut map[s
 			break
 		}
 		body := strings.TrimPrefix(rest[1:], " ")
-		if end > 0 {
+		if !fence.consume(body) && end > 0 {
 			if _, isAlert := parseAlertTag(body); isAlert {
 				break
 			}
@@ -2434,18 +2423,26 @@ func parseBlockquoteBlocks(lines []string, defs map[string]refDef, usedOut map[s
 		return nil, 0, false
 	}
 	origSrc := strings.Join(lines[:end], "")
-	if blockquoteNeedsStructuredParse(inner) || blockquoteHasBlockImage(inner, defs) {
+	alert, isCallout := parseAlertTag(inner[0])
+	if isCallout {
+		inner = inner[1:]
+	} else if blockquoteNeedsStructuredParse(inner) || blockquoteHasBlockImage(inner, defs) {
 		var innerBuf strings.Builder
 		for _, l := range inner {
 			innerBuf.WriteString(l)
 			innerBuf.WriteByte('\n')
 		}
-		children := swallowSeparators(parseBlocksWithDefsAndUsedAt(innerBuf.String(), defs, nil, usedOut, startLine, depth+1))
+		children := parseBlocksWithDefsAndUsedAt(innerBuf.String(), defs, nil, usedOut, startLine, depth+1)
 		var out []model.Block
 		prevEndLine := startLine - 1
-		for _, ch := range children {
-			if isBlankBlock(&ch) && len(children) > 1 {
+		for len(children) > 0 {
+			ch := children[0]
+			children = children[1:]
+			if isBlankBlock(&ch) {
 				continue
+			}
+			if ch.QuoteDepth == 0 && isPlainTextBlock(&ch) {
+				children = joinContainerParagraphs(&ch, children)
 			}
 			ch.QuoteDepth++
 			if ch.Kind == model.BlockParagraph && ch.Indent == 0 {
@@ -2464,11 +2461,27 @@ func parseBlockquoteBlocks(lines []string, defs map[string]refDef, usedOut map[s
 			out = append(out, ch)
 		}
 		if len(out) == 1 {
-			out[0].CleanSource = origSrc
+			b := &out[0]
+			b.CleanSource = origSrc
+			if b.Kind == model.BlockQuote && b.QuoteDepth == 1 {
+				// Keep empty quoted lines at the edges of a multiline quote.
+				if n := b.SourceLine - startLine; n > 0 {
+					b.Spans = append([]model.Span{{Text: strings.Repeat("\n", n)}}, b.Spans...)
+				}
+				if n := startLine + end - 1 - b.SourceEndLine; n > 0 {
+					b.Spans = append(b.Spans, model.Span{Text: strings.Repeat("\n", n)})
+				}
+				b.Spans = coalesceSpans(b.Spans)
+				b.SourceLine, b.SourceEndLine = startLine, startLine+end-1
+				absorbDecoratorQuote(b)
+			}
 		}
 		if len(out) > 0 {
 			out[0].QuoteNewGroup = true
 			for i := 1; i < len(out); i++ {
+				if out[i].QuoteNewGroup || out[i].QuoteSharedDepth > 0 {
+					out[i].QuoteSharedDepth++
+				}
 				out[i].QuoteNewGroup = false
 				if out[i].QuoteDepth > out[i-1].QuoteDepth &&
 					out[i].SourceLine > 0 && out[i-1].SourceEndLine > 0 &&
@@ -2490,15 +2503,18 @@ func parseBlockquoteBlocks(lines []string, defs map[string]refDef, usedOut map[s
 	}
 	blk := model.Block{
 		ID:            model.NewBlockID(),
-		Kind:          model.BlockQuote,
-		QuoteDepth:    1,
-		QuoteNewGroup: true,
 		Spans:         coalesceSpans(spans),
 		CleanSource:   origSrc,
 		SourceLine:    startLine,
 		SourceEndLine: startLine + end - 1,
 	}
-	absorbDecoratorQuote(&blk)
+	if isCallout {
+		blk.Kind, blk.Callout = model.BlockCallout, alert
+	} else {
+		blk.Kind = model.BlockQuote
+		blk.QuoteDepth, blk.QuoteNewGroup = 1, true
+		absorbDecoratorQuote(&blk)
+	}
 	return []model.Block{blk}, end, true
 }
 
@@ -2890,6 +2906,15 @@ func parseListItem(lines []string, defs map[string]refDef, usedOut map[string]bo
 	}
 	children := parseBlocksWithDefsAndUsedAt(childSource.String(), defs, nil, usedOut, startLine+firstChild, depth+1)
 
+	// An indented prose paragraph after a blank continues this item. Stop at
+	// structural children such as nested lists, quotes, tables and fenced code.
+	if firstChild > paraEnd && stripCols == contentCol && len(parent.Spans) > 0 {
+		children = joinContainerParagraphs(&parent, children)
+		if parent.SourceEndLine >= startLine+firstChild {
+			paraEnd = parent.SourceEndLine - startLine + 1
+			firstChild = paraEnd
+		}
+	}
 	parent.CleanSource = strings.Join(lines[:paraEnd], "")
 	result := []model.Block{parent}
 	for i := paraEnd; i < firstChild; i++ {
@@ -3041,11 +3066,6 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 					*refLines = append(*refLines, startLine+i+j)
 				}
 			}
-			i += count
-			continue
-		}
-		if b, count, ok := parseCalloutBlock(lines[i:], defs, usedOut); ok {
-			appendBlock(b, count)
 			i += count
 			continue
 		}
@@ -3614,6 +3634,9 @@ func optionalSeparator(this *model.Block, next *model.Block) bool {
 }
 
 func needsSeparator(this *model.Block, next *model.Block) bool {
+	if next != nil && (next.QuoteNewGroup || next.QuoteSharedDepth > 0) && effectiveQuoteDepth(this) > 0 {
+		return true
+	}
 	return requiredSeparator(this, next) || optionalSeparator(this, next)
 }
 

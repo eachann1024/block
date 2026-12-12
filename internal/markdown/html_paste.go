@@ -39,7 +39,7 @@ func ConvertClipboardHTML(htmlRaw, plainFallback string) (string, bool) {
 	if conv.overBudget {
 		return "", false
 	}
-	out := strings.TrimSpace(NormalizePasteText(conv.result()))
+	out := strings.TrimSpace(NormalizePasteText(conv.output.String()))
 	if out == "" {
 		return "", false
 	}
@@ -390,7 +390,7 @@ type htmlListCtx struct {
 }
 
 type htmlLIState struct {
-	flushed     bool
+	contentPad  string // Set after emitting the marker, reused by following paragraphs.
 	todo        bool
 	checked     bool
 	extraIndent int
@@ -416,7 +416,10 @@ type htmlTableCtx struct {
 }
 
 type htmlPasteConverter struct {
-	blocks       []string
+	output       strings.Builder
+	sharedQuote  int // Quote levels still open since the last emitted block.
+	lastWasList  bool
+	lastWasAlert bool
 	curSpans     []model.Span
 	inlineStk    []htmlInlineState
 	listStk      []htmlListCtx
@@ -431,7 +434,6 @@ type htmlPasteConverter struct {
 	preLang      string
 	preBuf       strings.Builder
 	table        *htmlTableCtx
-	outputBytes  int
 	overBudget   bool
 }
 
@@ -654,6 +656,19 @@ func (c *htmlPasteConverter) emitBlockLine(blockMD string) {
 	if strings.TrimSpace(blockMD) == "" {
 		return
 	}
+	isList := isMarkdownListBlockChunk(blockMD)
+	sep := ""
+	if c.output.Len() > 0 {
+		switch {
+		case c.lastWasList && isList, c.lastWasAlert && c.sharedQuote > 0:
+			sep = "\n"
+		case c.sharedQuote > 0:
+			sep = "\n" + strings.TrimRight(strings.Repeat("> ", c.sharedQuote), " ") + "\n"
+		default:
+			sep = "\n\n"
+		}
+	}
+	_, c.lastWasAlert = parseAlertTag(blockMD)
 	if c.quoteDepth > 0 {
 		prefix := strings.Repeat("> ", c.quoteDepth)
 		bare := strings.TrimRight(prefix, " ")
@@ -667,7 +682,14 @@ func (c *htmlPasteConverter) emitBlockLine(blockMD string) {
 		}
 		blockMD = strings.Join(lines, "\n")
 	}
-	c.appendOutput(blockMD)
+	if c.output.Len()+len(sep)+len(blockMD) > media.MaxPasteBytes {
+		c.overBudget = true
+		return
+	}
+	c.output.WriteString(sep)
+	c.output.WriteString(blockMD)
+	c.sharedQuote = c.quoteDepth
+	c.lastWasList = isList
 }
 
 func (c *htmlPasteConverter) currentParaAlign() model.ImageAlign {
@@ -715,7 +737,7 @@ func (c *htmlPasteConverter) flushCurrentBlock() {
 	if hasActiveLI {
 		li = &c.liStk[len(c.liStk)-1]
 	}
-	if len(spans) == 0 && !(hasActiveLI && li.todo && !li.flushed) {
+	if len(spans) == 0 && !(hasActiveLI && li.todo && li.contentPad == "") {
 		return
 	}
 
@@ -749,10 +771,13 @@ func (c *htmlPasteConverter) flushCurrentBlock() {
 	}
 
 	if hasActiveLI {
-		indentCols := max((len(c.listStk)-1)*2+li.extraIndent*2, 0)
-		indent := strings.Repeat(" ", indentCols)
-		top := &c.listStk[len(c.listStk)-1]
-		if !li.flushed {
+		prefix := li.contentPad
+		if prefix == "" {
+			indent := strings.Repeat(" ", (len(c.listStk)-1+li.extraIndent)*2)
+			if n := len(c.liStk); n > 1 && c.liStk[n-2].contentPad != "" {
+				indent = c.liStk[n-2].contentPad
+			}
+			top := &c.listStk[len(c.listStk)-1]
 			marker := "- "
 			if li.todo {
 				if li.checked {
@@ -768,34 +793,22 @@ func (c *htmlPasteConverter) flushCurrentBlock() {
 				marker = fmt.Sprintf("%d. ", n)
 				top.nextNum = n + 1
 			}
-			lineGroups := splitSpansOnNewline(spans)
-			if len(lineGroups) == 0 {
-				c.emitBlockLine(strings.TrimRight(indent+marker, " "))
-			} else {
-				var lines []string
-				contPad := indent + strings.Repeat(" ", len(marker))
-				for idx, grp := range lineGroups {
-					inlineMD := strings.TrimSpace(SerializeInline(grp))
-					if idx == 0 {
-						lines = append(lines, indent+marker+inlineMD)
-					} else if inlineMD != "" {
-						lines = append(lines, contPad+inlineMD)
-					}
-				}
-				c.emitBlockLine(strings.Join(lines, "\n"))
+			li.contentPad = indent + "  "
+			if top.ordered && !li.todo {
+				li.contentPad = indent + strings.Repeat(" ", len(marker))
 			}
-			li.flushed = true
-			li.todo = false
-			li.checked = false
+			prefix = indent + marker
+		}
+		if len(spans) == 0 {
+			c.emitBlockLine(prefix)
 			return
 		}
-		// Subsequent <p>/<div> inside an already-flushed <li> becomes an indented continuation line.
-		contPad := indent + "  "
+		var lines []string
 		for _, grp := range splitSpansOnNewline(spans) {
-			if inlineMD := strings.TrimSpace(SerializeInline(grp)); inlineMD != "" {
-				c.emitBlockLine(contPad + inlineMD)
-			}
+			lines = append(lines, prefix+strings.TrimSpace(SerializeInline(grp)))
+			prefix = li.contentPad
 		}
+		c.emitBlockLine(strings.Join(lines, "\n"))
 		return
 	}
 
@@ -809,12 +822,16 @@ func (c *htmlPasteConverter) flushCurrentBlock() {
 	}
 	var paraLines []string
 	for _, grp := range lineGroups {
-		if inlineMD := strings.TrimSpace(SerializeInline(grp)); inlineMD != "" {
+		if inlineMD := strings.TrimSpace(SerializeInline(grp)); inlineMD != "" || c.quoteDepth > 0 {
 			paraLines = append(paraLines, inlineMD)
 		}
 	}
 	if len(paraLines) > 0 {
-		c.emitBlockLine(strings.Join(paraLines, "  \n"))
+		sep := "  \n"
+		if c.quoteDepth > 0 {
+			sep = "\n"
+		}
+		c.emitBlockLine(strings.Join(paraLines, sep))
 	}
 }
 
@@ -1283,7 +1300,7 @@ func (c *htmlPasteConverter) flushTable() {
 			sb.WriteString("</tr>\n")
 		}
 		sb.WriteString("</table>")
-		c.appendOutput(sb.String())
+		c.emitBlockLine(sb.String())
 		return
 	}
 
@@ -1307,16 +1324,7 @@ func (c *htmlPasteConverter) flushTable() {
 			outRows = append(outRows, "| "+strings.Join(seps, " | ")+" |")
 		}
 	}
-	c.appendOutput(strings.Join(outRows, "\n"))
-}
-
-func (c *htmlPasteConverter) appendOutput(markdown string) {
-	c.outputBytes += len(markdown) + 2
-	if c.outputBytes > media.MaxPasteBytes {
-		c.overBudget = true
-		return
-	}
-	c.blocks = append(c.blocks, markdown)
+	c.emitBlockLine(strings.Join(outRows, "\n"))
 }
 
 func (c *htmlPasteConverter) parse(src string) {
@@ -1550,7 +1558,11 @@ func (c *htmlPasteConverter) parse(src string) {
 			}
 
 		case "p":
-			c.flushCurrentBlock()
+			// A checkbox can precede the first paragraph inside <li>. Wait
+			// for its text or the closing </li> before emitting an empty task.
+			if len(c.curSpans) > 0 {
+				c.flushCurrentBlock()
+			}
 			if !closed && !empty {
 				c.inPara++
 				al := parseImageAlign(attrVal(attrs, "align"))
@@ -1566,7 +1578,9 @@ func (c *htmlPasteConverter) parse(src string) {
 			}
 
 		case "div", "section", "article", "header", "footer", "main":
-			c.flushCurrentBlock()
+			if len(c.curSpans) > 0 {
+				c.flushCurrentBlock()
+			}
 			if name == "div" {
 				if !closed && !empty {
 					al := parseImageAlign(attrVal(attrs, "align"))
@@ -1592,10 +1606,12 @@ func (c *htmlPasteConverter) parse(src string) {
 
 		case "blockquote", "aside":
 			c.flushCurrentBlock()
+			c.lastWasList, c.lastWasAlert = false, false
 			if !closed && !empty {
 				c.quoteDepth++
 			} else if closed && c.quoteDepth > 0 {
 				c.quoteDepth--
+				c.sharedQuote = min(c.sharedQuote, c.quoteDepth)
 			}
 
 		case "pre":
@@ -1631,7 +1647,7 @@ func (c *htmlPasteConverter) parse(src string) {
 				}
 				if dl := strings.ToLower(attrVal(attrs, "data-list")); strings.Contains(dl, "check") || strings.Contains(dl, "todo") {
 					st.todo = true
-					st.checked = strings.Contains(dl, "checked") || strings.EqualFold(attrVal(attrs, "data-checked"), "true")
+					st.checked = (strings.Contains(dl, "checked") && !strings.Contains(dl, "unchecked")) || strings.EqualFold(attrVal(attrs, "data-checked"), "true")
 				}
 				c.liStk = append(c.liStk, st)
 			} else if closed && len(c.liStk) > 0 {
@@ -1739,25 +1755,6 @@ func (c *htmlPasteConverter) parse(src string) {
 	if c.table != nil {
 		c.flushTable()
 	}
-}
-
-func (c *htmlPasteConverter) result() string {
-	if len(c.blocks) == 0 {
-		return ""
-	}
-	var out strings.Builder
-	for i, blk := range c.blocks {
-		if i > 0 {
-			prev := c.blocks[i-1]
-			if isMarkdownListBlockChunk(prev) && isMarkdownListBlockChunk(blk) {
-				out.WriteByte('\n')
-			} else {
-				out.WriteString("\n\n")
-			}
-		}
-		out.WriteString(blk)
-	}
-	return out.String()
 }
 
 func isMarkdownListBlockChunk(chunk string) bool {

@@ -987,6 +987,26 @@ func (s *Session) PasteText(raw string) {
 		return
 	}
 
+	if len(filtered) > 1 && acceptsParagraphPaste(b.Kind) {
+		// Plain paragraphs belong to the current item. Keep the original
+		// paragraph breaks and rich spans, but let structural blocks splice.
+		var spans []model.Span
+		for i, pb := range filtered {
+			if pb.Kind != model.BlockParagraph || pb.Indent != 0 || pb.QuoteDepth != 0 {
+				spans = nil
+				break
+			}
+			if i > 0 {
+				lines := max(1, pb.SourceLine-filtered[i-1].SourceEndLine)
+				spans = append(spans, model.Span{Text: strings.Repeat("\n", lines)})
+			}
+			spans = append(spans, pb.Spans...)
+		}
+		if len(spans) > 0 {
+			s.replaceSelectionWithSpansInBlock(idx, spans)
+			return
+		}
+	}
 	if len(filtered) == 1 && filtered[0].Kind == model.BlockParagraph && b.Kind != model.BlockDivider && b.Kind != model.BlockImage {
 		s.replaceSelectionWithSpansInBlock(idx, filtered[0].Spans)
 		return
@@ -1791,6 +1811,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 				updated.Checked = lastBlk.Checked
 				updated.QuoteDepth = lastBlk.QuoteDepth
 				updated.QuoteNewGroup = lastBlk.QuoteNewGroup
+				updated.QuoteSharedDepth = lastBlk.QuoteSharedDepth
 				updated.QuoteTightBefore = lastBlk.QuoteTightBefore
 			}
 			updated.Spans = normalizeSpans(append(prefix, suffix...))
@@ -2578,6 +2599,10 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 	return true
 }
 
+func acceptsParagraphPaste(kind model.BlockKind) bool {
+	return kind == model.BlockQuote || kind == model.BlockCallout || kind.IsList()
+}
+
 // PastePlainText inserts unformatted literal text (Cmd/Ctrl+Shift+V) without parsing Markdown, HTML, or URLs.
 func (s *Session) PastePlainText(raw string) {
 	if len(raw) > media.MaxPasteBytes || s.readOnly || s.doc == nil || len(s.doc.Blocks) == 0 || raw == "" {
@@ -2652,7 +2677,7 @@ func (s *Session) PastePlainText(raw string) {
 		s.pasteIntoTableBlockOpts(idx, clean, true, false)
 		return
 	}
-	if !strings.Contains(clean, "\n") && b.Kind != model.BlockDivider && b.Kind != model.BlockImage {
+	if acceptsParagraphPaste(b.Kind) || (!strings.Contains(clean, "\n") && b.Kind != model.BlockDivider && b.Kind != model.BlockImage) {
 		s.replaceSelectionWithSpansInBlock(idx, []model.Span{{Text: clean}})
 		return
 	}

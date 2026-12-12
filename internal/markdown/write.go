@@ -113,7 +113,11 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 					if b.Indent > 0 {
 						indent = strings.Repeat(" ", b.Indent)
 					}
-					qSep := indent + strings.TrimRight(strings.Repeat("> ", minInt(prevQ, curQ)), " ") + "\n"
+					shared := min(prevQ, curQ)
+					if b.QuoteSharedDepth > 0 {
+						shared = min(shared, b.QuoteSharedDepth)
+					}
+					qSep := indent + strings.TrimRight(strings.Repeat("> ", shared), " ") + "\n"
 					if !strings.HasSuffix(out.String(), "\n"+qSep) && !strings.HasSuffix(out.String(), "\n\n") {
 						out.WriteString(qSep)
 					}
@@ -594,28 +598,20 @@ func serializeBlockWithCtxDefs(b *model.Block, isFirst bool, listNum int, inList
 	case model.BlockImage:
 		serializeImageBlock(b, out)
 
-	case model.BlockCallout:
-		tag := string(b.Callout)
-		if tag == "" {
-			tag = string(model.CalloutNote)
-		}
-		out.WriteString("> [!")
-		out.WriteString(tag)
-		out.WriteString("]\n")
-		lines := serializeSafeBlockLinesDefs(b.Spans, false, false, reservedDefs)
-		if len(lines) == 0 {
-			return
-		}
-		for _, lineStr := range lines {
-			out.WriteString("> ")
-			out.WriteString(lineStr)
-			out.WriteByte('\n')
-		}
-
-	case model.BlockQuote:
+	case model.BlockCallout, model.BlockQuote:
 		indentStr := strings.Repeat(" ", b.Indent)
-		lines := serializeSafeBlockLinesDefs(b.Spans, false, true, reservedDefs)
-		if len(lines) == 0 {
+		if b.Kind == model.BlockCallout {
+			tag := string(b.Callout)
+			if tag == "" {
+				tag = string(model.CalloutNote)
+			}
+			out.WriteString(indentStr)
+			out.WriteString("> [!")
+			out.WriteString(tag)
+			out.WriteString("]\n")
+		}
+		lines := serializeSafeBlockLinesDefs(b.Spans, false, b.Kind == model.BlockQuote, reservedDefs)
+		if len(lines) == 0 && b.Kind == model.BlockQuote {
 			out.WriteString(indentStr)
 			out.WriteString("> \n")
 			return
@@ -750,12 +746,18 @@ func serializeBlockWithCtxDefs(b *model.Block, isFirst bool, listNum int, inList
 			out.WriteByte('\n')
 			return
 		}
-		contPad := strings.Repeat(" ", b.Indent+len(marker))
+		contWidth := len(marker)
+		if b.Kind == model.BlockTodo {
+			// The checkbox belongs to the item body. Six spaces after a
+			// paragraph break would turn the continuation into indented code.
+			contWidth = 2
+		}
+		contPad := strings.Repeat(" ", b.Indent+contWidth)
 		for idx, lineStr := range lines {
 			if idx == 0 {
 				out.WriteString(strings.Repeat(" ", b.Indent))
 				out.WriteString(marker)
-			} else {
+			} else if lineStr != "" {
 				out.WriteString(contPad)
 			}
 			out.WriteString(lineStr)
@@ -1339,8 +1341,22 @@ func serializeSafeBlockLinesDefs(spans []model.Span, isList, isQuote bool, reser
 	for i, ch := range chunks {
 		raw[i] = serializeInlineWithDefs(ch, reservedDefs)
 	}
-	// Merge unsafe continuation lines with `<br>` so reload never splits a single
-	// quote/callout/list block into sub-blocks, callouts, or drops blank/leading lines.
+	// A callout already owns its body lines. Only another alert tag can
+	// start a new block here. Keep fences and paragraph breaks on their lines.
+	if !isList && !isQuote {
+		var fence quoteFence
+		for i, line := range raw {
+			if fence.consume(line) {
+				continue
+			}
+			if _, alert := parseAlertTag(line); alert {
+				raw[i] = strings.Replace(line, "[", `\[`, 1)
+			}
+		}
+		return raw
+	}
+	// Merge unsafe continuation lines with `<br>` so reload never splits a
+	// quote or list item into additional blocks.
 	isUnsafeCont := func(s string) bool {
 		if s == "" {
 			return true
@@ -1381,8 +1397,14 @@ func serializeSafeBlockLinesDefs(spans []model.Span, isList, isQuote bool, reser
 			out = append(out, line)
 			continue
 		}
-		// Leading empty line in list (`\none`) or any unsafe continuation line stays on the previous line via `<br>`.
-		if (len(out) == 1 && out[0] == "" && (isList || isQuote)) || isUnsafeCont(line) {
+		// Preserve paragraph breaks as Markdown. A trailing empty line in a
+		// list has no marker, so it must stay attached to the previous line.
+		if line == "" && (!isList || (i+1 < len(raw) && out[len(out)-1] != "")) {
+			out = append(out, "")
+			continue
+		}
+		// Unsafe continuations stay on the previous line via `<br>`.
+		if (len(out) == 1 && out[0] == "" && isList) || isUnsafeCont(line) {
 			out[len(out)-1] += "<br>" + line
 			continue
 		}
