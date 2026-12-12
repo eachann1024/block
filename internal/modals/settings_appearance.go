@@ -138,69 +138,43 @@ func drawModePreview(p *ui.Painter, r ui.Rect, pal theme.Palette, decor, glass b
 	box(99, 73, 25, 4, 2, pal.Accent)
 }
 
-func (m *Manager) appearanceColors(c *ui.Context, st model.AppState, width float32) {
+func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
 	pal := theme.Ocean()
-	label := theme.Tr("界面配色", "Palette")
-	palette := func() {
-		name := theme.Tr("云雾灰", "Mist Gray")
-		if theme.SkinControlsColors() || pal.SidebarArt().Scene != "" {
-			name = theme.Tr("由主题插件管理", "Managed by a theme plugin")
-			if m.PluginHost != nil {
-				tab := TabPluginPrefix + theme.ActiveSkinOwner()
-				for _, entry := range m.PluginHost.NavEntries() {
-					if entry.TabID == tab {
-						if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "settings-active-theme", Label: entry.Title, Style: bui.ButtonGhost, Truncate: true}).Clicked() {
-							m.selectSettingsTab(tab)
-						}
-						return
-					}
-				}
-			}
-		}
-		ui.Text(c, name).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+	options := []struct {
+		color     model.AccentColor
+		id, label string
+	}{
+		{model.AccentBlue, "settings-accent-blue", theme.Tr("海洋蓝", "Ocean")},
+		{model.AccentGreen, "settings-accent-green", theme.Tr("青野绿", "Meadow")},
+		{model.AccentClay, "settings-accent-clay", theme.Tr("陶土橙", "Clay")},
 	}
-	if theme.SkinControlsColors() && !theme.SkinUsesAppAccent() {
-		bui.SettingsRow(c, label, palette)
-		return
-	}
-	accent := func() {
-		options := []struct {
-			color     model.AccentColor
-			id, label string
-		}{
-			{model.AccentBlue, "settings-accent-blue", theme.Tr("海洋蓝", "Ocean")},
-			{model.AccentGreen, "settings-accent-green", theme.Tr("青野绿", "Meadow")},
-			{model.AccentClay, "settings-accent-clay", theme.Tr("陶土橙", "Clay")},
+	for _, opt := range options {
+		if opt.color == st.AccentColor {
+			ui.Text(c, opt.label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 		}
+	}
+	ui.Row(c.Key("settings-accent")).AlignItems(ui.Center).Children(func() {
 		for _, opt := range options {
-			if opt.color == st.AccentColor {
-				ui.Text(c, opt.label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+			color := theme.AccentSwatch(opt.color, pal.Dark)
+			btn := ui.ButtonBase(c.Key(opt.id)).Size(theme.HeightControl+theme.Space8, theme.HeightControl+theme.Space8).Center().Cursor(ui.CursorPointer).Label(opt.label)
+			ring := ui.Transparent
+			if st.AccentColor == opt.color {
+				ring = color
+			} else if btn.Hovered() || btn.Pressed() {
+				ring = color.Alpha(.42)
+			}
+			bui.Probe(btn, opt.id)
+			btn.Children(func() {
+				ui.Box(c).Size(theme.HeightControl, theme.HeightControl).Radius(theme.RadiusPill).Border(theme.Space2, ring).Center().Children(func() {
+					ui.Box(c).Size(theme.Space20, theme.Space20).Radius(theme.RadiusPill).Background(color)
+				})
+			})
+			bui.Tooltip(c, btn, opt.label)
+			if btn.Clicked() && st.AccentColor != opt.color {
+				m.mutateState(func(s *model.AppState) { s.AccentColor = opt.color })
 			}
 		}
-		ui.Row(c.Key("settings-accent")).AlignItems(ui.Center).Children(func() {
-			for _, opt := range options {
-				color := theme.AccentSwatch(opt.color, pal.Dark)
-				btn := ui.ButtonBase(c.Key(opt.id)).Size(theme.HeightControl+theme.Space8, theme.HeightControl+theme.Space8).Center().Cursor(ui.CursorPointer).Label(opt.label)
-				ring := ui.Transparent
-				if st.AccentColor == opt.color {
-					ring = color
-				} else if btn.Hovered() || btn.Pressed() {
-					ring = color.Alpha(.42)
-				}
-				bui.Probe(btn, opt.id)
-				btn.Children(func() {
-					ui.Box(c).Size(theme.HeightControl, theme.HeightControl).Radius(theme.RadiusPill).Border(theme.Space2, ring).Center().Children(func() {
-						ui.Box(c).Size(theme.Space20, theme.Space20).Radius(theme.RadiusPill).Background(color)
-					})
-				})
-				bui.Tooltip(c, btn, opt.label)
-				if btn.Clicked() && st.AccentColor != opt.color {
-					m.mutateState(func(s *model.AppState) { s.AccentColor = opt.color })
-				}
-			}
-		})
-	}
-	appearanceRow(c, width >= 620, []appearanceField{{label, palette}, {theme.Tr("强调色", "Accent color"), accent}})
+	})
 }
 
 type appearanceField struct {
@@ -208,23 +182,28 @@ type appearanceField struct {
 	control func()
 }
 
-func appearanceRow(c *ui.Context, inline bool, fields []appearanceField) {
-	if !inline {
-		for _, f := range fields {
-			bui.SettingsRow(c, f.label, f.control)
-		}
-		return
+func appearanceFields(c *ui.Context, width float32, fields []appearanceField) {
+	// Keep the longest translated label and the three motion choices on one line.
+	minColumn := float32(264)
+	if theme.Language() == model.LangEn {
+		minColumn = 324
 	}
-	pal := theme.Ocean()
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space16).Padding(0, theme.Space4).Children(func() {
-		for i, f := range fields {
-			if i > 0 {
-				ui.Box(c).Width(1).Height(theme.Space24).Background(pal.Hairline)
+	gap := 2 * theme.Space24
+	ui.Column(c).FillWidth().Children(func() {
+		for len(fields) > 0 {
+			if len(fields) == 1 || width < 2*minColumn+gap {
+				bui.SettingsRow(c, fields[0].label, fields[0].control)
+				fields = fields[1:]
+				continue
 			}
-			ui.Row(c).Grow(1).Basis(0).MinWidth(0).MinHeight(theme.HeightControl + theme.Space12).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-				ui.Text(c, f.label).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine().MinWidth(0).Grow(1).Ellipsis("…")
-				f.control()
+			ui.Row(c).FillWidth().Gap(gap).Children(func() {
+				for _, field := range fields[:2] {
+					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+						bui.SettingsRow(c, field.label, field.control)
+					})
+				}
 			})
+			fields = fields[2:]
 		}
 	})
 }

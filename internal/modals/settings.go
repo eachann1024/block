@@ -199,7 +199,6 @@ type Manager struct {
 	folderRuleAdding       bool
 	searchIgnorePicker     internalui.DropdownSelectState
 	languagePicker         internalui.DropdownSelectState
-	decorationPicker       internalui.DropdownSelectState
 	searchIgnoreDir        string
 	searchIgnoreDirs       []searchIgnoreEntry
 	searchIgnoreLoaded     string
@@ -416,7 +415,6 @@ func (m *Manager) OpenSettings(tab string) {
 	m.folderRuleAdding = false
 	m.searchIgnorePicker = internalui.DropdownSelectState{Borderless: true}
 	m.languagePicker = internalui.DropdownSelectState{FitTrigger: true, Borderless: true}
-	m.decorationPicker = internalui.DropdownSelectState{FitTrigger: true, Borderless: true}
 	m.regexRuleError = ""
 	m.settingsOpen = true
 	m.refreshDefaultMarkdownAppAsync()
@@ -1270,8 +1268,8 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		switch {
 		case m.fontPickerOpen != "":
 			m.fontPickerOpen = ""
-		case m.languagePicker.Open || m.decorationPicker.Open:
-			m.languagePicker.Open, m.decorationPicker.Open = false, false
+		case m.languagePicker.Open:
+			m.languagePicker.Open = false
 		case m.searchIgnorePicker.Open:
 			m.searchIgnorePicker.Open = false
 		case m.folderRuleAdding:
@@ -1300,7 +1298,7 @@ func (m *Manager) selectSettingsTab(tab string) {
 	m.shortcutConflictNotice = ""
 	m.fontPickerOpen = ""
 	m.searchIgnorePicker.Open = false
-	m.languagePicker.Open, m.decorationPicker.Open = false, false
+	m.languagePicker.Open = false
 	m.settingsTab = tab
 	m.syncStoreVisible()
 	if previous == tab && IsStoreTab(tab) && m.PluginHost != nil && !m.PluginHost.StoreListing(tab) {
@@ -1382,7 +1380,6 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 				})
 			}
 
-			m.appearanceColors(c, st, width)
 			language := func() {
 				lang := string(theme.Language())
 				if internalui.DropdownSelect(c, "settings-lang-seg", &lang, []internalui.SelectOption{
@@ -1399,22 +1396,27 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 			decoration := func() {
 				density := st.BrandDeco.EffectiveDensity()
 				decoOn := st.BrandDeco.Mode != model.BrandDecoOff
-				decoVal := "calm"
+				const (
+					off = iota
+					minimal
+					calm
+				)
+				decoVal := calm
 				switch {
 				case !decoOn:
-					decoVal = "off"
+					decoVal = off
 				case density == model.BrandDecoDensityMinimal:
-					decoVal = "minimal"
+					decoVal = minimal
 				}
-				if internalui.DropdownSelect(c, "settings-brand-deco-seg", &decoVal, []internalui.SelectOption{
-					{ID: "settings-brand-deco-off", Value: "off", Label: theme.Tr("关闭", "Off")},
-					{ID: "settings-brand-deco-minimal", Value: "minimal", Label: theme.Tr("简约", "Minimal")},
-					{ID: "settings-brand-deco-calm", Value: "calm", Label: theme.Tr("舒缓", "Calm")},
-				}, &m.decorationPicker, "") {
+				if internalui.SegmentedControl(c, "settings-brand-deco-seg", &decoVal, []internalui.SegmentOption{
+					{ID: "settings-brand-deco-off", Label: theme.Tr("关闭", "Off")},
+					{ID: "settings-brand-deco-minimal", Label: theme.Tr("简约", "Minimal")},
+					{ID: "settings-brand-deco-calm", Label: theme.Tr("舒缓", "Calm")},
+				}) {
 					m.mutateState(func(s *model.AppState) {
 						s.BrandDeco.Density = density
 						s.BrandDeco.Motion = model.BrandDecoMotionRich
-						if decoVal == "off" {
+						if decoVal == off {
 							s.BrandDeco.Mode = model.BrandDecoOff
 							return
 						}
@@ -1422,7 +1424,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 							s.BrandDeco.Mode = model.BrandDecoByTime
 						}
 						switch decoVal {
-						case "minimal":
+						case minimal:
 							s.BrandDeco.Density = model.BrandDecoDensityMinimal
 						default:
 							s.BrandDeco.Density = model.BrandDecoDensityCalm
@@ -1445,19 +1447,18 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 					})
 				}
 			}
-			fields := []appearanceField{{theme.Tr("界面语言", "Language"), language}, {theme.Tr("侧栏动画", "Sidebar motion"), decoration}}
+			var fields []appearanceField
+			if !theme.SkinControlsColors() || theme.SkinUsesAppAccent() {
+				fields = append(fields, appearanceField{theme.Tr("强调色", "Accent color"), func() { m.appearanceAccent(c, st) }})
+			}
 			if showGlass {
 				fields = append(fields, appearanceField{glassLabel, glass})
 			}
-			internalui.SettingsSection(c, func() {
-				// Allow for the longest translated label and its dropdown, plus the divider gutters.
-				fieldWidth := float32(200)
-				if theme.Language() == model.LangEn {
-					fieldWidth = 232
-				}
-				minimum := float32(len(fields))*fieldWidth + 2*theme.GlassGroupPadX
-				appearanceRow(c, width >= minimum && !needsRestart, fields)
-			})
+			fields = append(fields,
+				appearanceField{theme.Tr("界面语言", "Language"), language},
+				appearanceField{theme.Tr("侧栏动画", "Sidebar motion"), decoration},
+			)
+			appearanceFields(c, width, fields)
 		})
 
 		// Card 2: Editor Typography & Fonts (app_settings_tabs.rs:67-70).
