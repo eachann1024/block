@@ -65,9 +65,10 @@ type RoomClient struct {
 	hostOffline       bool
 	needsCompact      bool
 
-	ws     *websocket.Conn
-	sendCh chan []byte
-	peers  map[string]PeerCursor
+	ws       *websocket.Conn
+	sendCh   chan []byte
+	peers    map[string]PeerCursor
+	presence []byte
 
 	callbacks RoomClientCallbacks
 	ctx       context.Context
@@ -120,18 +121,27 @@ func NewRoomClient(
 	return rc
 }
 
-func (rc *RoomClient) Start(createIfAbsent bool, hostTokenHash string) {
-	go rc.connectionLoop(createIfAbsent, hostTokenHash)
+func (rc *RoomClient) Start(createIfAbsent bool) {
+	var hostToken string
+	if createIfAbsent {
+		// This credential lives only as long as this share. It is unrelated to the link key.
+		hostToken = GenerateHostAdminSecret()
+	}
+	go rc.connectionLoop(hostToken)
 }
 
 func (rc *RoomClient) Close() {
-	rc.cancel()
 	rc.mu.Lock()
 	ws := rc.ws
 	rc.ws = nil
+	rc.sendCh = nil
 	rc.phase = PhaseDisconnected
+	rc.cancel()
 	rc.mu.Unlock()
 	if ws != nil {
+		if rc.mode != ModePlan1Guest {
+			_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(closeShareEnded, ""), time.Now().Add(500*time.Millisecond))
+		}
 		_ = ws.Close()
 	}
 	rc.persistLocalCache()
@@ -444,6 +454,9 @@ func (rc *RoomClient) SendAwareness(blockIdx, focusOffset, anchorIdx, anchorOff,
 	if err != nil {
 		return
 	}
+	rc.mu.Lock()
+	rc.presence = enc
+	rc.mu.Unlock()
 	rc.trySendEnvelope(WireEnvelope{
 		Type:          MsgAwareness,
 		RoomID:        rc.roomID,
@@ -519,23 +532,22 @@ func (rc *RoomClient) trySendEnvelope(env WireEnvelope) bool {
 	}
 }
 
-func (rc *RoomClient) connectionLoop(createIfAbsent bool, hostTokenHash string) {
+func (rc *RoomClient) connectionLoop(hostToken string) {
 	for {
 		if rc.ctx.Err() != nil {
 			return
 		}
-		err, code := rc.connectAndServeOnce(createIfAbsent, hostTokenHash)
+		err, code := rc.connectAndServeOnce(hostToken)
 		if rc.ctx.Err() != nil {
 			return
 		}
 		// Terminal protocol or auth revocations do not auto-retry silently forever.
-		if code == ErrCodeProtocolIncompatible || code == ErrCodeInvalidPasscode || code == ErrCodePasscodeRotated {
+		if code == ErrCodeProtocolIncompatible || code == ErrCodeInvalidPasscode || code == ErrCodePasscodeRotated || code == ErrCodeShareEnded || code == ErrCodeRoomNotFound {
 			rc.notifyStateChanged()
 			select {
 			case <-rc.ctx.Done():
 				return
 			case <-rc.wakeCh:
-				createIfAbsent = false
 				continue
 			}
 		}
@@ -553,7 +565,7 @@ func (rc *RoomClient) connectionLoop(createIfAbsent bool, hostTokenHash string) 
 				rc.reconnectStarted = time.Now()
 			}
 			elapsed := time.Since(rc.reconnectStarted)
-			if elapsed >= MaxReconnectWindow {
+			if elapsed >= MaxReconnectWindow && hostToken == "" {
 				rc.phase = PhaseReconnectStop
 				rc.lastError = "自动重连已达 3 分钟上限，请检查网络后手动重连（本地编辑与快照已安全保留）"
 				rc.mu.Unlock()
@@ -591,13 +603,12 @@ func (rc *RoomClient) connectionLoop(createIfAbsent bool, hostTokenHash string) 
 	}
 }
 
-func (rc *RoomClient) connectAndServeOnce(createIfAbsent bool, hostTokenHash string) (error, WireErrorCode) {
+func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCode) {
 	rc.mu.RLock()
 	serverURL := rc.serverURL
 	roomID := rc.roomID
 	keys := rc.keys
 	peerID := rc.peerID
-	noteTitle := rc.noteTitle
 	rc.mu.RUnlock()
 
 	wsURL, err := ToWebSocketURL(serverURL)
@@ -614,6 +625,8 @@ func (rc *RoomClient) connectAndServeOnce(createIfAbsent bool, hostTokenHash str
 		return err, ""
 	}
 	defer ws.Close()
+	ws.SetReadLimit(DefaultMaxMessageBytes)
+	_ = ws.SetWriteDeadline(time.Now().Add(8 * time.Second))
 
 	helloEnv := WireEnvelope{
 		Type:   MsgHello,
@@ -628,10 +641,9 @@ func (rc *RoomClient) connectAndServeOnce(createIfAbsent bool, hostTokenHash str
 			AuthToken:      base64.RawURLEncoding.EncodeToString(keys.ActiveAuthToken()),
 			EditTokenHash:  keys.EditTokenHash,
 			ViewTokenHash:  keys.ViewTokenHash,
-			HostTokenHash:  hostTokenHash,
-			CreateIfAbsent: createIfAbsent,
+			HostToken:      hostToken,
+			CreateIfAbsent: hostToken != "",
 			RequestedRole:  keys.Role,
-			NoteTitleHint:  noteTitle,
 		},
 	}
 	helloBytes, _ := marshalEnvelope(helloEnv)
@@ -660,7 +672,7 @@ func (rc *RoomClient) connectAndServeOnce(createIfAbsent bool, hostTokenHash str
 			rc.serverMinProto = e.ServerMinProtocol
 			rc.serverMaxProto = e.ServerMaxProtocol
 			rc.mu.Unlock()
-		case ErrCodeInvalidPasscode, ErrCodePasscodeRotated:
+		case ErrCodeInvalidPasscode, ErrCodePasscodeRotated, ErrCodeShareEnded, ErrCodeRoomNotFound:
 			rc.setPhaseError(PhaseRevoked, e.Message)
 		default:
 			rc.setPhaseError(PhaseError, e.Message)
@@ -671,6 +683,11 @@ func (rc *RoomClient) connectAndServeOnce(createIfAbsent bool, hostTokenHash str
 		return errors.New("服务端拒绝协同握手"), ErrCodeBadRequest
 	}
 	ack := ackEnv.HelloAck
+	if ack.NegotiatedProtocol != CurrentProtocolVersion || ack.RoomID != roomID {
+		err := errors.New("请更新协同服务后重试")
+		rc.setPhaseError(PhaseIncompatible, err.Error())
+		return err, ErrCodeProtocolIncompatible
+	}
 
 	// Decrypt stored room snapshot & updates
 	remoteChanged := false
@@ -697,6 +714,12 @@ func (rc *RoomClient) connectAndServeOnce(createIfAbsent bool, hostTokenHash str
 
 	sendCh := make(chan []byte, 256)
 	rc.mu.Lock()
+	if rc.ctx.Err() != nil {
+		rc.mu.Unlock()
+		return rc.ctx.Err(), ""
+	}
+	firstJoin := rc.lastConnectedAt.IsZero() && rc.mode == ModePlan1Guest
+	notePath := rc.notePath
 	rc.ws = ws
 	rc.sendCh = sendCh
 	rc.phase = PhaseConnected
@@ -715,8 +738,8 @@ func (rc *RoomClient) connectAndServeOnce(createIfAbsent bool, hostTokenHash str
 	rc.pendingOfflineOps = 0
 	rc.mu.Unlock()
 
-	if remoteChanged && rc.callbacks.OnRemoteMarkdown != nil {
-		rc.callbacks.OnRemoteMarkdown(rc.notePath, rc.roomID, rc.crdt.Markdown())
+	if (remoteChanged || firstJoin) && rc.callbacks.OnRemoteMarkdown != nil {
+		rc.callbacks.OnRemoteMarkdown(notePath, rc.roomID, rc.crdt.Markdown())
 	}
 	if wasOfflinePending && rc.callbacks.OnNotification != nil {
 		rc.callbacks.OnNotification("重连成功，离线期间的编辑已自动无冲突合并", "success")
@@ -748,6 +771,7 @@ func (rc *RoomClient) connectAndServeOnce(createIfAbsent bool, hostTokenHash str
 		}
 	}
 
+	rc.SendAwareness(0, 0, 0, 0, 0, 0)
 	rc.notifyStateChanged()
 
 	connCtx, connCancel := context.WithCancel(rc.ctx)
@@ -774,6 +798,7 @@ func (rc *RoomClient) connectAndServeOnce(createIfAbsent bool, hostTokenHash str
 					return
 				}
 			case <-pingTicker.C:
+				rc.repeatPresence()
 				pingSeq++
 				pBytes, _ := marshalEnvelope(WireEnvelope{
 					Type:         MsgPing,
@@ -816,8 +841,13 @@ func (rc *RoomClient) connectAndServeOnce(createIfAbsent bool, hostTokenHash str
 
 	var exitCode WireErrorCode
 	for {
+		_ = ws.SetReadDeadline(time.Now().Add(heartbeatTimeout))
 		_, raw, rErr := ws.ReadMessage()
 		if rErr != nil {
+			if websocket.IsCloseError(rErr, closeShareEnded) {
+				rc.setPhaseError(PhaseRevoked, "发起人已结束协同")
+				exitCode = ErrCodeShareEnded
+			}
 			err = rErr
 			break
 		}
@@ -828,7 +858,7 @@ func (rc *RoomClient) connectAndServeOnce(createIfAbsent bool, hostTokenHash str
 		code, terminal := rc.handleIncomingEnvelope(env)
 		if terminal {
 			exitCode = code
-			err = errors.New(rc.lastError)
+			err = errors.New(rc.Snapshot().LastError)
 			break
 		}
 	}
@@ -837,9 +867,19 @@ func (rc *RoomClient) connectAndServeOnce(createIfAbsent bool, hostTokenHash str
 	if rc.ws == ws {
 		rc.ws = nil
 		rc.sendCh = nil
+		clear(rc.peers)
 	}
 	rc.mu.Unlock()
 	return err, exitCode
+}
+
+func (rc *RoomClient) repeatPresence() {
+	rc.mu.RLock()
+	enc, epoch := rc.presence, rc.keyEpoch
+	rc.mu.RUnlock()
+	if len(enc) > 0 {
+		rc.trySendEnvelope(WireEnvelope{Type: MsgAwareness, RoomID: rc.roomID, PeerID: rc.peerID, KeyEpoch: epoch, CipherPayload: enc})
+	}
 }
 
 func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, bool) {
@@ -911,6 +951,7 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 		}
 		hasSel := ap.AnchorIdx != ap.BlockIdx || ap.AnchorOff != ap.FocusOffset || (globalOff >= 0 && globalAnchor >= 0 && globalAnchor != globalOff)
 		rc.mu.Lock()
+		_, known := rc.peers[ap.PeerID]
 		rc.peers[ap.PeerID] = PeerCursor{
 			PeerID:             ap.PeerID,
 			Name:               ap.Name,
@@ -926,6 +967,9 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 			LastSeen:           time.Now(),
 		}
 		rc.mu.Unlock()
+		if !known {
+			rc.repeatPresence()
+		}
 		if rc.callbacks.OnAwareness != nil {
 			rc.callbacks.OnAwareness(notePath, rc.roomID)
 		}
@@ -991,6 +1035,9 @@ func (rc *RoomClient) setPhaseError(phase ConnectionPhase, msg string) {
 
 func (rc *RoomClient) notifyStateChanged() {
 	if rc.callbacks.OnStateChanged != nil {
-		rc.callbacks.OnStateChanged(rc.notePath, rc.roomID)
+		rc.mu.RLock()
+		path := rc.notePath
+		rc.mu.RUnlock()
+		rc.callbacks.OnStateChanged(path, rc.roomID)
 	}
 }

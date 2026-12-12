@@ -109,13 +109,51 @@ func (m *Manager) loadConfig() {
 	m.mu.Unlock()
 }
 
-func (m *Manager) saveConfigLocked() {
+func (m *Manager) saveConfigLocked() error {
 	if m.dataDir == "" {
-		return
+		return errors.New("没有可用的设置目录")
 	}
-	raw, _ := json.MarshalIndent(m.cfg, "", "  ")
+	raw, err := json.MarshalIndent(m.cfg, "", "  ")
+	if err != nil {
+		return err
+	}
 	raw = append(raw, '\n')
-	_ = writeFileAtomic(m.configPath(), raw, 0o600)
+	return writeFileAtomic(m.configPath(), raw, 0o600)
+}
+
+// SaveAccess changes only the default route. It never starts a share by itself.
+func (m *Manager) SaveAccess(enabled bool, server string) error {
+	if enabled {
+		base, err := PublicServerURL(server)
+		if err != nil {
+			return err
+		}
+		server = base
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old := m.cfg
+	m.cfg.PublicEnabled = enabled
+	if enabled {
+		m.cfg.PublicServer = server
+	}
+	if err := m.saveConfigLocked(); err != nil {
+		m.cfg = old
+		return err
+	}
+	return nil
+}
+
+func (m *Manager) HostedNotes() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var paths []string
+	for path, rc := range m.clientsByPath {
+		if rc.mode != ModePlan1Guest {
+			paths = append(paths, path)
+		}
+	}
+	return paths
 }
 
 func (m *Manager) Config() ClientConfig {
@@ -175,14 +213,29 @@ func (m *Manager) StopNoteCollab(notePath string) {
 	delete(m.clientsByPath, clean)
 	remaining := len(m.clientsByPath)
 	srv := m.hostServer
+	stopServer := srv != nil && c != nil && c.mode == ModePlan1Host
+	for _, other := range m.clientsByPath {
+		if other.mode == ModePlan1Host {
+			stopServer = false
+			break
+		}
+	}
+	if stopServer {
+		m.hostServer = nil
+		m.lanAddrs = nil
+	}
 	m.mu.Unlock()
 
 	if c != nil {
-		snap := c.Snapshot()
-		c.Close()
-		if snap.Mode == ModePlan1Host && srv != nil {
-			srv.RevokeRoomPeers(snap.RoomID, ErrCodeHostStopped, "房主已关闭该笔记的实时协同")
+		if c.mode == ModePlan1Host && srv != nil {
+			srv.EndRoom(c.roomID)
 		}
+		c.Close()
+	}
+	if stopServer {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		_ = srv.Stop(ctx)
+		cancel()
 	}
 	// If no Plan 1 host notes remain active, cleanly stop external tunnel if sessionOnly
 	if remaining == 0 && m.tunnels != nil && m.tunnels.SessionOnly() {
@@ -194,6 +247,9 @@ func (m *Manager) StopNoteCollab(notePath string) {
 }
 
 func (m *Manager) ensurePlan1HostLocked() (*RelayServer, string, error) {
+	if m.closed.Load() {
+		return nil, "", errors.New("协同已关闭")
+	}
 	if m.hostServer != nil {
 		return m.hostServer, m.hostAdminSecret, nil
 	}
@@ -278,7 +334,7 @@ func (m *Manager) HostStatus(kind TunnelKind) HostStatus {
 	return st
 }
 
-// BestInviteServerURL picks public tunnel URL if running, else LAN IP URL, else localhost.
+// BestInviteServerURL never publishes a loopback address or a tunnel as a LAN invitation.
 func (m *Manager) BestInviteServerURL(client *RoomClient) string {
 	if client != nil {
 		snap := client.Snapshot()
@@ -286,20 +342,15 @@ func (m *Manager) BestInviteServerURL(client *RoomClient) string {
 			return snap.ServerURL
 		}
 	}
-	if m.tunnels != nil {
-		_, running, pubURL, _ := m.tunnels.ActiveInfo()
-		if running && pubURL != "" {
-			return pubURL
+	m.mu.RLock()
+	srv := m.hostServer
+	m.mu.RUnlock()
+	if srv != nil {
+		if ips := DiscoverLANAddresses(); len(ips) > 0 {
+			return fmt.Sprintf("http://%s:%d", ips[0], srv.Port())
 		}
 	}
-	st := m.HostStatus("")
-	if len(st.LANURLs) > 0 {
-		return st.LANURLs[0]
-	}
-	if st.LocalURL != "" {
-		return st.LocalURL
-	}
-	return fmt.Sprintf("http://127.0.0.1:%d", DefaultRelayPort)
+	return ""
 }
 
 // StartPlan1Host starts or attaches a local Plan 1 host room for notePath and connects a host RoomClient.
@@ -314,7 +365,7 @@ func (m *Manager) StartPlan1Host(notePath, noteTitle, initialMD, customSecret st
 		m.mu.Unlock()
 		return existing, nil
 	}
-	srv, adminSec, err := m.ensurePlan1HostLocked()
+	srv, _, err := m.ensurePlan1HostLocked()
 	nick := m.cfg.Nickname
 	m.mu.Unlock()
 	if err != nil {
@@ -337,12 +388,42 @@ func (m *Manager) StartPlan1Host(notePath, noteTitle, initialMD, customSecret st
 		nick, initialMD, m.callbacks,
 	)
 
-	m.mu.Lock()
-	m.clientsByPath[clean] = rc
-	m.mu.Unlock()
+	return m.attach(clean, rc, true)
+}
 
-	rc.Start(true, HashTokenHex([]byte(adminSec)))
+func (m *Manager) attach(path string, rc *RoomClient, host bool) (*RoomClient, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed.Load() || m.clientsByPath[path] != nil {
+		rc.cancel()
+		return nil, errors.New("当前协同状态已变化，请重试")
+	}
+	m.clientsByPath[path] = rc
+	rc.Start(host)
 	return rc, nil
+}
+
+// StartShare always creates a fresh invitation, never reviving a previously shared room.
+func (m *Manager) StartShare(path, title, markdown string) (*RoomClient, error) {
+	cfg := m.Config()
+	if !cfg.PublicEnabled {
+		if len(DiscoverLANAddresses()) == 0 {
+			return nil, errors.New("请连接局域网后重试")
+		}
+		return m.StartPlan1Host(path, title, markdown, "")
+	}
+	base, err := PublicServerURL(cfg.PublicServer)
+	if err != nil {
+		return nil, err
+	}
+	id := GenerateRoomID()
+	keys, err := DeriveRoomKeys(id, GeneratePasscode())
+	if err != nil {
+		return nil, err
+	}
+	clean := filepath.Clean(path)
+	rc := NewRoomClient(m.dataDir, clean, title, ModePlan2Connect, base, id, keys, cfg.Nickname, markdown, m.callbacks)
+	return m.attach(clean, rc, true)
 }
 
 // ConnectPlan2 joins or initializes a room on a user-deployed standalone Plan 2 server.
@@ -402,7 +483,7 @@ func (m *Manager) ConnectPlan2(notePath, noteTitle, serverURL, roomID, secret, i
 	m.saveConfigLocked()
 	m.mu.Unlock()
 
-	rc.Start(createIfAbsent, "")
+	rc.Start(createIfAbsent)
 	return rc, nil
 }
 
@@ -430,9 +511,6 @@ func (m *Manager) JoinInviteLink(notePath, noteTitle string, link CollabLink, ov
 		m.saveConfigLocked()
 	}
 	nick := m.cfg.Nickname
-	if old := m.clientsByPath[clean]; old != nil {
-		old.Close()
-	}
 	m.mu.Unlock()
 
 	mode := ModePlan1Guest
@@ -441,12 +519,7 @@ func (m *Manager) JoinInviteLink(notePath, noteTitle string, link CollabLink, ov
 		mode, link.ServerURL, link.RoomID, keys,
 		nick, "", m.callbacks,
 	)
-	m.mu.Lock()
-	m.clientsByPath[clean] = rc
-	m.mu.Unlock()
-
-	rc.Start(false, "")
-	return rc, nil
+	return m.attach(clean, rc, false)
 }
 
 // StartTunnel starts Tailscale or Cloudflare external tunnel pointing to Plan 1 host port.
@@ -476,7 +549,13 @@ func (m *Manager) BuildInviteURL(client *RoomClient, role RoomRole) string {
 		return ""
 	}
 	snap := client.Snapshot()
+	if snap.Phase != PhaseConnected || snap.Mode == ModePlan1Guest {
+		return ""
+	}
 	serverURL := m.BestInviteServerURL(client)
+	if serverURL == "" {
+		return ""
+	}
 	secret := snap.Secret
 	if role == RoleView {
 		client.mu.RLock()

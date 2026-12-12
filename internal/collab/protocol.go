@@ -15,9 +15,13 @@ import (
 
 const (
 	// ProtocolMinVersion & ProtocolMaxVersion define negotiated collab compatibility bounds.
-	ProtocolMinVersion     = "1.0"
-	ProtocolMaxVersion     = "1.2"
-	CurrentProtocolVersion = "1.2"
+	// 1.3 requires an authenticated, connected host before serving any document.
+	ProtocolMinVersion     = "1.3"
+	ProtocolMaxVersion     = "1.3"
+	CurrentProtocolVersion = ProtocolMaxVersion
+	closeShareEnded        = 4101
+	closeHostOffline       = 4102
+	heartbeatTimeout       = 32 * time.Second
 	DefaultRelayPort       = 17420
 	DefaultMaxMessageBytes = 16 << 20 // 16 MiB
 )
@@ -59,20 +63,20 @@ const (
 type WireMessageType string
 
 const (
-	MsgHello         WireMessageType = "hello"
-	MsgHelloAck      WireMessageType = "hello_ack"
-	MsgError         WireMessageType = "error"
-	MsgSyncStep1     WireMessageType = "sync_step1"
-	MsgSyncStep2     WireMessageType = "sync_step2"
-	MsgSyncUpdate    WireMessageType = "sync_update"
-	MsgAwareness     WireMessageType = "awareness"
-	MsgPeerLeft      WireMessageType = "peer_left"
-	MsgPing          WireMessageType = "ping"
-	MsgPong          WireMessageType = "pong"
-	MsgCompactRoom   WireMessageType = "compact_room"
-	MsgRotateKey     WireMessageType = "rotate_key"
-	MsgRevoked       WireMessageType = "revoked"
-	MsgRequestSync   WireMessageType = "request_sync"
+	MsgHello       WireMessageType = "hello"
+	MsgHelloAck    WireMessageType = "hello_ack"
+	MsgError       WireMessageType = "error"
+	MsgSyncStep1   WireMessageType = "sync_step1"
+	MsgSyncStep2   WireMessageType = "sync_step2"
+	MsgSyncUpdate  WireMessageType = "sync_update"
+	MsgAwareness   WireMessageType = "awareness"
+	MsgPeerLeft    WireMessageType = "peer_left"
+	MsgPing        WireMessageType = "ping"
+	MsgPong        WireMessageType = "pong"
+	MsgCompactRoom WireMessageType = "compact_room"
+	MsgRotateKey   WireMessageType = "rotate_key"
+	MsgRevoked     WireMessageType = "revoked"
+	MsgRequestSync WireMessageType = "request_sync"
 )
 
 // WireErrorCode provides machine-readable failure classifications for diagnostics & recovery.
@@ -85,6 +89,7 @@ const (
 	ErrCodeEpochMismatch        WireErrorCode = "epoch_mismatch"
 	ErrCodePasscodeRotated      WireErrorCode = "passcode_rotated"
 	ErrCodeHostStopped          WireErrorCode = "host_stopped"
+	ErrCodeShareEnded           WireErrorCode = "share_ended"
 	ErrCodeRoomNotFound         WireErrorCode = "room_not_found"
 	ErrCodeBadRequest           WireErrorCode = "bad_request"
 )
@@ -113,11 +118,11 @@ type HelloPayload struct {
 	ClientVersion  string   `json:"clientVersion"`
 	RoomID         string   `json:"roomId"`
 	PeerID         string   `json:"peerId"`
-	AuthToken      string   `json:"authToken"`      // base64/hex of EditToken or ViewToken (never E2EEKey)
-	EditTokenHash  string   `json:"editTokenHash"`  // SHA256(EditToken) set when creating/initializing room
-	ViewTokenHash  string   `json:"viewTokenHash"`  // SHA256(ViewToken) set when creating/initializing room
-	HostTokenHash  string   `json:"hostTokenHash"`  // SHA256(HostSecret) optional host marker
-	CreateIfAbsent bool     `json:"createIfAbsent"` // host/first writer can initialize missing room
+	AuthToken      string   `json:"authToken"`           // base64/hex of EditToken or ViewToken (never E2EEKey)
+	EditTokenHash  string   `json:"editTokenHash"`       // SHA256(EditToken) set when creating/initializing room
+	ViewTokenHash  string   `json:"viewTokenHash"`       // SHA256(ViewToken) set when creating/initializing room
+	HostToken      string   `json:"hostToken,omitempty"` // private per-session credential, never in an invite
+	CreateIfAbsent bool     `json:"createIfAbsent"`      // host/first writer can initialize missing room
 	RequestedRole  RoomRole `json:"requestedRole"`
 	NoteTitleHint  string   `json:"noteTitleHint,omitempty"`
 }
@@ -146,10 +151,10 @@ type ErrorPayload struct {
 }
 
 type RotatePayload struct {
-	NewKeyEpoch       uint64 `json:"newKeyEpoch"`
-	NewEditTokenHash  string `json:"newEditTokenHash"`
-	NewViewTokenHash  string `json:"newViewTokenHash"`
-	ReencryptedState  []byte `json:"reencryptedState"`
+	NewKeyEpoch      uint64 `json:"newKeyEpoch"`
+	NewEditTokenHash string `json:"newEditTokenHash"`
+	NewViewTokenHash string `json:"newViewTokenHash"`
+	ReencryptedState []byte `json:"reencryptedState"`
 }
 
 // AwarenessPayload is encrypted with E2EEKey inside MsgAwareness before reaching relay!
@@ -169,19 +174,19 @@ type AwarenessPayload struct {
 
 // PeerCursor exposes decoded live collaborator info for rendering avatars & editor carets.
 type PeerCursor struct {
-	PeerID       string
-	Name         string
-	ColorHex     string
-	Role         RoomRole
-	BlockIdx     int
-	FocusOffset  int
+	PeerID             string
+	Name               string
+	ColorHex           string
+	Role               RoomRole
+	BlockIdx           int
+	FocusOffset        int
 	AnchorIdx          int
 	AnchorOff          int
 	GlobalOffset       int // resolved UTF-16 caret offset via RelativePosition
 	GlobalAnchorOffset int // resolved UTF-16 anchor offset via RelativePosition
 	HasSelection       bool
-	IsSelf       bool
-	LastSeen     time.Time
+	IsSelf             bool
+	LastSeen           time.Time
 }
 
 // CollaboratorPalette lists accessible high-contrast cursor colors paired with Ocean Paper.
@@ -276,8 +281,11 @@ func ParseCollabURL(raw string) (CollabLink, error) {
 	if strings.HasPrefix(secret, readOnlySecretPrefix) {
 		role = RoleView
 	}
-	if server == "" || room == "" {
-		return CollabLink{}, errors.New("邀请链接缺少服务器地址或房间 ID")
+	if _, err := sanitizeRoomComponent(room); err != nil || secret == "" {
+		return CollabLink{}, errors.New("邀请链接不完整，请让发起人重新复制")
+	}
+	if _, err := validateServer(q.Get("server"), true); err != nil {
+		return CollabLink{}, err
 	}
 	return CollabLink{
 		Raw:       raw,
@@ -287,6 +295,20 @@ func ParseCollabURL(raw string) (CollabLink, error) {
 		Secret:    secret,
 		Role:      role,
 	}, nil
+}
+
+// PublicServerURL accepts only a TLS endpoint. Plain HTTP is reserved for local invites.
+func PublicServerURL(raw string) (string, error) { return validateServer(raw, false) }
+
+func validateServer(raw string, allowLocal bool) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err == nil && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.RawPath == "" {
+		ip := net.ParseIP(u.Hostname())
+		if u.Scheme == "https" || (allowLocal && u.Scheme == "http" && (ip.IsPrivate() || ip.IsLoopback())) {
+			return NormalizeHTTPBaseURL(u.String()), nil
+		}
+	}
+	return "", errors.New("请填写以 https:// 开头的自部署服务地址")
 }
 
 // NormalizeHTTPBaseURL normalizes http(s)/ws(s)/host:port inputs into canonical http:// or https:// base URL.
@@ -438,16 +460,16 @@ type RoomSummary struct {
 
 // RelayOverview summarizes the relay state for Plan 2 Admin & Backup UI.
 type RelayOverview struct {
-	ServerURL    string        `json:"serverUrl"`
-	UptimeSec    int64         `json:"uptimeSec"`
-	ProtocolMin  string        `json:"protocolMin"`
-	ProtocolMax  string        `json:"protocolMax"`
-	ActiveConns  int           `json:"activeConns"`
-	RoomCount    int           `json:"roomCount"`
-	TotalBytes   int64         `json:"totalBytes"`
-	BackupDir    string        `json:"backupDir"`
-	AutoBackup   bool          `json:"autoBackup"`
-	Rooms        []RoomSummary `json:"rooms"`
+	ServerURL   string        `json:"serverUrl"`
+	UptimeSec   int64         `json:"uptimeSec"`
+	ProtocolMin string        `json:"protocolMin"`
+	ProtocolMax string        `json:"protocolMax"`
+	ActiveConns int           `json:"activeConns"`
+	RoomCount   int           `json:"roomCount"`
+	TotalBytes  int64         `json:"totalBytes"`
+	BackupDir   string        `json:"backupDir"`
+	AutoBackup  bool          `json:"autoBackup"`
+	Rooms       []RoomSummary `json:"rooms"`
 }
 
 // ServerProfile is a saved Plan 2 standalone server preset in client config.
@@ -463,14 +485,16 @@ type ServerProfile struct {
 
 // ClientConfig persists user collab settings cleanly inside <AppDataDir>/collab.json.
 type ClientConfig struct {
-	Nickname       string          `json:"nickname"`
-	LANAutoDiscover bool           `json:"lanAutoDiscover"`
-	E2EEEnabled    bool            `json:"e2eeEnabled"`
-	LocalSnapshot  bool            `json:"localSnapshot"`
-	PreferredPort  int             `json:"preferredPort"`
-	SessionOnlyTun bool            `json:"sessionOnlyTunnel"`
-	AutoBackup     bool            `json:"autoBackup"`
-	SavedServers   []ServerProfile `json:"savedServers"`
+	Nickname        string          `json:"nickname"`
+	LANAutoDiscover bool            `json:"lanAutoDiscover"`
+	E2EEEnabled     bool            `json:"e2eeEnabled"`
+	LocalSnapshot   bool            `json:"localSnapshot"`
+	PreferredPort   int             `json:"preferredPort"`
+	SessionOnlyTun  bool            `json:"sessionOnlyTunnel"`
+	AutoBackup      bool            `json:"autoBackup"`
+	PublicEnabled   bool            `json:"publicEnabled,omitempty"`
+	PublicServer    string          `json:"publicServer,omitempty"`
+	SavedServers    []ServerProfile `json:"savedServers,omitempty"`
 }
 
 func DefaultClientConfig() ClientConfig {
@@ -482,38 +506,31 @@ func DefaultClientConfig() ClientConfig {
 		PreferredPort:   DefaultRelayPort,
 		SessionOnlyTun:  true,
 		AutoBackup:      true,
-		SavedServers: []ServerProfile{
-			{
-				ID:   "local-docker",
-				Name: "本地 Docker 中继",
-				URL:  fmt.Sprintf("http://127.0.0.1:%d", DefaultRelayPort),
-			},
-		},
 	}
 }
 
 // DiagnosticStepResult reports one stage of the 3-step speedtest or 4-step diagnostic tool.
 type DiagnosticStepResult struct {
-	Step       int    `json:"step"`
-	Title      string `json:"title"`
-	Status     string `json:"status"` // "pending", "running", "ok", "warn", "error"
-	LatencyMs  int64  `json:"latencyMs"`
-	Detail     string `json:"detail"`
-	Hint       string `json:"hint,omitempty"`
+	Step      int    `json:"step"`
+	Title     string `json:"title"`
+	Status    string `json:"status"` // "pending", "running", "ok", "warn", "error"
+	LatencyMs int64  `json:"latencyMs"`
+	Detail    string `json:"detail"`
+	Hint      string `json:"hint,omitempty"`
 }
 
 // DiagnosticReport aggregates the 4-step network + key + protocol check.
 type DiagnosticReport struct {
-	StartedAt     time.Time              `json:"startedAt"`
-	CompletedAt   time.Time              `json:"completedAt"`
-	ServerURL     string                 `json:"serverUrl"`
-	RoomID        string                 `json:"roomId"`
-	Passed        bool                   `json:"passed"`
-	FailedStep    int                    `json:"failedStep"`
-	Summary       string                 `json:"summary"`
-	TotalRTTMs    int64                  `json:"totalRttMs"`
-	AgreedProto   string                 `json:"agreedProto,omitempty"`
-	Steps         []DiagnosticStepResult `json:"steps"`
+	StartedAt   time.Time              `json:"startedAt"`
+	CompletedAt time.Time              `json:"completedAt"`
+	ServerURL   string                 `json:"serverUrl"`
+	RoomID      string                 `json:"roomId"`
+	Passed      bool                   `json:"passed"`
+	FailedStep  int                    `json:"failedStep"`
+	Summary     string                 `json:"summary"`
+	TotalRTTMs  int64                  `json:"totalRttMs"`
+	AgreedProto string                 `json:"agreedProto,omitempty"`
+	Steps       []DiagnosticStepResult `json:"steps"`
 }
 
 func (r DiagnosticReport) FormatCopyReport() string {
@@ -545,13 +562,13 @@ func (r DiagnosticReport) FormatCopyReport() string {
 
 // NoteRoomBinding links a local workspace note path to its active or cached room config.
 type NoteRoomBinding struct {
-	NotePath   string     `json:"notePath"`
-	Mode       ServerMode `json:"mode"`
-	ServerURL  string     `json:"serverUrl"`
-	RoomID     string     `json:"roomId"`
-	Secret     string     `json:"secret"`
-	Role       RoomRole   `json:"role"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
+	NotePath  string     `json:"notePath"`
+	Mode      ServerMode `json:"mode"`
+	ServerURL string     `json:"serverUrl"`
+	RoomID    string     `json:"roomId"`
+	Secret    string     `json:"secret"`
+	Role      RoomRole   `json:"role"`
+	UpdatedAt time.Time  `json:"updatedAt"`
 }
 
 func RoomCacheDir(dataDir string) string {

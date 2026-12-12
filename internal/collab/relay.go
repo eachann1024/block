@@ -20,13 +20,13 @@ import (
 
 // RelayConfig configures either an embedded Plan 1 Host or a Plan 2 Standalone Relay.
 type RelayConfig struct {
-	ListenAddr  string
-	DataDir     string
-	Domain      string // public hostname / TLS reverse-proxy host hint
-	AdminToken  string // required for /api/admin/* in standalone mode; optional if empty on localhost Plan 1
-	Mode        string // "embedded" or "standalone"
-	Version     string
-	AutoBackup  bool
+	ListenAddr string
+	DataDir    string
+	Domain     string // public hostname / TLS reverse-proxy host hint
+	AdminToken string // required for /api/admin/* in standalone mode; optional if empty on localhost Plan 1
+	Mode       string // "embedded" or "standalone"
+	Version    string
+	AutoBackup bool
 }
 
 type relayConn struct {
@@ -35,6 +35,7 @@ type relayConn struct {
 	role       RoomRole
 	ws         *websocket.Conn
 	sendCh     chan []byte
+	done       chan struct{}
 	closedOnce sync.Once
 }
 
@@ -49,12 +50,19 @@ func (c *relayConn) enqueue(msg []byte) {
 
 func (c *relayConn) close() {
 	c.closedOnce.Do(func() {
-		close(c.sendCh)
+		// A broadcast can still hold this peer after it left the room.
+		close(c.done)
 		_ = c.ws.Close()
 	})
 }
 
+func (c *relayConn) disconnect(code int) {
+	_ = c.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, ""), time.Now().Add(time.Second))
+	c.close()
+}
+
 type activeRoom struct {
+	host    *relayConn // live only, never restored from disk
 	meta    *StoredRoomMeta
 	snap    []byte
 	updates [][]byte
@@ -199,6 +207,7 @@ func (rs *RelayServer) Stop(ctx context.Context) error {
 			p.close()
 		}
 		clear(rm.peers)
+		rm.host = nil
 	}
 	rs.mu.Unlock()
 
@@ -208,30 +217,35 @@ func (rs *RelayServer) Stop(ctx context.Context) error {
 	return nil
 }
 
-// KickAndRevokeRoom stops a room session or notifies all guests after key rotation.
-func (rs *RelayServer) RevokeRoomPeers(roomID string, code WireErrorCode, message string) {
+// EndRoom invalidates the invite even if the embedded listener stays up for other notes.
+func (rs *RelayServer) EndRoom(roomID string) {
 	rs.mu.Lock()
 	rm := rs.rooms[roomID]
 	if rm == nil {
 		rs.mu.Unlock()
 		return
 	}
+	peers := rs.detachRoomLocked(rm, true)
+	rs.mu.Unlock()
+	for _, p := range peers {
+		p.disconnect(closeShareEnded)
+	}
+}
+
+func (rs *RelayServer) detachRoomLocked(rm *activeRoom, ended bool) []*relayConn {
+	rm.host = nil
+	if ended {
+		rm.meta.HostTokenHash = ""
+		rm.meta.EditTokenHash = ""
+		rm.meta.ViewTokenHash = ""
+		_ = rs.store.SaveMeta(rm.meta)
+	}
 	peers := make([]*relayConn, 0, len(rm.peers))
 	for _, p := range rm.peers {
 		peers = append(peers, p)
 	}
 	clear(rm.peers)
-	rs.mu.Unlock()
-
-	msg, _ := marshalEnvelope(WireEnvelope{
-		Type:   MsgRevoked,
-		RoomID: roomID,
-		Error:  &ErrorPayload{Code: code, Message: message},
-	})
-	for _, p := range peers {
-		p.enqueue(msg)
-		p.close()
-	}
+	return peers
 }
 
 func (rs *RelayServer) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -387,6 +401,12 @@ func (rs *RelayServer) handleAdminBackup(w http.ResponseWriter, r *http.Request)
 }
 
 func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
+	remote, _, _ := net.SplitHostPort(r.RemoteAddr)
+	ip := net.ParseIP(remote)
+	if rs.cfg.Mode == "embedded" && !ip.IsLoopback() && !isLANPeer(ip) {
+		http.Error(w, "仅限局域网", http.StatusForbidden)
+		return
+	}
 	ws, err := rs.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
@@ -443,8 +463,19 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	authHash := HashTokenHex(authRaw)
+	hostHash := HashTokenHex([]byte(h.HostToken))
+	isHost := hostHash != ""
+	if isHost && (rs.cfg.Mode == "embedded" && !ip.IsLoopback() || h.RequestedRole != RoleEdit) {
+		rs.sendWSErrorAndClose(ws, ErrCodeInvalidPasscode, "无法验证发起人")
+		return
+	}
 
 	rs.mu.Lock()
+	if rs.closed {
+		rs.mu.Unlock()
+		_ = ws.Close()
+		return
+	}
 	rm := rs.rooms[roomID]
 	if rm == nil {
 		// Check disk
@@ -459,7 +490,7 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if rm == nil {
-		if !h.CreateIfAbsent || h.EditTokenHash == "" || h.ViewTokenHash == "" {
+		if !isHost || !h.CreateIfAbsent || !EqualTokenHashes(authHash, h.EditTokenHash) || h.ViewTokenHash == "" {
 			rs.mu.Unlock()
 			rs.sendWSErrorAndClose(ws, ErrCodeRoomNotFound, "房间不存在或尚未由房主初始化")
 			return
@@ -470,7 +501,7 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			KeyEpoch:      1,
 			EditTokenHash: h.EditTokenHash,
 			ViewTokenHash: h.ViewTokenHash,
-			HostTokenHash: h.HostTokenHash,
+			HostTokenHash: hostHash,
 			NoteTitleHint: h.NoteTitleHint,
 			CreatedAt:     now,
 			UpdatedAt:     now,
@@ -485,6 +516,17 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			peers: make(map[string]*relayConn),
 		}
 		rs.rooms[roomID] = rm
+	}
+
+	if rm.meta.HostTokenHash == "" {
+		rs.mu.Unlock()
+		rs.sendWSErrorAndClose(ws, ErrCodeShareEnded, "邀请已失效，请向发起人索取新链接")
+		return
+	}
+	if isHost && !EqualTokenHashes(hostHash, rm.meta.HostTokenHash) {
+		rs.mu.Unlock()
+		rs.sendWSErrorAndClose(ws, ErrCodeInvalidPasscode, "无法验证发起人")
+		return
 	}
 
 	// Authenticate presented token against stored SHA-256 hashes (Zero-Knowledge!)
@@ -504,6 +546,20 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !isHost && rm.host == nil {
+		rs.mu.Unlock()
+		rs.sendWSErrorAndClose(ws, ErrCodeHostStopped, "发起人的 Block 暂时离线")
+		return
+	}
+	if isHost && grantedRole != RoleEdit || !isHost && rm.host.id == h.PeerID {
+		rs.mu.Unlock()
+		rs.sendWSErrorAndClose(ws, ErrCodeInvalidPasscode, "无法验证发起人")
+		return
+	}
+	if isHost && rm.host != nil {
+		delete(rm.peers, rm.host.id)
+		rm.host.close()
+	}
 	// Evict duplicate connection with same peerID gracefully
 	if prev := rm.peers[h.PeerID]; prev != nil {
 		delete(rm.peers, h.PeerID)
@@ -516,6 +572,10 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		role:   grantedRole,
 		ws:     ws,
 		sendCh: make(chan []byte, 256),
+		done:   make(chan struct{}),
+	}
+	if isHost {
+		rm.host = conn
 	}
 	rm.peers[conn.id] = conn
 
@@ -551,30 +611,35 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			OnlinePeerIDs:      onlineIDs,
 		},
 	})
-	if err != nil {
-		conn.close()
-		return
-	}
-	if err := ws.WriteMessage(websocket.TextMessage, ackBytes); err != nil {
-		rs.removePeer(conn)
+	ended := false
+	defer func() { rs.removePeer(conn, ended) }()
+	_ = ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	if err != nil || ws.WriteMessage(websocket.TextMessage, ackBytes) != nil {
 		return
 	}
 
 	// Writer goroutine
 	go func() {
 		defer conn.close()
-		for payload := range conn.sendCh {
-			_ = conn.ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if err := conn.ws.WriteMessage(websocket.TextMessage, payload); err != nil {
+		for {
+			select {
+			case <-conn.done:
 				return
+			case payload := <-conn.sendCh:
+				_ = conn.ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				if err := conn.ws.WriteMessage(websocket.TextMessage, payload); err != nil {
+					return
+				}
 			}
 		}
 	}()
 
-	// Reader loop
+	// A suspended laptop cannot keep authorizing guests through a half-open socket.
 	for {
+		_ = ws.SetReadDeadline(time.Now().Add(heartbeatTimeout))
 		_, raw, err := ws.ReadMessage()
 		if err != nil {
+			ended = websocket.IsCloseError(err, closeShareEnded)
 			break
 		}
 		env, err := unmarshalEnvelope(raw)
@@ -583,8 +648,6 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 		rs.handleConnMessage(conn, env)
 	}
-
-	rs.removePeer(conn)
 }
 
 func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
@@ -616,7 +679,7 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 		}
 		rs.mu.Lock()
 		rm := rs.rooms[conn.roomID]
-		if rm == nil {
+		if rm == nil || rm.host == nil || rm.peers[conn.id] != conn {
 			rs.mu.Unlock()
 			return
 		}
@@ -660,7 +723,7 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 		}
 		rs.mu.Lock()
 		rm := rs.rooms[conn.roomID]
-		if rm != nil && (env.KeyEpoch == 0 || env.KeyEpoch == rm.meta.KeyEpoch) {
+		if rm != nil && rm.host == conn && (env.KeyEpoch == 0 || env.KeyEpoch == rm.meta.KeyEpoch) {
 			cp := append([]byte(nil), env.CipherPayload...)
 			rm.snap = cp
 			rm.updates = nil
@@ -678,7 +741,7 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 		}
 		rs.mu.Lock()
 		rm := rs.rooms[conn.roomID]
-		if rm == nil {
+		if rm == nil || rm.host != conn {
 			rs.mu.Unlock()
 			return
 		}
@@ -736,9 +799,23 @@ func (rs *RelayServer) broadcastExcept(roomID, senderID string, env WireEnvelope
 	}
 }
 
-func (rs *RelayServer) removePeer(conn *relayConn) {
+func (rs *RelayServer) removePeer(conn *relayConn, ended bool) {
 	rs.mu.Lock()
 	rm := rs.rooms[conn.roomID]
+	if rm != nil && rm.host == conn {
+		delete(rm.peers, conn.id)
+		guests := rs.detachRoomLocked(rm, ended)
+		rs.mu.Unlock()
+		conn.close()
+		code := closeHostOffline
+		if ended {
+			code = closeShareEnded
+		}
+		for _, guest := range guests {
+			guest.disconnect(code)
+		}
+		return
+	}
 	shouldNotify := false
 	if rm != nil && rm.peers[conn.id] == conn {
 		delete(rm.peers, conn.id)
@@ -762,6 +839,19 @@ func (rs *RelayServer) sendWSErrorAndClose(ws *websocket.Conn, code WireErrorCod
 	})
 	_ = ws.WriteMessage(websocket.TextMessage, raw)
 	_ = ws.Close()
+}
+
+func isLANPeer(ip net.IP) bool {
+	if !ip.IsPrivate() {
+		return false
+	}
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if subnet, ok := a.(*net.IPNet); ok && subnet.IP.IsPrivate() && subnet.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // DiscoverLANAddresses returns usable non-loopback local IPv4 addresses sorted consistently.
@@ -792,11 +882,7 @@ func DiscoverLANAddresses() []string {
 				continue
 			}
 			v4 := ip.To4()
-			if v4 == nil {
-				continue
-			}
-			// Skip link-local 169.254.x.x
-			if v4[0] == 169 && v4[1] == 254 {
+			if v4 == nil || !v4.IsPrivate() {
 				continue
 			}
 			s := v4.String()
