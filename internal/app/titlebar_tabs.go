@@ -455,11 +455,15 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 	if p.MenuState != nil {
 		scroll := &p.MenuState.TabScroll
 		strip.TrackScroll(scroll)
-		// A plain mouse wheel only reports DY: let it scroll the strip sideways.
+		// Prefer scrolling the open note. Horizontal swipes and Shift+wheel
+		// still reach the tab strip, as does a wheel without a scrollable note.
 		svc := c.Services()
 		strip.HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind != ui.InputScroll || ev.DX != 0 || ev.DY == 0 || scroll.MaxX <= 0.5 {
 				return false
+			}
+			if p.OnDocumentScroll != nil && p.OnDocumentScroll(ev) {
+				return true
 			}
 			scroll.X = min(max(scroll.X+ev.DY, 0), scroll.MaxX)
 			svc.Invalidate()

@@ -3195,7 +3195,7 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 			}
 			if maxCols > 6 {
 				minW := float32(maxCols) * 80 * s.zoom()
-				appUi.ScrollHorizontal(c.Key("code-preview-csv-scroll")).FillWidth().Children(func() {
+				appUi.ScrollHorizontal(c.Key("code-preview-csv-scroll")).FillWidth().HandleInput(s.scrollOverStrip).Children(func() {
 					drawGrid(minW)
 				})
 				return
@@ -3642,7 +3642,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				})
 			}
 			if needHScroll {
-				hs := appUi.ScrollHorizontal(c.Key("table-hscroll"), s.tableHScroll(id)).Grow(1).Shrink(1).MinWidth(0)
+				hs := appUi.ScrollHorizontal(c.Key("table-hscroll"), s.tableHScroll(id)).Grow(1).Shrink(1).MinWidth(0).HandleInput(s.scrollOverStrip)
 				hs.Children(func() {
 					buildGrid()
 				})
@@ -4890,6 +4890,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 		} else {
 			appUi.FloatingSurface(bar, appUi.FloatingPopover)
 		}
+		bar.HandleInput(s.ForwardDocumentScroll)
 		appUi.Probe(bar, "image-toolbar")
 		if !glassShell {
 			s.recordOverlayPanel("image-toolbar", bar)

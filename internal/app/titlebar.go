@@ -290,6 +290,7 @@ type TitlebarProps struct {
 	OnForward          func()
 	OnSelectTab        func(path string)
 	OnFocusNoteTitle   func()
+	OnDocumentScroll   func(ui.InputEvent) bool
 	OnCloseTab         func(path string)
 	OnCloseOthers      func(keepPath string)
 	OnCloseRight       func(pivotPath string)
@@ -448,6 +449,9 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 
 	c.Key("titlebar")
 	bar := ui.Row(c).FillWidth().Height(TitlebarHeight).Shrink(0).AlignItems(ui.Center)
+	if p.OnDocumentScroll != nil {
+		bar.HandleInput(p.OnDocumentScroll)
+	}
 	blockui.Probe(bar, "titlebar")
 
 	bar.Children(func() {
@@ -748,6 +752,9 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	c.Key("titlebar")
 	bar := ui.Row(c).Absolute().Left(leftLead).Top(theme.GlassShellPad).Right(rightLead).
 		Height(theme.GlassCapsuleHeight).Gap(theme.GlassShellPad).AlignItems(ui.Center).ZIndex(5).DragWindow()
+	if p.OnDocumentScroll != nil {
+		bar.HandleInput(p.OnDocumentScroll)
+	}
 	blockui.Probe(bar, "titlebar")
 	// The paper column fixes this row's width independently of the capsules.
 	availW := bar.LayoutBounds().W

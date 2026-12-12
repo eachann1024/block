@@ -1,9 +1,56 @@
+// The page bars are siblings of the canvas. Send vertical motion straight to
+// the document without moving its pointer, changing focus or tapping a tool.
+export function bindBarScroll(bar, canvas, scroll) {
+  bar.addEventListener(
+    'wheel',
+    (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      e.preventDefault()
+      // Match MyGo's conversion of lines, pages and mouse wheel notches.
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1
+      const precise = !e.deltaMode && !(e.wheelDeltaY && e.wheelDeltaY % 120 === 0)
+      scroll(e.deltaY * unit, precise)
+    },
+    { passive: false },
+  )
+  let last, vertical
+  bar.addEventListener(
+    'touchstart',
+    (e) => {
+      last = e.touches.length === 1 ? e.touches[0] : null
+      vertical = false
+    },
+    { passive: true },
+  )
+  bar.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!last || e.touches.length !== 1) return
+      const current = e.touches[0]
+      const dx = last.clientX - current.clientX,
+        dy = last.clientY - current.clientY
+      if (!vertical) {
+        if (Math.hypot(dx, dy) < 7) return
+        if (Math.abs(dx) > Math.abs(dy)) {
+          last = null // let the browser pan a narrow toolbar sideways
+          return
+        }
+        vertical = true
+      }
+      e.preventDefault()
+      last = current
+      scroll(dy, true)
+    },
+    { passive: false },
+  )
+}
+
 // MyGo handles taps, long-press drags, wheel scrolling and zoom. Defer the
 // initial press until we know whether the finger is scrolling, so a swipe
 // doesn't move the caret, open the keyboard or accidentally check a task.
 export function bindTouch(canvas) {
   const touches = new Map()
-  let start, hold, scrolling, distance, nativeDrag
+  let start, hold, scrolling, distance, nativeDrag, horizontal
   function press() {
     clearTimeout(hold)
     if (!canvas.hasPointerCapture(start.pointerId)) {
@@ -32,6 +79,7 @@ export function bindTouch(canvas) {
       if (touches.size === 1) {
         start = e
         scrolling = nativeDrag = false
+        horizontal = undefined
         hold = setTimeout(press, 300)
       } else {
         clearTimeout(hold)
@@ -76,7 +124,8 @@ export function bindTouch(canvas) {
     } else {
       const dx = last.clientX - e.clientX,
         dy = last.clientY - e.clientY
-      wheel(start.clientX, start.clientY, Math.abs(dx) > Math.abs(dy) ? dx : 0, dy)
+      horizontal ??= Math.abs(dx) > Math.abs(dy)
+      wheel(start.clientX, start.clientY, horizontal ? dx : 0, horizontal ? 0 : dy)
     }
   }
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {

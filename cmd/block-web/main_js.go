@@ -34,6 +34,7 @@ type guest struct {
 	catalog  *blockview.Catalog
 	peers    []editor.CollabPeerOverlay
 	actions  []string
+	scroll   []ui.InputEvent
 	previews map[int]chan []byte
 	serial   int
 }
@@ -104,6 +105,8 @@ func (g *guest) receive(_ js.Value, args []js.Value) any {
 			ch <- data
 		}
 		return nil
+	case "scroll":
+		g.scroll = append(g.scroll, ui.InputEvent{Kind: ui.InputScroll, DY: float32(args[1].Float()), Precise: args[2].Bool()})
 	case "action":
 		if g.writable {
 			g.actions = append(g.actions, args[1].String())
@@ -150,6 +153,10 @@ func (g *guest) render(c *ui.Context) {
 		g.peers = nil
 	}
 	s.SetCollabReadOnly(!g.writable)
+	for _, ev := range g.scroll {
+		s.ForwardDocumentScroll(ev)
+	}
+	g.scroll = g.scroll[:0]
 	for _, action := range g.actions {
 		switch action {
 		case "undo":

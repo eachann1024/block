@@ -200,6 +200,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 			if glassShell {
 				bar.Width(barW)
 			}
+			bar.HandleInput(s.ForwardDocumentScroll)
 			appUi.Probe(bar, "find-bar")
 			s.recordOverlayPanel("find-bar", bar)
 
@@ -911,6 +912,7 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 				bar.Padding(space4, padX)
 				appUi.FloatingSurface(bar, appUi.FloatingPopover)
 			}
+			bar.HandleInput(s.ForwardDocumentScroll)
 			bar.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				s.toolbarRect = r
 				if s.overlayPanelRects == nil {
@@ -2906,15 +2908,30 @@ func (s *Session) renderAnnotationFollowup(c *ui.Context, ann *model.Annotation,
 	})
 }
 
-// forwardRailScroll lets the wheel over a margin card scroll the document beneath it.
-func (s *Session) forwardRailScroll(ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputScroll || ev.Mods&ui.Ctrl != 0 {
+// Mixed-axis trackpad events otherwise end at the first horizontal scroller,
+// even when the vertical component is much larger. Leave pure Y to MyGo.
+func (s *Session) scrollOverStrip(ev ui.InputEvent) bool {
+	return ev.DX != 0 && s.ForwardDocumentScroll(ev)
+}
+
+// ForwardDocumentScroll routes vertical gestures from controls outside the
+// scroll tree to the paper. Menus and fullscreen views keep their own input.
+func (s *Session) ForwardDocumentScroll(ev ui.InputEvent) bool {
+	if ev.Kind != ui.InputScroll || ev.DY == 0 || ev.Mods&(ui.Ctrl|ui.Cmd|ui.Shift) != 0 ||
+		math.Abs(float64(ev.DX)) > math.Abs(float64(ev.DY)) || s.bodyScroll.MaxY <= 0 ||
+		s.previewMedia != nil {
 		return false
 	}
+	for _, st := range s.mindMapStates {
+		if st != nil && st.IsFullscreenOverlayActive() {
+			return false
+		}
+	}
+	s.scrollInputSeen = true
 	if !ev.Precise {
 		// A wheel notch glides as it does over the page itself.
 		from := s.bodyScroll.Y
-		if s.bodyScroll.Scrolling() {
+		if s.bodyScroll.Scrolling() && (s.railWheelTo-from)*ev.DY > 0 {
 			from = s.railWheelTo
 		}
 		if next := min(max(from+ev.DY, 0), s.bodyScroll.MaxY); next != from {
@@ -3130,7 +3147,7 @@ func (s *Session) renderAnnotationRail(c *ui.Context) {
 
 				slot := ui.Column(c.Key("annotation-wrap-" + ann.ID)).Absolute().Top(top).Left(0).
 					Width(frame.railWidth).AlignItems(ui.Start).Gap(theme.Space4).
-					HandleInput(s.forwardRailScroll)
+					HandleInput(s.ForwardDocumentScroll)
 				slot.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 					if r.H > 0 {
 						if s.annotRowHeights == nil {

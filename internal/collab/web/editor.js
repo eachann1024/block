@@ -1,7 +1,7 @@
 import * as Y from 'yjs'
 import { simpleDiffString } from 'lib0/diff'
 import { base, unbase } from './crypto.js'
-import { bindTouch } from './touch.js'
+import { bindTouch, bindBarScroll } from './touch.js'
 
 // Only the transport uses Yjs positions. The native editor works in UTF-16
 // offsets, just like a desktop collaborator in the same room.
@@ -137,6 +137,9 @@ export function editor(text, awareness, previews, launch, ready, failed) {
         const canvas = document.querySelector('#mygo canvas')
         canvas.setAttribute('aria-label', '笔记正文')
         bindTouch(canvas)
+        for (const bar of [document.querySelector('header'), dock]) {
+          bindBarScroll(bar, canvas, (dy, precise) => receive?.('scroll', dy, precise))
+        }
         document.querySelector('#mygo textarea')?.setAttribute('aria-label', '笔记输入')
         ready()
       },

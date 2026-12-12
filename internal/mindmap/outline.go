@@ -325,16 +325,17 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 	if !glassShell {
 		scr.Background(pal.Paper)
 	}
-	// Keep wheel/trackpad scrolling inside the outline: once it is at an end (or
-	// has nothing to scroll), swallow the rest instead of scrolling the note.
-	scr.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind != ui.InputScroll {
-			return false
-		}
-		os := &st.OutlineScroll
-		canMove := (ev.DY > 0 && os.Y < os.MaxY-0.5) || (ev.DY < 0 && os.Y > 0.5)
-		return !canMove
-	})
+	// Inline outlines use normal nested scrolling, including handoff to the
+	// note at either end. Only fullscreen owns the entire gesture.
+	if fullscreen {
+		scr.HandleInput(func(ev ui.InputEvent) bool {
+			if ev.Kind != ui.InputScroll {
+				return false
+			}
+			os := &st.OutlineScroll
+			return !((ev.DY > 0 && os.Y < os.MaxY-0.5) || (ev.DY < 0 && os.Y > 0.5))
+		})
+	}
 	scr.Children(func() {
 		outer := ui.Column(c.Key("mm-out-outer-" + id)).FillWidth().Bind(&st.OutlineHandle)
 		if fullscreen {

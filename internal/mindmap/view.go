@@ -39,6 +39,7 @@ type Callbacks struct {
 	OnSaveExportFile  func(defaultName, ext string, data []byte, onDone func(savedPath string, err error))
 	OnNotify          func(msg, tone string)
 	OnRequestFocus    func()
+	OnDocumentScroll  func(ui.InputEvent) bool
 	OnHostNavKey      func(key ui.Key, mods ui.Modifiers) bool
 	OnTutorialSeen    func()
 	ReadOnly          bool
@@ -800,8 +801,7 @@ func (st *BlockState) restoreCanvasFocusAfterEdit(cb Callbacks) {
 	}
 }
 
-// swallowScroll keeps wheel/trackpad scrolling over block chrome (header, status
-// bars) from leaking out and scrolling the note around the block.
+// Only floating panels and fullscreen chrome should isolate the note from scrolling.
 func swallowScroll(ev ui.InputEvent) bool { return ev.Kind == ui.InputScroll }
 
 // Keep the entire wheel gesture inside the popover, including at either edge.
@@ -3889,11 +3889,10 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	hdr := ui.Row(c.Key("mm-hdr-" + id)).FillWidth().Height(hdrH).Shrink(0).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(hdrGap)
 	if fullscreen {
-		hdr.Padding(0, hdrPadX+tb.Right, 0, hdrPadX+tb.Left)
+		hdr.Padding(0, hdrPadX+tb.Right, 0, hdrPadX+tb.Left).HandleInput(swallowScroll)
 	} else {
 		hdr.PaddingX(hdrPadX)
 	}
-	hdr.HandleInput(swallowScroll)
 	if st.View == ViewMap {
 		st.keepCanvasButtonFocus(c, hdr)
 	}
@@ -4172,13 +4171,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			state := ui.Local(actions, actionScrollKey{}, func() ui.ScrollState { return ui.ScrollState{} })
 			strip := ui.ScrollHorizontal(c.Key("mm-act-scroll-" + id)).FillHeight().Shrink(1).MinWidth(0).
 				Gap(theme.Space2).AlignItems(ui.Center).Scrollbars(false).TrackScroll(state)
-			strip.HandleInput(func(ev ui.InputEvent) bool {
-				if ev.Kind == ui.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
-					state.X = clampFloat32(state.X+ev.DY, 0, state.MaxX)
-					return true
-				}
-				return false
-			})
+			strip.HandleInput(st.stripScroll(state, cb))
 			if !theme.GlassUsesOpaqueSurface(c.Preferences()) {
 				maskHorizontalScrollEdge(strip, state, pal.Text)
 			}
@@ -4837,15 +4830,21 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
 				return true
 			}
-			// In fullscreen or when actively holding Shift/horizontal scroll, pan the canvas.
-			if st.Fullscreen || math.Abs(float64(ev.DX)) > 0.5 || st.CanvasHandle.Focused(c) {
-				st.fsCamAnimActive = false
-				st.Camera.X += ev.DX / st.Camera.Scale
-				st.Camera.Y += ev.DY / st.Camera.Scale
-				st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
-				return true
+			// Focusing a node must not change where a vertical swipe goes. A
+			// trackpad can report a small horizontal delta on every scroll event.
+			if !fullscreen {
+				if ev.Mods&ui.Shift != 0 && ev.DX == 0 {
+					ev.DX = ev.DY
+				} else if math.Abs(float64(ev.DX)) <= math.Abs(float64(ev.DY)) {
+					return false
+				}
+				ev.DY = 0
 			}
-			return false
+			st.fsCamAnimActive = false
+			st.Camera.X += ev.DX / st.Camera.Scale
+			st.Camera.Y += ev.DY / st.Camera.Scale
+			st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
+			return true
 
 		case ui.InputCommand:
 			if st.EditingID != 0 || st.LinkNodeID != 0 {
@@ -6435,7 +6434,9 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 		nodes, tasks, links := st.Root.CountStats()
 		bar := ui.Row(c.Key("mm-src-bar-" + id)).FillWidth().Height(theme.HeightControl).Shrink(0).
 			PaddingX(theme.Space10).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
-		bar.HandleInput(swallowScroll)
+		if fullscreen {
+			bar.HandleInput(swallowScroll)
+		}
 		if glassShell {
 			bui.GlassCapsuleSurface(bar).Width(ui.Auto).AlignSelf(ui.Stretch).
 				Margin(theme.Space4, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad)
@@ -7454,7 +7455,20 @@ func (st *BlockState) renderImportResultCard(c *ui.Context, id string, cb Callba
 	})
 }
 
-// --- Bottom Shortcut Hint Bar (Single-Row Horizontal Scroll + Direct Mouse Wheel Scroll) ---
+// Let plain vertical input bubble to the note. With mixed deltas MyGo would
+// move the horizontal strip first and discard the vertical component.
+func (st *BlockState) stripScroll(state *ui.ScrollState, cb Callbacks) func(ui.InputEvent) bool {
+	return func(ev ui.InputEvent) bool {
+		if ev.Kind != ui.InputScroll || ev.DY == 0 || math.Abs(float64(ev.DY)) < math.Abs(float64(ev.DX)) || ev.Mods&ui.Shift != 0 {
+			return false
+		}
+		if !st.Fullscreen {
+			return ev.DX != 0 && cb.OnDocumentScroll != nil && cb.OnDocumentScroll(ev)
+		}
+		state.X = clampFloat32(state.X+ev.DY, 0, state.MaxX)
+		return true
+	}
+}
 
 func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
@@ -7467,22 +7481,10 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 		bar.Background(pal.HintBand)
 	}
 
-	// Convert vertical mouse wheel directly into horizontal scroll over the bottom hint bar
-	// whenever the strip overflows horizontally (no line wrapping!), and keep canvas focused on click.
-	handleHintInput := func(ev ui.InputEvent) bool {
-		if ev.Kind != ui.InputScroll {
-			return false
-		}
-		if st.HintScroll.MaxX <= 0 {
-			return true // nothing to scroll here: don't let it scroll the note either
-		}
-		if math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) && math.Abs(float64(ev.DY)) >= 0.1 {
-			st.HintScroll.X = clampFloat32(st.HintScroll.X+ev.DY, 0, st.HintScroll.MaxX)
-			return true
-		}
-		return false // sideways swipe: let the strip scroll natively
+	handleHintInput := st.stripScroll(&st.HintScroll, cb)
+	if st.Fullscreen {
+		bar.HandleInput(handleHintInput)
 	}
-	bar.HandleInput(handleHintInput)
 
 	bar.Children(func() {
 		strip := ui.ScrollHorizontal(c.Key("mm-hint-scroll-" + id)).

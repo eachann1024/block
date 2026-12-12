@@ -8548,7 +8548,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				settingsTrailing = w.modals.RenderSettingsTitlebarTrailing
 			}
 			collabSum := w.collabSummaryForTitlebar(activeTab)
+			var scrollNote func(ui.InputEvent) bool
+			if !inSettings && noteEditorLive {
+				scrollNote = activeSess.ForwardDocumentScroll
+			}
 			tbProps = TitlebarProps{
+				OnDocumentScroll:         scrollNote,
 				DeferMenus:               w.deferChromePopup,
 				SidebarWide:              sidebarWide,
 				SidebarAutoHidden:        sidebarAutoHidden,
@@ -9221,7 +9226,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												w.renderEmptyWorkspaceMascot(c, activeNB, len(entries) == 0, allowGhostFocus, effMainW, winBackdrop)
 											}
 										})
-										renderPluginStatusStrip(c, w.Plugins(), w.activeSelectionText, w.ActiveNotePath)
+										renderPluginStatusStrip(c, w.Plugins(), w.activeSelectionText, w.ActiveNotePath, tbProps.OnDocumentScroll)
 									})
 									editorPaneRect = mainCol.Bounds()
 									c.SetTheme(&uiTheme)

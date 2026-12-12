@@ -871,7 +871,7 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 		Gap(space6)).
 		TransformOrigin(1, 0.5).
 		Transition(appUi.OutlinePopoverTransition()).
-		HandleInput(s.forwardRailScroll)
+		HandleInput(s.ForwardDocumentScroll)
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
 		card.Padding(space6, space8)
@@ -1199,7 +1199,7 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 		Width(theme.OutlineRailWidth).
 		AlignItems(ui.Start).
 		Gap(0).
-		HandleInput(s.forwardRailScroll)
+		HandleInput(s.ForwardDocumentScroll)
 	appUi.Probe(rail, "outline-rail")
 
 	var hoveredBlockID model.BlockID

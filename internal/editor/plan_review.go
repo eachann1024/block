@@ -491,6 +491,7 @@ func (s *Session) renderPlanReviewBar(c *ui.Context) {
 		} else {
 			appUi.MenuSurface(bar).Padding(padY, padX).Gap(barGap).AlignItems(ui.Center)
 		}
+		bar.HandleInput(s.ForwardDocumentScroll)
 		appUi.Probe(bar, "plan-review-bar")
 		bar.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			if pr.barRect != r {

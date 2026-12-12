@@ -14,7 +14,7 @@ type statusOverflow struct {
 	cursor       int
 }
 
-func renderPluginStatusStrip(c *ui.Context, sup *plugins.Supervisor, getSelection, getFile func() string) {
+func renderPluginStatusStrip(c *ui.Context, sup *plugins.Supervisor, getSelection, getFile func() string, scrollNote func(ui.InputEvent) bool) {
 	if sup == nil {
 		return
 	}
@@ -25,6 +25,9 @@ func renderPluginStatusStrip(c *ui.Context, sup *plugins.Supervisor, getSelectio
 	pal := theme.Ocean()
 	glass := theme.GlassShellEnabled()
 	strip := ui.Column(c.Key("plugin-status-strip")).FillWidth().MinWidth(0).Shrink(0)
+	if scrollNote != nil {
+		strip.HandleInput(scrollNote)
+	}
 	if glass {
 		strip.Padding(theme.Space4, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad)
 	} else {

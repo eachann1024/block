@@ -326,7 +326,8 @@ func (s *Session) openMindMapFind(c *ui.Context) bool {
 
 func (s *Session) mindMapCallbacks(c *ui.Context, blockID model.BlockID, readOnly bool) mindmap.Callbacks {
 	return mindmap.Callbacks{
-		ReadOnly: readOnly,
+		OnDocumentScroll: s.ForwardDocumentScroll,
+		ReadOnly:         readOnly,
 		OnChange: func(newMarkdown string) {
 			if readOnly || s.doc == nil {
 				return
