@@ -4330,6 +4330,12 @@ func isDraftTabPath(p string) bool {
 // OpenNewTab opens a blank in-memory draft tab without creating an empty file
 // on disk. The real note file is created only once the user enters content.
 func (w *Workspace) OpenNewTab() {
+	w.openDraftTab(true)
+}
+
+// The writing action on the ocean start page goes straight to the body.
+// Normal new tabs still start at the title when it is visible.
+func (w *Workspace) openDraftTab(focusTitle bool) {
 	folder := w.ActiveNotebook()
 	if folder == "" {
 		w.setNotice(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
@@ -4347,10 +4353,10 @@ func (w *Workspace) OpenNewTab() {
 	curActive := w.state.ActiveTab
 	curIsDraft := w.draftTabs[curActive]
 	curSess := w.sessions[curActive]
-	showInlineTitle := w.state.ShowNoteTitleOn()
+	focusTitle = focusTitle && w.state.ShowNoteTitleOn()
 	w.mu.RUnlock()
 	if curIsDraft && curSess != nil && strings.TrimSpace(curSess.Markdown()) == "" && !curSess.HasInlineTitleDraft() {
-		if showInlineTitle {
+		if focusTitle {
 			curSess.FocusInlineTitle(false)
 		} else {
 			curSess.FocusBlock(0)
@@ -4390,7 +4396,7 @@ func (w *Workspace) OpenNewTab() {
 	w.state.OpenTabs, w.state.ActiveTab = w.tabOps.OpenOrFocus(w.state.OpenTabs, w.state.ActiveTab, draftPath)
 	w.mu.Unlock()
 
-	if showInlineTitle {
+	if focusTitle {
 		sess.FocusInlineTitle(false)
 	} else {
 		sess.FocusBlock(0)
@@ -10225,13 +10231,48 @@ func renderWorkspaceEmptyActions(c *ui.Context, rows func()) {
 	}
 }
 
-// renderGhostPage is the no-note state: a blank page whose title field creates
-// a note on Enter (named after what was typed, or the default name).
+// renderOceanStart keeps the illustration in focus until the user chooses an action.
+func (w *Workspace) renderOceanStart(c *ui.Context, st model.AppState, paneW float32) {
+	blockui.OceanPageIllustration(c, paneW)
+	write, search := theme.Tr("开始写作", "Start Writing"), theme.Tr("搜索笔记", "Search Notes")
+	if paneW < NoteFloor {
+		write, search = theme.Tr("写作", "Write"), theme.Tr("搜索", "Search")
+	}
+	ui.Row(c).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Gap(theme.Space8).Wrap().Children(func() {
+		action := func(id, label string, icon icons.Icon, shortcut string) bool {
+			opts := blockui.ActionButtonOptions{
+				ID: id, Label: label, Leading: &icon, Style: blockui.ButtonGhost,
+				Height: 2 * theme.Space24, MinWidth: 2 * theme.Space24,
+			}
+			if paneW < theme.EmptyActionWidth {
+				opts.Leading = nil
+				opts.PaddingX = theme.Space6
+			}
+			btn := blockui.ActionButtonWithOptions(c, opts)
+			if shortcut != "" {
+				blockui.TooltipShortcut(c, btn, label, shortcut)
+			}
+			return btn.Clicked()
+		}
+		if action("ocean-write", write, icons.Pencil, "") {
+			w.openDraftTab(false)
+		}
+		if action("ocean-search", search, icons.FindSearch, modals.EffectiveShortcut(st, "search")) {
+			w.modals.OpenSearch(false)
+		}
+		if w.ai.Enabled() && action("ocean-ai", "AI Agent", icons.Sparkles, modals.EffectiveShortcut(st, "toggle_ai")) {
+			w.ToggleAIPanel()
+		}
+	})
+}
+
+// Only the classic no-note page accepts a title before opening a note.
 func (w *Workspace) renderGhostPage(c *ui.Context, st model.AppState, allowAutoFocus bool, paneW float32, winBackdrop *editor.BackdropSpec) {
 	pal := theme.Ocean()
 	box := blockui.EmptyPageStage(c, pal.Paper, theme.EditorStandardWidth, func() {
 		if pal.OceanStyle {
-			blockui.OceanPageIllustration(c, paneW)
+			w.renderOceanStart(c, st, paneW)
+			return
 		}
 		in := ui.TextInputBase(c.Key("empty-ghost-title"), &w.ghostTitle).
 			FillWidth().Padding(0).Label(theme.Tr("新笔记标题", "New note title")).
