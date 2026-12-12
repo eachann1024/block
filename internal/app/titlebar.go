@@ -74,7 +74,7 @@ type TabMenuState struct {
 	drawerRight                            float32
 	drawerCapsule                          ui.Rect
 	drawerExpanded                         bool
-	drawerHeaderW                          float32
+	drawerHeaderW, drawerProgress          float32
 	fixedTailW, tailExtraW, nextTailExtraW float32
 	// tabsNeedW is the tab cell width that shows every multi-tab title in full.
 	tabsNeedW float32
@@ -955,7 +955,16 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 				if b := rightCap.Bounds(); b.W > 0 {
 					m.drawerCapsule = b
 				}
-				m.drawerExpanded = m.ToolDrawerOpen && m.drawerCapsule.W > 0
+				// Keep animation state on the persistent capsule so a second click can reverse it.
+				target, motion := float32(0), blockui.TreeDrawerClose
+				if m.ToolDrawerOpen {
+					target, motion = 1, blockui.TreeDrawerOpen
+				}
+				m.drawerProgress = target
+				if !c.Preferences().ReduceMotion {
+					m.drawerProgress = min(1, max(0, rightCap.AnimateTo("tool-drawer", target, motion)))
+				}
+				m.drawerExpanded = m.drawerCapsule.W > 0 && (m.ToolDrawerOpen || m.drawerProgress > 0 && !m.anyOpen())
 				if m.drawerExpanded {
 					w := m.drawerHeaderW
 					if w <= 0 {
@@ -1305,7 +1314,14 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 		if p.InSettings && p.RenderSettingsOverlays != nil {
 			p.RenderSettingsOverlays(c)
 		}
-		if p.MenuState == nil || !p.MenuState.anyOpen() {
+		if p.MenuState == nil {
+			return
+		}
+		if !p.MenuState.anyOpen() {
+			// Finish closing without a backdrop or keyboard capture.
+			if theme.GlassShellEnabled() && glassTitlebarHasRightCapsule(p) && !p.InSettings && p.MenuState.drawerExpanded && p.MenuState.drawerProgress > 0 {
+				blockui.WithMenuScale(1, func() { renderToolDrawer(c, p, availW) })
+			}
 			return
 		}
 		if p.InSettings && (p.MenuState.ToolDrawerOpen || p.MenuState.PluginCtxOpen || p.MenuState.PageMenuOpen || p.MenuState.TabMenuOpen || p.MenuState.ExtPathMenuOpen || p.MenuState.TabListOpen) {

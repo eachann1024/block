@@ -272,19 +272,30 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 		headerH = theme.GlassCapsuleHeight + theme.Space4 + 1 - theme.MenuPadding
 		estimate += headerH
 	}
+	progress := float32(1)
+	panelW := width
+	if expanded {
+		progress = m.drawerProgress
+		// Give the labels room before the rows fade in.
+		widthProgress := 1 - (1-progress)*(1-progress)
+		panelW = anchor.W + (width-anchor.W)*widthProgress
+	}
 	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
-		ID: "tool-drawer", Spec: spec, Inline: true, AutoFocus: true,
-		NoPadding: expanded, DisableMotion: expanded,
-		Width: blockui.MenuPx(width), EstHeight: estimate,
+		ID: "tool-drawer", Spec: spec, Inline: true, AutoFocus: m.ToolDrawerOpen,
+		NoPadding: expanded, DisableMotion: expanded, DisableEsc: !m.ToolDrawerOpen,
+		Width: blockui.MenuPx(panelW), EstHeight: estimate,
 		OnClose: func() { m.CloseAndRestoreFocus(c) },
 	}, func(card ui.Element, layout blockui.FloatingMenuLayout) {
-		navigateTitlebarMenu(c, card, items, m)
-		pinKey := card.OverlayShortcut(0, ui.KeyP) && !c.ShortcutRepeated()
+		if m.ToolDrawerOpen {
+			navigateTitlebarMenu(c, card, items, m)
+		}
+		pinKey := m.ToolDrawerOpen && card.OverlayShortcut(0, ui.KeyP) && !c.ShortcutRepeated()
 		if pinKey && m.MenuCursor >= start && m.MenuCursor < start+len(buttons) && p.OnTogglePinPlugin != nil {
 			p.OnTogglePinPlugin(pluginButtonSlotID(buttons[m.MenuCursor-start]))
 		}
 		if expanded {
-			card.Padding(0, theme.MenuPadding, theme.MenuPadding, theme.MenuPadding)
+			card.Padding(0, theme.MenuPadding, theme.MenuPadding*progress, theme.MenuPadding).Clip().AlignItems(ui.End)
+			card.Radius(theme.GlassCapsuleHeight/2 + (theme.RadiusMenuG-theme.GlassCapsuleHeight/2)*progress)
 		}
 		card.Children(func() {
 			if expanded {
@@ -296,21 +307,39 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 					}
 					header.Children(func() { renderTitlebarTail(c, p, 0, availW) })
 				})
-				blockui.MenuDivider(c, theme.Ocean().Hairline, theme.Space2)
 			}
-			blockui.Scroll(c).FillWidth().MaxHeight(max(1, layout.InnerMaxHeight-headerH)).Children(func() {
-				ui.Column(c).FillWidth().Gap(blockui.MenuPx(theme.MenuGap)).Children(func() {
-					for i, tool := range tools {
-						renderDrawerTool(c, p, tool, items[i], availW, i == m.MenuCursor, pinKey)
-					}
-					renderPageMoreExtensionsSection(c, p, buttons, pinned, items, start, true, availW)
-					for i := start + len(buttons); i < len(items); i++ {
-						blockui.MenuRow(c, items[i], i == m.MenuCursor)
-					}
+			renderBody := func() {
+				if expanded {
+					blockui.MenuDivider(c, theme.Ocean().Hairline, theme.Space2)
+				}
+				blockui.Scroll(c).FillWidth().MaxHeight(max(1, layout.InnerMaxHeight-headerH)).Children(func() {
+					ui.Column(c).FillWidth().Gap(blockui.MenuPx(theme.MenuGap)).Children(func() {
+						for i, tool := range tools {
+							renderDrawerTool(c, p, tool, items[i], availW, i == m.MenuCursor, pinKey)
+						}
+						renderPageMoreExtensionsSection(c, p, buttons, pinned, items, start, true, availW)
+						for i := start + len(buttons); i < len(items); i++ {
+							blockui.MenuRow(c, items[i], i == m.MenuCursor)
+						}
+					})
 				})
-			})
+			}
+			if !expanded {
+				renderBody()
+				return
+			}
+			// Keep rows at their final width while the outer surface reveals them.
+			body := ui.Column(c.Key("drawer-body")).Width(width - 2*theme.MenuPadding).Shrink(0).Opacity(progress * progress)
+			if progress < 1 {
+				fullH := estimate
+				if h := body.LayoutBounds().H; h > 0 {
+					fullH = theme.GlassCapsuleHeight + h + theme.MenuPadding
+				}
+				card.Height(theme.GlassCapsuleHeight + (min(fullH, layout.MaxHeight)-theme.GlassCapsuleHeight)*progress)
+			}
+			body.Children(renderBody)
 		})
-		if card.PressedOutside() {
+		if m.ToolDrawerOpen && card.PressedOutside() {
 			m.Close()
 		}
 	})
