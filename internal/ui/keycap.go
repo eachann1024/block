@@ -88,7 +88,7 @@ func parseShortcutSegments(text string, isShortcut bool) (segs []shortcutSegment
 		if isPlusConnector(i) {
 			hasKey = true
 			flushText()
-			segs = append(segs, shortcutSegment{key: icons.KeyPlus})
+			segs = append(segs, shortcutSegment{key: icons.Plus})
 			continue
 		}
 		buf.WriteRune(r)
@@ -108,15 +108,8 @@ func parseShortcutSegments(text string, isShortcut bool) (segs []shortcutSegment
 // shortcut glyph so every key symbol shares identical ink height, stroke weight,
 // vertical centering, and uniform inter-token spacing across macOS, Windows, and Linux.
 func keyGlyphMetrics(glyph icons.Icon, fontSize float32) (svgSize, inkW float32) {
-	const (
-		targetInkEm float32 = 0.75
-		plusInkEm   float32 = 0.56
-	)
+	const targetInkEm float32 = 0.75
 	switch glyph {
-	case icons.KeyPlus:
-		// key-plus spans 15.5 / 24 units; 0.56em matches compact connector proportions.
-		inkW = fontSize * plusInkEm
-		svgSize = inkW / (15.5 / 24.0)
 	case icons.ArrowUp, icons.ArrowDown:
 		// Vertical arrow icons span 16.75 / 24 tall and 13.0 / 24 wide.
 		svgSize = fontSize * (targetInkEm / (16.75 / 24.0))
@@ -126,10 +119,13 @@ func keyGlyphMetrics(glyph icons.Icon, fontSize float32) (svgSize, inkW float32)
 		inkW = fontSize * targetInkEm
 		svgSize = inkW / (16.75 / 24.0)
 	default:
-		// key-command, key-option, key-shift, key-control, key-return, key-backspace
-		// are all normalized onto one 16.5 / 24 optical ink grid (1.5 stroke).
+		// Keep the compact modifier slot while centering the larger SVG inside it.
 		inkW = fontSize * targetInkEm
 		svgSize = inkW / (16.5 / 24.0)
+		if glyph == icons.Plus {
+			// Match ⌘'s 20-unit height. The plus spans 14.4 units plus round caps.
+			svgSize *= 20.0 / (14.4 + 1.705)
+		}
 	}
 	return svgSize, inkW
 }
