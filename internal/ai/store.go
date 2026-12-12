@@ -2762,7 +2762,9 @@ func (c *Controller) restoreFailedDraftForConvLocked(convID uint64) {
 }
 
 func (c *Controller) convMatchesNotebookLocked(conv model.Conversation, notebookRoot string) bool {
-	return normalizeNotebookRoot(conv.Notebook) == normalizeNotebookRoot(notebookRoot)
+	// Both sides are normalized when loaded, created or switched. Never
+	// resolve symlinks per row while rendering the notebook's chat history.
+	return conv.Notebook == notebookRoot
 }
 
 func (c *Controller) convMatchesActiveNotebookLocked(conv model.Conversation) bool {
@@ -2829,8 +2831,19 @@ func (c *Controller) applyNotebookStateLocked(st model.NotebookSessionState, roo
 func (c *Controller) inferLegacyConversationNotebooksLocked(byNotebook map[string]model.NotebookSessionState) bool {
 	var known []string
 	seen := make(map[string]bool)
-	addKnown := func(raw string) {
+	// Many conversations share one root. Limit filesystem resolution to
+	// once per distinct path for this restore, never across notebook changes.
+	roots := make(map[string]string)
+	normalize := func(raw string) string {
+		if norm, ok := roots[raw]; ok {
+			return norm
+		}
 		norm := normalizeNotebookRoot(raw)
+		roots[raw] = norm
+		return norm
+	}
+	addKnown := func(raw string) {
+		norm := normalize(raw)
 		if norm != "" && !seen[norm] {
 			seen[norm] = true
 			known = append(known, norm)
@@ -2853,12 +2866,11 @@ func (c *Controller) inferLegacyConversationNotebooksLocked(byNotebook map[strin
 	for i := range c.convs {
 		conv := &c.convs[i]
 		if conv.Notebook != "" {
-			norm := normalizeNotebookRoot(conv.Notebook)
+			norm := normalize(conv.Notebook)
 			if norm != conv.Notebook {
 				conv.Notebook = norm
 				changed = true
 			}
-			addKnown(norm)
 			continue
 		}
 		if inferred := inferNotebookFromConversation(*conv, known); inferred != "" {

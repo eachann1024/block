@@ -262,7 +262,10 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 
 func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, anchor ui.Element, fullscreen bool, panelW float32) {
 	c.mu.RLock()
-	open := c.historyOpen
+	if !c.historyOpen {
+		c.mu.RUnlock()
+		return
+	}
 	trigger := c.histTriggerBox
 	panelBox := c.panelBox
 	convs := make([]model.Conversation, 0, len(c.convs))
@@ -273,10 +276,6 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 	}
 	curID := c.currentID
 	c.mu.RUnlock()
-
-	if !open {
-		return
-	}
 
 	winW, winH := cUI.Size()
 	if winW <= 0 {
