@@ -414,6 +414,15 @@ func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *
 		return s.virtIndex
 	}
 	s.settleVirtDebt()
+	// A dock resize only changes wrapping. Reuse the existing prefix sums as
+	// estimates until each visible block is measured at its new width. Keep
+	// the full rebase for zoom, edits and hidden rows (folds or dragging).
+	v := s.virtIndex
+	if frameMeta == nil && v.valid(n, s.docRev, v.virtSig, foldSig, dragKey) && v.defaultH == float64(s.defaultVirtBlockHeight()) {
+		v.virtSig = virtSig
+		clear(v.measured)
+		return v
+	}
 	s.virtIndex.rebase(s.doc.Blocks, s.docRev, virtSig, foldSig, dragKey, s.defaultVirtBlockHeight(), func(idx int, b *model.Block) float32 {
 		if frameMeta != nil && idx < len(frameMeta) && frameMeta[idx].Hidden {
 			return 0
