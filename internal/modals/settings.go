@@ -714,7 +714,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					}
 					internalui.TactileCard(backRow, backHov, backPress, false, false)
 					backRow.Children(func() {
-						icons.DrawAnimated(c, icons.ArrowLeft, theme.IconAction, pal.DuoIconColors(backFG), backHov || backPress)
+						icons.DrawAnimated(c, icons.ArrowLeft, theme.IconRow, pal.DuoIconColors(backFG), backHov || backPress)
 						ui.Text(c, theme.Tr("返回", "Back")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightRegular).TextColor(backFG).SingleLine()
 					})
 					internalui.Probe(backRow, "settings-sidebar-back")
@@ -737,7 +737,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 							if active || hovered || pressed {
 								ic = pal.DuoIconColors(pal.Text)
 							}
-							icons.DrawAnimated(c, spec.icon, theme.IconAction, ic, active || hovered || pressed)
+							icons.DrawAnimated(c, spec.icon, theme.IconRow, ic, active || hovered || pressed)
 							col := pal.TextSecondary
 							weight := theme.WeightRegular
 							if active {
@@ -807,10 +807,6 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 								styleNavRow(btn, active, hovered, pressed)
 								isPlugin := strings.HasPrefix(ent.TabID, TabPluginPrefix)
 								disabled := isPlugin && !ent.StatusDot
-								iconSize := theme.IconAction
-								if isPlugin {
-									iconSize = theme.IconRow
-								}
 								btn.Children(func() {
 									lit := ent.Lit || active || hovered || pressed
 									ic := pal.DuoIconColors(pal.TextSecondary)
@@ -823,10 +819,10 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 									if ent.DrawIcon != nil {
 										if disabled {
 											ui.Box(c).Shrink(0).Opacity(theme.DisabledOpacity).Children(func() {
-												ent.DrawIcon(c, iconSize, ic, lit)
+												ent.DrawIcon(c, theme.IconRow, ic, lit)
 											})
 										} else {
-											ent.DrawIcon(c, iconSize, ic, lit)
+											ent.DrawIcon(c, theme.IconRow, ic, lit)
 										}
 									}
 									col := pal.TextSecondary
@@ -920,7 +916,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					if active || hovered || pressed {
 						ic = pal.DuoIconColors(pal.Text)
 					}
-					icons.DrawAnimated(c, icons.ShieldCheck, theme.IconAction, ic, active || hovered || pressed)
+					icons.DrawAnimated(c, icons.ShieldCheck, theme.IconRow, ic, active || hovered || pressed)
 					col := pal.TextSecondary
 					weight := theme.WeightRegular
 					if active {

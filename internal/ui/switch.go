@@ -14,14 +14,10 @@ import (
 type SwitchSize uint8
 
 const (
-	// SwitchStandard is the default 38x22 switch used across settings rows,
-	// dialogs, AI settings, export options, and plugin-declared controls.
+	// All sizes share a 28x16 track. The master switch uses the full
+	// titlebar hit height so its target stays inside the header.
 	SwitchStandard SwitchSize = iota
-	// SwitchCompact is the 34x20 switch used in compact chrome such as the
-	// global plugin settings titlebar.
 	SwitchCompact
-	// SwitchHero is the 52x30 master switch (with a 44px hit height) used for
-	// primary toggles such as plugin page headers.
 	SwitchHero
 )
 

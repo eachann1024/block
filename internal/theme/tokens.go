@@ -355,7 +355,7 @@ const (
 	SwitchHeroKnobSize        float32 = 12
 	SwitchHeroPad             float32 = 2
 	SwitchHeroPressStretch    float32 = 2
-	SwitchHeroHitH            float32 = 44
+	SwitchHeroHitH            float32 = min(TitleBarHeight, GlassCapsuleHeight)
 	SwitchKnobOffSize         float32 = 10
 	SwitchOnTrackAlpha        float32 = 0.24
 	SwitchOnTrackHoverAlpha   float32 = 0.32
