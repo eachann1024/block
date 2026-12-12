@@ -200,6 +200,16 @@ func drawerTools(p TitlebarProps) []drawerTool {
 
 func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 	m := p.MenuState
+	expanded := theme.GlassShellEnabled()
+	if expanded && !glassTitlebarHasRightCapsule(p) {
+		m.Close()
+		return
+	}
+	if expanded && !m.drawerExpanded {
+		// The opening click was handled in the capsule. Render its controls only once per frame.
+		c.Invalidate()
+		return
+	}
 	tools := drawerTools(p)
 	items := make([]blockui.MenuItemSpec, 0, len(tools)+2)
 	for _, tool := range tools {
@@ -253,8 +263,18 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 	if len(buttons) > 0 || p.OnToggleCollab != nil {
 		width = 264
 	}
+	headerH := float32(0)
+	if expanded {
+		anchor = m.drawerCapsule
+		anchor.H = 0
+		spec = blockui.PlaceBelow(anchor).WithGap(0).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
+		width = max(width, anchor.W, m.drawerHeaderW)
+		headerH = theme.GlassCapsuleHeight + theme.Space4 + 1 - theme.MenuPadding
+		estimate += headerH
+	}
 	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
 		ID: "tool-drawer", Spec: spec, Inline: true, AutoFocus: true,
+		NoPadding: expanded, DisableMotion: expanded,
 		Width: blockui.MenuPx(width), EstHeight: estimate,
 		OnClose: func() { m.CloseAndRestoreFocus(c) },
 	}, func(card ui.Element, layout blockui.FloatingMenuLayout) {
@@ -263,8 +283,22 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 		if pinKey && m.MenuCursor >= start && m.MenuCursor < start+len(buttons) && p.OnTogglePinPlugin != nil {
 			p.OnTogglePinPlugin(pluginButtonSlotID(buttons[m.MenuCursor-start]))
 		}
+		if expanded {
+			card.Padding(0, theme.MenuPadding, theme.MenuPadding, theme.MenuPadding)
+		}
 		card.Children(func() {
-			blockui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+			if expanded {
+				ui.Row(c).FillWidth().Height(theme.GlassCapsuleHeight).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+					header := ui.Row(c.Key("drawer-header")).FillHeight().Shrink(0)
+					if w := header.LayoutBounds().W; w > 0 && m.drawerHeaderW != w+2*theme.MenuPadding {
+						m.drawerHeaderW = w + 2*theme.MenuPadding
+						c.Invalidate()
+					}
+					header.Children(func() { renderTitlebarTail(c, p, 0, availW) })
+				})
+				blockui.MenuDivider(c, theme.Ocean().Hairline, theme.Space2)
+			}
+			blockui.Scroll(c).FillWidth().MaxHeight(max(1, layout.InnerMaxHeight-headerH)).Children(func() {
 				ui.Column(c).FillWidth().Gap(blockui.MenuPx(theme.MenuGap)).Children(func() {
 					for i, tool := range tools {
 						renderDrawerTool(c, p, tool, items[i], availW, i == m.MenuCursor, pinKey)

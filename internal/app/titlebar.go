@@ -72,6 +72,9 @@ type TabMenuState struct {
 	pluginInlineN                          int
 	showCollab, showFeedback, showAI       bool
 	drawerRight                            float32
+	drawerCapsule                          ui.Rect
+	drawerExpanded                         bool
+	drawerHeaderW                          float32
 	fixedTailW, tailExtraW, nextTailExtraW float32
 	// tabsNeedW is the tab cell width that shows every multi-tab title in full.
 	tabsNeedW float32
@@ -946,10 +949,24 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 				})
 			}
 		} else if glassTitlebarHasRightCapsule(p) {
-			rightCap := blockui.GlassToolbarCapsuleSurface(
-				ui.Row(c.Key("glass-cap-tail")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
-			)
-			rightCap.Children(func() {
+			rightCap := ui.Row(c.Key("glass-cap-tail")).Shrink(0).Height(theme.GlassCapsuleHeight)
+			// Keep the tab strip in place while the live controls move into the drawer header.
+			if m := p.MenuState; m != nil {
+				if b := rightCap.Bounds(); b.W > 0 {
+					m.drawerCapsule = b
+				}
+				m.drawerExpanded = m.ToolDrawerOpen && m.drawerCapsule.W > 0
+				if m.drawerExpanded {
+					w := m.drawerHeaderW
+					if w <= 0 {
+						w = m.drawerCapsule.W
+					}
+					rightCap.Width(w)
+					return
+				}
+				m.drawerHeaderW = 0
+			}
+			blockui.GlassToolbarCapsuleSurface(rightCap.PaddingX(theme.Space4).AlignItems(ui.Center)).Children(func() {
 				renderTitlebarTail(c, p, 0, availW)
 			})
 		}
