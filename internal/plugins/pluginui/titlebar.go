@@ -141,7 +141,7 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 		return
 	}
 	busy := c.sup.IsInstalling(entry.ID)
-	ui.Row(ctx.Key("store-detail-tb-actions-" + entry.ID)).Gap(theme.Space8).AlignItems(ui.Center).Shrink(0).Children(func() {
+	ui.Row(ctx.Key("store-detail-tb-actions-" + entry.ID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
 		if !isInstalled {
 			lbl := theme.Tr("安装", "Install")
 			if busy {
@@ -179,15 +179,13 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 		hasUpdate := storeEntryHasUpdate(entry, installedApp)
 		updating, done, prog, startedAt := c.storeUpdateState(ctx, entry, installedApp, true)
 		pluginBusy := c.sup.IsPluginBusyAnyNotebook(entry.ID)
-		if hasUpdate || updating || done {
-			disabled := (installingID != "" && !updating) || (pluginBusy && !updating)
-			upBtn := bui.UpdateActionButton(ctx, bui.UpdateActionOptions{
+		if updating || done {
+			bui.UpdateActionButton(ctx, bui.UpdateActionOptions{
 				ID:          "app-store-detail-update",
 				Label:       theme.Tr("更新", "Update"),
 				BusyLabel:   theme.Tr("更新中", "Updating"),
 				DoneLabel:   theme.Tr("已更新", "Updated"),
 				CompactText: true,
-				Disabled:    disabled,
 				Updating:    updating,
 				Done:        done,
 				Progress:    prog,
@@ -195,21 +193,20 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 				Height:      theme.HeightCompact,
 				MinWidth:    theme.StoreCardActionWidth,
 				PaddingX:    theme.Space8,
+				Radius:      theme.RadiusPill,
 			})
-			if upBtn.Clicked() && !updating && !done && !disabled {
+		} else if hasUpdate {
+			opts := titlebarIconOptions("app-store-detail-update", theme.Tr("更新", "Update"))
+			opts.RestColor = theme.Ocean().Accent
+			opts.Disabled = installingID != "" || pluginBusy
+			if bui.IconButton(ctx, icons.ArrowUp, opts).Clicked() && !opts.Disabled {
 				c.RequestInstallEntry(entry, c.clearPluginState)
 			}
 		}
 
 		if installedApp.Manifest.HasSettingsPage() {
-			slidersIc := icons.Sliders
-			openBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
-				ID:      "app-store-detail-open",
-				Label:   theme.Tr("打开设置", "Open Settings"),
-				Leading: &slidersIc,
-				Style:   bui.ButtonPrimary,
-				Height:  theme.HeightCompact,
-			})
+			opts := titlebarIconOptions("app-store-detail-open", theme.Tr("打开设置", "Open Settings"))
+			openBtn := bui.IconButton(ctx, icons.Sliders, opts)
 			if openBtn.Clicked() && onSelectTab != nil {
 				c.CloseTitlebarOverlays()
 				c.closeStoreReadme()
@@ -217,7 +214,7 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 			}
 
 			target := storeDetailMenuTargetPrefix + entry.ID
-			c.renderMoreMenuTrigger(ctx, "store-detail-more-"+entry.ID, target, c.sup.StoreBusy(), false)
+			c.renderMoreMenuTrigger(ctx, "store-detail-more-"+entry.ID, target, c.sup.StoreBusy())
 			return
 		}
 
@@ -454,14 +451,14 @@ func (c *Controller) renderPluginTitlebarTrailing(
 			}
 			if glassShell && !hasLeadingContent {
 				// Keep the 16pt switch concentric with the 36pt glass capsule (4 + 6 = 10pt left inset).
-				ui.Row(ctx.Key("plugin-hdr-enable-pad-" + pluginID)).Padding(0, 0, 0, theme.Space6).AlignItems(ui.Center).Shrink(0).Children(renderSwitch)
+				ui.Row(ctx.Key("plugin-hdr-enable-pad-"+pluginID)).Padding(0, 0, 0, theme.Space6).AlignItems(ui.Center).Shrink(0).Children(renderSwitch)
 			} else {
 				renderSwitch()
 			}
 		}
 
 		// ⑤ Unified "⋯" More menu trigger (lightweight chrome icon button).
-		c.renderMoreMenuTrigger(ctx, "plugin-tb-more-"+pluginID, pluginID, uninstBusy, true)
+		c.renderMoreMenuTrigger(ctx, "plugin-tb-more-"+pluginID, pluginID, uninstBusy)
 	})
 }
 
@@ -822,32 +819,26 @@ func (c *Controller) renderRunningActionPill(
 	}
 }
 
-func (c *Controller) renderMoreMenuTrigger(ctx *ui.Context, id, target string, disabled, ghost bool) {
-	open := c.titlebarMenuOpen && c.titlebarMenuTarget == target
+func titlebarIconOptions(id, label string) bui.IconButtonOptions {
 	opts := bui.IconButtonOptions{
-		ID:          id,
-		Label:       theme.Tr("更多", "More"),
-		Tooltip:     theme.Tr("更多操作", "More actions"),
-		Variant:     bui.IconBordered,
-		CardBorder:  true,
-		Size:        theme.HeightCompact,
-		IconSize:    theme.IconAction,
-		Radius:      theme.RadiusMD,
-		Active:      open,
-		ActiveStyle: bui.ActiveAccent,
-		Disabled:    disabled,
+		ID: id, Label: label, Tooltip: label,
+		Variant: bui.IconChrome, ChromeHover: true,
+		Size: theme.HeightChrome, IconSize: theme.IconAction, Radius: theme.RadiusSM,
 	}
-	if ghost {
-		opts.Variant = bui.IconChrome
-		opts.CardBorder = false
-		opts.ChromeHover = true
-		opts.Size = theme.HeightChrome
-		opts.Radius = theme.RadiusSM
-		if theme.GlassShellEnabled() {
-			opts.Size = theme.GlassCapsuleBtnSize
-			opts.Radius = theme.RadiusPill
-		}
+	if theme.GlassShellEnabled() {
+		opts.Size = theme.GlassCapsuleBtnSize
+		opts.Radius = theme.RadiusPill
 	}
+	return opts
+}
+
+func (c *Controller) renderMoreMenuTrigger(ctx *ui.Context, id, target string, disabled bool) {
+	open := c.titlebarMenuOpen && c.titlebarMenuTarget == target
+	opts := titlebarIconOptions(id, theme.Tr("更多", "More"))
+	opts.Tooltip = theme.Tr("更多操作", "More actions")
+	opts.Active = open
+	opts.ActiveStyle = bui.ActiveAccent
+	opts.Disabled = disabled
 	btn := bui.IconButton(ctx, icons.More, opts)
 	if open {
 		if b := btn.Bounds(); b.W > 0 {
