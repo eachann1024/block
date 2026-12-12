@@ -5,17 +5,14 @@ package app
 import (
 	"math"
 	"sync"
-	"sync/atomic"
 
+	blockui "block/internal/ui"
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo"
 )
 
-// macOS draws the traffic lights at a fixed size, so the whole-interface zoom
-// cannot shrink them. Instead their row follows the zoomed titlebar: mygo only
-// takes TrafficLightPosition at creation and lays them out again (at that Y)
-// after resizes and appearance changes, so each render re-checks and moves them
-// back onto the zoomed capsule center line.
+// AppKit keeps the native buttons at a fixed size. Only their center line
+// follows the title bar when the shell or the whole-interface zoom changes.
 
 type nsPoint struct{ X, Y float64 }
 type nsSize struct{ W, H float64 }
@@ -27,52 +24,59 @@ type nsRect struct {
 var trafficSync struct {
 	mu      sync.Mutex
 	win     *mygo.Window
-	baseX   float64
-	baseY   float64
-	zoom    float64
-	pending atomic.Bool
+	launch  mygo.Point
+	radius  float64
+	zoom    float32
+	x       float64
+	centerY float64
+	pending bool
 }
 
-// InitTrafficLights records the creation-time traffic light position of win.
+// InitTrafficLights records the position MyGo restores on native relayout.
 func InitTrafficLights(win *mygo.Window, x, y int) {
+	blockui.SetMacLaunchTrafficX(x)
 	trafficSync.mu.Lock()
-	trafficSync.win, trafficSync.baseX, trafficSync.baseY, trafficSync.zoom = win, float64(x), float64(y), 1
+	trafficSync.win = win
+	trafficSync.launch = mygo.Point{X: x, Y: y}
+	trafficSync.zoom, trafficSync.centerY, trafficSync.radius = 1, 0, 0
 	trafficSync.mu.Unlock()
-	win.OnResize(func() { scheduleTrafficLights(0) })
+	realign := func() { syncTrafficLights(0) }
+	win.OnResize(realign)
+	win.OnLeaveFullScreen(realign)
+	win.OnShow(realign)
 }
 
-// syncTrafficLights runs each frame: at 100% mygo's own layout is already right,
-// otherwise re-check, since mygo may have put them back at the creation Y.
+// A zero zoom requests a native relayout using the last render's scale.
 func syncTrafficLights(zoom float32) {
+	_, left, center := blockui.MainTitleBarGeometry()
 	trafficSync.mu.Lock()
-	changed := trafficSync.zoom != float64(zoom)
-	trafficSync.mu.Unlock()
-	if changed || zoom != 1 {
-		scheduleTrafficLights(zoom)
+	force := zoom <= 0
+	if !force {
+		trafficSync.zoom = zoom
 	}
-}
-
-// scheduleTrafficLights re-aligns the traffic lights for zoom (0 keeps the last one).
-func scheduleTrafficLights(zoom float32) {
-	trafficSync.mu.Lock()
-	if zoom > 0 {
-		trafficSync.zoom = float64(zoom)
-	}
-	win := trafficSync.win
-	trafficSync.mu.Unlock()
-	if win == nil || !trafficSync.pending.CompareAndSwap(false, true) {
+	x, centerY := float64(left), float64(center*trafficSync.zoom)
+	changed := x != trafficSync.x || centerY != trafficSync.centerY
+	trafficSync.x, trafficSync.centerY = x, centerY
+	// MyGo can restore the launch position on appearance changes as well.
+	// Skip per-frame work only when the native layout already matches.
+	launch := trafficSync.launch
+	matchesLaunch := x == float64(launch.X) && centerY == float64(launch.Y)+trafficSync.radius
+	if trafficSync.win == nil || trafficSync.pending || (!force && !changed && matchesLaunch) {
+		trafficSync.mu.Unlock()
 		return
 	}
+	trafficSync.pending = true
+	trafficSync.mu.Unlock()
 	go mygo.RunOnMain(func() {
-		trafficSync.pending.Store(false)
 		trafficSync.mu.Lock()
-		x, y, z := trafficSync.baseX, trafficSync.baseY, trafficSync.zoom
+		trafficSync.pending = false
+		win, x, centerY := trafficSync.win, trafficSync.x, trafficSync.centerY
 		trafficSync.mu.Unlock()
-		layoutTrafficLights(win, x, y, z)
+		layoutTrafficLights(win, x, centerY)
 	})
 }
 
-func layoutTrafficLights(win *mygo.Window, baseX, baseY, zoom float64) {
+func layoutTrafficLights(win *mygo.Window, baseX, centerY float64) {
 	handle := win.NativeHandle()
 	if handle == 0 || win.IsFullScreen() {
 		return
@@ -90,22 +94,21 @@ func layoutTrafficLights(win *mygo.Window, baseX, baseY, zoom float64) {
 		return
 	}
 	btn := objc.Send[nsRect](closeBtn, frameSel)
-	half := btn.Size.H / 2
-	// Keep the button center on the zoomed center line it had at 100%.
-	y := math.Round((baseY+half)*zoom - half)
-	if y < 4 {
-		y = 4
-	}
+	radius := btn.Size.H / 2
+	trafficSync.mu.Lock()
+	trafficSync.radius = radius
+	trafficSync.mu.Unlock()
+	y := max(4, math.Round(centerY-radius))
 	height := btn.Size.H + 2*y
 	winFrame := objc.Send[nsRect](nsWin, frameSel)
 	cf := objc.Send[nsRect](container, frameSel)
-	if btn.Origin.Y == y && btn.Origin.X == baseX && cf.Size.H == height {
+	if btn.Origin.Y == y && btn.Origin.X == baseX && cf.Size.H == height && cf.Origin.Y == winFrame.Size.H-height {
 		return
 	}
+	gap := objc.Send[nsRect](mini, frameSel).Origin.X - btn.Origin.X
 	cf.Size.H = height
 	cf.Origin.Y = winFrame.Size.H - height
 	objc.Send[objc.ID](container, objc.RegisterName("setFrame:"), cf)
-	gap := objc.Send[nsRect](mini, frameSel).Origin.X - btn.Origin.X
 	originSel := objc.RegisterName("setFrameOrigin:")
 	for i := uintptr(0); i < 3; i++ {
 		b := objc.Send[objc.ID](nsWin, btnSel, i)

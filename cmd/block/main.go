@@ -552,14 +552,10 @@ func main() {
 			return existing
 		}
 		resolved := ws.ResolveMainWindowOptions()
-		tbHeight := int(app.TitlebarHeight)
-		trafficPt := &mygo.Point{X: int(theme.TrafficX), Y: int(theme.TrafficY)}
-		if theme.GlassShellEnabled() {
-			// Window pad (8) + paper capsule top (8) + capsule half (18) = 34px center line.
-			// 12px traffic lights sit at Y=28 (center 34px), X=22 (14px inside the 8px-padded sidebar).
-			tbHeight = int(theme.GlassTitlebarHeight)
-			trafficPt = &mygo.Point{X: 22, Y: 28}
-		}
+		tbHeight, trafficX, centerY := blockui.MainTitleBarGeometry()
+		// Use the standard button radius until AppKit reports the actual size.
+		const radius = theme.TitleBarHeight/2 - theme.TrafficY
+		trafficPt := &mygo.Point{X: int(trafficX), Y: int(centerY - radius)}
 		winOpts := mygo.WindowOptions{
 			Title:                "Block",
 			Width:                resolved.Rect.Width,
@@ -571,7 +567,7 @@ func main() {
 			FullScreen:           resolved.Fullscreen,
 			TitleBarStyle:        mygo.TitleBarHidden,
 			HideWindowButtons:    blockui.CustomWindowControls(),
-			TitleBarHeight:       tbHeight,
+			TitleBarHeight:       int(tbHeight),
 			TrafficLightPosition: trafficPt,
 			BackgroundColor:      "light-dark(#f0f2f4, #14191e)",
 			Content:              ui.View(ws.Render),

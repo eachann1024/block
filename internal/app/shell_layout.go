@@ -18,7 +18,7 @@ const (
 	ChatDefaultW float32 = 380
 	ChatMaxW     float32 = 720
 
-	TitlebarHeight float32 = 36
+	TitlebarHeight float32 = theme.TitleBarHeight
 	OutlineShowMin float32 = 960
 )
 

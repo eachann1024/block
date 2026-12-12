@@ -3,6 +3,7 @@ package ui
 import (
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"block/internal/icons"
 	"block/internal/theme"
@@ -71,9 +72,36 @@ func windowControlsInset() float32 {
 	return right + 2*padX + 3*btn + 2*gap
 }
 
-// TitleBar is c.TitleBar() that also keeps clear of the drawn window controls.
+// MainTitleBarGeometry returns the row height, left edge of the first native
+// button and the row's center line in unzoomed window coordinates.
+func MainTitleBarGeometry() (height, trafficX, centerY float32) {
+	if theme.GlassShellEnabled() {
+		const glassTrafficX = 22 // 14 points inside the sidebar slab
+		return theme.GlassTitlebarHeight, glassTrafficX, theme.GlassShellPad + theme.GlassTitlebarHeight/2
+	}
+	return theme.TitleBarHeight, theme.TrafficX, theme.TitleBarHeight / 2
+}
+
+var macLaunchTrafficX atomic.Int32
+
+// SetMacLaunchTrafficX records the inset MyGo continues to report after a theme change.
+func SetMacLaunchTrafficX(x int) { macLaunchTrafficX.Store(int32(x)) }
+
+// TitleBar keeps content clear of the current native or drawn window controls.
 func TitleBar(c *ui.Context) ui.TitleBar {
 	tb := c.TitleBar()
+	if runtime.GOOS == "darwin" && tb.Left > 0 {
+		if launchX := macLaunchTrafficX.Load(); launchX > 0 {
+			// MyGo reports the launch position in zoom-adjusted coordinates.
+			// The native buttons retain their size and spacing at every zoom.
+			_, x, center := MainTitleBarGeometry()
+			tb.Left += (x - float32(launchX)) / c.Zoom()
+			radius := tb.Bottom - tb.Height/2
+			tb.Height = 2 * center
+			tb.Bottom = center + radius
+		}
+		return tb
+	}
 	if tb.Right > 0 || !windowControlsShown() {
 		return tb
 	}

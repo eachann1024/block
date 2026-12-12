@@ -128,11 +128,8 @@ func stageChromeFor(tb ui.TitleBar, zoom float32, fullWindow bool) stageChrome {
 	if theme.IsMacOS() {
 		if blockui.MacTrafficLightClear() {
 			out.Left = max(theme.TrafficLeadingMacOS, tb.Left+12)
-			// traffic_lights_darwin.go scales the traffic-light center line by zoom,
-			// while mygo's TitleBar.Height reports the creation-time 100% band height.
-			if tb.Height > 0 {
-				out.Height = max(out.Height, tb.Height*zoom)
-			}
+			// TitleBar already follows the active shell. Convert to window DIPs once.
+			out.Height = max(out.Height, tb.Height)
 		}
 		return out
 	}
