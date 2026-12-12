@@ -27,6 +27,8 @@ type DropdownSelectState struct {
 	// Compact fixes the trigger and menu width to fit the widest option (with room for the checkmark)
 	// instead of using the 180px form-field minimum.
 	Compact bool
+	// FitTrigger sizes an inline trigger to its current value, keeping the menu wide enough for every option.
+	FitTrigger bool
 	// Borderless renders the trigger with a transparent background and no border at rest,
 	// revealing a light hover background on interaction.
 	Borderless bool
@@ -82,7 +84,11 @@ func DropdownSelect(
 		Radius(trigRad).
 		Cursor(ui.CursorPointer).
 		Label(activeLabel)
-	if state.Compact {
+	if state.FitTrigger {
+		textW, _ := c.MeasureText(0, ui.Span{Text: activeLabel, Size: theme.FontBody})
+		chrome := theme.Space12 + theme.Space8 + theme.IconInline + theme.Space10
+		btn.Width(float32(math.Ceil(float64(textW))) + chrome + theme.Space2).Shrink(0)
+	} else if state.Compact {
 		btn.Width(compactSelectWidth(c, options, placeholder)).Shrink(0)
 	} else {
 		btn.Width(180).MinWidth(0).Shrink(1)
@@ -149,8 +155,11 @@ func DropdownSelect(
 	}
 
 	changed := false
-	// The menu matches the trigger width so both edges line up instead of overhanging it.
-	if picked := selectMenu(c, id, options, state, curVal, 0); picked >= 0 {
+	var menuMinW float32
+	if state.FitTrigger && state.Open {
+		menuMinW = compactSelectWidthScaled(c, options, placeholder, MenuScale())
+	}
+	if picked := selectMenu(c, id, options, state, curVal, menuMinW); picked >= 0 {
 		if nextVal := options[picked].Value; nextVal != *value {
 			*value = nextVal
 			changed = true

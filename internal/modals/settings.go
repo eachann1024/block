@@ -197,6 +197,8 @@ type Manager struct {
 	folderRuleDraft        string
 	folderRuleAdding       bool
 	searchIgnorePicker     internalui.DropdownSelectState
+	languagePicker         internalui.DropdownSelectState
+	decorationPicker       internalui.DropdownSelectState
 	searchIgnoreDir        string
 	searchIgnoreDirs       []searchIgnoreEntry
 	searchIgnoreLoaded     string
@@ -412,6 +414,8 @@ func (m *Manager) OpenSettings(tab string) {
 	m.folderRuleError = ""
 	m.folderRuleAdding = false
 	m.searchIgnorePicker = internalui.DropdownSelectState{Borderless: true}
+	m.languagePicker = internalui.DropdownSelectState{FitTrigger: true, Borderless: true}
+	m.decorationPicker = internalui.DropdownSelectState{FitTrigger: true, Borderless: true}
 	m.regexRuleError = ""
 	m.settingsOpen = true
 	m.refreshDefaultMarkdownAppAsync()
@@ -1263,6 +1267,8 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		switch {
 		case m.fontPickerOpen != "":
 			m.fontPickerOpen = ""
+		case m.languagePicker.Open || m.decorationPicker.Open:
+			m.languagePicker.Open, m.decorationPicker.Open = false, false
 		case m.searchIgnorePicker.Open:
 			m.searchIgnorePicker.Open = false
 		case m.folderRuleAdding:
@@ -1291,6 +1297,7 @@ func (m *Manager) selectSettingsTab(tab string) {
 	m.shortcutConflictNotice = ""
 	m.fontPickerOpen = ""
 	m.searchIgnorePicker.Open = false
+	m.languagePicker.Open, m.decorationPicker.Open = false, false
 	m.settingsTab = tab
 	m.syncStoreVisible()
 	if previous == tab && IsStoreTab(tab) && m.PluginHost != nil && !m.PluginHost.StoreListing(tab) {
@@ -1341,123 +1348,66 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 	pal := theme.Ocean()
 	st := m.currentState()
 
-	ui.Column(c.Key("settings-appearance-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
-		// Card 1: Theme & Language (app_settings_tabs.rs:64-66).
-		internalui.SettingsGroup(c, theme.Tr("主题与语言", "Theme & Language"), nil, func() {
-
+	body := ui.Column(c.Key("settings-appearance-body")).FillWidth().Gap(settingsGroupGap())
+	width := body.Bounds().W
+	body.Children(func() {
+		ui.Column(c.Key("settings-theme")).FillWidth().Gap(theme.Space12).Children(func() {
+			internalui.SettingsSectionTitle(c, theme.Tr("外观模式", "Appearance"), nil)
 			curTheme := st.Theme
 			if curTheme == "" {
 				curTheme = theme.CurrentThemeMode()
 			}
-			themeIdx := 0
-			switch curTheme {
-			case model.ThemeLight:
-				themeIdx = 1
-			case model.ThemeDark:
-				themeIdx = 2
-			}
-			internalui.SettingsRow(c, theme.Tr("外观模式", "Appearance"), func() {
-				if internalui.SettingsSegmented(c, "settings-theme-seg", &themeIdx, []internalui.SegmentOption{
-					{ID: "settings-theme-system", Label: theme.Tr("跟随系统", "System")},
-					{ID: "settings-theme-light", Label: theme.Tr("浅色", "Light")},
-					{ID: "settings-theme-dark", Label: theme.Tr("深色", "Dark")},
-				}) {
-					modes := []model.ThemeMode{model.ThemeSystem, model.ThemeLight, model.ThemeDark}
-					picked := modes[themeIdx]
-					sysDark := c.Theme().Dark
-					if mygo.App.IsReady() {
-						sysDark = mygo.Theme.IsDark()
-					}
-					theme.SetThemeMode(picked, sysDark)
-					if mygo.App.IsReady() {
-						switch picked {
-						case model.ThemeDark:
-							mygo.Theme.SetSource(mygo.ThemeDark)
-						case model.ThemeLight:
-							mygo.Theme.SetSource(mygo.ThemeLight)
-						default:
-							mygo.Theme.SetSource(mygo.ThemeSystem)
-						}
-					}
-					m.mutateState(func(s *model.AppState) {
-						s.Theme = picked
-					})
+			showGlass := theme.GlassShellEnabled() && theme.WindowGlassSupported()
+			if picked, changed := appearanceModePicker(c, curTheme, st.BrandDeco.Mode != model.BrandDecoOff, showGlass && st.WindowGlassOn(), width); changed {
+				sysDark := c.Theme().Dark
+				if mygo.App.IsReady() {
+					sysDark = mygo.Theme.IsDark()
 				}
-			})
-
-			paletteLabel := theme.Tr("界面配色", "Color palette")
-			if theme.SkinControlsColors() {
-				internalui.SettingsRow(c, paletteLabel, func() {
-					ui.Text(c, theme.Tr("由主题插件管理", "Managed by a theme plugin")).
-						FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
-				})
-			} else {
-				style := 0
-				if st.InterfaceTheme == model.InterfaceOcean {
-					style = 1
+				theme.SetThemeMode(picked, sysDark)
+				if mygo.App.IsReady() {
+					switch picked {
+					case model.ThemeDark:
+						mygo.Theme.SetSource(mygo.ThemeDark)
+					case model.ThemeLight:
+						mygo.Theme.SetSource(mygo.ThemeLight)
+					default:
+						mygo.Theme.SetSource(mygo.ThemeSystem)
+					}
 				}
-				internalui.SettingsRow(c, paletteLabel, func() {
-					if internalui.SettingsSegmented(c, "settings-style", &style, []internalui.SegmentOption{
-						{ID: "settings-style-classic", Label: theme.Tr("云雾灰", "Mist Gray")},
-						{ID: "settings-style-ocean", Label: theme.Tr("海盐蓝", "Sea Salt Blue")},
-					}) {
-						picked := [...]model.InterfaceTheme{model.InterfaceClassic, model.InterfaceOcean}[style]
-						m.mutateState(func(s *model.AppState) { s.InterfaceTheme = picked })
-					}
-				})
-				internalui.SettingsRow(c, theme.Tr("强调色", "Accent color"), func() {
-					colors := []model.AccentColor{model.AccentBlue, model.AccentGreen, model.AccentClay}
-					active := max(0, slices.Index(colors, st.AccentColor))
-					options := []internalui.SegmentOption{
-						{ID: "settings-accent-blue", Label: theme.Tr("海洋蓝", "Ocean")},
-						{ID: "settings-accent-green", Label: theme.Tr("青野绿", "Meadow")},
-						{ID: "settings-accent-clay", Label: theme.Tr("陶土橙", "Clay")},
-					}
-					for i, color := range colors {
-						swatch := theme.AccentSwatch(color, pal.Dark)
-						options[i].DotColor = &swatch
-					}
-					if internalui.SettingsSegmented(c, "settings-accent", &active, options) {
-						m.mutateState(func(s *model.AppState) { s.AccentColor = colors[active] })
-					}
+				m.mutateState(func(s *model.AppState) {
+					s.Theme = picked
 				})
 			}
 
-			langIdx := 0
-			if theme.Language() == model.LangEn {
-				langIdx = 1
-			}
-			internalui.SettingsRow(c, theme.Tr("界面语言", "Language"), func() {
-				if internalui.SettingsSegmented(c, "settings-lang-seg", &langIdx, []internalui.SegmentOption{
-					{ID: "settings-lang-zh", Label: "简体中文"},
-					{ID: "settings-lang-en", Label: "English"},
-				}) {
-					picked := []model.LanguageMode{model.LangZh, model.LangEn}[langIdx]
+			m.appearanceColors(c, st, width)
+			language := func() {
+				lang := string(theme.Language())
+				if internalui.DropdownSelect(c, "settings-lang-seg", &lang, []internalui.SelectOption{
+					{ID: "settings-lang-zh", Value: string(model.LangZh), Label: "简体中文"},
+					{ID: "settings-lang-en", Value: string(model.LangEn), Label: "English"},
+				}, &m.languagePicker, "") {
+					picked := model.LanguageMode(lang)
 					theme.SetLanguage(picked)
 					m.mutateState(func(s *model.AppState) {
 						s.Language = picked
 					})
 				}
-			})
-
-			density := st.BrandDeco.EffectiveDensity()
-			decoOn := st.BrandDeco.Mode != model.BrandDecoOff
-			decoVal := "calm"
-			switch {
-			case !decoOn:
-				decoVal = "off"
-			case density == model.BrandDecoDensityMinimal:
-				decoVal = "minimal"
 			}
-			decoVals := []string{"off", "minimal", "calm"}
-			decoIdx := slices.Index(decoVals, decoVal)
-			internalui.SettingsRow(c, theme.Tr("侧栏装饰动画", "Sidebar Decoration"), func() {
-				if internalui.SettingsSegmented(c, "settings-brand-deco-seg", &decoIdx, []internalui.SegmentOption{
-					{ID: "settings-brand-deco-off", Label: theme.Tr("关闭", "Off")},
-					{ID: "settings-brand-deco-minimal", Label: theme.Tr("简约", "Minimal")},
-					{ID: "settings-brand-deco-calm", Label: theme.Tr("舒缓", "Calm")},
-				}) {
-					decoVal = decoVals[decoIdx]
+			decoration := func() {
+				density := st.BrandDeco.EffectiveDensity()
+				decoOn := st.BrandDeco.Mode != model.BrandDecoOff
+				decoVal := "calm"
+				switch {
+				case !decoOn:
+					decoVal = "off"
+				case density == model.BrandDecoDensityMinimal:
+					decoVal = "minimal"
+				}
+				if internalui.DropdownSelect(c, "settings-brand-deco-seg", &decoVal, []internalui.SelectOption{
+					{ID: "settings-brand-deco-off", Value: "off", Label: theme.Tr("关闭", "Off")},
+					{ID: "settings-brand-deco-minimal", Value: "minimal", Label: theme.Tr("简约", "Minimal")},
+					{ID: "settings-brand-deco-calm", Value: "calm", Label: theme.Tr("舒缓", "Calm")},
+				}, &m.decorationPicker, "") {
 					m.mutateState(func(s *model.AppState) {
 						s.BrandDeco.Density = density
 						s.BrandDeco.Motion = model.BrandDecoMotionRich
@@ -1476,24 +1426,35 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 						}
 					})
 				}
-			})
-
-			if theme.GlassShellEnabled() && theme.WindowGlassSupported() {
-				glassOn := st.WindowGlassOn()
-				glassLabel := theme.Tr("窗口透明", "Window Translucency")
-				internalui.SettingsRow(c, glassLabel, func() {
-					if theme.WindowGlassNeedsRestart(glassOn) {
-						ui.Text(c, theme.Tr("重启后生效", "Applies after restart")).
-							FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-					}
-					if internalui.Switch(c, "settings-window-glass", glassLabel, &glassOn) {
-						on := glassOn
-						m.mutateState(func(s *model.AppState) {
-							s.WindowGlass = &on
-						})
-					}
-				})
 			}
+			glassOn := st.WindowGlassOn()
+			glassLabel := theme.Tr("窗口透明", "Translucency")
+			needsRestart := showGlass && theme.WindowGlassNeedsRestart(glassOn)
+			glass := func() {
+				if needsRestart {
+					ui.Text(c, theme.Tr("重启后生效", "Applies after restart")).
+						FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+				}
+				if internalui.Switch(c, "settings-window-glass", glassLabel, &glassOn) {
+					on := glassOn
+					m.mutateState(func(s *model.AppState) {
+						s.WindowGlass = &on
+					})
+				}
+			}
+			fields := []appearanceField{{theme.Tr("界面语言", "Language"), language}, {theme.Tr("侧栏动画", "Sidebar motion"), decoration}}
+			if showGlass {
+				fields = append(fields, appearanceField{glassLabel, glass})
+			}
+			internalui.SettingsSection(c, func() {
+				// Allow for the longest translated label and its dropdown, plus the divider gutters.
+				fieldWidth := float32(200)
+				if theme.Language() == model.LangEn {
+					fieldWidth = 232
+				}
+				minimum := float32(len(fields))*fieldWidth + 2*theme.GlassGroupPadX
+				appearanceRow(c, width >= minimum && !needsRestart, fields)
+			})
 		})
 
 		// Card 2: Editor Typography & Fonts (app_settings_tabs.rs:67-70).

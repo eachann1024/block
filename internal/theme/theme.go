@@ -993,7 +993,11 @@ func WithSurface(surface string, fn func()) {
 }
 
 func Ocean() Palette {
-	dark := IsDark()
+	return OceanForMode(IsDark())
+}
+
+// OceanForMode resolves a preview with the active palette and skin without changing the window theme.
+func OceanForMode(dark bool) Palette {
 	if !SkinControlsColors() {
 		if pair := builtInAppearance.Load(); pair != nil {
 			if dark {
