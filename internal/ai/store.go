@@ -311,6 +311,12 @@ type Controller struct {
 
 // NewController initializes an AI Controller backed by dataDir, host, and codec.
 func NewController(dataDir string, host model.WorkspaceHost, codec model.MarkdownCodec) *Controller {
+	return PrepareController(dataDir)(host, codec)
+}
+
+// PrepareController overlaps disk reads with workspace startup. The returned
+// initializer binds the host once its notebook root has been reconciled.
+func PrepareController(dataDir string) func(model.WorkspaceHost, model.MarkdownCodec) *Controller {
 	if strings.TrimSpace(dataDir) == "" {
 		if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
 			dataDir = filepath.Join(cfgDir, "Block")
@@ -320,8 +326,6 @@ func NewController(dataDir string, host model.WorkspaceHost, codec model.Markdow
 	}
 	ctrl := &Controller{
 		dataDir:               dataDir,
-		host:                  host,
-		codec:                 codec,
 		panelWidth:            defaultPanelWidth,
 		notebookStates:        make(map[string]model.NotebookSessionState),
 		tabDrafts:             make(map[uint64]tabDraft),
@@ -354,24 +358,43 @@ func NewController(dataDir string, host model.WorkspaceHost, codec model.Markdow
 		State:   BackendStateReady,
 		Version: "Block",
 	}
-	needAnnotRefresh := ctrl.loadAllFromDisk()
-	ctrl.settingsExpandedProv = ctrl.providerCfg.Provider
-	ctrl.syncSettingsFieldsLocked()
-	ctrl.messagesList.FollowEnd = true
-	if ctrl.providerCfg.Enabled && !ctrl.mockResponder && needAnnotRefresh != "" {
-		ctrl.refreshAnnotationModelsAsync(needAnnotRefresh)
+	ready := make(chan struct{})
+	go func() {
+		defer close(ready)
+		cfg, err := loadProviderConfig(ctrl.dataDir)
+		ctrl.providerCfg = normalizeProviderConfig(cfg)
+		ctrl.providerError = err
+		ctrl.backendsCfg = ctrl.readBackendsFile()
+		// Cache the initial PATH lookup while the full background probe is pending.
+		for _, kind := range model.AllBackends {
+			if kind == model.BackendBuiltin || !ctrl.backendsCfg.Adapters[string(kind)].Added {
+				continue
+			}
+			state := BackendStateMissing
+			if isCLIInstalled(kind) {
+				state = BackendStateInstalled
+			}
+			ctrl.backendStatuses[kind] = BackendStatus{State: state}
+		}
+		ctrl.convs = ctrl.readChatsFile()
+		ctrl.deferredDrafts = ctrl.readFailedDraftsFile()
+	}()
+	return func(host model.WorkspaceHost, codec model.MarkdownCodec) *Controller {
+		<-ready
+		ctrl.host, ctrl.codec = host, codec
+		needAnnotRefresh := ctrl.restoreNotebookState()
+		ctrl.settingsExpandedProv = ctrl.providerCfg.Provider
+		ctrl.syncSettingsFieldsLocked()
+		ctrl.messagesList.FollowEnd = true
+		if ctrl.providerCfg.Enabled && !ctrl.mockResponder && needAnnotRefresh != "" {
+			ctrl.refreshAnnotationModelsAsync(needAnnotRefresh)
+		}
+		return ctrl
 	}
-	return ctrl
 }
 
-func (c *Controller) loadAllFromDisk() model.BackendKind {
-	cfg, err := loadProviderConfig(c.dataDir)
-	c.providerCfg = normalizeProviderConfig(cfg)
-	c.providerError = err
-	c.backendsCfg = c.readBackendsFile()
+func (c *Controller) restoreNotebookState() model.BackendKind {
 	c.activeNotebook = normalizeNotebookRoot(c.activeRootLocked())
-	c.convs = c.readChatsFile()
-	c.deferredDrafts = c.readFailedDraftsFile()
 
 	active := c.readActiveDraftFile()
 	if c.inferLegacyConversationNotebooksLocked(active.ByNotebook) {
@@ -2002,6 +2025,8 @@ func (c *Controller) OnNotebookSwitched(newRoot string) {
 		c.pickerFolder = ""
 		c.pickerFolders = nil
 		c.pickerPages = nil
+		c.pickerSkills = nil
+		c.pickerLoading = false
 		c.pickerRoot = ""
 		c.pickerRefreshed = time.Time{}
 		c.pickerRootMtime = time.Time{}
@@ -2949,6 +2974,11 @@ type cachedSkillEntry struct {
 func (c *Controller) refreshPickerIfNeeded() {
 	c.mu.Lock()
 	if c.pickerInjected || c.host == nil {
+		c.mu.Unlock()
+		return
+	}
+	// Only @, / and restored skill references need a notebook scan.
+	if _, active := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed); !active && len(c.draftSkills) == 0 {
 		c.mu.Unlock()
 		return
 	}

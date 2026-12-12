@@ -1082,7 +1082,7 @@ func (c *Controller) PrewarmModelsAsync() {
 		return
 	}
 	c.mu.Lock()
-	if !c.providerCfg.Enabled || c.mockResponder {
+	if !c.providerCfg.Enabled || c.mockResponder || c.panelProbedOnce {
 		c.mu.Unlock()
 		return
 	}
