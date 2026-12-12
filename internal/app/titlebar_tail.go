@@ -46,9 +46,7 @@ func hasTitlebarTail(p TitlebarProps) bool {
 	return true
 }
 
-// renderTitlebarTail renders the right rail (thinkly-fast render_titlebar_tail):
-// notes show feedback, AI, then the page more pill; other surfaces put their
-// context tools before feedback and AI.
+// renderTitlebarTail keeps pinned tools next to their drawer, before AI and page actions.
 func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float32) {
 	glassMode := theme.GlassShellEnabled()
 	vpW, _ := c.Size()
@@ -61,17 +59,10 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 			pad = rightInset + 8
 		}
 	}
-	surface := p.ActiveSurface
-	if len(p.Tabs) == 0 {
-		surface = SurfaceEmpty
-	} else if surface == SurfaceEmpty {
-		surface = SurfaceNote
-	}
+	surface := resolveTitlebarSurface(p)
 	_, tray, _ := splitPluginTitlebarButtons(p, vpW, availW)
-	showFeedback := true
 	showAI := p.AIEnabled
 	showMore := surface != SurfaceEmpty || len(tray) > 0
-	hasBuiltinTail := showFeedback || showAI || showMore
 	pos := p.PluginToolbarPosition
 	pluginsRenderedAfterAI := false
 	tailGap := float32(4)
@@ -88,8 +79,6 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 		contextDividerDrawn := false
 		if surface != SurfaceNote {
 			hasContextTools = renderNonNoteTitlebarChrome(c, p, surface, availW)
-		} else if !p.InSettings {
-			renderTitlebarCollabPill(c, p)
 		}
 		ensureContextDivider := func() {
 			if glassMode && hasContextTools && !contextDividerDrawn {
@@ -120,25 +109,23 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 					if len(inline) > 0 {
 						ensureContextDivider()
 					}
-					renderPluginTitlebarButtons(c, p, false, hasBuiltinTail, availW)
+					renderPluginTitlebarButtons(c, p, false, true, availW)
 				}
 			case plugins.TitlebarSlotFeedback:
-				if showFeedback {
-					ensureContextDivider()
-					renderFeedbackButton(c, p)
-				}
+				ensureContextDivider()
+				renderTitlebarTools(c, p, availW, renderCapsuleDivider)
 			case plugins.TitlebarSlotAI:
 				if showAI {
 					ensureContextDivider()
 					renderAIButton(c, p)
 				}
 				if pos == model.PluginToolbarAfterAI {
-					renderPluginTitlebarButtons(c, p, showFeedback || showAI, showMore, availW)
+					renderPluginTitlebarButtons(c, p, true, showMore, availW)
 					pluginsRenderedAfterAI = true
 				}
 			case plugins.TitlebarSlotMore:
 				if pos == model.PluginToolbarAfterAI && !pluginsRenderedAfterAI {
-					renderPluginTitlebarButtons(c, p, showFeedback || showAI, showMore, availW)
+					renderPluginTitlebarButtons(c, p, true, showMore, availW)
 					pluginsRenderedAfterAI = true
 				}
 				if showMore {
@@ -335,35 +322,17 @@ func renderFeedbackButton(c *ui.Context, p TitlebarProps) {
 		opts.Radius = theme.RadiusPill
 	}
 	btn := blockui.IconButton(c, def.Icon, opts)
-	dropOver := false
-	if p.OnSetPluginToolbarPosition != nil {
-		if dragged, over := ui.DragOver[pluginButtonDragItem](btn); over && dragged.SlotID != "" {
-			dropOver = true
-		}
-		if dropped, ok := ui.Drop[pluginButtonDragItem](btn); ok && dropped.SlotID != "" {
-			if dropped.FromTray && p.OnReorderPluginButton != nil {
-				p.OnReorderPluginButton(dropped.SlotID, "", true, true)
-			}
-			p.OnSetPluginToolbarPosition(model.PluginToolbarBeforeBuiltin)
-		}
-	}
-	if (p.HasFeedbackDraft && !p.FeedbackOpen) || dropOver {
+	if p.feedbackHint() != "" {
 		pal := theme.Ocean()
-		dot, ring, accent := pal.Accent, titlebarBadgeRim(c, pal), pal.Accent
-		showDot := p.HasFeedbackDraft && !p.FeedbackOpen
-		showDrop := dropOver
-		// DrawOver replaces the smoke probe's, so record its bounds here too.
+		ring := titlebarBadgeRim(c, pal)
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 			blockui.RecordBounds("titlebar-feedback", r)
-			if showDot {
-				paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
-			}
-			if showDrop {
-				pt.Fill(ui.Rect{X: r.X, Y: r.Y + 4, W: 2, H: max(r.H-8, 10)}, accent, 1)
-			}
+			paintTitlebarBadgeDot(pt, r, 5.5, 3, pal.Accent, ring)
 		})
 	}
-	if btn.Clicked() && p.OnToggleFeedback != nil {
+	if btn.RightClicked() {
+		p.toggleToolPin(toolFeedback)
+	} else if btn.Clicked() && p.OnToggleFeedback != nil {
 		p.OnToggleFeedback()
 	}
 }

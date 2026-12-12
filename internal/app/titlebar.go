@@ -28,12 +28,13 @@ type TabMenuState struct {
 	MenuRevealCursor bool
 	// Persistent trigger handles bound to live titlebar elements so Escape restores
 	// focus without registering new handles each frame.
-	MenuTrigger      *ui.Handle
-	BrandTrigger     ui.Handle
-	PageMoreTrigger  ui.Handle
-	PluginCtxTrigger ui.Handle
-	TabCtxTrigger    ui.Handle
-	ExtPathTrigger   ui.Handle
+	MenuTrigger       *ui.Handle
+	BrandTrigger      ui.Handle
+	ToolDrawerTrigger ui.Handle
+	PageMoreTrigger   ui.Handle
+	PluginCtxTrigger  ui.Handle
+	TabCtxTrigger     ui.Handle
+	ExtPathTrigger    ui.Handle
 
 	TabMenuOpen  bool
 	TabMenuIndex int
@@ -51,6 +52,8 @@ type TabMenuState struct {
 	// tabsOverflow: the pills no longer fit the tab cell, so the strip scrolls.
 	tabsOverflow bool
 
+	ToolDrawerOpen   bool
+	ToolDrawerAnchor ui.Rect
 	PageMenuOpen     bool
 	PageMenuAnchor   ui.Rect
 	CollabAnchor     ui.Rect
@@ -140,6 +143,7 @@ func NewTabMenuState() *TabMenuState {
 func (s *TabMenuState) Close() bool {
 	had := s.anyOpen()
 	s.TabMenuOpen = false
+	s.ToolDrawerOpen = false
 	s.PageMenuOpen = false
 	s.BrandMenuOpen = false
 	s.HoverPluginSlotID = ""
@@ -168,7 +172,7 @@ func (s *TabMenuState) CloseAndRestoreFocus(c *ui.Context) bool {
 }
 
 func (s *TabMenuState) anyOpen() bool {
-	return s.TabMenuOpen || s.PageMenuOpen || s.BrandMenuOpen || s.PluginCtxOpen || s.ExtPathMenuOpen || s.TabListOpen
+	return s.TabMenuOpen || s.ToolDrawerOpen || s.PageMenuOpen || s.BrandMenuOpen || s.PluginCtxOpen || s.ExtPathMenuOpen || s.TabListOpen
 }
 
 // navigateTitlebarMenu reconciles the keyboard cursor against stable MenuItemSpec IDs
@@ -232,6 +236,7 @@ type TitlebarProps struct {
 	AIOpen                  bool
 	FeedbackOpen            bool
 	HasFeedbackDraft        bool
+	FeedbackUnread          bool
 
 	NotebookPath               string
 	NotebookIcon               *plugins.ResolvedFileIcon
@@ -298,6 +303,8 @@ type TitlebarProps struct {
 	OnDropFilesToTab   func(paths []string, insertIdx int)
 	OnNewNote          func()
 	OnNewTab           func()
+	PinnedTools        []string
+	OnSetPinnedTools   func([]string) bool
 	OnToggleFeedback   func()
 	OnToggleAI         func()
 	CollabActive       bool
@@ -1274,11 +1281,15 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 		if p.MenuState == nil || !p.MenuState.anyOpen() {
 			return
 		}
-		if p.InSettings && (p.MenuState.PluginCtxOpen || p.MenuState.PageMenuOpen || p.MenuState.TabMenuOpen || p.MenuState.ExtPathMenuOpen || p.MenuState.TabListOpen) {
+		if p.InSettings && (p.MenuState.ToolDrawerOpen || p.MenuState.PluginCtxOpen || p.MenuState.PageMenuOpen || p.MenuState.TabMenuOpen || p.MenuState.ExtPathMenuOpen || p.MenuState.TabListOpen) {
 			p.MenuState.Close()
 			return
 		}
 		scrim := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+		if p.MenuState.ToolDrawerOpen {
+			blockui.WithMenuScale(1, func() { renderToolDrawer(c, p, availW) })
+			return
+		}
 		if p.MenuState.BrandMenuOpen {
 			renderBrandMenu(c, p, scrim)
 			return
@@ -1463,7 +1474,7 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 		blockui.ReserveMenuNavKeys(c)
 		c.Shortcut(0, ui.KeyTab)
 		c.Shortcut(ui.Shift, ui.KeyTab)
-		if p.MenuState.PageMenuOpen {
+		if p.MenuState.PageMenuOpen || p.MenuState.ToolDrawerOpen {
 			c.Shortcut(0, ui.KeyP)
 		}
 	}

@@ -337,6 +337,18 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 	switch scene {
 	case "workspace", "mindmap":
 		// Already in active workspace with sample note open.
+	case "tool-drawer", "tool-drawer-pinned":
+		actions := []string{"titlebar-tools"}
+		if scene == "tool-drawer-pinned" {
+			actions = append(actions, "tools-pin-collab", "tools-pin-feedback")
+		}
+		for _, id := range actions {
+			if err := clickTarget(tt, id); err != nil {
+				return SceneShotResult{}, err
+			}
+			tt.Frame()
+			tt.Advance(popupSettle)
+		}
 	case "pdf":
 		pdfPath := filepath.Join(nbDir, "Ocean Paper Guide.pdf")
 		if src := strings.TrimSpace(os.Getenv("BLOCK_SHOT_PDF")); src != "" {

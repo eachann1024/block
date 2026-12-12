@@ -117,7 +117,10 @@ func renderTitlebarCollabPill(c *ui.Context, p TitlebarProps) {
 		ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
 	})
 	bui.Probe(btn, "titlebar-collab")
-	if btn.Clicked() {
+	if btn.RightClicked() {
+		m.collabPreview = false
+		p.toggleToolPin(toolCollab)
+	} else if btn.Clicked() {
 		m.collabPreview = false
 		p.OnToggleCollab()
 	}

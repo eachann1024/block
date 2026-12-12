@@ -8533,7 +8533,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				AIEnabled:                aiEnabled,
 				AIOpen:                   w.ai.IsOpen() || w.edgeFloat.RightOpen(),
 				FeedbackOpen:             w.modals.IsFeedbackOpen(),
-				HasFeedbackDraft:         hasFBDraft || w.modals.FeedbackUnread(),
+				HasFeedbackDraft:         hasFBDraft,
+				FeedbackUnread:           w.modals.FeedbackUnread(),
 				NotebookPath:             activeNB,
 				NotebookIcon:             tbNBIcon,
 				NotebookIconPicker:       tbNBPicker,
@@ -8638,7 +8639,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnNewNote: func() {
 					_, _ = w.CreateNewNote()
 				},
-				OnNewTab: w.OpenNewTab,
+				OnNewTab:         w.OpenNewTab,
+				PinnedTools:      stSnap.PinnedTitlebarTools,
+				OnSetPinnedTools: w.setPinnedTitlebarTools,
 				OnToggleFeedback: func() {
 					if w.modals.IsFeedbackOpen() {
 						w.modals.CloseFeedback()
@@ -9988,6 +9991,22 @@ func (w *Workspace) renderSidebarColumn(
 // Updater returns the application update service.
 func (w *Workspace) Updater() *updater.Service {
 	return w.updater
+}
+
+func (w *Workspace) setPinnedTitlebarTools(ids []string) bool {
+	next, err := w.updateStateSync(func(s *model.AppState) {
+		s.PinnedTitlebarTools = ids
+	})
+	if err != nil {
+		files.LogWarnf("save pinned titlebar tools: %v", err)
+		w.notify(theme.Tr("保存固定设置失败", "Failed to save pinned tools"), "error")
+		return false
+	}
+	w.mu.Lock()
+	w.state.PinnedTitlebarTools = next.PinnedTitlebarTools
+	w.mu.Unlock()
+	w.RequestRedraw()
+	return true
 }
 
 func (w *Workspace) togglePinnedPluginButton(slotID string) bool {

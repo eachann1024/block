@@ -355,8 +355,8 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 	if _, err := waitForProbe(tt, statusItemID, 5*time.Second); err != nil {
 		return "", err
 	}
-	if _, ok := blockui.TargetBounds("titlebar-feedback"); !ok {
-		return "", fmt.Errorf("expected titlebar-feedback visible before hiding")
+	if _, ok := blockui.TargetBounds("titlebar-tools"); !ok {
+		return "", fmt.Errorf("expected titlebar tools drawer visible before hiding")
 	}
 	if _, ok := blockui.TargetBounds("titlebar-ai"); !ok {
 		return "", fmt.Errorf("expected titlebar-ai visible before hiding")

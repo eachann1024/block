@@ -281,6 +281,7 @@ type AppState struct {
 	BrandDeco            BrandDeco                      `json:"brand_deco,omitzero"`
 	TreeSort             TreeSortMode                   `json:"tree_sort,omitempty"`
 	OutlineView          OutlineViewMode                `json:"outline_view,omitempty"`
+	PinnedTitlebarTools   []string                       `json:"pinned_titlebar_tools,omitempty"`
 	PinnedPluginButtons   []string                       `json:"pinned_plugin_buttons,omitempty"`
 	UnpinnedPluginButtons []string                       `json:"unpinned_plugin_buttons,omitempty"`
 	PluginToolbarPosition string                         `json:"plugin_toolbar_position,omitempty"`

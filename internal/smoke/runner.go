@@ -642,7 +642,13 @@ func RunAll(baseTempDir string) (*Report, error) {
 		// Feedback panel: opens in the right dock, keeps the draft, and a sent
 		// message lands in the thread. The hook stands in for the upload.
 		ws.Modals().FeedbackSubmitFn = func(category, message, contact string) error { return nil }
-		if err := clickTarget(tt, "titlebar-feedback"); err != nil {
+		toggleFeedback := func() error {
+			if err := clickTarget(tt, "titlebar-tools"); err != nil {
+				return err
+			}
+			return clickTarget(tt, "tools-feedback")
+		}
+		if err := toggleFeedback(); err != nil {
 			return "", err
 		}
 		tt.Frame()
@@ -667,7 +673,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if !tt.HasText("Great Ocean Paper feel!") {
 			return "", fmt.Errorf("expected sent feedback in the thread")
 		}
-		if err := clickTarget(tt, "titlebar-feedback"); err != nil {
+		if err := toggleFeedback(); err != nil {
 			return "", err
 		}
 		tt.Frame()
