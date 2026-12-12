@@ -123,8 +123,8 @@ type PluginViewState struct {
 type SupervisorConfig struct {
 	AppDataDir           string
 	HostVersion          string
-	GetNotebookRoot        func() string
-	GetNotebooks           func() []string
+	GetNotebookRoot      func() string
+	GetNotebooks         func() []string
 	GetActiveNote        func() string
 	GetLocale            func() string
 	GetTheme             func() string
@@ -152,11 +152,11 @@ type SupervisorConfig struct {
 // Supervisor coordinates StoreManager, lazy plugin Runtime subprocesses, async form actions,
 // and non-blocking note-saved event dispatch without ever stalling the 60fps UI render thread.
 type Supervisor struct {
-	rpcLocks   sync.Map // plugin ID -> *sync.Mutex, serializes notebook-scoped RPCs
-	store      *StoreManager
-	cfg        SupervisorConfig
-	contrib    *contribRegistry
-	system     systemState
+	rpcLocks                 sync.Map // plugin ID -> *sync.Mutex, serializes notebook-scoped RPCs
+	store                    *StoreManager
+	cfg                      SupervisorConfig
+	contrib                  *contribRegistry
+	system                   systemState
 	wasmEngine               *wasmrt.Engine
 	wasmCtx                  context.Context
 	wasmCancel               context.CancelFunc
@@ -173,6 +173,7 @@ type Supervisor struct {
 	viewEpoch          atomic.Uint64
 	notebookEpoch      atomic.Uint64
 	catalog            *StoreIndex
+	display            atomic.Pointer[displayPreferences]
 	installed          []InstalledApp
 	ignoredDirs        atomic.Value // immutable map[string]struct{}
 	runtimeIgnoredDirs map[string][]string
@@ -206,18 +207,18 @@ type Supervisor struct {
 	catalogRefreshedAt time.Time
 	installingID       string
 	// storeInstalling 记录正在并行安装的商店插件，互不阻塞；installingID 只留给独占操作。
-	storeInstalling    map[string]bool
-	installProgress    map[string]float32
-	installStartedAt   map[string]time.Time
-	installLastNotify  map[string]time.Time
-	batchUpdating      bool
-	batchTotal         int
-	batchCompleted     int
-	batchStartedAt     time.Time
-	replacingID        string
-	stopping           bool
-	storeErr           string
-	storeNotice        string
+	storeInstalling   map[string]bool
+	installProgress   map[string]float32
+	installStartedAt  map[string]time.Time
+	installLastNotify map[string]time.Time
+	batchUpdating     bool
+	batchTotal        int
+	batchCompleted    int
+	batchStartedAt    time.Time
+	replacingID       string
+	stopping          bool
+	storeErr          string
+	storeNotice       string
 
 	devMu             sync.Mutex
 	devPlugins        []DevPlugin
@@ -330,8 +331,9 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	}
 	s.contrib.onMenubarChanged = s.notifyMenubarChanged
 	sm.beforeReplace = s.preparePluginReplacement
+	s.publishDisplayPreferences(readDisplayPreferences(cfg.AppDataDir))
 	s.refreshIgnoredDirsLocked()
-	SyncActiveLanguagesSeq(installed, NextLanguageSyncSeq())
+	SyncActiveLanguagesSeq(s.managedFormats(installed), NextLanguageSyncSeq())
 	s.restoreActiveThemeSkin()
 	if s.wasmEngine != nil && hasJSPlugin(installed) {
 		go func() {
@@ -3007,31 +3009,32 @@ func (s *Supervisor) ensureRuntimeWithLocale(ctx context.Context, pluginID, nbRo
 		curTheme = s.cfg.GetTheme()
 	}
 	cfg := HostConfig{
-		PluginDir:         inst.InstallDir,
-		DataDir:           inst.DataDir,
-		CacheDir:          filepath.Join(s.store.CacheRoot, "wasm-cache"),
-		DownloadsDir:      "",
-		NotebookRoot:      nbRoot,
-		ActiveNote:        s.activeNoteFor(nbRoot),
-		Locale:            rawLocale,
-		Theme:             curTheme,
-		HostVersion:       hostVer,
+		PluginDir:          inst.InstallDir,
+		DataDir:            inst.DataDir,
+		CacheDir:           filepath.Join(s.store.CacheRoot, "wasm-cache"),
+		DownloadsDir:       "",
+		NotebookRoot:       nbRoot,
+		ActiveNote:         s.activeNoteFor(nbRoot),
+		Locale:             rawLocale,
+		Theme:              curTheme,
+		HostVersion:        hostVer,
 		GetNotebooks:       s.Notebooks,
 		GetNotebookInfos:   s.NotebookInfos,
 		EnsureNotebookInfo: s.EnsureNotebookInfo,
-		GetPerfSnapshot:   s.cfg.GetPerfSnapshot,
-		ApplyNoteWrite:    s.cfg.ApplyNoteWrite,
-		ApplyNoteTrash:    s.cfg.ApplyNoteTrash,
-		OnNoteWritten:     s.notifyNoteWritten,
-		OnActionProgress:  s.reportActionProgress,
-		OpenNote:          openNoteFn,
-		ContribHost:       s.dispatchExtensionHostMethod,
-		RevealSystemPath:  s.revealSystemPath,
-		RegisterAsset:     s.RegisterPluginAsset,
-		AI:                s.cfg.AI,
-		SystemIntegration: s.cfg.System != nil,
-		LocalDev:          inst.Dev || hasLocalTrackMarker(inst.InstallDir),
-		wasmEngine:        s.wasmEngine,
+		GetPerfSnapshot:    s.cfg.GetPerfSnapshot,
+		ApplyNoteWrite:     s.cfg.ApplyNoteWrite,
+		ApplyNoteTrash:     s.cfg.ApplyNoteTrash,
+		OnNoteWritten:      s.notifyNoteWritten,
+		OnActionProgress:   s.reportActionProgress,
+		OpenNote:           openNoteFn,
+		AllowPresentation:  s.allowPresentation,
+		ContribHost:        s.dispatchExtensionHostMethod,
+		RevealSystemPath:   s.revealSystemPath,
+		RegisterAsset:      s.RegisterPluginAsset,
+		AI:                 s.cfg.AI,
+		SystemIntegration:  s.cfg.System != nil,
+		LocalDev:           inst.Dev || hasLocalTrackMarker(inst.InstallDir),
+		wasmEngine:         s.wasmEngine,
 	}
 	if cfg.SystemIntegration && inst.Manifest.HasPermission(PermSystemSecrets) {
 		cfg.credentialScope = inst.credentialScope()
@@ -4902,7 +4905,7 @@ func (s *Supervisor) clearAllPluginAssets() {
 
 func (s *Supervisor) syncActiveLanguagesAndViewers(installed []InstalledApp, seq uint64) {
 	prevExtGen := FileViewerExtensionsGeneration()
-	SyncActiveLanguagesSeq(installed, seq)
+	SyncActiveLanguagesSeq(s.managedFormats(installed), seq)
 	if FileViewerExtensionsGeneration() != prevExtGen {
 		s.notifyIgnoredDirsChanged(true)
 	}

@@ -5,6 +5,27 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// Keep the most common actions in reach and leave room for native menu items.
+const InlinePluginActions = 3
+
+func MorePluginActionsLabel() string {
+	return theme.Tr("更多插件操作", "More plugin actions")
+}
+
+// PluginMenuGroup expands in the host's scrollable menu without losing its target.
+func PluginMenuGroup(items []MenuItemSpec, expanded *bool) []MenuItemSpec {
+	if len(items) <= InlinePluginActions {
+		return items
+	}
+	toggle := MenuItemSpec{ID: "plugin-menu-expand", Label: MorePluginActionsLabel(), OnClick: func() { *expanded = !*expanded }}
+	if *expanded {
+		toggle.Label = theme.Tr("收起插件操作", "Show fewer plugin actions")
+	} else {
+		items = items[:InlinePluginActions]
+	}
+	return append(items, toggle)
+}
+
 // ContextMenu attaches a window-drawn popover context menu to el in both
 // Liquid Glass and classic solid shells, styled to match MenuSurface and MenuRow.
 func ContextMenu(el ui.Element, build func(*ui.Menu)) {

@@ -9,7 +9,7 @@
 本模板解决高频需求：**在文件树或目录里识别 `.pdf`、`.docx`、`.xlsx`、图片等非 Markdown 文件，右键或一键选择「在 Block 内原生预览」或「调用系统默认软件打开」**。
 
 先记住三个核心分工（避免绕远路）：
-1. **文件树可见性**：Block 内置已识别 PDF、图片、音视频与常用源码；当你给自定义格式声明了 `contributes.file_viewers` 并启用后，即便用户勾选了「隐藏非 Markdown 文件」，对应扩展名也会**自动在文件树中显示**。同时，Block 文件树右键菜单原生自带 **「用默认应用打开」**。
+1. **文件树可见性**：Block 内置已识别 PDF、图片、音视频与常用源码；`contributes.file_viewers` 的文件树显示遵循用户的「显示非 Markdown 文件」设置。同时，Block 文件树右键菜单原生自带 **「用默认应用打开」**。
 2. **在 Block 内打开（原生预览/编辑器/文件查看器）**：调用 **`host.workspace.open_file({ path, new_tab })`**。
 3. **用系统默认外部软件打开**：调用 **`host.system.open_file({ path })`**（需 `system:open` + `system:fs` + 窗口聚焦的用户动作；仅限已授权目录且强制安全文档/媒体白名单，硬禁 `.exe`/`.bat`/`.cmd`/`.ps1`/`.sh`/`.app` 等可执行脚本以防 RCE）。定位所在文件夹用 **`host.system.reveal({ path })`**。
 

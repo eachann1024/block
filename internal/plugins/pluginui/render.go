@@ -2505,10 +2505,7 @@ func renderActionsItem(
 			}
 			btnRow := ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center)
 			if fb.SidebarLayout {
-				btnRow.Justify(ui.Start)
-				if theme.GlassShellEnabled() {
-					btnRow.Wrap()
-				}
+				btnRow.Wrap().Justify(ui.Start)
 			} else {
 				btnRow.Wrap().Justify(ui.End)
 			}

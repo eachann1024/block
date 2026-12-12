@@ -125,6 +125,11 @@ func (c *Controller) renderSurface(ctx *ui.Context, pluginID string, surface plu
 			fb := actionFeedbackFromView(vs)
 			fb.CompactLayout = sidebar || panel
 			fb.SidebarLayout = sidebar
+			if len(page.HeaderActions) > 0 && surface != plugins.SurfaceSettingsPage {
+				headerFeedback := fb
+				headerFeedback.CompactLayout = true
+				renderActionsItem(ctx, scope, plugins.UIItem{Kind: plugins.KindActions, Buttons: page.HeaderActions}, vs.Values, headerFeedback, func(id string, _ map[string]any) { c.sup.TriggerSurfaceActionAsync(pluginID, surface, id) })
+			}
 			renderPageCardsWithScope(
 				ctx,
 				scope,

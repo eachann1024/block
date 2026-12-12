@@ -593,7 +593,7 @@ var hostMethodSpecsCore = []HostMethodSpec{
 		},
 		Returns: "{ ok: true }",
 		Notes: []APIText{
-			{Zh: "若宿主 AI 已就绪且空闲，打开面板后会直接自动发送提示词，而非只预填草稿；不可用报 -32005。", En: "If host AI is enabled, ready, and idle, this automatically sends the prompt immediately instead of just prefilling; returns -32005 if unavailable."},
+			{Zh: "仅允许用户触发。打开空白输入框并填入草稿，由用户发送。已有草稿、正在生成或 AI 不可用时报 -32005。", En: "Requires a user action. Prefills an empty composer for the user to review and send. Returns -32005 for a nonempty draft, active generation or unavailable AI."},
 		},
 		Example: `callHost("host.ai.open_with_prompt", { prompt: "Polish this note", note_path: "Inbox.md" });`,
 	},

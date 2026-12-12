@@ -85,20 +85,20 @@ type PerfSnapshot struct {
 }
 
 type HostConfig struct {
-	PluginDir       string
-	DataDir         string
-	CacheDir        string
-	DownloadsDir    string
-	NotebookRoot    string
-	ActiveNote      string
-	Locale          string
-	Theme           string
-	HostVersion      string
+	PluginDir          string
+	DataDir            string
+	CacheDir           string
+	DownloadsDir       string
+	NotebookRoot       string
+	ActiveNote         string
+	Locale             string
+	Theme              string
+	HostVersion        string
 	GetNotebooks       func() []string
 	GetNotebookInfos   func() []NotebookInfo
 	EnsureNotebookInfo func(path string) (NotebookInfo, bool)
-	GetPerfSnapshot func(refreshDisk bool) (*PerfSnapshot, error)
-	ApplyNoteWrite  func(absPath, content string, write func() (bool, error)) (bool, error)
+	GetPerfSnapshot    func(refreshDisk bool) (*PerfSnapshot, error)
+	ApplyNoteWrite     func(absPath, content string, write func() (bool, error)) (bool, error)
 	// ApplyNoteTrash runs verify then trash under the editor save lock so an
 	// open note with unsaved edits is never moved to Trash by a plugin.
 	ApplyNoteTrash   func(pluginID, absPath string, verify, trash func() error) error
@@ -106,6 +106,7 @@ type HostConfig struct {
 	OnActionProgress func(rt *Runtime, progress ActionProgress)
 	OpenNote         func(notebookRoot, relPath string, rootInfo os.FileInfo, content []byte) error
 	// ContribHost handles host.titlebar/status/ui/editor/sidebar/stage methods; ok=false falls through.
+	AllowPresentation func(*Runtime, *systemAction, string) bool
 	ContribHost       func(rt *Runtime, method string, params json.RawMessage, action *systemAction) (any, *rpcError, bool)
 	RevealSystemPath  func(rt *Runtime, absPath string, action *systemAction) (bool, error)
 	RegisterAsset     func(pluginID, canonPath, filename, mimeType string) (string, error)
@@ -1398,6 +1399,12 @@ func parseHex4(b []byte) (uint16, bool) {
 func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, action *systemAction) (any, *rpcError) {
 	if len(params) > 0 && (!utf8.Valid(params) || hasUnpairedSurrogateEscape(params)) {
 		return nil, &rpcError{Code: -32602, Message: "params must be valid UTF-8"}
+	}
+	switch method {
+	case "host.ui.open_settings", "host.ui.open_panel", "host.ui.toggle_panel", "host.ui.open_dialog", "host.stage.open", "host.ai.open_with_prompt", "host.notes.open", "host.workspace.open_file", "host.editor.insert":
+		if rt.cfg.AllowPresentation != nil && !rt.cfg.AllowPresentation(rt, action, method) {
+			return nil, rpcErr(-32007, "this UI action requires an active user request and an enabled plugin control")
+		}
 	}
 	switch method {
 	case "host.storage.get":

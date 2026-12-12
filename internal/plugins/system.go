@@ -207,6 +207,7 @@ type systemEventQueue struct {
 type systemActionKey struct{}
 
 type systemAction struct {
+	background   bool
 	ctx          context.Context
 	rpcID        string
 	notebookRoot string
@@ -352,9 +353,24 @@ func (s *Supervisor) dispatchWorkspaceOpenFile(rt *Runtime, params json.RawMessa
 	}, nil
 }
 
+// Only foreground commands, button presses and active stage actions may
+// change the user's working surface. Autosave uses plugin.action as well.
+func (s *Supervisor) allowPresentation(rt *Runtime, action *systemAction, method string) bool {
+	if action == nil || !s.systemInteractiveAllowed(rt, action, true)() {
+		return false
+	}
+	if method == "host.ai.open_with_prompt" && s.hidden(rt.manifest.ID, "ai", "*") {
+		return false
+	}
+	if ui, ok := s.cfg.UI.(interface{ CanPresentPluginUI(string, string) bool }); ok {
+		return ui.CanPresentPluginUI(rt.manifest.ID, method)
+	}
+	return true
+}
+
 func (s *Supervisor) systemInteractiveAllowed(rt *Runtime, action *systemAction, interactive bool) func() bool {
 	return func() bool {
-		if interactive && (action == nil || action.ctx.Err() != nil || rt.systemAction.Load() != action ||
+		if interactive && (action == nil || action.background || action.ctx.Err() != nil || rt.systemAction.Load() != action ||
 			action.epoch != s.notebookEpoch.Load() || action.notebookRoot != s.NotebookRoot()) {
 			return false
 		}
@@ -411,6 +427,9 @@ func (s *Supervisor) dispatchSystemMethod(rt *Runtime, method string, params jso
 	var err error
 	switch method {
 	case "host.system.notify":
+		if s.hidden(rt.manifest.ID, "notifications", "*") {
+			return map[string]any{"ok": true, "suppressed": true, "delivered": false}, nil
+		}
 		return s.systemNotify(rt, p, allowed)
 	case "host.system.open_url":
 		parsed, parseErr := url.Parse(p.URL)
@@ -821,6 +840,9 @@ func (s *Supervisor) setSystemBadge(rt *Runtime, count int, allowed func() bool)
 		return ErrSystemCanceled
 	}
 	id := rt.manifest.ID
+	if s.hidden(id, "app_badge", "*") {
+		count = 0
+	}
 	total := count
 	for pluginID, value := range s.system.badges {
 		if pluginID != id {
@@ -875,7 +897,7 @@ func (s *Supervisor) clearInactiveSystemBadge(id string) {
 		active = false
 	default:
 	}
-	if active {
+	if active && !s.hidden(id, "app_badge", "*") {
 		return
 	}
 	delete(s.system.badges, id)

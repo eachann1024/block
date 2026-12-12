@@ -1576,7 +1576,6 @@ func normalizeBadgeTone(tone string) string {
 
 const (
 	maxFileBadgesPerScope = 512
-	maxFileBadgesPerRow   = 2
 )
 
 // ToastAction describes an optional single action button rendered on a
@@ -2138,14 +2137,15 @@ type ResolvedCommand struct {
 }
 
 type ResolvedMenuItem struct {
-	PluginID string
-	ID       string
-	Title    string
-	Command  string
-	Shortcut string
-	Icon     DuoIconSpec
-	OnNote   bool // sidebar_menu: shown on note rows
-	OnFolder bool // sidebar_menu: shown on folder rows
+	PluginName string
+	PluginID   string
+	ID         string
+	Title      string
+	Command    string
+	Shortcut   string
+	Icon       DuoIconSpec
+	OnNote     bool // sidebar_menu: shown on note rows
+	OnFolder   bool // sidebar_menu: shown on folder rows
 }
 
 type ResolvedPanel struct {
@@ -2231,6 +2231,7 @@ func (s *Supervisor) enabledContribs() []InstalledApp {
 	out := make([]InstalledApp, 0, len(s.installed))
 	for _, a := range s.installed {
 		if a.Enabled && !a.Manifest.Contributes.empty() {
+			a.Manifest.Contributes = s.displayPrefs().visibleContributions(a.Manifest.ID, a.Manifest.Contributes)
 			out = append(out, a)
 		}
 	}
@@ -2303,7 +2304,7 @@ func (s *Supervisor) ActiveBackdrop() (ResolvedBackdrop, bool) {
 		return ResolvedBackdrop{}, false
 	}
 	loc := s.Locale()
-	contribs := s.enabledContribs()
+	contribs := s.providerContribs("backdrops")
 	s.contrib.mu.RLock()
 	defer s.contrib.mu.RUnlock()
 	for _, a := range contribs {
@@ -2340,6 +2341,11 @@ func (s *Supervisor) restoreActiveThemeSkin() {
 	if s == nil || s.contrib == nil {
 		return
 	}
+	if id := s.preferredTheme(); id != "" {
+		if s.applyDisplayTheme(id) == nil {
+			return
+		}
+	}
 	for _, a := range s.enabledContribs() {
 		if !a.Manifest.HasPermission(PermUIAppearance) || len(a.Manifest.Contributes.Themes) == 0 {
 			continue
@@ -2358,7 +2364,7 @@ func (s *Supervisor) restoreActiveThemeSkin() {
 		if err != nil {
 			continue
 		}
-		theme.SetActiveSkin(a.Manifest.ID, spec)
+		s.setDisplaySkin(a.Manifest.ID, spec)
 		return
 	}
 }
@@ -2398,7 +2404,7 @@ func (s *Supervisor) clearPluginThemeSkin(pluginID string) {
 		if err != nil {
 			continue
 		}
-		theme.SetActiveSkin(a.Manifest.ID, spec)
+		s.setDisplaySkin(a.Manifest.ID, spec)
 		s.contrib.mu.Lock()
 		s.contrib.themeSkins[a.Manifest.ID] = ThemeSkinState{ID: base.ID, Enabled: true, SkinID: spec.ID}
 		for pid, prev := range s.contrib.themeSkins {
@@ -2425,7 +2431,7 @@ func (s *Supervisor) ActiveBlockDecorators() []ResolvedBlockDecorator {
 	}
 	loc := s.Locale()
 	var out []ResolvedBlockDecorator
-	for _, a := range s.enabledContribs() {
+	for _, a := range s.providerContribs("decorators") {
 		if !a.Manifest.HasPermission(PermUIAppearance) && !a.Manifest.HasPermission(PermEditorEdit) {
 			continue
 		}
@@ -2513,14 +2519,15 @@ func (s *Supervisor) menuItems(pick func(*Contributes) []MenuContrib) []Resolved
 		}
 		for _, it := range pick(a.Manifest.Contributes) {
 			out = append(out, ResolvedMenuItem{
-				PluginID: a.Manifest.ID,
-				ID:       it.ID,
-				Title:    it.Title.Resolve(loc),
-				Command:  it.Command,
-				Shortcut: cmdShortcuts[it.Command],
-				Icon:     resolveContribIcon(it.Icon, a.Manifest.Icon),
-				OnNote:   it.showsOn(false),
-				OnFolder: it.showsOn(true),
+				PluginName: a.Manifest.Name.Resolve(loc),
+				PluginID:   a.Manifest.ID,
+				ID:         it.ID,
+				Title:      it.Title.Resolve(loc),
+				Command:    it.Command,
+				Shortcut:   cmdShortcuts[it.Command],
+				Icon:       resolveContribIcon(it.Icon, a.Manifest.Icon),
+				OnNote:     it.showsOn(false),
+				OnFolder:   it.showsOn(true),
 			})
 		}
 	}
@@ -2561,7 +2568,7 @@ func (s *Supervisor) SidebarSections() []ResolvedSidebarSection {
 				ID:               sec.ID,
 				Title:            sec.Title.Resolve(loc),
 				Icon:             sec.Icon,
-				Collapsible:      sec.Collapsible,
+				Collapsible:      true,
 				DefaultCollapsed: sec.DefaultCollapsed,
 				Surface:          SidebarSectionSurface(sec.ID),
 			})
@@ -2607,9 +2614,6 @@ func (s *Supervisor) FileBadgesForNotebook(notebookRoot string) map[string][]Res
 				if out == nil {
 					out = make(map[string][]ResolvedFileBadge)
 				}
-				if len(out[rel]) >= maxFileBadgesPerRow {
-					continue
-				}
 				tip := ent.Tooltip
 				if tip == "" {
 					tip = defTip
@@ -2654,7 +2658,7 @@ func (s *Supervisor) Panel(pluginID, panelID string) (ResolvedPanel, bool) {
 func (s *Supervisor) Dialog(pluginID, dialogID string) (ResolvedDialog, bool) {
 	loc := s.Locale()
 	inst, ok := s.GetInstalled(pluginID)
-	if !ok || !inst.Enabled {
+	if !ok || !inst.Enabled || s.hidden(pluginID, "dialogs", dialogID) {
 		return ResolvedDialog{}, false
 	}
 	for _, d := range inst.Manifest.Contributes.dialogs() {
@@ -2685,6 +2689,9 @@ func (c *Contributes) dialogs() []DialogContrib {
 
 // StatusItems returns status strip items with plugin-pushed text and icon applied.
 func (s *Supervisor) StatusItems() []ResolvedStatusItem {
+	if !s.StatusStripVisible() {
+		return nil
+	}
 	loc := s.Locale()
 	var out []ResolvedStatusItem
 	for _, a := range s.enabledContribs() {
@@ -2715,6 +2722,7 @@ func (s *Supervisor) StatusItems() []ResolvedStatusItem {
 			}
 		}
 	}
+	orderStatus(out, s.displayPrefs().StatusOrder, func(it ResolvedStatusItem) string { return displayKey(it.PluginID, "status", it.ID) })
 	return out
 }
 
@@ -3084,6 +3092,9 @@ func (s *Supervisor) toastReq(req ToastRequest) ToastResult {
 	if s == nil || s.cfg.UI == nil || strings.TrimSpace(req.Message) == "" {
 		return ToastResult{}
 	}
+	if req.PluginID != "" && s.hidden(req.PluginID, "toast", "*") {
+		return ToastResult{}
+	}
 	req.Tone = normalizeTone(req.Tone)
 	return s.cfg.UI.Toast(req)
 }
@@ -3242,6 +3253,9 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		return map[string]any{"ok": true}, nil, true
 
 	case "host.ui.toast":
+		if s.hidden(m.ID, "toast", "*") {
+			return ToastResult{}, nil, true
+		}
 		var p struct {
 			Message        string       `json:"message"`
 			Body           string       `json:"body"`
@@ -3424,6 +3438,9 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		return map[string]any{"ok": true}, nil, true
 
 	case "host.ui.open_settings":
+		if !s.SettingsEntryVisible(m.ID) {
+			return nil, rpcErr(-32007, "plugin settings entry hidden"), true
+		}
 		if !m.HasSettingsPage() {
 			return nil, rpcErr(-32602, "plugin declares no settings_page"), true
 		}
@@ -3447,6 +3464,9 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 			return nil, rpcErr(-32602, "unknown dialog: "+p.ID), true
 		}
 		if method == "host.ui.open_dialog" {
+			if s.hidden(m.ID, "dialogs", p.ID) {
+				return nil, rpcErr(-32007, "dialog hidden in plugin settings"), true
+			}
 			if ui == nil {
 				return nil, rpcErr(-32005, "dialog host unavailable"), true
 			}
@@ -3493,6 +3513,9 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		}
 		if !m.Contributes.hasPanel(p.ID) {
 			return nil, rpcErr(-32602, "unknown panel: "+p.ID), true
+		}
+		if method != "host.ui.close_panel" && s.hidden(m.ID, "panels", p.ID) {
+			return nil, rpcErr(-32007, "panel hidden in plugin settings"), true
 		}
 		if method == "host.ui.toggle_panel" {
 			if ui == nil {
@@ -3733,6 +3756,15 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		} else {
 			base = m.Contributes.Themes[0]
 		}
+		preferred := s.preferredTheme()
+		if s.hidden(m.ID, "themes", "*") || (preferred != "" && preferred != m.ID) {
+			// A plugin may restore its theme during initialization. Report its
+			// inactive state without preventing the rest of the plugin loading.
+			return ThemeSkinState{ID: base.ID}, nil, true
+		}
+		if !enabled && preferred == m.ID {
+			return s.dispatchContribHostMethod(rt, "host.ui.theme_skin_state", nil)
+		}
 		var next ThemeSkinState
 		if enabled {
 			spec, err := loadPluginThemeSkin(rt.cfg.PluginDir, base.File)
@@ -3744,7 +3776,7 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 				s.mu.RUnlock()
 				return nil, rpcErr(-32603, "plugin runtime is no longer active"), true
 			}
-			theme.SetActiveSkin(m.ID, spec)
+			s.setDisplaySkin(m.ID, spec)
 			s.contrib.mu.Lock()
 			next = ThemeSkinState{ID: base.ID, Enabled: true, SkinID: spec.ID}
 			s.contrib.themeSkins[m.ID] = next

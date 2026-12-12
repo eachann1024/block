@@ -70,18 +70,19 @@ type SidebarUIState struct {
 	SortFilterOpen   bool
 	SortFilterBounds ui.Rect
 
-	MenuCursor        int
-	MoveCursor        int
-	ContextOpen       bool
-	ContextPath       string
-	ContextIsDir      bool
-	ContextPaths      []string
-	ContextX          float32
-	ContextY          float32
-	ContextRowBounds  ui.Rect
-	ContextIconBounds ui.Rect
-	MoveSubmenuOpen   bool
-	MoveRowBounds     ui.Rect
+	PluginMenuExpanded bool
+	MenuCursor         int
+	MoveCursor         int
+	ContextOpen        bool
+	ContextPath        string
+	ContextIsDir       bool
+	ContextPaths       []string
+	ContextX           float32
+	ContextY           float32
+	ContextRowBounds   ui.Rect
+	ContextIconBounds  ui.Rect
+	MoveSubmenuOpen    bool
+	MoveRowBounds      ui.Rect
 	// MoveHoverHold blocks hover from reopening the cascade after a keyboard
 	// close until the pointer leaves the "Move to…" row.
 	MoveHoverHold bool
@@ -105,10 +106,10 @@ type SidebarUIState struct {
 	IconPickerRevealCurrent bool
 	IconPickerScroll        ui.ScrollState
 
-	treeScroll    ui.ScrollState
-	treeRows      []flatTreeRow
-	treeRowsKey   sidebarRowCacheKey
-	treeRowsValid bool
+	treeScroll       ui.ScrollState
+	treeRows         []flatTreeRow
+	treeRowsKey      sidebarRowCacheKey
+	treeRowsValid    bool
 	pinRowPath       string
 	pinRowIdx        int
 	lastPrefetchPath string
@@ -190,6 +191,7 @@ func (s *SidebarUIState) ClosePopups() bool {
 	s.SwitcherOpen = false
 	s.SortFilterOpen = false
 	s.ConfirmForgetNotebook = ""
+	s.PluginMenuExpanded = false
 	s.ContextOpen = false
 	s.ContextPaths = nil
 	s.MoveSubmenuOpen = false
@@ -2918,10 +2920,9 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 					},
 				)
 				items = append(items, blockui.MenuItemSpec{Separator: true})
-				hasPluginItems := false
+				var pluginItems []blockui.MenuItemSpec
 				for _, pm := range p.PluginContextMenu {
 					if (targetDir && pm.OnFolder) || (!targetDir && pm.OnNote) {
-						hasPluginItems = true
 						pmItem := pm
 						spec := blockui.MenuItemSpec{
 							ID:    "tree-plugin:" + pmItem.PluginID + "/" + pmItem.ID,
@@ -2939,10 +2940,12 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 								pluginui.DrawDuoSpec(c, icSpec, size, colors)
 							}
 						}
-						items = append(items, spec)
+						spec.Hint, spec.HintFlex = pmItem.PluginName, true
+						pluginItems = append(pluginItems, spec)
 					}
 				}
-				if hasPluginItems {
+				if len(pluginItems) > 0 {
+					items = append(items, blockui.PluginMenuGroup(pluginItems, &p.State.PluginMenuExpanded)...)
 					items = append(items, blockui.MenuItemSpec{Separator: true})
 				}
 				items = append(items,
@@ -3114,6 +3117,19 @@ func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
 
 func renderTreeFileBadges(c *ui.Context, badges []plugins.ResolvedFileBadge, pal theme.Palette) {
 	ui.Row(c).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if len(badges) > 2 {
+			rows := make([]blockui.TooltipRow, 0, len(badges)-1)
+			for _, b := range badges[1:] {
+				detail := strings.TrimSpace(b.Text + " " + b.Tooltip)
+				if detail == "" {
+					detail = b.BadgeID
+				}
+				rows = append(rows, blockui.TooltipRow{Trigger: b.PluginID + " · " + detail})
+			}
+			count := ui.Text(c, "+"+strconv.Itoa(len(rows))).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+			blockui.RichTooltip(c, count, blockui.TooltipSpec{Placement: blockui.TooltipAbove, Rows: rows})
+			badges = badges[:1]
+		}
 		for _, b := range badges {
 			badge := b
 			toneCol := pal.Accent

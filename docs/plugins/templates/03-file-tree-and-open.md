@@ -9,7 +9,7 @@
 This template solves a common workflow: **discovering non-Markdown files (`.pdf`, `.docx`, `.xlsx`, etc.) in the file tree or local folders and opening them either inside Block's native preview or in the OS default external application**.
 
 Keep these three host rules clear:
-1. **File tree visibility**: Block natively recognizes PDF, images, audio, video, and code files. Furthermore, any extension declared in an enabled plugin's `contributes.file_viewers` is **automatically shown in the file tree** even when `HideNonMarkdownFiles` is enabled. Block's file tree right-click menu also includes a built-in **Open with Default App** action.
+1. **File tree visibility**: Block natively recognizes PDF, images, audio, video, and code files. `contributes.file_viewers` respects **Show Non-Markdown Files**. Block's file tree right-click menu also includes a built-in **Open with Default App** action.
 2. **Open inside Block (native preview / editor / plugin file viewer)**: Call **`host.workspace.open_file({ path, new_tab })`**.
 3. **Open in OS default external software**: Call **`host.system.open_file({ path })`** (requires `system:open` + `system:fs` + focused user action; restricted to authorized directories and a safe document/media allowlist—executables like `.exe`, `.bat`, `.cmd`, `.ps1`, `.sh`, `.app` and scripts inside `data_dir` are strictly blocked). Reveal in Finder/Explorer via **`host.system.reveal({ path })`**.
 

@@ -12,7 +12,7 @@ declare namespace BlockPlugin {
     progress?: number;
     /** 500–60000, 0 disables; polls only while settings_page is visible. */
     refresh_interval_ms?: number;
-    /** Only the first primary (else first danger) shows in the header; the rest go to the ⋯ menu. */
+    /** Plugin settings show the first primary (else danger) action in the header and the rest in ⋯. Embedded settings, sidebar sections, panels and dialogs wrap actions above their content. */
     header_actions?: UIButton[];
     /** Non-empty, at most 64 cards and 400 top-level items in total. */
     cards: UICard[];

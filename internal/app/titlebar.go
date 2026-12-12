@@ -2,7 +2,6 @@ package app
 
 import (
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,9 +22,10 @@ import (
 // TabMenuState tracks open titlebar floating menus (tab context menu or page "more" menu),
 // plus horizontal tab strip scroll, middle-click close, and drag-reorder state.
 type TabMenuState struct {
-	MenuCursor       int
-	MenuCursorID     string
-	MenuRevealCursor bool
+	PluginMenuExpanded bool
+	MenuCursor         int
+	MenuCursorID       string
+	MenuRevealCursor   bool
 	// Persistent trigger handles bound to live titlebar elements so Escape restores
 	// focus without registering new handles each frame.
 	MenuTrigger       *ui.Handle
@@ -149,6 +149,7 @@ func (s *TabMenuState) Close() bool {
 	s.ExtPathMenuPath = ""
 	s.TabListOpen = false
 	s.PluginMoreHoverSince = time.Time{}
+	s.PluginMenuExpanded = false
 	s.MenuCursor = -1
 	s.MenuCursorID = ""
 	s.MenuRevealCursor = false
@@ -1630,9 +1631,6 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 			if pm.Command != "" && b.Command != "" && pm.Command == b.Command {
 				return true
 			}
-			if b.Panel != "" && pm.ID == b.Panel && slices.Equal(pm.Icon.StrokePaths, b.Icon.StrokePaths) {
-				return true
-			}
 		}
 		return false
 	}
@@ -1653,6 +1651,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		if legacyProbeIDs == nil {
 			legacyProbeIDs = make(map[string]string, len(filtered))
 		}
+		var group []blockui.MenuItemSpec
 		for _, pm := range filtered {
 			pmItem := pm
 			id := "page-plugin:" + pmItem.PluginID + "/" + pmItem.ID
@@ -1668,9 +1667,10 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 					pluginui.DrawDuoSpec(c, icSpec, size, colors)
 				}
 			}
-			items = append(items, spec)
+			spec.Hint, spec.HintFlex = pmItem.PluginName, true
+			group = append(group, spec)
 		}
-		return items
+		return append(items, blockui.PluginMenuGroup(group, &p.MenuState.PluginMenuExpanded)...)
 	}
 
 	if surface == SurfaceNote {
@@ -1872,8 +1872,10 @@ func buildTabContextItems(p TitlebarProps) []blockui.MenuItemSpec {
 				pluginui.DrawDuoSpec(c, icSpec, size, colors)
 			}
 		}
+		spec.Hint, spec.HintFlex = pmItem.PluginName, true
 		pluginItems = append(pluginItems, spec)
 	}
+	pluginItems = blockui.PluginMenuGroup(pluginItems, &p.MenuState.PluginMenuExpanded)
 	if len(pluginItems) > 0 {
 		pluginItems = append(pluginItems, blockui.MenuItemSpec{Separator: true})
 	}

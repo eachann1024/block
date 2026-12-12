@@ -198,7 +198,7 @@ func (s *Supervisor) runNextAutosave(key viewKey, view *PluginViewState) bool {
 		s.mu.Unlock()
 		rt.SetNotebookRoot(key.notebookRoot)
 		rt.SetActiveNote(s.activeNoteFor(key.notebookRoot))
-		scope := systemAction{notebookRoot: key.notebookRoot, epoch: epoch}
+		scope := systemAction{notebookRoot: key.notebookRoot, epoch: epoch, background: true}
 		res, err = rt.actionWithTrigger(context.WithValue(ctx, systemActionKey{}, scope), key.surface, actionID, values, token, "autosave")
 	}
 

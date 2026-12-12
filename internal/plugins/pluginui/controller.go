@@ -29,19 +29,19 @@ type Controller struct {
 	storeReadme *storeReadmePreview
 	logMedia    *logMediaStore
 
-	mu                     sync.Mutex
-	storeQuery             string
-	storeSource            string
-	storeSort              string
-	storeFilterOpen        bool
-	storeFilterAnchor      ui.Rect
-	storeFilterCursor      int
-	storeDevMenuOpen       bool
-	storeDevMenuAnchor     ui.Rect
-	storeDevMenuCursor     int
-	storeMenuFocusPending  bool
-	storeLinkDialogOpen    bool
-	storeLinkFocusPending  bool
+	mu                       sync.Mutex
+	storeQuery               string
+	storeSource              string
+	storeSort                string
+	storeFilterOpen          bool
+	storeFilterAnchor        ui.Rect
+	storeFilterCursor        int
+	storeDevMenuOpen         bool
+	storeDevMenuAnchor       ui.Rect
+	storeDevMenuCursor       int
+	storeMenuFocusPending    bool
+	storeLinkDialogOpen      bool
+	storeLinkFocusPending    bool
 	storeSearchFocused       bool
 	storePromptCopiedAt      time.Time
 	storeEmptyPromptCopiedAt time.Time
@@ -49,47 +49,47 @@ type Controller struct {
 	storeCreateBtnNarrow     bool
 	storeCreateBtnMinW       float32
 	storeErrorCopiedAt       time.Time
-	storeLocalImportOpen   bool
-	storeDevErrDialogOpen  bool
-	storeDevErrPlugin      plugins.DevPlugin
-	storeDevErrCopiedAt    time.Time
-	storeClipFallbackOpen  bool
-	storeClipFallbackTitle string
-	storeClipFallbackText  string
-	storeClipRetryAt       time.Time
-	storeCategory          plugins.Category
-	storeBaseSnap          *storeBaseSnapshot
-	storeViewSnap          *storeViewSnapshot
-	storeHeroIndex         int
-	storeHeroDir           int
-	storeHeroLastSwitch    time.Time
-	storeHeroElapsed       time.Duration
-	storeHeroPaused        bool
-	storeHeroLive          bool // countdown is advancing right now (not hovered)
-	storeWasUpdating       map[string]bool
-	storeUpdateDoneAt      map[string]time.Time
-	storeBatchWasUpdating  bool
-	storeBatchDoneAt       time.Time
-	storeArtMu             sync.Mutex
-	storeArt               map[storeArtKey]*ui.SVG
-	storeDocCacheMu        sync.Mutex
-	storeReadmeCache       map[storeDocCacheKey]*readmeResult
-	storeReadmeCacheOrder  []storeDocCacheKey
-	storeChangelogCache    map[storeDocCacheKey]*changelogResult
-	storeChangelogOrder    []storeDocCacheKey
-	aiHooks                AICreatorHooks
-	onSuggestPlugin        func(category plugins.Category)
-	onOpenStore            func()
-	isStoreVisibleFn       func() bool
-	nextPromptID           uint64
-	permQueue              []pendingPermissionPrompt
-	manualSpec             string
-	drafts                 map[string]map[string]string
-	lastSynced             map[string]map[string]string
-	secretRevealed         map[string]map[string]bool
-	selectStates           map[string]map[string]*bui.DropdownSelectState
-	treemapStates          map[string]map[string]*bui.TreemapState
-	cardExpanded           map[string]map[string]bool
+	storeLocalImportOpen     bool
+	storeDevErrDialogOpen    bool
+	storeDevErrPlugin        plugins.DevPlugin
+	storeDevErrCopiedAt      time.Time
+	storeClipFallbackOpen    bool
+	storeClipFallbackTitle   string
+	storeClipFallbackText    string
+	storeClipRetryAt         time.Time
+	storeCategory            plugins.Category
+	storeBaseSnap            *storeBaseSnapshot
+	storeViewSnap            *storeViewSnapshot
+	storeHeroIndex           int
+	storeHeroDir             int
+	storeHeroLastSwitch      time.Time
+	storeHeroElapsed         time.Duration
+	storeHeroPaused          bool
+	storeHeroLive            bool // countdown is advancing right now (not hovered)
+	storeWasUpdating         map[string]bool
+	storeUpdateDoneAt        map[string]time.Time
+	storeBatchWasUpdating    bool
+	storeBatchDoneAt         time.Time
+	storeArtMu               sync.Mutex
+	storeArt                 map[storeArtKey]*ui.SVG
+	storeDocCacheMu          sync.Mutex
+	storeReadmeCache         map[storeDocCacheKey]*readmeResult
+	storeReadmeCacheOrder    []storeDocCacheKey
+	storeChangelogCache      map[storeDocCacheKey]*changelogResult
+	storeChangelogOrder      []storeDocCacheKey
+	aiHooks                  AICreatorHooks
+	onSuggestPlugin          func(category plugins.Category)
+	onOpenStore              func()
+	isStoreVisibleFn         func() bool
+	nextPromptID             uint64
+	permQueue                []pendingPermissionPrompt
+	manualSpec               string
+	drafts                   map[string]map[string]string
+	lastSynced               map[string]map[string]string
+	secretRevealed           map[string]map[string]bool
+	selectStates             map[string]map[string]*bui.DropdownSelectState
+	treemapStates            map[string]map[string]*bui.TreemapState
+	cardExpanded             map[string]map[string]bool
 
 	titlebarMenuOpen      bool
 	titlebarMenuTarget    string
@@ -226,7 +226,7 @@ func (c *Controller) InstalledCount() int {
 	}
 	n := 0
 	for _, inst := range c.sup.Installed() {
-		if inst.Manifest.ID == plugins.DiagnosticsPluginID || !inst.Manifest.HasSettingsPage() {
+		if inst.Manifest.ID == plugins.DiagnosticsPluginID || !inst.Manifest.HasSettingsPage() || !c.sup.SettingsEntryVisible(inst.Manifest.ID) {
 			continue
 		}
 		n++
@@ -282,7 +282,7 @@ func (c *Controller) NavEntries() []modals.PluginNavEntry {
 	}
 	locale := c.sup.Locale()
 	for _, inst := range installed {
-		if inst.Manifest.ID == plugins.DiagnosticsPluginID || !inst.Manifest.HasSettingsPage() {
+		if inst.Manifest.ID == plugins.DiagnosticsPluginID || !inst.Manifest.HasSettingsPage() || !c.sup.SettingsEntryVisible(inst.Manifest.ID) {
 			continue
 		}
 		app := inst

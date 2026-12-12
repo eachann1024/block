@@ -253,7 +253,7 @@ Params:
 
 Returns: `{ ok: true }`
 
-- If host AI is enabled, ready, and idle, this automatically sends the prompt immediately instead of just prefilling; returns -32005 if unavailable.
+- Requires a user action. Prefills an empty composer for the user to review and send. Returns -32005 for a nonempty draft, active generation or unavailable AI.
 
 ```js
 callHost("host.ai.open_with_prompt", { prompt: "Polish this note", note_path: "Inbox.md" });

@@ -63,6 +63,7 @@ type PluginSettingsHost interface {
 	IsStoreLightboxOpen() bool
 	RenderHeaderExtras(c *ui.Context, tab string, onSelectTab func(nextTab string))
 	RenderTabBody(c *ui.Context, tab string, onSelectTab func(nextTab string))
+	RenderExtensionSettings(c *ui.Context)
 	RenderSettingsSections(c *ui.Context, tab string, onSelectTab func(nextTab string))
 	CommandShortcuts(pluginID string) []PluginCommandShortcut
 }

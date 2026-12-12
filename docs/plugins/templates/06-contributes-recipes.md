@@ -594,7 +594,7 @@ return{ok:true};
 <!-- recipe:start file_viewers -->
 ## `file_viewers` · Custom File Viewers
 **Users say**: "Preview .csv files as a clean table directly in a Block tab."
-**Key points**: **Zero `main.js` (read-only)**: omit `entry` with `permissions: []` for a pure offline `web/` WebView. Cap: 16 (1–32 exts); auto-shown in tree & OS "Open With"; `await` all `blockView.*` (use `getFileUrl()` for large files).
+**Key points**: **Zero `main.js` (read-only)**: omit `entry` with `permissions: []` for a pure offline `web/` WebView. Cap: 16 (1–32 exts); respects file visibility and supports OS "Open With"; `await` all `blockView.*` (use `getFileUrl()` for large files).
 
 File: `manifest.json`
 ```json

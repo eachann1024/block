@@ -272,6 +272,38 @@ func (h *pluginHostUI) Toast(req plugins.ToastRequest) plugins.ToastResult {
 	return h.toastReq(req)
 }
 
+// CanPresentPluginUI arbitrates focus on the UI thread before a runtime request.
+func (h *pluginHostUI) CanPresentPluginUI(pluginID, method string) bool {
+	allowed := false
+	err := h.onMainWait(func() {
+		w := h.w
+		if w.modals.HasActiveModal() || w.modals.IsRecordingShortcut() || w.HasCollabModalOpen() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() {
+			return
+		}
+		if stage := w.activePluginStage(); stage != nil && stage.PluginID != pluginID {
+			return
+		}
+		switch method {
+		case "host.ui.open_panel", "host.ui.toggle_panel":
+			if w.modals.IsFeedbackOpen() || (w.ai != nil && w.ai.IsOpen() && (w.ai.IsStreaming() || w.ai.HasComposerDraft())) {
+				return
+			}
+		case "host.ai.open_with_prompt":
+			if w.modals.IsFeedbackOpen() {
+				return
+			}
+		}
+		if w.modals.IsSettingsOpen() && (method == "host.ai.open_with_prompt" || method == "host.editor.insert") {
+			return
+		}
+		if h.hasDialog() && method != "host.editor.insert" {
+			return
+		}
+		allowed = true
+	})
+	return err == nil && allowed
+}
+
 func (h *pluginHostUI) OpenPluginSettings(pluginID string) {
 	id := strings.TrimSpace(pluginID)
 	if id == "" {
@@ -1079,6 +1111,11 @@ func (h *pluginHostUI) OpenDialog(pluginID, dialogID string, checkValid func() e
 			return
 		}
 		h.mu.Lock()
+		if h.activeDialog != nil {
+			h.mu.Unlock()
+			ch <- res{err: errors.New("close the current dialog first")}
+			return
+		}
 		h.nextDialogID++
 		tok := fmt.Sprintf("dlg-%d", h.nextDialogID)
 		h.activeDialog = &pluginDialogRef{PluginID: pluginID, DialogID: dialogID, Token: tok}
@@ -1512,7 +1549,7 @@ func (h *pluginHostUI) Complete(ctx context.Context, req plugins.AICompleteReque
 	}, nil
 }
 
-// OpenWithPrompt opens an optional note, opens the AI panel, and fills/sends the prompt.
+// OpenWithPrompt opens a draft and leaves sending to the user.
 func (h *pluginHostUI) OpenWithPrompt(req plugins.AIOpenPromptRequest) error {
 	if h == nil || h.w == nil || h.w.ai == nil {
 		return errors.New("host AI service unavailable")
@@ -1527,6 +1564,10 @@ func (h *pluginHostUI) OpenWithPrompt(req plugins.AIOpenPromptRequest) error {
 
 	ch := make(chan error, 1)
 	if cerr := h.onMainWait(func() {
+		if h.w.ai.HasComposerDraft() || h.w.ai.IsStreaming() {
+			ch <- errors.New(theme.Tr("请先处理当前 AI 草稿或等待生成结束", "Finish your AI draft or wait for generation to end"))
+			return
+		}
 		if noteRel := strings.TrimSpace(req.NotePath); noteRel != "" {
 			nbRoot := strings.TrimSpace(h.w.State().Folder)
 			if nbRoot == "" {
@@ -1555,9 +1596,6 @@ func (h *pluginHostUI) OpenWithPrompt(req plugins.AIOpenPromptRequest) error {
 		h.closePanelLocal("", "")
 		h.w.ai.SetOpen(true)
 		h.w.ai.SetDraftText(prompt)
-		if (h.w.ai.IsLiveProviderReady() || h.w.ai.IsMockEnabled()) && !h.w.ai.IsStreaming() {
-			h.w.ai.SendPrompt(prompt)
-		}
 		h.w.RequestRedraw()
 		ch <- nil
 	}); cerr != nil {

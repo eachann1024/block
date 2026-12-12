@@ -594,7 +594,7 @@ return{ok:true};
 <!-- recipe:start file_viewers -->
 ## `file_viewers` · 打开某种格式
 **用户会这么说**：「点开 .csv 文件直接在标签页里用表格看，不切外部软件」。
-**要点**：**纯声明式省 `main.js`**：只读查看器省略 `entry`、`permissions: []`，零进程运行 `web/` 离线页。 上限 16（1~32 扩展名），启用自动进文件树与「打开方式」；`window.blockView.*` 须 `await`，大文件用 `getFileUrl()`。
+**要点**：**纯声明式省 `main.js`**：只读查看器省略 `entry`、`permissions: []`，零进程运行 `web/` 离线页。 上限 16（1~32 扩展名），遵循文件显示设置，支持系统「打开方式」；`window.blockView.*` 须 `await`，大文件用 `getFileUrl()`。
 
 File: `manifest.json`
 ```json

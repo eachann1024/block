@@ -325,22 +325,22 @@ type macAssocScopeState struct {
 }
 
 type fileAssocState struct {
-	Version                 int                             `json:"version"`
-	AppVersion              string                          `json:"app_version,omitempty"`
-	AppPath                 string                          `json:"app_path,omitempty"`
-	ProgID                  string                          `json:"prog_id,omitempty"`
-	LegacyProgID            string                          `json:"legacy_prog_id,omitempty"`
-	LegacyExtensions        []string                        `json:"legacy_extensions,omitempty"`
-	WinScopes               map[string]winAssocScopeState   `json:"win_scopes,omitempty"`
-	LinuxScopes             map[string]linuxAssocScopeState `json:"linux_scopes,omitempty"`
-	MacScopes               map[string]macAssocScopeState   `json:"mac_scopes,omitempty"`
+	Version                        int                             `json:"version"`
+	AppVersion                     string                          `json:"app_version,omitempty"`
+	AppPath                        string                          `json:"app_path,omitempty"`
+	ProgID                         string                          `json:"prog_id,omitempty"`
+	LegacyProgID                   string                          `json:"legacy_prog_id,omitempty"`
+	LegacyExtensions               []string                        `json:"legacy_extensions,omitempty"`
+	WinScopes                      map[string]winAssocScopeState   `json:"win_scopes,omitempty"`
+	LinuxScopes                    map[string]linuxAssocScopeState `json:"linux_scopes,omitempty"`
+	MacScopes                      map[string]macAssocScopeState   `json:"mac_scopes,omitempty"`
 	LinuxMainDesktopID             string                          `json:"linux_main_desktop_id,omitempty"`
 	LinuxMainDataHome              string                          `json:"linux_main_data_home,omitempty"`
-	ExecutablePath          string                          `json:"executable_path,omitempty"`
-	ExecutableSize          int64                           `json:"executable_size,omitempty"`
-	ExecutableMtime         int64                           `json:"executable_mtime,omitempty"`
-	Extensions              []string                        `json:"extensions"`
-	CustomMIMEs             []string                        `json:"custom_mimes,omitempty"`
+	ExecutablePath                 string                          `json:"executable_path,omitempty"`
+	ExecutableSize                 int64                           `json:"executable_size,omitempty"`
+	ExecutableMtime                int64                           `json:"executable_mtime,omitempty"`
+	Extensions                     []string                        `json:"extensions"`
+	CustomMIMEs                    []string                        `json:"custom_mimes,omitempty"`
 	PinnedLinuxDefaults            map[string]string               `json:"pinned_linux_defaults,omitempty"`
 	PinnedLinuxMainDefaults        map[string]string               `json:"pinned_linux_main_defaults,omitempty"`
 	PendingPinnedLinuxMainDefaults map[string]string               `json:"pending_pinned_linux_main_defaults,omitempty"`
@@ -610,6 +610,7 @@ func loadPersistedPluginAssocExtensions(appDataDir string) ([]string, error) {
 		return nil, stateErr
 	}
 
+	prefs := readDisplayPreferences(appDataDir)
 	entries, err := os.ReadDir(appsRoot)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -651,6 +652,9 @@ func loadPersistedPluginAssocExtensions(appDataDir string) ([]string, error) {
 			out = append(out, ext)
 		}
 		for _, lc := range m.Contributes.Languages {
+			if prefs.Hidden[displayKey(m.ID, "languages", lc.ID)] {
+				continue
+			}
 			if _, langErr := loadPluginLanguage(root, m.ID, lc); langErr != nil {
 				continue
 			}
@@ -659,7 +663,7 @@ func loadPersistedPluginAssocExtensions(appDataDir string) ([]string, error) {
 			}
 		}
 		for _, fv := range m.Contributes.FileViewers {
-			if !fv.OSAssocEnabled() {
+			if prefs.Hidden[displayKey(m.ID, "viewers", fv.ID)] || !fv.OSAssocEnabled() {
 				continue
 			}
 			cleanEntry, entryErr := validateFileViewerEntryPath(fv.Entry)

@@ -255,22 +255,25 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 				s.appendInlinePathContextMenu(m, svcCanvas, "canvas")
 				if s.ExtraContextItems != nil {
 					if extra := s.ExtraContextItems(); len(extra) > 0 {
-						sepAdded := false
-						for _, ex := range extra {
-							if ex.Label == "" {
-								continue
+						m.Separator()
+						add := func(m *ui.Menu, entries []ContextMenuExtra) {
+							for _, ex := range entries {
+								if ex.Label == "" {
+									continue
+								}
+								it := m.Item(ex.Label)
+								if ex.Icon != nil {
+									it.Icon(ex.Icon)
+								}
+								if it.Chosen() && ex.OnChoose != nil {
+									ex.OnChoose()
+								}
 							}
-							if !sepAdded {
-								m.Separator()
-								sepAdded = true
-							}
-							it := m.Item(ex.Label)
-							if ex.Icon != nil {
-								it.Icon(ex.Icon)
-							}
-							if it.Chosen() && ex.OnChoose != nil {
-								ex.OnChoose()
-							}
+						}
+						n := min(len(extra), appUi.InlinePluginActions)
+						add(m, extra[:n])
+						if n < len(extra) {
+							m.Submenu(appUi.MorePluginActionsLabel(), func(sub *ui.Menu) { add(sub, extra[n:]) })
 						}
 					}
 				}

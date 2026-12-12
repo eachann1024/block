@@ -138,7 +138,7 @@
 | `status` | `string` |  | 短状态文本，闲置传 ""，不要写“已就绪”这类占位词。 |
 | `progress` | `number` |  | 0–1 后台静态进度。 |
 | `refresh_interval_ms` | `number` |  | 500–60000，0 关闭；只在正在查看 settings_page 时轮询。 |
-| `header_actions` | `UIButton[]` |  | 只有第一个 primary（没有就第一个 danger）显示在顶栏，其余收进 ⋯ 菜单。 |
+| `header_actions` | `UIButton[]` |  | 插件设置页的首个 primary（无则首个 danger）在顶栏，其余在 ⋯。内嵌设置、侧栏、面板和弹窗在内容顶部显示可换行操作。 |
 | `cards` | `UICard[]` | ✓ | 非空，最多 64 张卡，全部顶层 items 合计最多 400 项。 |
 
 只认上表字段，其他字段在商店严格模式下会被拒绝。
@@ -908,9 +908,13 @@ Bento 空间占比分布图，支持点击图块查看明细。
 
 > 每一类都有一个可直接安装的最小插件：见 [模板 06 · 挂载点菜谱](../templates/06-contributes-recipes.md)，或用 MCP `get_plugin_guide("<键名>")` 只取那一类。
 
+用户可在「设置 → 插件管理」单独隐藏入口、调整状态栏顺序、指定首选插件和撤销目录过滤。打开面板、弹窗、设置、工作区页面、笔记或文件，以及插入编辑器内容、预填 AI 草稿，都需要用户主动操作。后台事件、初始化、渲染和自动保存不可触发这些操作，宿主拒绝时返回 `-32007`。
+
+页面、编辑器、文件树、标签页菜单默认各展示前三项插件操作，其余可从「更多插件操作」展开。状态栏在空间不足时自动收纳。侧栏区块始终可以折叠。文件徽标超过两个时，首项旁的 `+N` 汇总其他徽标。用户指定首选主题后，其他主题的 `host.ui.set_theme_skin` 返回未激活状态。用户可单独关闭主题对速记窗口和 AI 状态的外观修改，以及各插件的提示、系统通知和应用图标角标。
+
 | 贡献字段 | 关键字段与行为 |
 | --- | --- |
-| `titlebar_buttons` | `id`、`icon`、`tooltip`、`command` 与 `panel` **二选一**；可选 `default_pinned`（默认 `true`）、`menu`（`<= 8` 项右键菜单，**仅固定在顶栏时右键弹出，溢出进 `⋯` 时直接触发命令/面板**）。`host.titlebar.set_button` `badge <= 3` 字符（`"."`/`"•"`/`"dot"` 显 6px 圆点） |
+| `titlebar_buttons` | `id`、`icon`、`tooltip`、`command` 与 `panel` **二选一**；可选 `default_pinned`（默认 `true`）、`menu`（`<= 8` 项右键菜单，**工具抽屉列出全部可见按钮，窗口变窄时自动收纳并保留附加操作**）。`host.titlebar.set_button` `badge <= 3` 字符（`"."`/`"•"`/`"dot"` 显 6px 圆点） |
 | `settings_sections` | `id`、`title`、`tab`（`"ai"`\|`"appearance"`\|`"folders"`\|`"shortcuts"`）、可选 `icon`；派发表面 `settings_section:<id>`（常规设置优先放 `settings_page`） |
 | `commands` | `id`、`title`、可选 `icon`、`shortcut`（如 `"cmd-alt-p"`，宿主保留键优先）、`hidden`（`true` 时不可配 `shortcut`，不入命令面板/快捷键设置）。非隐藏命令自动托管到「设置 → 快捷键」与插件页底部 |
 | `page_menu` | 页面右上角 `…` 菜单（全页面可见）：`id`、`title`、`command`、可选 `icon`（与可见顶栏按钮同命令时自动去重） |
@@ -919,7 +923,7 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `tab_menu` | 顶部标签页右键菜单（支持笔记本外文件页）：`id`、`title`、`command`、可选 `icon` |
 | `panels` | 右侧边栏面板：`id`、`title`、`icon`；表面 `panel:<id>`，经 `host.ui.open_panel`/`toggle_panel` 控开关 |
 | `sidebar_sections` | 左侧栏文件树下方折叠卡片：`id`、`title`、`icon`、可选 `collapsible`/`default_collapsed`；表面 `sidebar_section:<id>` |
-| `file_badges` | 文件树行尾角标（单行最多显示 2 个，每作用域上限 `512` 条，`text <= 4`、`tooltip <= 120` 禁 Emoji）：`id`、`icon`、可选 `tooltip`；经 `host.sidebar.set_badges` 推送 |
+| `file_badges` | 文件树行尾角标（单行最多占两个位置，每作用域上限 `512` 条，`text <= 4`、`tooltip <= 120` 禁 Emoji）：`id`、`icon`、可选 `tooltip`；经 `host.sidebar.set_badges` 推送 |
 | `file_icons` | 自定义图标包（最多 1 个，每作用域上限 `2048` 条、`recent <= 6`）：`id`、`pack`（相对 `.json <= 512 KiB`，严格解码含 `schema_version: 1`、`categories` 1–16、`icons` 1–256 用 `ref` 或 `spec`、`keywords <= 24`）、可选 `title`、`picker`/`sync_tabs`（默认 `false`）、`context_menu`（默认 `true`） |
 | `ignored_dirs` | 目录名字符串数组（`<= 32` 项，1–128 字节，非 `.`/`..` 且无 `/`/`\`/NUL，精确匹配），从文件树/扫描/搜索中排除 |
 | `backdrops` | 编辑区或全屏背景（全局单活，最多 640 图元；**只声明不会显示，须调 `host.ui.set_backdrop` 启用**）：`id`、`title`、`icon`，可选 `pattern`（`scatter`\|`grid`\|`watermark`\|`corners`\|`paper_dots`\|`paper_grid`；**任何图案的 `icon` 都必须含 `stroke_paths`**）、`density`、`contrast`、`scope`（`editor`\|`window`，兼容 `fullscreen`）、`opacity`（`0.01`–`0.35`，渲染钳制 `0.03`–`0.25` 默认 `0.09`）、`tint`、`dark_glow` |
@@ -929,7 +933,7 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `block_decorators` | `block_kind: "code"` 用 `id`、`language`、`renderer` 注册代码块，下文有示例。普通装饰用`id`、`signature_prefix`（`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`）、`default_callout`（`note`\|`tip`\|`important`\|`warning`\|`caution`）、可选 `block_kind`（`quote`\|`paragraph`\|`callout`）、`legacy_tag_prefix`、`callout_by_kind`、`empty_placeholder` |
 | `themes` | 外部 JSON 主题皮肤（**必须搭配 `entry`**，全局单活互斥）：`id`、`title`、`file`（相对 `.json <= 512 KiB`，严格解码禁未知字段，规范见 §4.5）；经 `host.ui.set_theme_skin` 切换 |
 | `stages` | 离线 WebView 舞台（全局单活，不随 `appZoom` 缩放，`Esc` 可关闭）：`id`、`title`、`entry`（`web/` 内 HTML）、`full_window`（`true` 时 `:root` 注入 `--stage-titlebar-height`/`--stage-inset-left`/`--stage-inset-right`，顶栏写 `--app-region: drag`、按钮 `no-drag`） |
-| `file_viewers` | 按标签页隔离的离线文件查看器/编辑器（LRU 最多 6 页，独立缩放 `0.25..4.0`；只读零 `main.js` 零权限；启用后扩展名自动显于文件树即使开启隐藏非 MD 文件）：`id`、`title`、`extensions`（1–32 项）、`entry`（`web/` 内路径）、可选 `icon`、`editable`（`true` 需 `notes:write`/`system:fs` 解锁 `markDirty`/`save`）、`os_assoc`（默认 `true`）、`priority`（`-1000`..`1000`，默认 `85` 高于通用源码 `80`、低于内置 MD/PDF/媒体 `100`） |
+| `file_viewers` | 按标签页隔离的离线文件查看器/编辑器（LRU 最多 6 页，独立缩放 `0.25..4.0`；只读零 `main.js` 零权限；文件树遵循用户的「显示非 Markdown 文件」设置）：`id`、`title`、`extensions`（1–32 项）、`entry`（`web/` 内路径）、可选 `icon`、`editable`（`true` 需 `notes:write`/`system:fs` 解锁 `markDirty`/`save`）、`os_assoc`（默认 `true`）、`priority`（`-1000`..`1000`，默认 `85`，宿主将自动匹配优先级限制为最高 `85`，用户可在「插件管理」指定首选插件） |
 | `languages` | 零进程零权限语法高亮（`category: "language"`、`permissions: []`），单行正则超时 `15ms`，详见 §6 |
 
 ### 一个渲染器适配桌面、协同网页和手机
@@ -972,7 +976,7 @@ export default function render({code, language}) {
   - 原生 UI 与 5 类应用内菜单（`editor_menu`、`page_menu`、`sidebar_menu`、`tab_menu`、`titlebar_buttons[].menu`）均由宿主统一渲染，**自动随全局窗口缩放 `appZoom`（`70%–130%`）等比缩放**。
   - 当用户在编辑器内调整正文缩放（`70%–130%`）时，**`editor_menu` 会随正文自动同步缩放**，插件无需任何适配。
   - **3 个不随 `appZoom` 缩放的例外**：① `stages` WebView（独立于 `appZoom`，`full_window: true` 时注入 DIP 尺寸 CSS 变量）；② `file_viewers` WebView（按标签页保存独立缩放 `0.25..4.0` + 双指捏合）；③ `menubar_items`（OS 原生系统菜单）。
-  - **应用内菜单硬性限制**：不支持多级子菜单、分组分隔线（仅 `menubar_items` 支持 `separator: true`）、禁用态或自定义材质/字号/颜色样式；`page_menu`/`editor_menu`/`sidebar_menu`/`tab_menu` 均**不显示快捷键提示**（仅固定在顶栏的 `titlebar_buttons[].menu` 右键显示快捷键）。
+  - **应用内菜单硬性限制**：不支持多级子菜单、分组分隔线（仅 `menubar_items` 支持 `separator: true`）、禁用态或自定义材质/字号/颜色样式；`page_menu`/`editor_menu`/`sidebar_menu`/`tab_menu` 均**不显示快捷键提示**（`titlebar_buttons[].menu` 附加菜单可以显示快捷键）。
 - **宿主保留快捷键黑名单**（命中以下组合键时插件 `commands[].shortcut` 运行期直接被忽略）：
   - 固定应用键：`cmd-,`/`o`/`q`/`s`/`w`、`cmd-shift-p`/`t`、macOS `cmd-alt-f`、非 mac `cmd-h`/`ctrl-f4`；
   - 编辑器与窗口保留键：`f2`、非 mac `f1`/`f3`/`f11`/`shift-f3`、`cmd-a/b/c/d/e/f/g/i/u/v/x/y/z/1..9/=/−/0/\ /[/]`、`cmd-shift-s/v/x/z/=/−/[/]/g`、`cmd-shift-alt-v`、`cmd-alt-c/left/right`、`ctrl-tab`、`ctrl-shift-tab`、`ctrl-pageup/pagedown`。

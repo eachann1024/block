@@ -203,7 +203,7 @@ func isIgnoredFile(name string, opts ScanOptions) bool {
 }
 
 func isIgnoredDir(name string, opts ScanOptions) bool {
-	if _, ignored := opts.IgnoredDirs[name]; ignored {
+	if _, ignored := opts.IgnoredDirs[name]; ignored && !(opts.ShowHidden && strings.HasPrefix(name, ".")) {
 		return true
 	}
 	if theme.IsFolderHidden(name, opts.AssetsFolder, opts.HideAssets, opts.ShowHidden) {
@@ -383,33 +383,13 @@ func readScanLevel(dir string, opts ScanOptions, depth int, sem chan struct{}) (
 	return out, nil
 }
 
-func isPluginFileViewerVisible(name string) bool {
-	ext := normalizeBareExt(filepath.Ext(name))
-	if ext == "" {
-		return false
-	}
-	r := defaultFileTypeRegistry
-	r.mu.RLock()
-	ids := r.byExt[ext]
-	visible := false
-	for _, id := range ids {
-		spec := r.specs[id]
-		if spec.Source == FormatSourcePlugin && spec.RendererKind == RendererPluginViewer {
-			visible = true
-			break
-		}
-	}
-	r.mu.RUnlock()
-	return visible
-}
-
 func scanFileDirEntry(dir string, de os.DirEntry, opts ScanOptions) (model.FileEntry, bool) {
 	rawName := de.Name()
 	if isIgnoredFile(rawName, opts) {
 		return model.FileEntry{}, false
 	}
 	mdExt := markdownExtension(rawName)
-	if opts.HideNonMarkdown && mdExt == "" && !isPluginFileViewerVisible(rawName) {
+	if opts.HideNonMarkdown && mdExt == "" {
 		return model.FileEntry{}, false
 	}
 	fullPath := filepath.Join(dir, rawName)

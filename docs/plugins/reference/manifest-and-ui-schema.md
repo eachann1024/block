@@ -138,7 +138,7 @@ Root object of a plugin page (settings_page, settings_section, panels, dialogs..
 | `status` | `string` |  | Short status text; pass "" when idle (never use "Ready"/"Enabled" placeholders). |
 | `progress` | `number` |  | Static background progress, 0–1. |
 | `refresh_interval_ms` | `number` |  | 500–60000, 0 disables; polls only while settings_page is visible. |
-| `header_actions` | `UIButton[]` |  | Only the first primary (else first danger) shows in the header; the rest go to the ⋯ menu. |
+| `header_actions` | `UIButton[]` |  | Plugin settings show the first primary (else danger) action in the header and the rest in ⋯. Embedded settings, sidebar sections, panels and dialogs wrap actions above their content. |
 | `cards` | `UICard[]` | ✓ | Non-empty, at most 64 cards and 400 top-level items in total. |
 
 No other fields are accepted (store strict mode rejects unknown fields).
@@ -908,18 +908,22 @@ No other fields are valid for this kind.
 
 > Every kind has a minimal installable plugin: see [Template 06 · Mount-Point Recipes](../templates/06-contributes-recipes.md), or fetch just one kind with MCP `get_plugin_guide("<key>")`.
 
+In Settings → Plugin Controls, users can hide individual entries, reorder status items, prefer providers and revoke folder exclusions. Opening a panel, dialog, settings, stage, note or file, inserting editor content and prefilling an AI draft all require a user action. Block rejects these requests from background events, initialization, rendering and autosave with `-32007`.
+
+The page, editor, file tree and tab menus each show three plugin actions inline and group the rest under More plugin actions. The status bar collects overflow items in a menu. Sidebar sections are always collapsible. For more than two file badges, `+N` summarizes the remaining badges next to the first. If the user prefers a theme, other providers receive an inactive state from `host.ui.set_theme_skin`. Users can disable a theme's quick note and AI indicator styling, in-app messages, system notifications and app icon badges independently.
+
 | Contribution | Fields & Behavior |
 | --- | --- |
-| `titlebar_buttons` | `id`, `icon`, `tooltip`, **exclusively one** of `command` or `panel`; optional `default_pinned` (default `true`), `menu` (`<= 8` items, **only opens on right-click while pinned in titlebar; overflow items in `⋯` invoke command/panel directly**). `host.titlebar.set_button` `badge <= 3` runes (`"."`/`"•"`/`"dot"` draws a 6px dot) |
+| `titlebar_buttons` | `id`, `icon`, `tooltip`, **exclusively one** of `command` or `panel`; optional `default_pinned` (default `true`), `menu` (`<= 8` items, **the tool drawer lists all visible buttons and retains extra actions when space runs out**). `host.titlebar.set_button` `badge <= 3` runes (`"."`/`"•"`/`"dot"` draws a 6px dot) |
 | `settings_sections` | `id`, `title`, `tab` (`"ai"`\|`"appearance"`\|`"folders"`\|`"shortcuts"`), optional `icon`; surface `settings_section:<id>` (prefer dedicated `settings_page` for normal settings) |
 | `commands` | `id`, `title`, optional `icon`, `shortcut` (e.g. `"cmd-alt-p"`, host-reserved wins), `hidden` (`true` forbids `shortcut` and hides from palette/shortcut settings). Visible commands auto-appear in **Settings → Shortcuts** |
-| `page_menu` | Top-right `…` page menu (all page types): `id`, `title`, `command`, optional `icon` (deduped if matching a visible titlebar button) |
+| `page_menu` | Top-right `…` page menu (all page types): `id`, `title`, `command`, optional `icon` (deduped by plugin and command against visible titlebar buttons) |
 | `editor_menu` | **Markdown block editor only** right-click menu (not mounted in raw source or code editors): `id`, `title`, `command`, optional `icon` |
 | `sidebar_menu` | File tree context menu (**active notebook paths only**): `id`, `title`, `command`, optional `icon`, `targets` (subset of `["note", "folder"]`, default `["note"]`) |
 | `tab_menu` | Tab bar right-click menu (works on out-of-notebook file tabs too): `id`, `title`, `command`, optional `icon` |
 | `panels` | Right sidebar panel: `id`, `title`, `icon`; surface `panel:<id>` toggled via `host.ui.open_panel`/`toggle_panel` |
 | `sidebar_sections` | Collapsible card under the file tree: `id`, `title`, `icon`, optional `collapsible`/`default_collapsed`; surface `sidebar_section:<id>` |
-| `file_badges` | Trailing file tree badges (max 2 per row, `<= 512`/scope, `text <= 4`, `tooltip <= 120`, zero Emoji): `id`, `icon`, optional `tooltip`; updated via `host.sidebar.set_badges` |
+| `file_badges` | Trailing file tree badges (two slots per row, `<= 512`/scope, `text <= 4`, `tooltip <= 120`, zero Emoji): `id`, `icon`, optional `tooltip`; updated via `host.sidebar.set_badges` |
 | `file_icons` | Custom icon pack (max 1, `<= 2048`/scope, `recent <= 6`): `id`, `pack` (relative `.json <= 512 KiB`, always strict: `schema_version: 1`, `categories` 1–16, `icons` 1–256 using `ref` or `spec`, `keywords <= 24`), optional `title`, `picker`/`sync_tabs` (default `false`), `context_menu` (default `true`) |
 | `ignored_dirs` | Exact directory name strings (`<= 32`, 1–128 bytes, not `.`/`..`, no `/`/`\`/NUL), excluded from tree, scans, and search |
 | `backdrops` | Editor/window vector or paper backdrop (globally single-active, max 640 tiles; **declaring alone shows nothing—call `host.ui.set_backdrop` to enable**): `id`, `title`, `icon`, optional `pattern` (`scatter`\|`grid`\|`watermark`\|`corners`\|`paper_dots`\|`paper_grid`; **`icon.stroke_paths` is required for every pattern**), `density`, `contrast`, `scope` (`editor`\|`window`, alias `fullscreen`), `opacity` (`0.01`–`0.35`, clamped `0.03`–`0.25` default `0.09`), `tint`, `dark_glow` |
@@ -929,7 +933,7 @@ No other fields are valid for this kind.
 | `block_decorators` | `block_kind: "code"` takes `id`, `language` and `renderer` as described below. Comment-based decorators use `id`, `signature_prefix` (`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`), `default_callout` (`note`\|`tip`\|`important`\|`warning`\|`caution`), optional `block_kind` (`quote`\|`paragraph`\|`callout`), `legacy_tag_prefix`, `callout_by_kind`, `empty_placeholder` |
 | `themes` | External JSON skin (**must pair with `entry`**, globally single-active): `id`, `title`, `file` (relative `.json <= 512 KiB`, always strict; see §4.5); switched via `host.ui.set_theme_skin` |
 | `stages` | Offline WebView stage (globally single-active, independent of `appZoom`, `Esc` closes): `id`, `title`, `entry` (relative path under `web/`), `full_window` (`true` injects `--stage-titlebar-height`, `--stage-inset-left`, `--stage-inset-right` on `:root`; style top bar with `--app-region: drag`, buttons `no-drag`) |
-| `file_viewers` | Per-tab offline WebView viewer/editor (LRU cache of 6, independent zoom `0.25..4.0`; zero `main.js` & zero perms for read-only; enabled extensions auto-show in tree even with `HideNonMarkdownFiles`): `id`, `title`, `extensions` (1–32), `entry` (inside `web/`), optional `icon`, `editable` (`true` needs `notes:write`/`system:fs` for `markDirty`/`save`), `os_assoc` (default `true`), `priority` (`-1000`..`1000`, default `85`, above code `80`, below built-in `100`) |
+| `file_viewers` | Per-tab offline WebView viewer/editor (LRU cache of 6, independent zoom `0.25..4.0`; zero `main.js` & zero perms for read-only; the file tree respects the user's non-Markdown visibility setting): `id`, `title`, `extensions` (1–32), `entry` (inside `web/`), optional `icon`, `editable` (`true` needs `notes:write`/`system:fs` for `markDirty`/`save`), `os_assoc` (default `true`), `priority` (`-1000`..`1000`, default `85`, capped at `85` for automatic selection unless the user chooses a preferred plugin in Plugin Controls) |
 | `languages` | Zero-process, zero-permission syntax highlighting (`category: "language"`, `permissions: []`), `15ms`/line regex cap; see §6 |
 
 ### One renderer for desktop, web and mobile collaboration
@@ -972,7 +976,7 @@ export default function render({code, language}) {
   - Native UI and all 5 in-app menus (`editor_menu`, `page_menu`, `sidebar_menu`, `tab_menu`, `titlebar_buttons[].menu`) are rendered by the host and **scale automatically with `appZoom` (`70%–130%`)**.
   - When editor zoom (`70%–130%`) changes, **`editor_menu` scales automatically with the editor**, requiring zero plugin adaptation.
   - **3 Zoom Exceptions**: (1) `stages` WebView (independent of `appZoom`; `full_window: true` injects DIP CSS variables); (2) `file_viewers` WebView (per-tab `0.25..4.0` zoom + `PinchZoom`); (3) `menubar_items` (OS native menu).
-  - **In-app menu limits**: No submenus, dividers (only `menubar_items` supports `separator: true`), disabled states, or custom styles/colors/fonts; `page_menu`/`editor_menu`/`sidebar_menu`/`tab_menu` **hide command shortcuts** (only pinned `titlebar_buttons[].menu` right-click shows shortcuts).
+  - **In-app menu limits**: No submenus, dividers (only `menubar_items` supports `separator: true`), disabled states, or custom styles/colors/fonts; `page_menu`/`editor_menu`/`sidebar_menu`/`tab_menu` **hide command shortcuts** (`titlebar_buttons[].menu` actions can display shortcuts).
 - **Host-reserved shortcut blacklist** (`commands[].shortcut` matching these is silently ignored at runtime):
   - App-wide: `cmd-,`/`o`/`q`/`s`/`w`, `cmd-shift-p`/`t`, macOS `cmd-alt-f`, non-mac `cmd-h`/`ctrl-f4`;
   - Editor & window: `f2`, non-mac `f1`/`f3`/`f11`/`shift-f3`, `cmd-a/b/c/d/e/f/g/i/u/v/x/y/z/1..9/=/−/0/\ /[/]`, `cmd-shift-s/v/x/z/=/−/[/]/g`, `cmd-shift-alt-v`, `cmd-alt-c/left/right`, `ctrl-tab`, `ctrl-shift-tab`, `ctrl-pageup/pagedown`.

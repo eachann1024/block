@@ -253,7 +253,7 @@ const ans = callHost("host.ai.complete", { user_prompt: "Summarize in one senten
 
 返回：`{ ok: true }`
 
-- 若宿主 AI 已就绪且空闲，打开面板后会直接自动发送提示词，而非只预填草稿；不可用报 -32005。
+- 仅允许用户触发。打开空白输入框并填入草稿，由用户发送。已有草稿、正在生成或 AI 不可用时报 -32005。
 
 ```js
 callHost("host.ai.open_with_prompt", { prompt: "Polish this note", note_path: "Inbox.md" });

@@ -2641,6 +2641,13 @@ func (c *Controller) hasPendingQuestionForConvLocked(convID uint64) bool {
 	return false
 }
 
+// HasComposerDraft includes attachments, references and skills even when the input is blank.
+func (c *Controller) HasComposerDraft() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return !c.composerDraftEmptyLocked()
+}
+
 func (c *Controller) composerDraftEmptyLocked() bool {
 	return c.draftText == "" && len(c.draftRefs) == 0 && len(c.draftSkills) == 0 && len(c.draftAttachments) == 0
 }

@@ -360,7 +360,7 @@ serve(async (method, params) => {
 - **乐观并发与脏保护**：`host.notes.write` 必须传入 `host.notes.read` 返回的 `revision` 作为 `expected_revision`；若编辑器存在未保存修改或磁盘内容已被改写，宿主返回 `-32006`，提醒用户保存后重试，绝不默默覆盖用户稿件。
 - **连续写入须重新读取**：`host.notes.write` 返回 `{"ok": true, "changed": true|false}`，不返回新 `revision`；连续二次写盘前务必重新 `host.notes.read`。
 - **选区替换立即落盘**：`host.editor.insert` 按 Markdown 解析为原生块并立即写盘，不会产生脏状态冲突。
-- **AI 接口行为提示**：`host.ai.complete` 的 `max_tokens` 已废弃、宿主会忽略，新代码不要传；若调用 `host.ai.open_with_prompt`，在宿主 AI 已就绪且空闲时会立即自动发送。
+- **AI 接口行为提示**：`host.ai.complete` 的 `max_tokens` 已废弃、宿主会忽略，新代码不要传；调用 `host.ai.open_with_prompt` 会在空输入框预填草稿，由用户确认发送。
 
 ## 3. 用户如何安装与调用
 

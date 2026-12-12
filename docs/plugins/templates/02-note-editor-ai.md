@@ -360,7 +360,7 @@ serve(async (method, params) => {
 - **Optimistic concurrency & dirty protection**: Always pass `doc.revision` as `expected_revision` in `host.notes.write`. When the editor has unsaved edits or the file changed on disk, Block returns `-32006` so you never clobber user work.
 - **Re-read before chained writes**: `host.notes.write` returns `{"ok": true, "changed": true|false}` without a new `revision`—re-read with `host.notes.read` before a second write.
 - **Immediate flush on selection edits**: `host.editor.insert` parses Markdown into native blocks and saves immediately, avoiding dirty-state races.
-- **AI API notes**: `host.ai.complete`'s `max_tokens` is deprecated and ignored by the host, so omit it; `host.ai.open_with_prompt` auto-sends immediately when AI is ready and idle.
+- **AI API notes**: `host.ai.complete`'s `max_tokens` is deprecated and ignored by the host, so omit it; `host.ai.open_with_prompt` fills an empty draft for the user to review and send.
 
 ## 3. How Users Install & Invoke
 

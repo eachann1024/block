@@ -15,7 +15,7 @@ var uiStructSpecs = []UIStructSpec{
 			{Name: "status", Note: APIText{Zh: "短状态文本，闲置传 \"\"，不要写“已就绪”这类占位词。", En: "Short status text; pass \"\" when idle (never use \"Ready\"/\"Enabled\" placeholders)."}},
 			{Name: "progress", Note: APIText{Zh: "0–1 后台静态进度。", En: "Static background progress, 0–1."}},
 			{Name: "refresh_interval_ms", Note: APIText{Zh: "500–60000，0 关闭；只在正在查看 settings_page 时轮询。", En: "500–60000, 0 disables; polls only while settings_page is visible."}},
-			{Name: "header_actions", Note: APIText{Zh: "只有第一个 primary（没有就第一个 danger）显示在顶栏，其余收进 ⋯ 菜单。", En: "Only the first primary (else first danger) shows in the header; the rest go to the ⋯ menu."}},
+			{Name: "header_actions", Note: APIText{Zh: "插件设置页的首个 primary（无则首个 danger）在顶栏，其余在 ⋯。内嵌设置、侧栏、面板和弹窗在内容顶部显示可换行操作。", En: "Plugin settings show the first primary (else danger) action in the header and the rest in ⋯. Embedded settings, sidebar sections, panels and dialogs wrap actions above their content."}},
 			{Name: "cards", Required: true, Note: APIText{Zh: "非空，最多 64 张卡，全部顶层 items 合计最多 400 项。", En: "Non-empty, at most 64 cards and 400 top-level items in total."}},
 		},
 		Notes: []APIText{

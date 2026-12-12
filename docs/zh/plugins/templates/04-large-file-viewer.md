@@ -9,10 +9,10 @@
 想让 Block 在标签页里打开任意自定义格式（如 docx、xlsx、epub、PDF、图片、音视频、3D 模型等，无论小文件还是 GB 级大文件），都照这份模板做；核心原则只有一条：**绝不把大文件 Base64 塞进 JS 内存，而是走同源 HTTP Range 流零拷贝直出**。
 
 本模板提供两种完整范例：
-- **方式 A（强烈推荐 · 零 `main.js` · 只读零权限）**：纯声明式 `contributes.file_viewers` + `window.blockView.getFileUrl()`（`/__block_file__` Range 流）+ `openWithDefaultApp()` / `revealInFolder()`。启用后自动在文件树显示（即使隐藏非 Markdown 文件也可见）并同步系统「打开方式」。
+- **方式 A（强烈推荐 · 零 `main.js` · 只读零权限）**：纯声明式 `contributes.file_viewers` + `window.blockView.getFileUrl()`（`/__block_file__` Range 流）+ `openWithDefaultApp()` / `revealInFolder()`。文件树遵循用户的显示设置，扩展名可同步到系统「打开方式」。
 - **方式 B（交互式独立大画布）**：`contributes.stages` + `main.js` 调 `host.fs.create_asset_url({ path })` 生成 `/__asset/<token>/<name>` 同源 Range 流。
 
-> **关于 PDF 优先级**：Block 已内置原生 Ocean Paper PDF 阅读器（`priority: 100`）。如果你的查看器面向自定义格式（如 `.csv`、`.epub`、`.cbz`、`.parquet`），省略 `priority`（默认 `85`）即可；若刻意覆盖内置 PDF 阅读器做自定义 PDF 查看器，请显式设 `"priority": 110`。三方库（如 `pdf.min.mjs` / `pdf.worker.min.mjs`）必须离线放进插件 `web/` 目录，`web/` 已取消 4 MiB 单文件与 128 文件硬限，**严禁**写外网 CDN `<script src="https://...">`。
+> **关于 PDF 优先级**：Block 已内置原生 Ocean Paper PDF 阅读器（`priority: 100`）。如果你的查看器面向自定义格式（如 `.csv`、`.epub`、`.cbz`、`.parquet`），省略 `priority`（默认 `85`）即可；要优先使用自定义 PDF 查看器，用户需在「设置 → 插件管理」中选定它。三方库（如 `pdf.min.mjs` / `pdf.worker.min.mjs`）必须离线放进插件 `web/` 目录，`web/` 已取消 4 MiB 单文件与 128 文件硬限，**严禁**写外网 CDN `<script src="https://...">`。
 
 ---
 
@@ -49,7 +49,7 @@
         "icon": "book",
         "editable": false,
         "os_assoc": true,
-        "priority": 110
+        "priority": 85
       }
     ]
   },
@@ -323,5 +323,5 @@ serve((method, params) => {
 ## 三、用户如何安装与调用
 
 1. **粘贴安装**：在 Block「设置 → 应用商店 → 导入与开发 → 粘贴 AI 代码安装…」粘贴方式 A 或方式 B 整段代码并点击 **「安装」**。方式 A 无需任何权限，安装后**默认立即启用**（方式 B 仅需确认文件读取与选择框权限）。
-2. **体验方式 A（标签页查看器）**：在左侧文件树直接点击任意 `.pdf`（即使开启了隐藏非 Markdown 文件也能看到），或直接把本地几十 MB PDF 拖进 Block，标签页即以零拷贝 Range 流秒开，右上角可一键定位或调默认应用打开。
+2. **体验方式 A（标签页查看器）**：先在「插件管理」中选定该查看器，再点击文件树中可见的 `.pdf`，或直接把本地几十 MB PDF 拖进 Block，标签页即以零拷贝 Range 流秒开，右上角可一键定位或调默认应用打开。
 3. **体验方式 B（舞台流）**：按 `Cmd/Ctrl + Shift + P` 执行 **「打开流式媒体舞台」**，选择任意本地 PDF/视频，舞台即通过同源 `/__asset/...` Range 流直接播放，不占 JS 内存。

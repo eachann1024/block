@@ -391,7 +391,7 @@ func (s *Supervisor) ActiveFileIconPicker() *ResolvedFileIconPack {
 		return nil
 	}
 	loc := s.Locale()
-	contribs := s.enabledContribs()
+	contribs := s.providerContribs("file_icons")
 	for _, a := range contribs {
 		if !a.Manifest.HasPermission(PermUISidebar) || len(a.Manifest.Contributes.FileIcons) == 0 {
 			continue
@@ -458,7 +458,7 @@ func (s *Supervisor) FileIconsForNotebook(notebookRoot string) map[string]Resolv
 	if nbKey == "" {
 		return nil
 	}
-	contribs := s.enabledContribs()
+	contribs := s.providerContribs("file_icons")
 	var out map[string]ResolvedFileIcon
 	for _, a := range contribs {
 		if !a.Manifest.HasPermission(PermUISidebar) || len(a.Manifest.Contributes.FileIcons) == 0 {
@@ -528,7 +528,7 @@ func (s *Supervisor) NotebookIcons(notebooks []string) map[string]ResolvedFileIc
 	if s == nil || s.contrib == nil || len(notebooks) == 0 {
 		return nil
 	}
-	contribs := s.enabledContribs()
+	contribs := s.providerContribs("file_icons")
 	var out map[string]ResolvedFileIcon
 	for _, a := range contribs {
 		if !a.Manifest.HasPermission(PermUISidebar) || len(a.Manifest.Contributes.FileIcons) == 0 {

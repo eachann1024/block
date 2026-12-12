@@ -37,8 +37,11 @@ func (s *Supervisor) IgnoredDirs() map[string]struct{} {
 
 func (s *Supervisor) refreshIgnoredDirsLocked() bool {
 	var dirs map[string]struct{}
-	add := func(names []string) {
+	add := func(plugin string, names []string) {
 		for _, name := range names {
+			if s.hidden(plugin, "ignored_dirs", name) {
+				continue
+			}
 			if dirs == nil {
 				dirs = make(map[string]struct{})
 			}
@@ -50,9 +53,9 @@ func (s *Supervisor) refreshIgnoredDirsLocked() bool {
 			continue
 		}
 		if app.Manifest.Contributes != nil {
-			add(app.Manifest.Contributes.IgnoredDirs)
+			add(app.Manifest.ID, app.Manifest.Contributes.IgnoredDirs)
 		}
-		add(s.runtimeIgnoredDirs[app.Manifest.ID])
+		add(app.Manifest.ID, s.runtimeIgnoredDirs[app.Manifest.ID])
 	}
 	if maps.Equal(s.IgnoredDirs(), dirs) {
 		return false

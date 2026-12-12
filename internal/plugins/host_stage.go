@@ -250,6 +250,9 @@ func (s *Supervisor) dispatchStageHostMethod(rt *Runtime, method string, params 
 		} else {
 			return nil, rpcErr(-32602, "stage id is required"), true
 		}
+		if s.hidden(m.ID, "stages", st.ID) {
+			return nil, rpcErr(-32007, "stage hidden in plugin settings"), true
+		}
 		cleanEntry, err := validateStageEntryPath(st.Entry)
 		if err != nil {
 			return nil, rpcErr(-32602, err.Error()), true
@@ -302,6 +305,10 @@ func (s *Supervisor) dispatchStageHostMethod(rt *Runtime, method string, params 
 			State:      stateCopy,
 		}
 		s.stageMu.Lock()
+		if current := s.activeStage; current != nil && (current.PluginID != next.PluginID || current.StageID != next.StageID) {
+			s.stageMu.Unlock()
+			return nil, rpcErr(-32007, "close the current stage first"), true
+		}
 		s.activeStage = cloneActiveStage(next)
 		onChange := s.cfg.OnStageChange
 		s.stageMu.Unlock()
