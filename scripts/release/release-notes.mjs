@@ -347,7 +347,8 @@ async function polishBatch({ version, commits, provider, system }) {
       }
       if (!markdown) {
         const err = new Error("生成结果未通过更新说明校验");
-        err.publicReason = "生成结果未通过更新说明校验";
+        // 把最后一次没过的具体规则写进日志，否则发版失败时无从排查。
+        err.publicReason = `生成结果未通过更新说明校验（${clipReason(lastProblem)}）`;
         err.retry = true;
         throw err;
       }
@@ -465,6 +466,12 @@ export async function polishReleaseNotes({ version, commits, env = process.env }
     reasons.push(result.reason || `${provider.model}：没有生成更新说明`);
   }
   return { status: "fallback", reason: reasons.join("；") || "没有可用的模型" };
+}
+
+function clipReason(text) {
+  const one = String(text || "").replace(/\s+/g, " ").trim();
+  if (!one) return "原因未知";
+  return one.length > 160 ? `${one.slice(0, 160)}…` : one;
 }
 
 function listedItems(markdown) {

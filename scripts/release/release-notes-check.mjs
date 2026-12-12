@@ -12,7 +12,8 @@ const EN_CLAUSE = /[A-Za-z]{2,}(?:['’][A-Za-z]+)?(?:\s+[A-Za-z]{2,}(?:['’][A
 const BANNED = /`|#\d+|\b[0-9a-f]{7,40}\b|\b(?:gpui|wgpu|wasm|ipc|debounce|typecheck)\b/i;
 // 每条以「功能位置：」开头，告诉读者去哪里看变化。
 const ZH_AREA = /^[^：:。]{2,12}：\S/;
-const EN_AREA = /^[A-Z][A-Za-z0-9&' -]{1,30}: \S/;
+// 允许 macOS、iOS 这类小写开头的产品名，与 changelog-prompt.md 的「1～4 个英文单词」保持一致。
+const EN_AREA = /^[A-Za-z][A-Za-z0-9&' -]{1,30}: \S/;
 const DATE_LINE = /^(?:📅|\d{4}-\d{2}-\d{2}\b|##\s+\d{4})/;
 
 export const EN_FOOTER = [
