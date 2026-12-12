@@ -8922,7 +8922,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				if layout.ChatDocked {
 					w.chatDockP = 0
 					immCol := ui.Column(c.Key("stage-ai-immersive")).Grow(1).MinWidth(0).FillHeight().
-						TransformOrigin(1, 0.5).Transition(blockui.AIStageMorphTransition())
+						Transition(blockui.StageCrossfadeTransition())
 					if glassShell {
 						blockui.GlassSlabSurface(immCol, glassActive)
 					}

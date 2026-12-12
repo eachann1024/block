@@ -92,26 +92,8 @@ func AIDockMorphTransition() ui.ElementTransition {
 	return ui.ElementTransition{Duration: -1}
 }
 
-// AIStageMorphTransition animates the full-screen AI stage in and out with pure
-// compositor transforms (opacity + subtle slide/scale) so the message stream
-// lays out once at its target width instead of reflowing markdown every frame.
-func AIStageMorphTransition() ui.ElementTransition {
-	if testing.Testing() {
-		return ui.ElementTransition{Duration: -1}
-	}
-	return ui.ElementTransition{
-		Duration:     160 * time.Millisecond,
-		Ease:         treeDrawerEase,
-		ExitDuration: 120 * time.Millisecond,
-		ExitEase:     treeDrawerEase,
-		Colors:       true,
-		Enter:        &ui.Motion{X: 18, Scale: 0.985, Opacity: 0.02},
-		Exit:         &ui.Motion{X: 18, Scale: 0.985, Opacity: 0},
-	}
-}
-
-// StageCrossfadeTransition cross-fades primary stages without relayouting their
-// children during the transition.
+// StageCrossfadeTransition keeps both stages at their final size. Scaling
+// the whole AI surface forces transformed shadow and glyph rasterization.
 func StageCrossfadeTransition() ui.ElementTransition {
 	if testing.Testing() {
 		return ui.ElementTransition{Duration: -1}
