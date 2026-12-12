@@ -30,23 +30,38 @@
   </picture>
 </p>
 
-## 下载 Block
+<p align="center" id="下载-block">
+  <a href="https://block.cooool.top/download?k=mac-arm64"><img src="docs/readme/download-macos.svg" width="32%" alt="下载 macOS 版 Block（Apple 芯片）"></a>
+  <a href="https://block.cooool.top/download?k=win-x64"><img src="docs/readme/download-windows.svg" width="32%" alt="下载 Windows x64 安装程序"></a>
+  <a href="https://block.cooool.top/download?k=linux-appimage-x64"><img src="docs/readme/download-linux.svg" width="32%" alt="下载 Linux x64 AppImage"></a>
+  <br>
+  <a href="https://block.cooool.top/download?k=mac-x64">Intel Mac</a> ·
+  <a href="https://block.cooool.top/download?k=linux-deb-x64">Debian/Ubuntu (x64)</a> ·
+  <a href="https://github.com/eachann1024/block/releases">更新记录</a>
+</p>
 
-| 平台 | 直接下载安装包 |
-| --- | --- |
-| **macOS** | [Apple 芯片](https://block.cooool.top/download?k=mac-arm64) · [Intel](https://block.cooool.top/download?k=mac-x64) |
-| **Windows** | [x64 安装程序](https://block.cooool.top/download?k=win-x64) |
-| **Linux** | [AppImage](https://block.cooool.top/download?k=linux-appimage-x64) · [Debian / Ubuntu](https://block.cooool.top/download?k=linux-deb-x64)（x64） |
+<h3 align="center" id="为什么做-block">有时，最后一句才是最好的开头。</h3>
 
-[官网下载](https://block.cooool.top/) · [版本与更新记录](https://github.com/eachann1024/block/releases) · [与其他笔记软件对比](https://block.cooool.top/#compare)
+<p>
+  <img align="left" src="docs/readme/pages.webp" width="72" alt="几页散开的稿纸和一支铅笔">
+  <strong>先写灯塔，还是先写渔船？</strong><br>
+  拖住段落左侧的把手，把清晨出海的渔船挪到灯塔前面，读读哪个开头更好。<br>
+  在段落之间输入 <code>/</code>，还能插入清单、表格、公式或代码块。<br clear="left">
+</p>
 
-## 为什么做 Block
+<p>
+  <img align="left" src="docs/readme/folder.webp" width="72" alt="印着猫爪的文件夹">
+  <strong>笔记就放在你选的文件夹里</strong><br>
+  打开已有的 Obsidian 笔记库或 Typora 文稿，接着写原来的 <code>.md</code> 文件。<br>
+  不用注册，断网也能写。哪天换了编辑器，同一份文件照样能打开。<br clear="left">
+</p>
 
-有时写到最后，才发现这一句最适合做开头。我们希望把它移到文章最前面，和写下它一样容易。
-
-在 Block 里，每段文字都是一个可以移动的块。拖住左侧的把手调整顺序，点标题旁的箭头收起整节。写到十万字，也可以从大纲直接跳回第一章。输入 `/` 就能插入清单、表格、公式或代码块。
-
-**笔记就是文件夹里的 `.md` 文件。** 打开已有的 Obsidian 笔记库或 Typora 文稿就能接着写，不用注册，断网也能用。以后换编辑器，原来的文件照样能打开。
+<p>
+  <img align="left" src="docs/readme/lighthouse.webp" width="72" alt="礁石上的灯塔">
+  <strong>从第十章跳回第一章</strong><br>
+  忘了那艘渔船叫什么？在大纲里点一下第一章，就能回到它出场的地方。<br>
+  点标题旁的箭头，收起暂时不看的章节。<br clear="left">
+</p>
 
 ## 从一句速记到一篇游记
 
@@ -73,7 +88,7 @@
 - **接入 AI**　可以配置自己的 API，也可以连接电脑上已有的 Claude Code、Codex、Cursor、Copilot、OpenCode、pi 等工具。写笔记无需配置 AI。
 - **开发插件**　在应用商店里用「导入与开发」本地调试。公开发布时，在独立 GitHub 仓库添加 `blockmd-plugin` 主题并发布正式 Release，商店会自动采集，无需向主仓库提 PR。
 
-[插件开发指南](https://docs.block.cooool.top/zh/plugins/) · [给 AI 的插件开发规范](https://docs.block.cooool.top/zh/plugin-dev-for-ai.md) · [反馈问题](https://github.com/eachann1024/block/issues)
+[与其他笔记软件对比](https://block.cooool.top/#compare) · [插件开发指南](https://docs.block.cooool.top/zh/plugins/) · [给 AI 的插件开发规范](https://docs.block.cooool.top/zh/plugin-dev-for-ai.md) · [反馈问题](https://github.com/eachann1024/block/issues)
 
 <details>
 <summary>给开发者和 AI 工具的链接</summary>
@@ -85,3 +100,11 @@
 ---
 
 [Apache 2.0](LICENSE) © 2026 eachann1024 · 使用或修改时请保留 [NOTICE](NOTICE) 并注明 Block / eachann1024。[第三方声明](THIRD_PARTY_NOTICES.md) · [隐私政策](https://block.cooool.top/privacy/)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/ocean/no-note-dark.webp">
+    <img src="assets/ocean/no-note.webp" width="100%" alt="黑猫坐在海边，望着远处的灯塔">
+  </picture><br>
+  <em>灯塔亮起来的时候，那只黑猫还坐在原地。</em>
+</p>

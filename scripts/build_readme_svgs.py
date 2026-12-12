@@ -256,7 +256,54 @@ def editing(t, palette):
     return plate(350, t['edits'], palette, body, EDITING)
 
 
+# The three download links share a row, even when GitHub narrows the article.
+# Keep the outer SVG without a viewBox so its viewport follows the image width.
+DOWNLOADS = {
+    'macos': ('macOS', 'Apple Silicon', '''<path d="M16.8.5c.2 2.9-2.1 5.5-4.9 5.5-.2-2.6 2-5.2 4.9-5.5ZM20.8 8.4c-3.8 2.3-3.5 7.7.7 9.3-1.2 3.2-3.3 5.9-5.3 5.9-1.5 0-2.3-1-4.1-1s-2.8 1-4.1 1c-2.5 0-6.1-5.9-6.1-10.6 0-4.1 2.7-6.8 6.1-6.8 1.7 0 3 1.1 4.1 1.1s2.9-1.2 4.6-1.2c1.8 0 3.2.8 4.1 2.3Z"/>'''),
+    'windows': ('Windows', 'EXE · x64', '''<path d="M1.5 1.5h10v10h-10zm11 0h10v10h-10zm-11 11h10v10h-10zm11 0h10v10h-10z"/>'''),
+    'linux': ('Linux', 'AppImage · x64', '''<path d="M11.7.4c-3.9 0-5 2.8-5 6.4 0 1.4-.8 2.6-1.7 4-1.3 2-2.4 4-1.9 6.4-1.4.3-1 1.7-1.8 3.3-.6 1.2.1 1.7 2 1.9 2 .2 4.9 2.5 6 .3q2.7-.6 5.4 0c1.7 2.1 3.2.3 5.4-.8 1.6-.8 4-1 2.4-3-.6-.7-.8-2.3-1.8-2.6.5-2.5-.7-4.6-2.2-6.7-1.1-1.6-1.4-2.4-1.4-4.4C17.1 2.4 15.1.4 11.7.4Z"/>
+  <g fill="var(--side)"><ellipse cx="9.6" cy="6" rx="1.5" ry="2.1"/><ellipse cx="14" cy="5.9" rx="1.8" ry="2.2"/>
+    <path d="M8.8 8q3.1-2.5 6.4-.2l-3.4 1.8ZM8.5 9.1l3.2 1.7 3.6-1.9c.9 2.5 3 5 2 7.4-2.2.4-1.7 2.3-2.8 3.8-1.4.7-3.5.9-5.2.1-.2-1.5-2.2-3.4-3.2-4.1-.5-2 1.6-5.1 2.4-7Z"/>
+  </g><ellipse cx="10" cy="6.3" rx=".7" ry="1.2"/><ellipse cx="13.7" cy="6.1" rx=".8" ry="1.2"/>'''),
+}
+
+
+def download_button(platform, package, mark):
+    def colors(scheme):
+        return ''.join(f'--{k}:{THEMES[scheme][k]};' for k in ('side', 'border', 'ink', 'muted', 'accent', 'select'))
+
+    arrow = icon('download', 0, 0, 24, 'arrow')
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="88" role="img" aria-label="{platform}, {package}">
+<title>{platform} · {package}</title>
+<style>
+svg{{{colors('light')}font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink)}}
+@media (prefers-color-scheme:dark){{svg{{{colors('dark')}}}}}
+.mark{{transform:translate(15%,44px) scale(1.3) translate(-12px,-12px)}}
+.label{{transform:translate(29%,0);font-size:18px;font-weight:650}}
+.package{{font-size:13px;font-weight:450;fill:var(--muted)}}
+.action{{transform:translate(86%,44px);color:var(--accent)}}
+@media (max-width:216px){{
+  .mark{{transform:translate(50%,21px) translate(-12px,-12px)}}
+  .label{{transform:translate(50%,14px);text-anchor:middle;font-size:min(15px,16vw)}}
+  .package{{font-size:min(12px,11vw)}}
+  .action{{transform:translate(83%,21px) scale(.67)}}
+}}
+</style>
+<defs>{''.join(icon_defs(arrow))}</defs>
+<rect x="1%" y="3.5" width="98%" height="81" rx="13" fill="var(--side)" stroke="var(--border)"/>
+<g class="mark">{mark}</g>
+<g class="label"><text y="40">{platform}</text><text y="60" class="package">{package}</text></g>
+<g class="action">{arrow}</g>
+</svg>
+'''
+
+
 def main():
+    for name, spec in DOWNLOADS.items():
+        svg = download_button(*spec)
+        ET.fromstring(svg)
+        (OUT / f'download-{name}.svg').write_text(svg, encoding='utf-8')
+
     for lang, copy in COPY.items():
         for scheme, palette in THEMES.items():
             out = (OUT if lang == 'zh' else OUT / lang) / scheme

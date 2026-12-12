@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="88" role="img" aria-label="macOS, Apple Silicon">
+<title>macOS · Apple Silicon</title>
+<style>
+svg{--side:#eff5fa;--border:#cdd7e1;--ink:#171b21;--muted:#626b78;--accent:#4376cc;--select:#d8e5f3;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink)}
+@media (prefers-color-scheme:dark){svg{--side:#222832;--border:#434b57;--ink:#f4f5f7;--muted:#b1bac8;--accent:#8ab4ff;--select:#354051;}}
+.mark{transform:translate(15%,44px) scale(1.3) translate(-12px,-12px)}
+.label{transform:translate(29%,0);font-size:18px;font-weight:650}
+.package{font-size:13px;font-weight:450;fill:var(--muted)}
+.action{transform:translate(86%,44px);color:var(--accent)}
+@media (max-width:216px){
+  .mark{transform:translate(50%,21px) translate(-12px,-12px)}
+  .label{transform:translate(50%,14px);text-anchor:middle;font-size:min(15px,16vw)}
+  .package{font-size:min(12px,11vw)}
+  .action{transform:translate(83%,21px) scale(.67)}
+}
+</style>
+<defs><g id="download"><g fill="var(--select)" fill-rule="evenodd" stroke="none"><path d="M3.75 16.25H20.25V17.5A2.25 2.25 0 0 1 18 19.75H6A2.25 2.25 0 0 1 3.75 17.5Z"/></g><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 15V17.5A2.25 2.25 0 0 0 6 19.75H18A2.25 2.25 0 0 0 20.25 17.5V15"/></g><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><path d="M6.75 18H9.25"/></g><g fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5V13.25M8 9.5L12 13.5L16 9.5"/></g></g></defs>
+<rect x="1%" y="3.5" width="98%" height="81" rx="13" fill="var(--side)" stroke="var(--border)"/>
+<g class="mark"><path d="M16.8.5c.2 2.9-2.1 5.5-4.9 5.5-.2-2.6 2-5.2 4.9-5.5ZM20.8 8.4c-3.8 2.3-3.5 7.7.7 9.3-1.2 3.2-3.3 5.9-5.3 5.9-1.5 0-2.3-1-4.1-1s-2.8 1-4.1 1c-2.5 0-6.1-5.9-6.1-10.6 0-4.1 2.7-6.8 6.1-6.8 1.7 0 3 1.1 4.1 1.1s2.9-1.2 4.6-1.2c1.8 0 3.2.8 4.1 2.3Z"/></g>
+<g class="label"><text y="40">macOS</text><text y="60" class="package">Apple Silicon</text></g>
+<g class="action"><use href="#download" transform="translate(-12 -12) scale(1.0000)" class="arrow"/></g>
+</svg>

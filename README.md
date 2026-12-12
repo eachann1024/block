@@ -30,23 +30,38 @@
   </picture>
 </p>
 
-## Download Block
+<p align="center" id="download-block">
+  <a href="https://block.cooool.top/download?k=mac-arm64"><img src="docs/readme/download-macos.svg" width="32%" alt="Download Block for macOS (Apple Silicon)"></a>
+  <a href="https://block.cooool.top/download?k=win-x64"><img src="docs/readme/download-windows.svg" width="32%" alt="Download the Windows x64 installer"></a>
+  <a href="https://block.cooool.top/download?k=linux-appimage-x64"><img src="docs/readme/download-linux.svg" width="32%" alt="Download the Linux x64 AppImage"></a>
+  <br>
+  <a href="https://block.cooool.top/download?k=mac-x64">Intel Mac</a> ·
+  <a href="https://block.cooool.top/download?k=linux-deb-x64">Debian/Ubuntu (x64)</a> ·
+  <a href="https://github.com/eachann1024/block/releases">Releases</a>
+</p>
 
-| Platform | Direct downloads |
-| --- | --- |
-| **macOS** | [Apple Silicon](https://block.cooool.top/download?k=mac-arm64) · [Intel](https://block.cooool.top/download?k=mac-x64) |
-| **Windows** | [x64 installer](https://block.cooool.top/download?k=win-x64) |
-| **Linux** | [AppImage](https://block.cooool.top/download?k=linux-appimage-x64) · [Debian / Ubuntu](https://block.cooool.top/download?k=linux-deb-x64) (x64) |
+<h3 align="center" id="why-block">Sometimes the last line you write makes the best opening.</h3>
 
-[Download from the website](https://block.cooool.top/en/) · [Release notes](https://github.com/eachann1024/block/releases) · [Compare note-taking apps](https://block.cooool.top/en/#compare)
+<p>
+  <img align="left" src="docs/readme/pages.webp" width="72" alt="Loose pages and a pencil">
+  <strong>Start with the lighthouse?</strong><br>
+  Or with the boats leaving at dawn? Drag a paragraph by its handle to try both openings.<br>
+  Type <code>/</code> to add a checklist, table, formula, or code block between paragraphs.<br clear="left">
+</p>
 
-## Why Block?
+<p>
+  <img align="left" src="docs/readme/folder.webp" width="72" alt="A folder with a paw print">
+  <strong>Keep your files local</strong><br>
+  Open an Obsidian vault or a folder of Typora drafts. Block edits your <code>.md</code> files in place.<br>
+  Write offline without an account. Open the same files in any editor.<br clear="left">
+</p>
 
-Sometimes the last line you write makes the best opening. Moving it to the top should feel as easy as writing it down.
-
-Every paragraph in Block is a movable block. Drag its handle to rearrange it, or fold a whole section with the arrow beside its heading. Even in a 100,000-character draft, the outline takes you straight back to chapter one. Type `/` to add a checklist, table, formula, or code block.
-
-**Your notes are plain `.md` files in a folder you choose.** Open an existing Obsidian vault or a folder of Typora drafts and keep writing, offline and without an account. If you switch editors later, take the same files with you.
+<p>
+  <img align="left" src="docs/readme/lighthouse.webp" width="72" alt="A lighthouse on the rocks">
+  <strong>Jump back to chapter one</strong><br>
+  Need to check the boat’s name ten chapters later? Click the first chapter in the outline.<br>
+  Use the arrow beside a heading to fold that section while you work on the next.<br clear="left">
+</p>
 
 ## From a quick note to a travel journal
 
@@ -73,7 +88,7 @@ Turn your selection or the whole note into a PNG with one of 13 paper styles. He
 - **Optional AI.** Connect your own API or use tools already on your computer, including Claude Code, Codex, Cursor, Copilot, OpenCode, and pi. You can write without setting up AI.
 - **Build a plugin.** Use **Import & Develop** in the App Store to try it locally. To publish, add the `blockmd-plugin` topic to a public GitHub repository and create a stable release. The store discovers it automatically, without a pull request here.
 
-[Plugin guide](https://docs.block.cooool.top/plugins/) · [Plugin spec for AI](https://docs.block.cooool.top/plugin-dev-for-ai.md) · [Report an issue](https://github.com/eachann1024/block/issues)
+[Compare note-taking apps](https://block.cooool.top/en/#compare) · [Plugin guide](https://docs.block.cooool.top/plugins/) · [Plugin spec for AI](https://docs.block.cooool.top/plugin-dev-for-ai.md) · [Report an issue](https://github.com/eachann1024/block/issues)
 
 <details>
 <summary>Links for developers and AI tools</summary>
@@ -85,3 +100,11 @@ Turn your selection or the whole note into a PNG with one of 13 paper styles. He
 ---
 
 [Apache 2.0](LICENSE) © 2026 eachann1024. Retain [NOTICE](NOTICE) and credit Block / eachann1024 when using or modifying this project. [Third-party notices](THIRD_PARTY_NOTICES.md) · [Privacy policy](https://block.cooool.top/en/privacy/)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/ocean/no-note-dark.webp">
+    <img src="assets/ocean/no-note.webp" width="100%" alt="A black cat by the sea, looking across the water at a lighthouse">
+  </picture><br>
+  <em>The lighthouse came on. The black cat hadn’t moved.</em>
+</p>
