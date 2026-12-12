@@ -240,10 +240,6 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 	itemHasVideoPoster := func(it LightboxItem) bool {
 		return it.IsVideo && it.Video == nil && it.Image != nil && !it.Unavailable
 	}
-	canZoom := itemCanZoom(item)
-	activeVideo := itemHasActiveVideo(item)
-	videoPosterPreview := itemHasVideoPoster(item)
-
 	closeLightbox := func() {
 		if item.Video != nil {
 			st.Video.EndPlayerBoost(item.Video)
@@ -327,14 +323,9 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 
 	ui.Overlay(c, func() {
 		loadVideoIcons()
-		immersiveMedia := activeVideo || canZoom || videoPosterPreview
-		scrimColor := pal.LightboxScrim()
-		if immersiveMedia {
-			scrimColor = pal.LightboxStageBG()
-		}
 		scrim := ui.Box(c.Key(id + "-scrim")).
 			Absolute().Left(0).Right(0).Top(0).Bottom(0).
-			Background(scrimColor).
+			Background(pal.LightboxScrim()).
 			Transition(ScrimFadeTransition())
 		Probe(scrim, id+"-scrim")
 
@@ -394,8 +385,8 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 
 		// Re-resolve active item in case Cmd+Arrow / PageUp / PageDown switched index.
 		item = items[st.Index]
-		canZoom = itemCanZoom(item)
-		activeVideo = itemHasActiveVideo(item)
+		canZoom := itemCanZoom(item)
+		activeVideo := itemHasActiveVideo(item)
 
 		if activeVideo {
 			if !st.Video.menuOpen {
@@ -477,7 +468,9 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 		}
 		canZoom = itemCanZoom(item)
 		activeVideo = itemHasActiveVideo(item)
-		immersiveMedia = activeVideo || canZoom
+		// Keep the stage and toolbar fixed as the poster gives way to playback.
+		videoPosterPreview := itemHasVideoPoster(item)
+		immersiveMedia := activeVideo || videoPosterPreview || canZoom
 		if immersiveMedia {
 			scrim.Background(pal.LightboxStageBG())
 		}
@@ -529,7 +522,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 		}
 		filmstripBandH := theme.LightboxFilmstripThumb + theme.Space6*2 + theme.Space2 + theme.Space12
 		if immersiveMedia {
-			if activeVideo {
+			if activeVideo || videoPosterPreview {
 				stagePadX = 0
 				stagePadTop = 0
 				stagePadBottom = 0
@@ -1176,7 +1169,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						Center().
 						Children(func() {
 							switch {
-							case item.IsVideo && item.Video == nil && item.Image != nil && !item.Unavailable:
+							case videoPosterPreview:
 								vidKey := item.ID
 								if vidKey == "" {
 									vidKey = fmt.Sprintf("idx-%d", st.Index)
