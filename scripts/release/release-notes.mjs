@@ -30,8 +30,8 @@ const RETRY_DELAY_MS = 5_000;
 // 压到 low 后实测 30–70 秒，超时留到 150 秒，三次重试仍在 8 分钟总预算内。
 const TIMEOUT_MS = 150_000;
 const REASONING_EFFORT = "low";
-const BATCH_THRESHOLD = 30;
-const BATCH_SIZE = 20;
+const BATCH_THRESHOLD = 15;
+const BATCH_SIZE = 12;
 const MAX_POLISH_MS = 8 * 60 * 1000;
 const BOT_AUTHORS = new Set(["github-actions[bot]", "github-actions"]);
 const VERSION_BUMP = /^chore\(release\):\s*v\d+\.\d+\.\d+\s*$/i;
@@ -317,7 +317,7 @@ async function polishBatch({ version, commits, provider, system }) {
       messages.push({ role: "assistant", content: lastRaw });
       messages.push({
         role: "user",
-        content: (lastProblem ? `Validation error: ${lastProblem}\nA Chinese line must not contain two or more consecutive English words; rephrase multi-word names in Chinese.\n\n` : "") + "Proofread and rewrite. The previous draft failed release-note validation. Keep one language per line, one bullet per commit, start every bullet with its feature area (English \"Area: ...\", Chinese \"功能位置：...\"), English above ---, Simplified Chinese below. Output markdown only.",
+        content: (lastProblem ? `Validation error: ${lastProblem}\n\n` : "") + "Proofread and rewrite. The previous draft failed release-note validation. Keep English above --- and Simplified Chinese below, match sections and bullet counts between both languages, start every bullet with its feature area (English \"Area: ...\", Chinese \"功能位置：...\"), and avoid technical identifiers. Output markdown only.",
       });
     }
     try {
@@ -353,10 +353,11 @@ async function polishBatch({ version, commits, provider, system }) {
         throw err;
       }
       const listed = listedItems(markdown);
-      if (listed < commits.length) {
-        lastProblem = `The draft has ${listed} bullets for ${commits.length} numbered commits; some commits were skipped or merged. Write exactly ${commits.length} bullets in each language, one per numbered commit, never merging two commits into one bullet.`;
+      const minimum = minRequiredBullets(commits.length);
+      if (listed < minimum) {
+        lastProblem = `The draft only has ${listed} bullets for ${commits.length} commits (need at least ${minimum}). Cover all distinct changes; related follow-up commits may be merged, but do not omit independent changes.`;
         const err = new Error(`notes list ${listed} items for ${commits.length} commits`);
-        err.publicReason = `条目数 ${listed}/${commits.length}`;
+        err.publicReason = `条目数过少 ${listed}/${commits.length}`;
         err.retry = true;
         throw err;
       }
@@ -434,8 +435,9 @@ async function polishInBatches({ version, commits, ready, system, deadline, reas
   try {
     const markdown = mergePolishedBatches(batchMarkdowns);
     const listed = markdown ? listedItems(markdown) : 0;
-    if (!markdown || listed < commits.length) {
-      reasons.push(markdown ? `合并后条目数 ${listed}/${commits.length}` : "合并结果未通过更新说明校验");
+    const minimum = minRequiredBullets(commits.length);
+    if (!markdown || listed < minimum) {
+      reasons.push(markdown ? `合并后条目数过少 ${listed}/${commits.length}` : "合并结果未通过更新说明校验");
       return { status: "fallback" };
     }
     return { status: "polished", markdown, model: models.join(" + ") };
@@ -472,6 +474,11 @@ function clipReason(text) {
   const one = String(text || "").replace(/\s+/g, " ").trim();
   if (!one) return "原因未知";
   return one.length > 160 ? `${one.slice(0, 160)}…` : one;
+}
+
+function minRequiredBullets(commitCount) {
+  if (commitCount <= 1) return commitCount;
+  return Math.max(1, Math.ceil(commitCount * 0.5));
 }
 
 function listedItems(markdown) {
