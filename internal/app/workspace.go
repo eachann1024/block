@@ -1194,6 +1194,8 @@ func (w *Workspace) wireModalCallbacks() {
 	w.modals.RenderAISettings = func(c *ui.Context) {
 		w.ai.RenderSettingsTab(c)
 	}
+	w.modals.RenderCollabSettings = w.renderCollabSettings
+	w.modals.OnCollabSettings = w.collabSettingsChanged
 	w.modals.PluginHost = w.pluginsUI
 	w.modals.SidebarWidth = &w.sidebarWidth
 	w.modals.OnSidebarWidthChanged = func(nw float32) {
@@ -3141,6 +3143,11 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 		w.settleInlineTitleDraft(curActiveForSettle)
 	}
 
+	// Following a link or opening a sidebar item must not end a live share by
+	// implicitly replacing its tab. Explicitly closing the tab still ends it.
+	if w.HasActiveCollab(curActiveForSettle) {
+		forceNewTab = true
+	}
 	if !forceNewTab {
 		w.mu.RLock()
 		replaceCandidate := ""
@@ -3526,6 +3533,9 @@ func (w *Workspace) ToggleSettings() {
 }
 
 func (w *Workspace) OpenSettings(tab string) {
+	if w.collab != nil {
+		w.collab.show("")
+	}
 	wasOpen := w.modals.IsSettingsOpen()
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
@@ -5564,6 +5574,9 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 	folder := w.state.Folder
 	w.mu.Unlock()
 
+	if w.collab != nil {
+		w.collab.rebase(cleanFrom, cleanTo)
+	}
 	if w.htmlPreviewCtrl != nil {
 		for _, oldPath := range rebasedSurfacePaths {
 			w.htmlPreviewCtrl.ClosePath(oldPath)
@@ -8309,6 +8322,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	toast := w.historyToast
 	stSnap := w.state
 	w.mu.Unlock()
+	if w.collab != nil {
+		w.collab.syncNotes(tabs, activeTab)
+	}
 	if leftSettings {
 		w.edgeFloat.DismissAll(w)
 	}
@@ -8634,13 +8650,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				CollabOpen:       w.HasCollabModalOpen(),
 				CollabStatusText: collabSum.StatusText,
 				CollabPeers:      collabSum.Peers,
-				OnToggleCollab: func() {
-					if w.HasCollabModalOpen() {
-						w.CloseCollabModal()
-					} else {
-						w.OpenCollabHub(-1)
-					}
-				},
+				OnToggleCollab:   func() { w.toggleCollab(activeTab) },
+				OnCollabSettings: func() { w.OpenSettings("collab") },
 				OnToggleAI: func() {
 					w.ToggleAIPanel()
 				},
@@ -9095,6 +9106,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
 												w.renderNoteSource(c, activeSess)
+												w.syncCollabFrame(activeSess, activeTab)
 											case activeSess != nil:
 												headlessLock := !mygo.App.IsReady()
 												if headlessLock {
@@ -9113,8 +9125,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if w.sidebarUI.RenamingPath != "" && activeSess.HasInlineTitleDraft() {
 													activeSess.CancelInlineTitleEdit()
 												}
-												w.syncCollabFrame(activeSess, activeTab)
 												activeSess.Render(c, effMainW, activeSess.IsCollabReadOnly())
+												w.syncCollabFrame(activeSess, activeTab)
 												if w.sidebarUI.RenamingPath != "" && activeSess.InlineTitleFocusEntered() {
 													w.sidebarUI.CancelRename()
 												}
@@ -9311,7 +9323,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 		// 3. Modal Overlays (Search, About, Performance, Updater, Collab).
 		w.modals.RenderModals(c)
-		w.RenderCollabModal(c, activeTab)
+		w.renderCollabOverlay(c, activeTab, !inSettings && !aiImmersive && tbSurface == SurfaceNote)
 		dockID := blockui.CornerDockEditor
 		switch {
 		case aiImmersive:

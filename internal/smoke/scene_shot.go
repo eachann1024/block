@@ -725,7 +725,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			}
 			tt.ClickAt(pt.X, pt.Y)
 		}
-	case "collab", "collab-plan1", "collab-plan2", "collab-join", "collab-diag", "collab-security":
+	case "collab", "collab-start", "collab-settings", "collab-plan1", "collab-plan2", "collab-join", "collab-diag", "collab-security":
 		ws.SeedCollabPreview(scene)
 		tt.Frame()
 		tt.Advance(150 * time.Millisecond)

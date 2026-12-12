@@ -206,9 +206,7 @@ func (w *Workspace) StopExternalSync() {
 	if tracker != nil {
 		_ = tracker.Close()
 	}
-	if w.collab != nil {
-		w.collab.Shutdown()
-	}
+	w.ShutdownCollab()
 	w.StopPluginDevWatch()
 }
 

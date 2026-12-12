@@ -149,6 +149,8 @@ type Manager struct {
 	GetState              func() model.AppState
 	OnStateChanged        func(func(*model.AppState))
 	RenderAISettings      func(c *ui.Context)
+	RenderCollabSettings  func(c *ui.Context)
+	OnCollabSettings      func(open bool)
 	AIEnabled             func() bool
 	PluginHost            PluginSettingsHost
 	SidebarWidth          *float32
@@ -163,9 +165,9 @@ type Manager struct {
 	// DiagnosticSummaryFn describes the app's state for the top of the log a
 	// feedback report carries. Called on the UI thread.
 	DiagnosticSummaryFn func() []string
-	ReadHistoryFn func(notePath, snapID string) (string, error)
-	DiffLinesFn   func(oldText, newText string) []model.DiffLine
-	ExportFn      func(format model.ExportFormat, outPath string) error
+	ReadHistoryFn       func(notePath, snapID string) (string, error)
+	DiffLinesFn         func(oldText, newText string) []model.DiffLine
+	ExportFn            func(format model.ExportFormat, outPath string) error
 	// FeedbackSubmitFn, when set, replaces the real upload with one synchronous
 	// call (tests and smoke runs); attachments and the log are not sent.
 	FeedbackSubmitFn func(category, message, contact string) error
@@ -209,10 +211,10 @@ type Manager struct {
 	wasStoreDetail         bool
 	settingsFocusHandle    ui.Handle
 	fontSearchHandle       ui.Handle
-	defaultMdAppMu        sync.Mutex
-	defaultMdAppChecked   bool
-	defaultMdAppIsDefault bool
-	defaultMdAppBusy      bool
+	defaultMdAppMu         sync.Mutex
+	defaultMdAppChecked    bool
+	defaultMdAppIsDefault  bool
+	defaultMdAppBusy       bool
 
 	// Performance modal state.
 	perfOffset     ui.Point
@@ -381,14 +383,14 @@ func (m *Manager) IsRecordingShortcut() bool {
 	return m.settingsOpen && (m.recordingShortcut != "" || m.justRecordedPasses > 0)
 }
 
-// OpenSettings opens the full-window Settings page at `tab` ("ai", "appearance", "folders", "shortcuts", "about", "app-store", or "plugin:<id>").
+// OpenSettings opens the full-window Settings page at a built-in or plugin tab.
 func (m *Manager) OpenSettings(tab string) {
 	previous := ""
 	if m.settingsOpen {
 		previous = m.ActiveSettingsTab()
 	}
 	switch {
-	case tab == "ai" || tab == "appearance" || tab == "folders" || tab == "shortcuts" || tab == "about":
+	case tab == "ai" || tab == "appearance" || tab == "folders" || tab == "collab" || tab == "shortcuts" || tab == "about":
 		m.settingsTab = tab
 	case tab == TabStoreInstalled:
 		m.settingsTab = TabAppStore
@@ -531,6 +533,7 @@ var settingsTabs = []settingsTabSpec{
 	{id: "appearance", icon: icons.SettingsAppearance, zh: "外观与字体", en: "Appearance & Fonts"},
 	{id: "ai", icon: icons.SettingsAI, zh: "AI Agent", en: "AI Agent"},
 	{id: "folders", icon: icons.SettingsFolder, zh: "文件夹", en: "Folders"},
+	{id: "collab", icon: icons.TbLink, zh: "协同", en: "Collaboration"},
 	{id: "shortcuts", icon: icons.SettingsShortcuts, zh: "快捷键", en: "Shortcuts"},
 }
 
@@ -1214,6 +1217,10 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 						m.renderSettingsAppearanceTab(c)
 					case "folders":
 						m.renderSettingsFoldersTab(c)
+					case "collab":
+						if m.RenderCollabSettings != nil {
+							m.RenderCollabSettings(c)
+						}
 					case "shortcuts":
 						m.renderSettingsShortcutsTab(c)
 					case "about":
@@ -1282,8 +1289,14 @@ func (m *Manager) notifySettingsTabChanged(previous, current string) {
 	if previous == current {
 		return
 	}
+	if m.OnCollabSettings != nil && (previous == "collab" || current == "collab") {
+		m.OnCollabSettings(current == "collab")
+	}
 	if IsStoreTab(current) {
 		m.storeScroll.ScrollTo(0, 0, ui.Animation{})
+	}
+	if current == "collab" {
+		m.settingsScroll.ScrollTo(0, 0, ui.Animation{})
 	}
 	if m.PluginHost != nil {
 		m.PluginHost.SettingsTabChanged(previous, current)
