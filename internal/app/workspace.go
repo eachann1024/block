@@ -9691,9 +9691,11 @@ const (
 
 func resolveWindowCornerDockAnchor(c *ui.Context, stage windowCornerStage, tbProps TitlebarProps) blockui.CornerDockAnchor {
 	glassShell := theme.GlassShellEnabled()
-	if glassShell && stage != windowStagePageHistory {
+	if glassShell {
 		top := 2 * theme.GlassShellPad
 		switch stage {
+		case windowStagePageHistory:
+			top = blockui.WindowTitleBarHeight() + theme.Space8
 		case windowStageExport, windowStagePluginFullWindow:
 			if hasWindowTopRightControls(c) {
 				top = theme.GlassTopOverlayClear + theme.Space16

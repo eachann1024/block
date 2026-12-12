@@ -82,6 +82,13 @@ func MainTitleBarGeometry() (height, trafficX, centerY float32) {
 	return theme.TitleBarHeight, theme.TrafficX, theme.TitleBarHeight / 2
 }
 
+// WindowTitleBarHeight centers a full-width toolbar starting at the window's
+// top edge. Unlike a toolbar inside a glass card, it has no outer padding.
+func WindowTitleBarHeight() float32 {
+	_, _, center := MainTitleBarGeometry()
+	return 2 * center
+}
+
 var macLaunchTrafficX atomic.Int32
 
 // SetMacLaunchTrafficX records the inset MyGo continues to report after a theme change.

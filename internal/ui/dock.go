@@ -39,12 +39,12 @@ func DockHeader(c *ui.Context, key string, overlay, fullscreen bool) ui.Element 
 		if !glass {
 			height = theme.TitleBarHeight
 		}
-		if theme.IsMacOS() {
+		if MacTrafficLightClear() {
 			left = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
-			if !glass {
-				right = theme.TitleBarActionTrailing()
-			}
-		} else if tb.Right > 0 {
+		}
+		if theme.IsMacOS() && !glass {
+			right = theme.TitleBarActionTrailing()
+		} else if !theme.IsMacOS() && tb.Right > 0 {
 			right = tb.Right + theme.Space8
 		}
 	}

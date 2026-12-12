@@ -739,10 +739,11 @@ func computeFitScale(room float32, pw int, minScale float32) float32 {
 func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title string, format model.ExportFormat, style model.ExportTheme, pw, ph int, vpW float32) {
 	tb := internalui.TitleBar(ctx)
 	compact := vpW > 0 && vpW < 780
-	leftLead := float32(12)
+	showTrafficLights := internalui.MacTrafficLightClear()
+	leftLead := theme.Space12
 	leftMinW := float32(140)
-	if theme.IsMacOS() {
-		leftLead = max(78, tb.Left+12)
+	if showTrafficLights {
+		leftLead = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
 		leftMinW = 200
 	}
 	if compact {
@@ -755,8 +756,8 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 		// Left: macOS clearance + divider + export-back
 		ui.Row(ctx).MinWidth(leftMinW).FillHeight().Shrink(0).AlignItems(ui.Center).
 			Padding(0, 8, 0, leftLead).Gap(10).Children(func() {
-			if theme.IsMacOS() {
-				ui.Box(ctx).Width(1).Height(16).Background(pal.SidebarBorder)
+			if showTrafficLights {
+				ui.Box(ctx).Width(1).Height(theme.Space16).Background(pal.SidebarBorder)
 			}
 			backBtn := internalui.IconButton(ctx, icons.ArrowLeft, internalui.IconButtonOptions{
 				ID:      "export-back",

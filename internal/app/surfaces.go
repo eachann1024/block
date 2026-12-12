@@ -1273,13 +1273,13 @@ func (h *PageHistoryView) Render(
 		vpW = 1100
 	}
 	narrowHist := vpW < 780
-	leftLead := float32(12)
+	leftLead := theme.Space12
 	if blockui.MacTrafficLightClear() {
-		leftLead = max(82, tb.Left+12)
+		leftLead = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
 	}
-	trailingPad := float32(12)
+	trailingPad := theme.Space12
 	if !theme.IsMacOS() && tb.Right > 0 {
-		trailingPad = tb.Right + 8
+		trailingPad = tb.Right + theme.Space8
 	}
 
 	c.Key("history-view")
@@ -1300,9 +1300,8 @@ func (h *PageHistoryView) Render(
 	}
 
 	root.Children(func() {
-		// 1. Dedicated 40px Page History Titlebar.
 		glassShell := theme.GlassShellEnabled()
-		bar := ui.Row(c).FillWidth().Height(TitlebarHeight).Shrink(0).AlignItems(ui.Center)
+		bar := ui.Row(c).FillWidth().Height(blockui.WindowTitleBarHeight()).Shrink(0).AlignItems(ui.Center)
 		if !glassShell {
 			bar.Background(pal.Shell).BorderWidth(0, 0, 1, 0).BorderColor(pal.SidebarBorder)
 		}

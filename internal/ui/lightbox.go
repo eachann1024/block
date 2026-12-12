@@ -521,8 +521,11 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 		)
 
 		headerH := max(titleClearance, theme.LightboxToolbarHeight)
-		if glassMode && immersiveMedia {
-			headerH = max(titleClearance, theme.GlassCapsuleHeight+2*theme.GlassShellPad)
+		if immersiveMedia {
+			headerH = max(titleClearance, WindowTitleBarHeight())
+			if glassMode && titleClearance == 0 {
+				headerH = theme.GlassTitlebarHeight
+			}
 		}
 		filmstripBandH := theme.LightboxFilmstripThumb + theme.Space6*2 + theme.Space2 + theme.Space12
 		if immersiveMedia {
