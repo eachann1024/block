@@ -312,7 +312,6 @@ type TitlebarProps struct {
 	CollabStatusText   string
 	CollabPeers        []collab.PeerCursor
 	OnToggleCollab     func()
-	OnCollabSettings   func()
 	OnOpenHistory      func()
 	OnOpenExport       func()
 	OnCopyMarkdown     func()
@@ -1704,13 +1703,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 				blockui.MenuItemSpec{Separator: true},
 			)
 		}
-		collabLabel := theme.Tr("开启协同并复制链接", "Share and Copy Link")
-		if p.CollabActive {
-			collabLabel = theme.Tr("查看协同", "Manage Collaboration")
-		}
 		items = append(items,
-			item("page-collab", collabLabel, "", &icOpen, p.OnToggleCollab),
-			item("page-collab-settings", theme.Tr("协同设置…", "Collaboration Settings…"), "", &icOpen, p.OnCollabSettings),
 			item("page-history", theme.Tr("页面历史…", "Page History…"), "", &icHist, p.OnOpenHistory),
 			item("page-export-image", theme.Tr("生成图片…", "Export as Image…"), blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutExport, "cmd-shift-e")), &icImg, p.OnOpenExport),
 			item("page-copy-md", theme.Tr("复制笔记", "Copy Note"), "", &icCopy, p.OnCopyMarkdown),

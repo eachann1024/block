@@ -8654,7 +8654,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				CollabStatusText: collabSum.StatusText,
 				CollabPeers:      collabSum.Peers,
 				OnToggleCollab:   func() { w.toggleCollab(activeTab) },
-				OnCollabSettings: func() { w.OpenSettings("collab") },
 				OnToggleAI: func() {
 					w.ToggleAIPanel()
 				},
