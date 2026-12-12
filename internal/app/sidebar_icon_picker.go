@@ -235,10 +235,10 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 			lineCol = pal.Text
 		}
 		cellTint := theme.IconTintNone
-		if selected {
+		if selected || hovered || pressed {
 			cellTint = activeTint
 		}
-		colors := pal.TintedDuoIconColors(cellTint, lineCol, hovered || selected)
+		colors := pal.TintedDuoIconColors(cellTint, lineCol, hovered || pressed || selected)
 		var spec plugins.DuoIconSpec
 		if ic.Spec != nil {
 			spec = *ic.Spec
