@@ -8675,6 +8675,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnNewTab:         w.OpenNewTab,
 				PinnedTools:      stSnap.PinnedTitlebarTools,
 				OnSetPinnedTools: w.setPinnedTitlebarTools,
+				OnUnpinAllTools:  w.unpinAllTitlebarTools,
 				OnToggleFeedback: func() {
 					if w.modals.IsFeedbackOpen() {
 						w.modals.CloseFeedback()
@@ -10027,6 +10028,33 @@ func (w *Workspace) renderSidebarColumn(
 // Updater returns the application update service.
 func (w *Workspace) Updater() *updater.Service {
 	return w.updater
+}
+
+func (w *Workspace) unpinAllTitlebarTools() bool {
+	buttons := w.pluginTitlebarButtons()
+	next, err := w.updateStateSync(func(s *model.AppState) {
+		s.PinnedTitlebarTools = nil
+		pinned, rest, _ := partitionPluginButtons(buttons, s.PinnedPluginButtons, s.UnpinnedPluginButtons)
+		live := make(map[string]bool, len(buttons))
+		ids := make([]string, 0, len(buttons))
+		for _, b := range append(pinned, rest...) {
+			id := pluginButtonSlotID(b)
+			live[id] = true
+			ids = append(ids, id)
+		}
+		s.PinnedPluginButtons = cleanSlotList(s.PinnedPluginButtons, live)
+		s.UnpinnedPluginButtons = append(ids, cleanSlotList(s.UnpinnedPluginButtons, live)...)
+	})
+	if err != nil {
+		w.notify(theme.Tr("保存固定设置失败", "Failed to save pinned tools"), "error")
+		return false
+	}
+	w.mu.Lock()
+	w.state.PinnedTitlebarTools = next.PinnedTitlebarTools
+	w.state.PinnedPluginButtons, w.state.UnpinnedPluginButtons = next.PinnedPluginButtons, next.UnpinnedPluginButtons
+	w.mu.Unlock()
+	w.RequestRedraw()
+	return true
 }
 
 func (w *Workspace) setPinnedTitlebarTools(ids []string) bool {

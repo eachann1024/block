@@ -20,13 +20,10 @@ const (
 
 // A narrow window can temporarily yield a pinned button without changing the preference.
 func (p TitlebarProps) toolInline(id string, availW float32) bool {
-	if !slices.Contains(p.PinnedTools, id) || isTightTitlebar(availW) {
+	if p.MenuState == nil {
 		return false
 	}
-	if id == toolCollab {
-		return resolveTitlebarSurface(p) == SurfaceNote && (len(p.Tabs) == 1 || availW >= titlebarNarrowAvailW)
-	}
-	return true
+	return (id == toolCollab && p.MenuState.showCollab) || (id == toolFeedback && p.MenuState.showFeedback)
 }
 
 func (p TitlebarProps) toggleToolPin(id string) {
@@ -80,11 +77,13 @@ func renderTitlebarTools(c *ui.Context, p TitlebarProps, availW float32, divider
 		}
 	}
 	group.Children(func() {
-		if showCollab {
-			renderTitlebarCollabPill(c, p)
-		}
-		if showFeedback {
-			renderFeedbackButton(c, p)
+		for _, id := range p.PinnedTools {
+			if id == toolCollab && showCollab {
+				renderTitlebarCollabPill(c, p)
+			}
+			if id == toolFeedback && showFeedback {
+				renderFeedbackButton(c, p)
+			}
 		}
 		if showCollab || showFeedback {
 			divider()
@@ -125,7 +124,9 @@ func renderToolDrawerButton(c *ui.Context, p TitlebarProps, showCollab, showFeed
 		m.collabHoverSince = time.Time{}
 		m.collabPreview = false
 	}
-	if (sharing || feedback) && !m.ToolDrawerOpen {
+	_, overflow, _ := splitPluginTitlebarButtons(p, 0, 0)
+	attention := slices.ContainsFunc(overflow, func(b plugins.ResolvedTitlebarButton) bool { return b.Active || b.Badge != "" })
+	if (sharing || feedback || attention) && !m.ToolDrawerOpen {
 		pal := theme.Ocean()
 		ring := titlebarBadgeRim(c, pal)
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
@@ -143,6 +144,8 @@ func renderToolDrawerButton(c *ui.Context, p TitlebarProps, showCollab, showFeed
 	}
 }
 
+type drawerToolDrag struct{ ID string }
+
 type drawerTool struct {
 	id, name string
 	item     blockui.MenuItemSpec
@@ -158,7 +161,7 @@ func drawerTools(p TitlebarProps) []drawerTool {
 	} else if p.CollabActive {
 		collabLabel = p.CollabStatusText
 	}
-	return []drawerTool{
+	tools := []drawerTool{
 		{toolCollab, theme.Tr("协同", "Collaboration"), blockui.MenuItemSpec{
 			ID: "tools-collab", Label: collabLabel, Icon: &link, Checked: note && p.CollabActive,
 			Disabled: !note || p.OnToggleCollab == nil, OnClick: p.OnToggleCollab,
@@ -168,6 +171,10 @@ func drawerTools(p TitlebarProps) []drawerTool {
 			Hint: p.feedbackHint(), Disabled: p.OnToggleFeedback == nil, OnClick: p.OnToggleFeedback,
 		}},
 	}
+	if len(p.PinnedTools) > 0 && p.PinnedTools[0] == toolFeedback {
+		tools[0], tools[1] = tools[1], tools[0]
+	}
+	return tools
 }
 
 func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
@@ -185,35 +192,56 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 		}
 		items = append(items, it)
 	}
-	if len(p.PinnedTools) > 0 && p.OnSetPinnedTools != nil {
+	pins, rest, pinned := partitionPluginButtons(p.PluginButtons, p.PinnedPluginSlots, p.UnpinnedPluginSlots)
+	buttons := append(pins, rest...)
+	start := len(items)
+	for _, b := range buttons {
+		items = append(items, blockui.MenuItemSpec{ID: "titlebar-plugin-menu:" + pluginButtonSlotID(b), Label: pluginButtonLabel(b), Checked: b.Active, OnClick: func() {
+			if b.Panel == "" {
+				m.CloseAndRestoreFocus(c)
+			} else {
+				m.Close()
+			}
+			if p.OnPluginButton != nil {
+				p.OnPluginButton(b)
+			}
+		}})
+	}
+	if (len(p.PinnedTools) > 0 || len(pins) > 0) && p.OnUnpinAllTools != nil {
 		fold := icons.FoldAll
 		items = append(items, blockui.MenuItemSpec{Separator: true}, blockui.MenuItemSpec{
 			ID: "tools-unpin-all", Label: theme.Tr("全部收起", "Unpin All"), Icon: &fold,
 			OnClick: func() {
-				if p.OnSetPinnedTools(nil) {
+				if p.OnUnpinAllTools() {
 					m.CloseAndRestoreFocus(c)
 				}
 			},
 		})
 	}
 	spec := placeBelowTitlebarAnchor(m.ToolDrawerAnchor, true).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
+	estimate := blockui.EstimateMenuHeight(items)
+	if len(buttons) > 0 {
+		estimate += theme.LineSmall + theme.Space16
+	}
 	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
 		ID: "tool-drawer", Spec: spec, Inline: true, AutoFocus: true,
-		Width: blockui.MenuPx(236), EstHeight: blockui.EstimateMenuHeight(items),
+		Width: blockui.MenuPx(264), EstHeight: estimate,
 		OnClose: func() { m.CloseAndRestoreFocus(c) },
 	}, func(card ui.Element, layout blockui.FloatingMenuLayout) {
 		navigateTitlebarMenu(c, card, items, m)
 		pinKey := card.OverlayShortcut(0, ui.KeyP) && !c.ShortcutRepeated()
+		if pinKey && m.MenuCursor >= start && m.MenuCursor < start+len(buttons) && p.OnTogglePinPlugin != nil {
+			p.OnTogglePinPlugin(pluginButtonSlotID(buttons[m.MenuCursor-start]))
+		}
 		card.Children(func() {
 			blockui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
 				ui.Column(c).FillWidth().Gap(blockui.MenuPx(theme.MenuGap)).Children(func() {
-					for i, item := range items {
-						selected := i == m.MenuCursor
-						if i >= len(tools) {
-							blockui.MenuRow(c, item, selected)
-							continue
-						}
-						renderDrawerTool(c, p, tools[i], item, availW, selected, pinKey)
+					for i, tool := range tools {
+						renderDrawerTool(c, p, tool, items[i], availW, i == m.MenuCursor, pinKey)
+					}
+					renderPageMoreExtensionsSection(c, p, buttons, pinned, items, start, true, availW)
+					for i := start + len(buttons); i < len(items); i++ {
+						blockui.MenuRow(c, items[i], i == m.MenuCursor)
 					}
 				})
 			})
@@ -227,8 +255,15 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 func renderDrawerTool(c *ui.Context, p TitlebarProps, tool drawerTool, item blockui.MenuItemSpec, availW float32, selected, pinKey bool) {
 	row := ui.Row(c.Key("tool-row-" + tool.id)).FillWidth().AlignItems(ui.Center).Gap(theme.Space2).PaddingX(theme.Space2)
 	row.Children(func() {
-		blockui.MenuRow(c, item, selected).Basis(0).Grow(1).MinWidth(0)
+		button := blockui.MenuRow(c, item, selected).Basis(0).Grow(1).MinWidth(0)
 		fixed := slices.Contains(p.PinnedTools, tool.id)
+		if fixed && p.OnSetPinnedTools != nil {
+			p.MenuState.PluginDragGate.Attach(button, "drawer-tool:"+tool.id, drawerToolDrag{tool.id}, blockui.DefaultDragThreshold)
+			if drag, ok := ui.Drop[drawerToolDrag](row); ok && drag.ID != tool.id && slices.Contains(p.PinnedTools, drag.ID) {
+				after := slices.Index(p.PinnedTools, drag.ID) < slices.Index(p.PinnedTools, tool.id)
+				p.OnSetPinnedTools(insertSlotInList(removeSlotFromList(p.PinnedTools, drag.ID), drag.ID, tool.id, after))
+			}
+		}
 		tip := fmt.Sprintf(theme.Tr("固定「%s」到顶栏", "Pin %s to titlebar"), tool.name)
 		if fixed {
 			tip = fmt.Sprintf(theme.Tr("取消固定「%s」", "Unpin %s"), tool.name)

@@ -238,7 +238,10 @@ func ReorderPluginSlot(pinned, unpinned []string, buttons []plugins.ResolvedTitl
 // buttons ahead of unpinned buttons in tray.
 func splitPluginTitlebarButtons(p TitlebarProps, vpW, availW float32) (inline, tray []plugins.ResolvedTitlebarButton, pinnedSet map[string]bool) {
 	pinnedList, unpinnedList, pinnedSet := partitionPluginButtons(p.PluginButtons, p.PinnedPluginSlots, p.UnpinnedPluginSlots)
-	limit := pluginInlineLimit(p, vpW, availW, len(pinnedList))
+	limit := 0
+	if p.MenuState != nil {
+		limit = min(p.MenuState.pluginInlineN, len(pinnedList))
+	}
 	inline = pinnedList[:limit]
 	overflowCount := len(pinnedList) - limit
 	if overflowCount > 0 || len(unpinnedList) > 0 {
@@ -247,36 +250,6 @@ func splitPluginTitlebarButtons(p TitlebarProps, vpW, availW float32) (inline, t
 		tray = append(tray, unpinnedList...)
 	}
 	return inline, tray, pinnedSet
-}
-
-// pluginInlineLimit decides how many pinned plugin buttons sit inline: every pinned button
-// that fits in the titlebar's real free space stays inline; only the rest fold into tray.
-func pluginInlineLimit(p TitlebarProps, vpW, availW float32, n int) int {
-	if m := p.MenuState; m != nil && m.pluginLimitReady {
-		return min(m.pluginInlineN, n)
-	}
-	return pluginInlineLimitFor(p, vpW, availW, n)
-}
-
-func pluginInlineLimitFor(p TitlebarProps, vpW, availW float32, n int) int {
-	m := p.MenuState
-	if vpW <= 0 || n == 0 || m == nil || m.pluginCenterW <= 0 {
-		return n
-	}
-	budget := m.pluginCenterW - pluginCenterNeed(p) + m.pluginZoneW
-	for limit := n; limit > 0; limit-- {
-		if pluginZoneWidth(limit) <= budget {
-			return limit
-		}
-	}
-	return 0
-}
-
-// pluginSlotW is one titlebar button plus the tail row gap.
-const pluginSlotW = float32(theme.ChromeBoxSize) + 4
-
-func pluginZoneWidth(inline int) float32 {
-	return float32(inline) * pluginSlotW
 }
 
 // pluginCenterNeed is the center cell width the tabs/title keep before plugin buttons
@@ -376,7 +349,7 @@ func renderPageMoreExtensionsSection(
 							if _, py, hasPos := row.PointerPosition(); hasPos && bRect.H > 0 {
 								after = py >= bRect.H*0.5
 							}
-							p.OnReorderPluginButton(dropped.SlotID, slotID, after, false)
+							p.OnReorderPluginButton(dropped.SlotID, slotID, after, p.MenuState.ToolDrawerOpen && pinned)
 						}
 					}
 
@@ -440,6 +413,15 @@ func renderPageMoreExtensionsSection(
 						if sel.Clicked() && navIdx < len(navItems) && navItems[navIdx].OnClick != nil {
 							navItems[navIdx].OnClick()
 						}
+						if len(b.Menu) > 0 {
+							more := blockui.IconButton(c, icons.More, blockui.IconButtonOptions{ID: "plugin-tray-actions:" + slotID, Label: theme.Tr("更多操作", "More Actions"), Tooltip: theme.Tr("更多操作", "More Actions"), Size: theme.TreeMoreBtnSize, IconSize: theme.IconInline})
+							if more.Clicked() || sel.RightClicked() || (kbActive && c.Shortcut(0, ui.KeyRight)) {
+								m := p.MenuState
+								trigger := m.MenuTrigger
+								m.Close()
+								m.PluginCtxOpen, m.PluginCtxSlotID, m.PluginCtxAnchor, m.MenuTrigger = true, slotID, more.Bounds(), trigger
+							}
+						}
 						if p.OnTogglePinPlugin != nil {
 							var pinA11y, pinTip string
 							if pinned {
@@ -488,11 +470,11 @@ func renderPageMoreExtensionsSection(
 func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, availW float32) {
 	vpW, _ := c.Size()
 	slotID := p.MenuState.PluginCtxSlotID
-	inline, _, _ := splitPluginTitlebarButtons(p, vpW, availW)
+	_, _, pinned := splitPluginTitlebarButtons(p, vpW, availW)
 	var target *plugins.ResolvedTitlebarButton
-	for i := range inline {
-		if pluginButtonSlotID(inline[i]) == slotID {
-			target = &inline[i]
+	for i := range p.PluginButtons {
+		if pluginButtonSlotID(p.PluginButtons[i]) == slotID {
+			target = &p.PluginButtons[i]
 			break
 		}
 	}
@@ -527,14 +509,18 @@ func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, a
 			items = append(items, blockui.MenuItemSpec{Separator: true})
 		}
 		icPin := icons.Pin
+		pinLabel := theme.Tr("固定到顶栏", "Pin to Titlebar")
+		if pinned[slotID] {
+			pinLabel = theme.Tr("取消固定", "Unpin from Titlebar")
+		}
 		items = append(items, blockui.MenuItemSpec{
 			ID:    "titlebar-plugin-ctx-pin",
-			Label: theme.Tr("取消固定", "Unpin from Titlebar"),
+			Label: pinLabel,
 			Icon:  &icPin,
 			OnClick: func() {
 				saved := p.OnTogglePinPlugin(slotID)
 				if saved {
-					p.MenuState.MenuTrigger = &p.MenuState.PageMoreTrigger
+					p.MenuState.MenuTrigger = &p.MenuState.ToolDrawerTrigger
 				}
 				p.MenuState.CloseAndRestoreFocus(c)
 			},

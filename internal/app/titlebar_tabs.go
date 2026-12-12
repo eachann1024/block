@@ -387,9 +387,9 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 	// Pills are sized from the last frame's cell width: ask for one more
 	// frame whenever it changed so they settle on the current one. A cell
 	// with no width yet asks once (tabCenterW -1), never every frame.
-	widthShrank := false
+	cellChanged := false
 	if m := p.MenuState; m != nil {
-		widthShrank = centerW > 0 && m.tabCenterW > 0 && centerW < m.tabCenterW
+		cellChanged = centerW > 0 && centerW != m.tabCenterW
 		switch {
 		case centerW > 0 && centerW != m.tabCenterW:
 			m.tabCenterW = centerW
@@ -416,12 +416,12 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 			used += w
 		}
 		m.tabsOverflow = len(p.Tabs) > 1 && centerW > 0 && used > centerW+0.5
-		m.tabsNeedW = 0
-		if len(p.Tabs) > 1 {
-			for _, w := range natural {
-				m.tabsNeedW += w
+		if m.tabsOverflow || m.TabListOpen {
+			listW := float32(theme.ChromeBoxSize) + tabStripGap
+			if theme.GlassShellEnabled() {
+				listW = theme.GlassCapsuleBtnSize + theme.Space2
 			}
-			m.tabsNeedW += multiTabStripChrome(len(natural))
+			tabWs = multiTabWidths(natural, centerW, ghostReserveW+listW)
 		}
 	}
 	c.Key("titlebar-tab-strip")
@@ -452,11 +452,11 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 		if postResizeReveal {
 			p.MenuState.revealActiveTab = false
 		}
-		shouldReveal = widthShrank || postResizeReveal || p.MenuState.LastActiveTab != p.ActiveTab || p.MenuState.LastTabCount != len(p.Tabs)
+		shouldReveal = cellChanged || postResizeReveal || p.MenuState.LastActiveTab != p.ActiveTab || p.MenuState.LastTabCount != len(p.Tabs)
 		// Pill bounds lag a frame and a new pill still grows in: keep nudging
 		// for a short while instead of scrolling once from stale geometry.
 		if shouldReveal {
-			p.MenuState.tabRevealUntil = c.Now().Add(350 * time.Millisecond)
+			p.MenuState.tabRevealUntil = c.Now().Add(120 * time.Millisecond)
 			p.MenuState.tabRevealTarget = -1
 		}
 		shouldReveal = c.Now().Before(p.MenuState.tabRevealUntil)
@@ -908,7 +908,14 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 		})
 		// The close slot is always reserved so a pill never changes width on hover.
 		// FocusWithin keeps the close button reachable via keyboard Tab on any tab.
+		bounds := pill.Bounds()
+		clipped := false
+		if m := p.MenuState; m != nil && m.tabStripRect.W > 0 && bounds.W > 0 {
+			clipped = bounds.X < m.tabStripRect.X-0.5 || bounds.X+bounds.W > m.tabStripRect.X+m.tabStripRect.W+0.5
+		}
 		switch {
+		case !active && clipped:
+			ui.Box(c).Size(tabCloseSlot, tabCloseSlot).Shrink(0)
 		case hovered || pill.FocusWithin() || (active && !dirty):
 			closeBtn()
 		case dirty:
@@ -1098,14 +1105,16 @@ func revealActiveTabPill(m *TabMenuState, pill ui.Rect) {
 		return
 	}
 	scroll := &m.TabScroll
-	margin := float32(tabEdgeFadeW + tabStripGap)
+	// A narrow strip cannot satisfy two fixed fade margins. Keep a single
+	// stable edge when even the active tab is wider than the viewport.
+	margin := min(float32(tabEdgeFadeW), max(0, (m.tabStripRect.W-pill.W)/2))
 	left := pill.X - m.tabStripRect.X
 	right := left + pill.W
 	target := scroll.X
 	switch {
-	case left < margin:
+	case pill.W >= m.tabStripRect.W || left < margin-0.5:
 		target += left - margin
-	case right > m.tabStripRect.W-margin:
+	case right > m.tabStripRect.W-margin+0.5:
 		target += right - (m.tabStripRect.W - margin)
 	default:
 		return
@@ -1115,5 +1124,5 @@ func revealActiveTabPill(m *TabMenuState, pill ui.Rect) {
 		return
 	}
 	m.tabRevealTarget = target
-	scroll.ScrollTo(target, scroll.Y, blockui.SpringTactile)
+	scroll.ScrollTo(target, scroll.Y, ui.Animation{})
 }

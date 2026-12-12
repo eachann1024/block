@@ -60,9 +60,8 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 		}
 	}
 	surface := resolveTitlebarSurface(p)
-	_, tray, _ := splitPluginTitlebarButtons(p, vpW, availW)
-	showAI := p.AIEnabled
-	showMore := surface != SurfaceEmpty || len(tray) > 0
+	// Keep the empty-state rail independent of how many buttons fit.
+	showMore := surface != SurfaceEmpty
 	pos := p.PluginToolbarPosition
 	pluginsRenderedAfterAI := false
 	tailGap := float32(4)
@@ -70,6 +69,17 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 		tailGap = theme.Space2
 	}
 	tail := ui.Row(c).FillHeight().Shrink(0).AlignItems(ui.Center).Gap(tailGap).Padding(0, pad, 0, 0)
+	showAI := p.AIEnabled
+	if m := p.MenuState; m != nil {
+		if w := tail.LayoutBounds().W; w > 0 {
+			fixed := max(0, w-pad-m.tailExtraW)
+			if delta := fixed - m.fixedTailW; delta > 0.5 || delta < -0.5 {
+				m.fixedTailW = fixed
+				c.Invalidate()
+			}
+		}
+		m.tailExtraW = m.nextTailExtraW
+	}
 	group := plugins.TitlebarGroupForMode(titlebarSurfaceMode(surface, p.SVGShowSource, p.HTMLShowSource, p.HTMLHasSource))
 	renderCapsuleDivider := func() {
 		ui.Box(c).Size(1, 14).Shrink(0).MarginX(theme.Space2).Background(theme.Ocean().Hairline)
@@ -143,19 +153,7 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 // returns immediately without drawing an empty divider.
 func renderPluginTitlebarButtons(c *ui.Context, p TitlebarProps, dividerBefore, dividerAfter bool, availW float32) {
 	vpW, _ := c.Size()
-	if m := p.MenuState; m != nil {
-		m.pluginLimitReady = false
-	}
 	inline, _, _ := splitPluginTitlebarButtons(p, vpW, availW)
-	if m := p.MenuState; m != nil {
-		zone := pluginZoneWidth(len(inline))
-		if zone != m.pluginZoneW {
-			c.After(16 * time.Millisecond)
-		}
-		m.pluginZoneW = zone
-		m.pluginInlineN = len(inline)
-		m.pluginLimitReady = true
-	}
 	if len(inline) == 0 {
 		return
 	}

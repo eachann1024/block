@@ -2,6 +2,7 @@ package app
 
 import (
 	"block/internal/icons"
+	"block/internal/model"
 	"block/internal/theme"
 	blockui "block/internal/ui"
 	"block/internal/updater"
@@ -17,29 +18,91 @@ const (
 	brandMenuHeaderH = theme.MenuItemHeight
 )
 
-// titlebarBrandFits reports whether the brand wordmark beside a collapsed
-// sidebar's toggle still leaves the tab cell the width its titles need; the
-// mark is decoration, so it yields before tabs get squeezed. The check uses last
-// frame's tab cell width with the mark's own width added back while hidden.
-func titlebarBrandFits(c *ui.Context, p TitlebarProps) bool {
+// Pinned controls take only the space left by the fixed rails and tab titles.
+// The measured tail excludes last frame's optional controls, including dividers.
+func planTitlebar(c *ui.Context, p TitlebarProps, width float32, glass bool) {
 	m := p.MenuState
-	if m == nil || m.pluginCenterW <= 0 {
-		return true
+	if m == nil || p.InSettings || p.AIImmersive {
+		return
 	}
-	brandW := blockui.AppMarkButtonWidth
-	if m.BrandMenuAnchor.W > 0 {
-		brandW = m.BrandMenuAnchor.W
+	gap, size := theme.Space4, float32(theme.ChromeBoxSize)
+	if glass {
+		gap, size = theme.Space2, theme.GlassCapsuleBtnSize
+		nav := 2
+		if !p.SidebarWide {
+			nav++
+		}
+		width -= float32(nav)*(size+gap) - gap + 4*theme.Space4 + 2*theme.GlassShellPad
 	}
-	centerW := m.pluginCenterW
-	if m.brandHidden {
-		centerW -= brandW + brandMarkGap
+	m.tabsNeedW = 0
+	if len(p.Tabs) > 1 {
+		m.tabsNeedW = multiTabStripChrome(len(p.Tabs))
+		for _, w := range multiTabNaturalWidths(c, p) {
+			m.tabsNeedW += w
+		}
 	}
-	fits := centerW >= pluginCenterNeed(p)
-	if fits == m.brandHidden {
-		m.brandHidden = !fits
-		c.Invalidate()
+	fixed := size // drawer always available
+	if p.AIEnabled {
+		fixed += size + gap
 	}
-	return fits
+	if resolveTitlebarSurface(p) != SurfaceEmpty {
+		fixed += size + gap
+	}
+	budget := width - max(fixed, m.fixedTailW) - pluginCenterNeed(p)
+	initial := budget
+	divider := 1 + 2*theme.Space2 + gap
+	m.showFeedback, m.showCollab = false, false
+	for _, id := range p.PinnedTools {
+		cost := size + gap
+		switch id {
+		case toolCollab:
+			if resolveTitlebarSurface(p) != SurfaceNote || p.OnToggleCollab == nil {
+				continue
+			}
+			label := theme.Tr("开启协同", "Share")
+			lead := float32(theme.IconChrome + theme.Space6)
+			if p.CollabActive {
+				label = p.CollabStatusText
+				lead = float32(max(1, min(3, len(p.CollabPeers)))) * (theme.Space8 + theme.Space6)
+			}
+			text, _ := c.MeasureText(0, ui.Span{Text: label, Size: theme.FontSmall, Weight: theme.WeightControl})
+			cost = text + lead + 2*theme.Space8 + gap
+		case toolFeedback:
+		default:
+			continue
+		}
+		if !m.showFeedback && !m.showCollab {
+			cost += divider
+		}
+		if cost > budget {
+			continue
+		}
+		budget -= cost
+		if id == toolCollab {
+			m.showCollab = true
+		} else {
+			m.showFeedback = true
+		}
+	}
+	m.nextTailExtraW = initial - budget
+	pinned, _, _ := partitionPluginButtons(p.PluginButtons, p.PinnedPluginSlots, p.UnpinnedPluginSlots)
+	dividers := divider
+	if p.PluginToolbarPosition == model.PluginToolbarAfterAI && resolveTitlebarSurface(p) != SurfaceEmpty {
+		dividers += divider
+	}
+	m.pluginInlineN = min(len(pinned), max(0, int((budget-dividers)/(size+gap))))
+	if m.pluginInlineN > 0 {
+		cost := float32(m.pluginInlineN)*(size+gap) + dividers
+		budget -= cost
+		if p.PluginToolbarPosition != model.PluginToolbarLeftRail {
+			m.nextTailExtraW += cost
+		}
+	}
+	m.brandHidden = budget < blockui.AppMarkButtonWidth+brandMarkGap+gap
+}
+
+func titlebarBrandFits(_ *ui.Context, p TitlebarProps) bool {
+	return p.MenuState == nil || !p.MenuState.brandHidden
 }
 
 // renderBrandMark draws the "cooool.top" brand button; leadingGap separates it

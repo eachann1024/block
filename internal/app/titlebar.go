@@ -71,12 +71,10 @@ type TabMenuState struct {
 
 	// tabCenterW is the tab cell width the pills were last sized from (-1: not laid out yet).
 	tabCenterW float32
-	// plugin*: last laid-out center cell width and plugin zone, so inline plugin
-	// buttons fill real free space instead of fixed window breakpoints.
-	pluginCenterW    float32
-	pluginZoneW      float32
-	pluginInlineN    int
-	pluginLimitReady bool
+	// A single layout pass allocates optional controls on both rails.
+	pluginInlineN                          int
+	showCollab, showFeedback               bool
+	fixedTailW, tailExtraW, nextTailExtraW float32
 	// tabsNeedW is the tab cell width that shows every multi-tab title in full.
 	tabsNeedW float32
 	// brandHidden: the collapsed-sidebar brand mark yielded its width to the tabs.
@@ -305,6 +303,7 @@ type TitlebarProps struct {
 	OnNewTab           func()
 	PinnedTools        []string
 	OnSetPinnedTools   func([]string) bool
+	OnUnpinAllTools    func() bool
 	OnToggleFeedback   func()
 	OnToggleAI         func()
 	CollabActive       bool
@@ -398,6 +397,12 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 		leftLead = max(80, tb.Left+12)
 	}
 
+	vpW, _ := c.Size()
+	baseLeft := leftLead + theme.ChromeBoxSize + theme.Space6
+	if p.SidebarWide {
+		baseLeft = max(baseLeft, p.SidebarWidth)
+	}
+	planTitlebar(c, p, titlebarAvailableWidth(vpW, baseLeft, tb.Right), false)
 	hideMark := false
 	if p.SidebarWide {
 		// A narrowed sidebar keeps its edge-aligned controls intact; the brand mark yields first.
@@ -423,8 +428,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 		}
 		leftW = max(p.SidebarWidth, minLeftW)
 	}
-	vpW, _ := c.Size()
-	availW := titlebarAvailableWidth(vpW, leftW, tb.Right)
+	availW := titlebarAvailableWidth(vpW, baseLeft, tb.Right)
 	viewportResized := false
 	if m := p.MenuState; m != nil && vpW > 0 {
 		if m.lastViewportW > 0 && vpW != m.lastViewportW {
@@ -526,10 +530,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 		c.Key("titlebar-tabs")
 		center := ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(4).PaddingX(4).Clip()
 		blockui.Probe(center, "titlebar-tabs")
-		centerW := center.Bounds().W
-		if p.MenuState != nil {
-			p.MenuState.pluginCenterW = centerW
-		}
+		centerW := center.LayoutBounds().W
 		ghostActive := handleTitlebarTabDrop(c, p, center)
 		if ghostActive {
 			center.Radius(theme.RadiusMD).Border(1, pal.Accent.Alpha(0.45)).Background(pal.Accent.Alpha(0.06))
@@ -749,6 +750,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	if availW <= 0 && vpW > 0 {
 		availW = max(vpW-leftW-rightLead-2*theme.GlassShellPad, 1)
 	}
+	planTitlebar(c, p, availW, true)
 	compact := isTightTitlebar(availW)
 
 	bar.Children(func() {
@@ -836,9 +838,6 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		tabSlot := ui.Row(c.Key("titlebar-tabs-slot")).Basis(0).Grow(1).Shrink(1).MinWidth(0).FillHeight().
 			AlignItems(ui.Center).DragWindow()
 		centerW := tabSlot.LayoutBounds().W
-		if p.MenuState != nil {
-			p.MenuState.pluginCenterW = centerW
-		}
 		ghostActive := handleTitlebarTabDrop(c, p, tabSlot)
 		tabSlot.Children(func() {
 			c.Key("titlebar-tabs")
@@ -1628,12 +1627,8 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 			if pm.Command != "" && b.Command != "" && pm.Command == b.Command {
 				return true
 			}
-			if b.Panel != "" && len(pm.Icon.StrokePaths) > 0 && slices.Equal(pm.Icon.StrokePaths, b.Icon.StrokePaths) {
-				if pm.ID == b.ID || pm.ID == b.Panel || pm.ID == "show" || pm.ID == "open" || pm.ID == "toggle" ||
-					strings.Contains(strings.ToLower(pm.Command), strings.ToLower(b.Panel)) ||
-					strings.Contains(pm.Title, "面板") || strings.Contains(strings.ToLower(pm.Title), "panel") {
-					return true
-				}
+			if b.Panel != "" && pm.ID == b.Panel && slices.Equal(pm.Icon.StrokePaths, b.Icon.StrokePaths) {
+				return true
 			}
 		}
 		return false
