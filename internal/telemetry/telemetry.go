@@ -1,8 +1,8 @@
 // Package telemetry sends one anonymous "this install is alive" ping per day.
 //
 // Payload: a random install id (generated locally, not derived from hardware),
-// app version, OS, OS major version, CPU architecture and UI language. Nothing
-// else — no paths, note content, account names or hardware identifiers.
+// app version, platform, UI language, usage buckets, enabled plugin IDs and
+// capped store install totals. No paths, note content, account names or hardware identifiers.
 //
 // Users can turn it off in Settings -> About & Privacy; DO_NOT_TRACK=1 or BLOCK_NO_TELEMETRY=1
 // also disable it. Development builds never send.
@@ -111,19 +111,20 @@ var errLimited = errors.New("telemetry: rate limited")
 // so turning the setting off takes effect without a restart. All extra metric
 // callbacks are optional; nil callbacks omit the corresponding fields.
 type Config struct {
-	DataDir      string
-	Version      string
-	Enabled      func() bool
-	Lang         func() string
-	Theme        func() string
-	UpdateSource func() string
-	NoteCount    func() int
-	AIBackend    func() string
-	Plugins      func() []string
-	Startup      func() time.Duration
-	DirtyExit    func() bool
-	Endpoint     string       // empty means Endpoint
-	Client       *http.Client // nil means a client with a short timeout
+	DataDir       string
+	Version       string
+	Enabled       func() bool
+	Lang          func() string
+	Theme         func() string
+	UpdateSource  func() string
+	NoteCount     func() int
+	AIBackend     func() string
+	Plugins       func() []string
+	StoreInstalls func() map[string]int
+	Startup       func() time.Duration
+	DirtyExit     func() bool
+	Endpoint      string       // empty means Endpoint
+	Client        *http.Client // nil means a client with a short timeout
 }
 
 type record struct {
@@ -132,19 +133,20 @@ type record struct {
 }
 
 type payload struct {
-	ID        string   `json:"id"`
-	V         string   `json:"v"`
-	OS        string   `json:"os"`
-	OSV       string   `json:"osv"`
-	Arch      string   `json:"arch"`
-	Lang      string   `json:"lang"`
-	Theme     string   `json:"theme,omitempty"`
-	UpdateSrc string   `json:"update_src,omitempty"`
-	Notes     string   `json:"notes,omitempty"`
-	AI        string   `json:"ai,omitempty"`
-	Plugins   []string `json:"plugins,omitempty"`
-	Startup   string   `json:"startup,omitempty"`
-	DirtyExit bool     `json:"dirty_exit,omitempty"`
+	ID            string         `json:"id"`
+	V             string         `json:"v"`
+	OS            string         `json:"os"`
+	OSV           string         `json:"osv"`
+	Arch          string         `json:"arch"`
+	Lang          string         `json:"lang"`
+	Theme         string         `json:"theme,omitempty"`
+	UpdateSrc     string         `json:"update_src,omitempty"`
+	Notes         string         `json:"notes,omitempty"`
+	AI            string         `json:"ai,omitempty"`
+	Plugins       []string       `json:"plugins,omitempty"`
+	StoreInstalls map[string]int `json:"store_installs,omitempty"`
+	Startup       string         `json:"startup,omitempty"`
+	DirtyExit     bool           `json:"dirty_exit,omitempty"`
 }
 
 var startOnce sync.Once
@@ -299,6 +301,27 @@ func check(ctx context.Context, cfg Config) (counted string, err error) {
 	}
 	if cfg.Plugins != nil {
 		p.Plugins = sanitizePlugins(cfg.Plugins())
+	}
+	if cfg.StoreInstalls != nil {
+		// Bound the daily ping even for large catalogs. Send a rotating
+		// batch of cumulative totals so retries and lost pings are harmless.
+		counts := cfg.StoreInstalls()
+		ids := make([]string, 0, len(counts))
+		for id, count := range counts {
+			if count > 0 && pluginIDRe.MatchString(id) {
+				ids = append(ids, id)
+			}
+		}
+		slices.Sort(ids)
+		const batch = 16
+		if len(ids) > 0 {
+			start := int(time.Now().Unix()/86400) * batch % len(ids)
+			p.StoreInstalls = make(map[string]int)
+			for i := 0; i < min(batch, len(ids)); i++ {
+				id := ids[(start+i)%len(ids)]
+				p.StoreInstalls[id] = min(10, counts[id])
+			}
+		}
 	}
 	if cfg.Startup != nil {
 		p.Startup = bucketStartup(cfg.Startup())

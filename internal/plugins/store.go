@@ -70,6 +70,7 @@ type StoreIndex struct {
 	SchemaVersion int             `json:"schema_version"`
 	Topic         string          `json:"topic"`
 	UpdatedAt     string          `json:"updated_at"`
+	BundledDownloads map[string]int `json:"bundled_downloads,omitempty"`
 	Apps          []StoreAppEntry `json:"apps"`
 }
 
@@ -260,11 +261,6 @@ type StoreManager struct {
 	fastRouteMu        sync.Mutex
 	fastArchiveBase    string
 	fastArchiveAt      time.Time
-	dlMu               sync.Mutex
-	dlLoaded      bool
-	dlCachePath   string
-	dlCounts      map[string]int
-	dlGen         int
 	stateMu       sync.Mutex
 	installMu     sync.Mutex
 	stageMu       sync.Mutex
@@ -428,7 +424,9 @@ func (s *StoreManager) cacheIndexPath() string {
 }
 
 func (s *StoreManager) downloadCountsPath() string {
-	return filepath.Join(s.CacheRoot, "download-counts.json")
+	// Kept across cache clears and individual plugin removals. The old
+	// cache mixed updates and manual imports and cannot be reported.
+	return filepath.Join(s.DataRoot, ".store-installs.json")
 }
 
 func (s *StoreManager) disabledPluginsPath() string {
@@ -524,57 +522,43 @@ func (s *StoreManager) SetEnabled(pluginID string, enabled bool) error {
 	return s.saveDisabledLocked(disabled)
 }
 
-func (s *StoreManager) loadDownloadDeltasLocked() map[string]int {
-	p := s.downloadCountsPath()
-	if s.dlLoaded && s.dlCounts != nil && s.dlCachePath == p {
-		return s.dlCounts
+const maxCountedInstalls = 10
+
+// StoreInstallCounts returns a fresh snapshot for the anonymous daily ping.
+// Atomic replacement lets readers avoid taking the plugin installation lock.
+func (s *StoreManager) StoreInstallCounts() map[string]int {
+	raw, err := os.ReadFile(s.downloadCountsPath())
+	counts := map[string]int{}
+	if errors.Is(err, os.ErrNotExist) {
+		return counts
 	}
-	out := map[string]int{}
-	if raw, err := os.ReadFile(p); err == nil {
-		_ = json.Unmarshal(raw, &out)
+	if err != nil || json.Unmarshal(raw, &counts) != nil || counts == nil {
+		return nil
 	}
-	s.dlCounts = out
-	s.dlCachePath = p
-	s.dlLoaded = true
-	return s.dlCounts
+	for id, n := range counts {
+		if !pluginIDRe.MatchString(id) || n < 1 {
+			delete(counts, id)
+		} else {
+			counts[id] = min(n, maxCountedInstalls)
+		}
+	}
+	return counts
 }
 
-// IncrementDownloads records a completed download/install for pluginID in apps-cache/download-counts.json.
-func (s *StoreManager) IncrementDownloads(pluginID string) int {
-	if strings.TrimSpace(pluginID) == "" {
-		return 0
+// Called under installMu after committing a fresh catalog installation.
+func (s *StoreManager) countInstall(id string) {
+	counts := s.StoreInstallCounts()
+	if counts == nil || counts[id] >= maxCountedInstalls {
+		return
 	}
-	_ = s.EnsureDirs()
-	s.dlMu.Lock()
-	defer s.dlMu.Unlock()
-	deltas := s.loadDownloadDeltasLocked()
-	deltas[pluginID]++
-	s.dlGen++
-	next := deltas[pluginID]
-	if raw, err := json.MarshalIndent(deltas, "", "  "); err == nil {
-		_ = os.WriteFile(s.downloadCountsPath(), raw, 0o644)
+	counts[id]++
+	raw, err := json.Marshal(counts)
+	if err == nil {
+		err = files.WriteFileAtomic(s.downloadCountsPath(), raw, 0600)
 	}
-	return next
-}
-
-// DownloadDeltaGeneration changes whenever a local download is recorded, so
-// cached store listings know to re-rank.
-func (s *StoreManager) DownloadDeltaGeneration() int {
-	s.dlMu.Lock()
-	defer s.dlMu.Unlock()
-	return s.dlGen
-}
-
-// EffectiveDownloads returns the catalog download baseline plus local recorded downloads for entry.ID.
-func (s *StoreManager) EffectiveDownloads(entry StoreAppEntry) int {
-	s.dlMu.Lock()
-	delta := s.loadDownloadDeltasLocked()[entry.ID]
-	s.dlMu.Unlock()
-	base := entry.Downloads
-	if base < 0 {
-		base = 0
+	if err != nil {
+		files.LogErrorf("record store install: %v", err)
 	}
-	return base + delta
 }
 
 // LoadCachedOrSeedCatalog returns the on-disk catalog, with any registered built-in entries.
@@ -818,11 +802,15 @@ func mergeStoreIndexes(primary, fallback *StoreIndex) *StoreIndex {
 			if hiddenCatalogEntry(a) || seen[a.ID] {
 				continue
 			}
+			if a.IsBundled() {
+				a.Downloads = max(a.Downloads, primary.BundledDownloads[a.ID])
+			}
 			seen[a.ID] = true
 			merged = append(merged, a)
 		}
 	}
 	return &StoreIndex{
+		BundledDownloads: primary.BundledDownloads,
 		App:           TargetApp,
 		SchemaVersion: CurrentSchemaVersion,
 		Topic:         PluginTopic,
@@ -1020,52 +1008,36 @@ func (p *StagedPlugin) Cleanup() {
 // and increments the persistent download counter on success. Non-interactive replacements with source changes,
 // unrecorded previous sources, or added permissions are rejected.
 func (s *StoreManager) InstallEntry(ctx context.Context, entry StoreAppEntry) (*InstalledApp, error) {
-	inst, err := s.installEntryCore(ctx, entry, installPolicy{})
-	if err == nil && inst != nil {
-		s.IncrementDownloads(inst.Manifest.ID)
-	}
-	return inst, err
+	return s.installEntryCore(ctx, entry, installPolicy{})
 }
 
 // InstallEntryExplicit installs a catalog StoreAppEntry triggered by an explicit in-app user click.
 // It validates the candidate package without running it and replaces any existing plugin with the same ID
 // even when the install source changed, the previous source is unrecorded, or permissions were added.
 func (s *StoreManager) InstallEntryExplicit(ctx context.Context, entry StoreAppEntry) (*InstalledApp, error) {
-	inst, err := s.installEntryCore(ctx, entry, installPolicy{allowReplace: true})
-	if err == nil && inst != nil {
-		s.IncrementDownloads(inst.Manifest.ID)
-	}
-	return inst, err
+	return s.installEntryCore(ctx, entry, installPolicy{allowReplace: true})
 }
 
 // InstallEntryConfirmed installs or updates a catalog entry after verifying
 // under lock that its sensitive permissions are a subset of approvedPermissions
 // and that an unapproved cross-source replacement is rejected.
 func (s *StoreManager) InstallEntryConfirmed(ctx context.Context, entry StoreAppEntry, approvedPermissions []Permission, allowSourceChange bool) (*InstalledApp, error) {
-	inst, err := s.installEntryCore(ctx, entry, installPolicy{
+	return s.installEntryCore(ctx, entry, installPolicy{
 		allowReplace:       true,
 		enforceSourceMatch: !allowSourceChange,
 		enforceApproved:    true,
 		approvedSensitive:  approvedPermissions,
 	})
-	if err == nil && inst != nil {
-		s.IncrementDownloads(inst.Manifest.ID)
-	}
-	return inst, err
 }
 
 // UpdateEntryNoEscalation updates an installed catalog entry as long as it
 // introduces no new sensitive permissions.
 func (s *StoreManager) UpdateEntryNoEscalation(ctx context.Context, entry StoreAppEntry) (*InstalledApp, error) {
-	inst, err := s.installEntryCore(ctx, entry, installPolicy{
+	return s.installEntryCore(ctx, entry, installPolicy{
 		allowReplace:       true,
 		enforceSourceMatch: false,
 		forbidEscalation:   true,
 	})
-	if err == nil && inst != nil {
-		s.IncrementDownloads(inst.Manifest.ID)
-	}
-	return inst, err
 }
 
 func catalogEntrySource(entry StoreAppEntry) (string, error) {
@@ -1140,22 +1112,14 @@ func (s *StoreManager) installEntryCore(ctx context.Context, entry StoreAppEntry
 // InstallFromSource supports local directory paths, archive URLs, or Magpie-style GitHub shorthand (owner/repo or github:owner/repo).
 // Non-interactive replacements with source changes, unrecorded previous sources, or added permissions are rejected.
 func (s *StoreManager) InstallFromSource(ctx context.Context, spec string) (*InstalledApp, error) {
-	inst, err := s.installFromSourceCore(ctx, spec, installPolicy{})
-	if err == nil && inst != nil {
-		s.IncrementDownloads(inst.Manifest.ID)
-	}
-	return inst, err
+	return s.installFromSourceCore(ctx, spec, installPolicy{})
 }
 
 // InstallFromSourceExplicit installs a manual plugin source triggered by an explicit in-app user click.
 // It validates the candidate package without running it and replaces any existing plugin with the same ID
 // even when the install source changed, the previous source is unrecorded, or permissions were added.
 func (s *StoreManager) InstallFromSourceExplicit(ctx context.Context, spec string) (*InstalledApp, error) {
-	inst, err := s.installFromSourceCore(ctx, spec, installPolicy{allowReplace: true})
-	if err == nil && inst != nil {
-		s.IncrementDownloads(inst.Manifest.ID)
-	}
-	return inst, err
+	return s.installFromSourceCore(ctx, spec, installPolicy{allowReplace: true})
 }
 
 // CleanManualSourceSpec normalizes a user-supplied plugin source string:
@@ -1366,7 +1330,7 @@ func (s *StoreManager) CommitStagedPlugin(staged *StagedPlugin, approvedPermissi
 		return nil, errors.New("staged plugin package is no longer available")
 	}
 	defer staged.Cleanup()
-	inst, err := s.installDirectory(staged.PluginRoot, staged.Source, staged.CatalogEntry, installPolicy{
+	return s.installDirectory(staged.PluginRoot, staged.Source, staged.CatalogEntry, installPolicy{
 		allowReplace:       true,
 		enforceSourceMatch: false,
 		enforceApproved:    true,
@@ -1375,10 +1339,6 @@ func (s *StoreManager) CommitStagedPlugin(staged *StagedPlugin, approvedPermissi
 		expectedVersion:    staged.Manifest.Version,
 		expectedDigest:     staged.ContentDigest,
 	})
-	if err == nil && inst != nil && !strings.HasPrefix(staged.Source, devSourcePrefix) {
-		s.IncrementDownloads(inst.Manifest.ID)
-	}
-	return inst, err
 }
 
 func (s *StoreManager) stageEntry(ctx context.Context, entry StoreAppEntry) (*StagedPlugin, error) {
@@ -2399,7 +2359,11 @@ func (s *StoreManager) installDirectory(srcDir, source string, entry *StoreAppEn
 		}
 	}
 
-	return s.commitInstallDirLocked(m, tmpDir, dstDir, backup, wasInstalled, policy.startDisabled)
+	inst, err := s.commitInstallDirLocked(m, tmpDir, dstDir, backup, wasInstalled, policy.startDisabled)
+	if err == nil && !wasInstalled && entry != nil && !policy.forbidEscalation && !localDev {
+		s.countInstall(m.ID)
+	}
+	return inst, err
 }
 
 func (s *StoreManager) commitInstallDirLocked(m *Manifest, tmpDir, dstDir, backup string, wasInstalled, startDisabled bool) (*InstalledApp, error) {

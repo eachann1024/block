@@ -578,6 +578,12 @@ func NewWorkspace(dataDir string) *Workspace {
 				}
 				return nil
 			},
+			StoreInstalls: func() map[string]int {
+				if sup := w.Plugins(); sup != nil && os.Getenv("BLOCKMD_STORE_URL") == "" {
+					return sup.Store().StoreInstallCounts()
+				}
+				return nil
+			},
 			Startup: func() time.Duration {
 				ns := w.startupNanos.Load()
 				if ns < 0 {

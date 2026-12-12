@@ -52,7 +52,6 @@ type ghRelease struct {
 	Assets      []struct {
 		Name               string `json:"name"`
 		BrowserDownloadURL string `json:"browser_download_url"`
-		DownloadCount      int    `json:"download_count"`
 	} `json:"assets"`
 }
 
@@ -156,7 +155,7 @@ func run() error {
 	}
 	// Keep the repo that already owned the ID in the previous index, so a new
 	// repo cannot hijack or knock out an existing listing by reusing its ID.
-	incumbent := loadPreviousOwners(*outPath)
+	incumbent, counts, bundled := loadPreviousCatalog(*outPath)
 	for id := range conflicts {
 		if prev := incumbent[id]; prev != "" {
 			kept := false
@@ -183,6 +182,9 @@ func run() error {
 			continue
 		}
 		seenIDs[entry.ID] = true
+		if incumbent[entry.ID] == normalizeKey(entry.Repo) {
+			entry.Downloads = counts[entry.ID]
+		}
 		filtered = append(filtered, entry)
 	}
 	if err := verified.validateApps(filtered); err != nil {
@@ -190,12 +192,6 @@ func run() error {
 	}
 
 	sort.SliceStable(filtered, func(i, j int) bool {
-		if filtered[i].Verified != filtered[j].Verified {
-			return filtered[i].Verified
-		}
-		if filtered[i].Stars != filtered[j].Stars {
-			return filtered[i].Stars > filtered[j].Stars
-		}
 		if filtered[i].Downloads != filtered[j].Downloads {
 			return filtered[i].Downloads > filtered[j].Downloads
 		}
@@ -207,6 +203,7 @@ func run() error {
 		SystemApps []plugins.StoreAppEntry `json:"system_apps,omitempty"`
 	}{StoreIndex: plugins.StoreIndex{
 		App: plugins.TargetApp, SchemaVersion: plugins.CurrentSchemaVersion, Topic: plugins.PluginTopic,
+		BundledDownloads: bundled,
 		UpdatedAt: nowStr, Apps: make([]plugins.StoreAppEntry, 0, len(filtered)),
 	}}
 	for _, entry := range filtered {
@@ -274,26 +271,29 @@ func writePluginChangelogs(
 	return nil
 }
 
-// loadPreviousOwners maps id -> repo from the index being replaced.
-func loadPreviousOwners(path string) map[string]string {
-	out := map[string]string{}
+// Only the published store index aggregates successful installations. Preserve
+// its totals when refreshing package metadata locally, even across releases.
+func loadPreviousCatalog(path string) (map[string]string, map[string]int, map[string]int) {
+	owners := map[string]string{}
+	counts := map[string]int{}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return out
+		return owners, counts, nil
 	}
 	var prev struct {
-		Apps       []plugins.StoreAppEntry `json:"apps"`
+		plugins.StoreIndex
 		SystemApps []plugins.StoreAppEntry `json:"system_apps"`
 	}
 	if json.Unmarshal(raw, &prev) != nil {
-		return out
+		return owners, counts, nil
 	}
 	for _, entry := range append(prev.Apps, prev.SystemApps...) {
 		if entry.ID != "" && entry.Repo != "" {
-			out[entry.ID] = normalizeKey(entry.Repo)
+			owners[entry.ID] = normalizeKey(entry.Repo)
+			counts[entry.ID] = max(counts[entry.ID], entry.Downloads)
 		}
 	}
-	return out
+	return owners, counts, prev.BundledDownloads
 }
 
 func requiresSystemHost(entry plugins.StoreAppEntry) bool {
@@ -359,11 +359,11 @@ func crawlGitHub(
 		if repo.FullName == "" || matchesSet(blocklist, repo.FullName) {
 			continue
 		}
-		downloadURL, downloads, updatedAt, fullRels, inlineRels := resolveRepoArchive(ctx, client, base, token, repo)
+		downloadURL, updatedAt, fullRels, inlineRels := resolveRepoArchive(ctx, client, base, token, repo)
 		if downloadURL == "" {
 			continue
 		}
-		entry, err := verifyRemotePlugin(ctx, client, base, token, repo, downloadURL, downloads, updatedAt, blocklist, verified)
+		entry, err := verifyRemotePlugin(ctx, client, base, token, repo, downloadURL, updatedAt, blocklist, verified)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[WARN] skip %s: %v\n", repo.FullName, err)
 			continue
@@ -391,9 +391,8 @@ func resolveRepoArchive(
 	client *http.Client,
 	apiBase, token string,
 	repo ghRepo,
-) (string, int, string, []plugins.PluginReleaseEntry, []plugins.PluginReleaseEntry) {
+) (string, string, []plugins.PluginReleaseEntry, []plugins.PluginReleaseEntry) {
 	updatedAt := firstNonEmpty(repo.PushedAt, repo.UpdatedAt)
-	totalDownloads := 0
 	var latest *ghRelease
 	fetchedAny := false
 	hitPageCap := false
@@ -409,11 +408,6 @@ func resolveRepoArchive(
 		}
 		fetchedAny = true
 		for i := range rels {
-			for _, a := range rels[i].Assets {
-				if a.DownloadCount > 0 {
-					totalDownloads += a.DownloadCount
-				}
-			}
 			if !rels[i].Draft && !rels[i].Prerelease {
 				if latest == nil {
 					relCopy := rels[i]
@@ -454,10 +448,10 @@ func resolveRepoArchive(
 			updatedAt = latest.PublishedAt
 		}
 		if assetURL := pickReleaseArchive(*latest); assetURL != "" {
-			return assetURL, totalDownloads, updatedAt, fullRels, inlineRels
+			return assetURL, updatedAt, fullRels, inlineRels
 		}
 	}
-	return fallbackTarballURL(ctx, client, apiBase, token, repo), totalDownloads, updatedAt, fullRels, inlineRels
+	return fallbackTarballURL(ctx, client, apiBase, token, repo), updatedAt, fullRels, inlineRels
 }
 
 func isCommitSHA(s string) bool {
@@ -512,7 +506,6 @@ func verifyRemotePlugin(
 	token string,
 	repo ghRepo,
 	downloadURL string,
-	downloads int,
 	updatedAt string,
 	blocklist map[string]bool,
 	verified verifiedRegistry,
@@ -568,7 +561,7 @@ func verifyRemotePlugin(
 			return nil, fmt.Errorf("official plugin category check failed: %s", notice)
 		}
 	}
-	entry := entryFromManifest(m, downloadURL, shaHex, downloads, repo.Stargazers, updatedAt, repo.FullName, isVerified)
+	entry := entryFromManifest(m, downloadURL, shaHex, 0, repo.Stargazers, updatedAt, repo.FullName, isVerified)
 	return &entry, nil
 }
 

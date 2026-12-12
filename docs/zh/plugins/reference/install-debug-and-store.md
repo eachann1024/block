@@ -120,7 +120,7 @@ Block 应用商店采用无审批自动采集机制，**外部插件禁止向主
    - **选包顺序**：由 `blockmd-plugins/store-index`（`cmd/block-store-crawler`）拉取首个正式 Release 的首个 `.tar.gz`/`.tgz`/`.zip` 附件 → 无匹配附件时回退该 Release 的 `tarball_url` → 无可用 Release 时回退默认分支当前提交 SHA 固定的 `codeload.github.com/{repo}/tar.gz/{commit_sha}` 不可变归档。已选归档下载/解析失败直接跳过该仓库。
    - **索引校验与同步字段**：计算原始字节 `sha256`，提取 `manifest.json`（版本号以包内 `manifest.version` 为准），依次校验 `app == "blockmd"`、`id`、保留 ID（`block-diagnostics`）与 `blocklist.json` 过滤、`verified.json` 1:1 绑定、官方双语文档与显式商店分类（禁 `sync`/`publish`）、`repo` 匹配、声明式语法编译与跨仓重复 `id` 冲突，并同步 `category`、`permission_reasons`、`file_extensions`（最多 6 个标签）。
    - **双语更新日志 API**：采集器解析 Releases 中的 `## 中文` / `## English` 与 `新增功能` / `体验优化` / `问题修复` / `其他改动`，在 `store-index.json` 内联最近 5 条并在 `changelogs/<id>.json`（附 jsDelivr 镜像）提供最多 20 条历史，供商店详情页「更新日志」标签与 `host.store.changelog` 读取。
-   - **排序与下载计数**：索引 `downloads` 为各 Release 附件下载量之和，商店默认按 `downloads` 降序排列并标名次（同值按名称、`id`）；搜索按匹配度再按下载量；筛选「按名称」不标名次。
+   - **排序与下载计数**：索引 `downloads` 保留历史下载量，之后按匿名统计中的成功安装次数累计。同一安装编号下，每个插件最多计 10 次，卸载后重装计入，更新和本地导入不计入。商店默认按 `downloads` 降序排列并标名次（同值按名称、`id`）；搜索按匹配度再按下载量；筛选「按名称」不标名次。
    - **安装来源校验差异**：从商店安装强制校验 HTTPS（`<= 4096` 字节、无凭据与 fragment、限制重定向主机）、`sha256` 及清单 `id`/`version`/`permissions`/`repo` 一致；手动来源（粘贴、本地压缩包/目录、`apps-dev/`、从链接安装）校验清单与打包上限，不做商店 `sha256` 比对。所有来源首次请求或升级新增敏感权限时均弹确认卡片（「全部更新」先更新无新增敏感权限的插件，新增权限的留待逐项确认）。
    - **三级信任标识与权限胶囊**：应用商店按来源标注 **`Block 官方`**（`blockmd-plugins/*` + `verified.json`）、**`已审核`**（`eachann1024/*`）与 **`社区`**（第三方仓库）；详情页权限胶囊悬停优先显示 `permission_reasons`，缺省显示内置双语说明。
    - **详情页 README 与可选美术**：

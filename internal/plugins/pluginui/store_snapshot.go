@@ -35,9 +35,9 @@ type storeViewSnapshot struct {
 	catCounts map[plugins.Category]int
 }
 
-func storeBaseKey(catalog *plugins.StoreIndex, installed []plugins.InstalledApp, deltaGen int) string {
+func storeBaseKey(catalog *plugins.StoreIndex, installed []plugins.InstalledApp) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%p|%d|", catalog, deltaGen)
+	fmt.Fprintf(&b, "%p|", catalog)
 	for _, app := range installed {
 		b.WriteString(app.Manifest.ID)
 		b.WriteByte('@')
@@ -61,12 +61,7 @@ func (c *Controller) storeBase() *storeBaseSnapshot {
 	}
 	catalog := c.sup.Catalog()
 	installed := c.sup.Installed()
-	store := c.sup.Store()
-	deltaGen := 0
-	if store != nil {
-		deltaGen = store.DownloadDeltaGeneration()
-	}
-	key := storeBaseKey(catalog, installed, deltaGen)
+	key := storeBaseKey(catalog, installed)
 	if c.storeBaseSnap != nil && c.storeBaseSnap.key == key {
 		return c.storeBaseSnap
 	}
@@ -78,16 +73,12 @@ func (c *Controller) storeBase() *storeBaseSnapshot {
 	snap := &storeBaseSnapshot{key: key, items: make([]storeBaseItem, 0, len(entries))}
 	for _, entry := range entries {
 		app, isInstalled := installedMap[entry.ID]
-		downloads := max(0, entry.Downloads)
-		if store != nil {
-			downloads = store.EffectiveDownloads(entry)
-		}
 		snap.items = append(snap.items, storeBaseItem{
 			entry:       entry,
 			installed:   app,
 			isInstalled: isInstalled,
 			source:      storeAppSource(c, entry, app, isInstalled),
-			downloads:   downloads,
+			downloads:   max(0, entry.Downloads),
 		})
 		if isInstalled && entry.ID != plugins.DiagnosticsPluginID && storeEntryHasUpdate(entry, app) {
 			snap.updatable = append(snap.updatable, entry)
@@ -101,8 +92,8 @@ func (c *Controller) storeBase() *storeBaseSnapshot {
 // storeView returns the filtered and ranked listing. Ranking rule (mirrored in
 // docs/plugins/reference/install-debug-and-store.md): with a search query, best match first;
 // otherwise, and as the tie-breaker, most catalog downloads first, then name,
-// then id. Ranking uses the catalog count only, so installing a plugin locally
-// never makes rows jump; the displayed number still includes local installs.
+// then id. Both labels and ranks use the same published count. Local totals
+// are already included after aggregation and must not be added again.
 func (c *Controller) storeView(locale string) *storeViewSnapshot {
 	base := c.storeBase()
 	query := strings.TrimSpace(c.storeQuery)
@@ -159,7 +150,7 @@ func (c *Controller) storeView(locale string) *storeViewSnapshot {
 		if query != "" && a.score != b.score {
 			return a.score > b.score
 		}
-		if da, db := max(0, a.card.entry.Downloads), max(0, b.card.entry.Downloads); !byName && da != db {
+		if da, db := a.card.downloads, b.card.downloads; !byName && da != db {
 			return da > db
 		}
 		if a.name != b.name {

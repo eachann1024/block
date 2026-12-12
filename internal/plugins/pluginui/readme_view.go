@@ -579,7 +579,7 @@ func renderStoreDetail(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab
 					ui.Text(c, summary).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
 				}
 			})
-			renderStoreDetailDownloads(c, ctrl, entry)
+			renderStoreDetailDownloads(c, entry)
 		})
 
 		renderStoreDetailMeta(c, entry, locale)
@@ -810,12 +810,9 @@ func renderStoreReadmeSkeleton(c *ui.Context) {
 
 // renderStoreDetailDownloads puts the download count beside the actions, the
 // one number a visitor weighs before installing.
-func renderStoreDetailDownloads(c *ui.Context, ctrl *Controller, entry plugins.StoreAppEntry) {
+func renderStoreDetailDownloads(c *ui.Context, entry plugins.StoreAppEntry) {
 	pal := theme.Ocean()
 	downloads := max(entry.Downloads, 0)
-	if store := ctrl.sup.Store(); store != nil {
-		downloads = store.EffectiveDownloads(entry)
-	}
 	ui.Column(c.Key("app-store-detail-downloads")).AlignItems(ui.End).Shrink(0).Children(func() {
 		ui.Text(c, formatDownloadCount(downloads)).FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
 			FontWeight(theme.WeightControl).FontFeatures(append(theme.UIFontFeatures(), "tnum")...).TextColor(pal.Text).SingleLine()
