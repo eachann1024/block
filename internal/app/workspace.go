@@ -271,15 +271,6 @@ func NewWorkspace(dataDir string) *Workspace {
 	}
 	_ = files.WarmNotebookSnapshotIn(actualDir)
 	w.exportCtrl = export.NewController(actualDir, w.RequestRedraw)
-	w.ai = bindAI(w, codec)
-	w.exportCtrl.SetAIProvider(w.ai.IsLiveProviderReady, w.ai.CompletePrompt)
-	w.ai.SetOnEnabledChanged(w.onAIEnabledChanged)
-	w.ai.SetOnDismissFloating(func() {
-		w.edgeFloat.DismissRightWithCooldown(w)
-		w.RequestRedraw()
-	})
-	w.ai.SetOnRevealPath(w.revealInShell)
-	w.ai.SetOnPickAttachments(w.pickAIAttachments)
 	w.modals = modals.NewManager(actualDir, w)
 	w.modals.DiagnosticSummaryFn = w.diagnosticSummary
 	go feedback.CleanTemp() // compressed copies a previous run left behind
@@ -519,6 +510,17 @@ func NewWorkspace(dataDir string) *Workspace {
 	w.pluginsUI.SetIsStoreVisible(func() bool {
 		return w.modals != nil && w.modals.IsStoreVisible()
 	})
+	// Let history decoding overlap the initial plugin and theme setup. Bind
+	// before registering AI callbacks or restoring any editor sessions.
+	w.ai = bindAI(w, codec)
+	w.exportCtrl.SetAIProvider(w.ai.IsLiveProviderReady, w.ai.CompletePrompt)
+	w.ai.SetOnEnabledChanged(w.onAIEnabledChanged)
+	w.ai.SetOnDismissFloating(func() {
+		w.edgeFloat.DismissRightWithCooldown(w)
+		w.RequestRedraw()
+	})
+	w.ai.SetOnRevealPath(w.revealInShell)
+	w.ai.SetOnPickAttachments(w.pickAIAttachments)
 	w.wirePluginAICreator()
 	w.quick = modals.NewQuickNoteController(actualDir, w, codec)
 	w.searchWin = modals.NewSearchWindowController(w)
