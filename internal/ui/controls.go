@@ -519,15 +519,8 @@ type SegmentOption struct {
 
 // SegmentedControlOptions configures optional layout overrides for SegmentedControlWithOptions.
 type SegmentedControlOptions struct {
-	FillWidth     bool
-	TrackHeight   float32
-	TrackPadding  float32
-	SegmentHeight float32
-	SegmentRadius float32
-	ShellTrack    bool
-	CardTrack     bool
-	// Quiet: transparent track with a hairline ring and FontSmall labels (settings pages).
-	Quiet bool
+	FillWidth   bool
+	TrackHeight float32
 	// InCapsule: frameless pill segments meant to sit directly inside a glass
 	// toolbar capsule without drawing a nested outer border track.
 	InCapsule bool
@@ -555,67 +548,26 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 		if inCapsule {
 			trackH = theme.GlassCapsuleBtnSize
 		} else {
-			trackH = theme.SegmentTrackHeight
+			trackH = theme.SegmentedControlHeight
 		}
 	}
-	trackPad := opts.TrackPadding
-	if trackPad <= 0 && !inCapsule {
-		trackPad = theme.Space2
-	}
-	segH := opts.SegmentHeight
-	if segH <= 0 {
-		if inCapsule {
-			segH = trackH
-		} else {
-			segH = theme.SegmentItemHeight
-		}
-	}
-	segRad := opts.SegmentRadius
-	trackRad := theme.RadiusMD
+	trackPad := theme.Space2
 	trackBG := pal.SegmentedTrackBG()
-	var g theme.GlassColors
-	var prefs ui.Preferences
-	if glassMode {
-		g = pal.Glass(false)
-		prefs = c.Preferences()
-		if inCapsule {
-			segH = min(segH, trackH)
-			if segRad <= 0 {
-				segRad = theme.RadiusPill
-			}
-			trackRad = theme.RadiusPill
-			trackBG = ui.Transparent
-		} else {
-			borderWidth := theme.GlassBorderWidth
-			if theme.GlassUsesOpaqueSurface(prefs) {
-				borderWidth = theme.GlassAccessibleBorderWidth
-			}
-			segH = min(segH, max(trackH-2*(trackPad+borderWidth), 0))
-			if segRad <= 0 {
-				segRad = segH / 2
-			}
-			trackRad = segRad + trackPad + borderWidth
-			trackBG = g.SegmentTrackBG
-		}
-	} else {
-		if segRad <= 0 {
-			segRad = theme.RadiusSM
-		}
-		if opts.CardTrack {
-			trackBG = pal.Card
-		} else if opts.ShellTrack {
-			trackBG = pal.Shell
-		}
+	if inCapsule {
+		trackPad = 0
+		trackBG = ui.Transparent
 	}
-	labelSize, labelLine := theme.FontSmall, theme.LineSmall
+	segH := trackH - 2*trackPad
+	labelSize, labelLine := theme.FontBody, theme.LineBody
+	compact := inCapsule || trackH < theme.SegmentedControlHeight
+	if compact {
+		labelSize, labelLine = theme.FontSmall, theme.LineSmall
+	}
 	seg := ui.SegmentedBase(c, active, len(options))
-	track := seg.Track.Height(trackH).Padding(trackPad).Gap(theme.Space2).AlignItems(ui.Center).Radius(trackRad)
-	if glassMode {
-		if !inCapsule {
-			applyGlassControlColors(track, pal, prefs, trackBG, g.ControlBorder)
-		}
-	} else {
-		track.Background(trackBG)
+	track := seg.Track.Height(trackH).Padding(trackPad).AlignItems(ui.Center).Radius(theme.RadiusPill).Background(trackBG)
+	if !inCapsule && theme.GlassUsesOpaqueSurface(c.Preferences()) {
+		track.Border(theme.GlassAccessibleBorderWidth, pal.GlassOutlineOn(trackBG))
+		segH -= 2 * theme.GlassAccessibleBorderWidth
 	}
 	if opts.FillWidth {
 		track.FillWidth()
@@ -629,12 +581,14 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 			if opt.Badge != "" {
 				segLabel = opt.Label + " " + opt.Badge
 			}
-			item := seg.Segment(i).Height(segH).Center().Radius(segRad).
+			item := seg.Segment(i).Height(segH).Center().Radius(theme.RadiusPill).
 				Disabled(opt.Disabled).Label(segLabel)
 			if opts.FillWidth {
-				item.Grow(1).MinWidth(0)
-			} else {
+				item.Grow(1).Basis(0).MinWidth(0)
+			} else if compact {
 				item.PaddingX(theme.Space10)
+			} else {
+				item.MinWidth(2 * theme.HeightCompact).PaddingX(theme.Space12)
 			}
 			disabled := item.IsDisabled() || opt.Disabled
 			if disabled {
@@ -646,44 +600,18 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 			pressed := item.Pressed() && !disabled
 			isAct := i == *active
 			bg := ui.Transparent
-			if glassMode {
-				bg = glassGhostBackground(g, hovered, pressed, false)
-				border := ui.Transparent
-				if isAct {
-					if inCapsule {
-						bg = g.CapsuleActiveBG
-						if theme.GlassUsesOpaqueSurface(prefs) {
-							border = g.CapsuleActiveBorder
-						}
-					} else {
-						bg = g.SegmentActiveBG.Alpha(0.86)
-						if g.SegmentActiveBG.A < 255 {
-							bg = g.SegmentActiveBG
-						}
-						if pressed {
-							bg = g.CapsuleActiveBG
-						}
-						if g.SegmentActiveHighlight.A > 0 {
-							item.InsetShadow(0, 1, 0, 0, g.SegmentActiveHighlight)
-						} else {
-							ElevateSubtle(item)
-						}
-					}
-				}
-				applyGlassControlColors(item, pal, prefs, bg, border)
-				glassControlFocus(item, pal, bg)
-			} else {
-				switch {
-				case isAct:
-					bg = pal.SegmentedActiveBG()
-					ElevateSubtle(item)
-				case pressed:
-					bg = pal.Selected
-				case hovered:
-					bg = pal.Hover
-				}
-				AnimateSurfaceColors(item, bg, ui.Transparent, false)
+			weight := theme.WeightControl
+			switch {
+			case isAct:
+				bg = pal.SegmentedActiveBG()
+				weight = theme.WeightTitle
+			case pressed:
+				bg = pal.Selected
+			case hovered:
+				bg = pal.Hover
 			}
+			AnimateSurfaceColors(item, bg, ui.Transparent, false)
+			glassControlFocus(item, pal, bg)
 			TactileCard(item, hovered, pressed, isAct, disabled)
 			if opt.ID != "" {
 				Probe(item, opt.ID)
@@ -705,14 +633,14 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 								Radius(theme.RadiusPill).Background(*opt.DotColor).Shrink(0)
 						}
 						ui.Text(c, opt.Label).FontSize(labelSize).FixedLineHeight(labelLine).
-							FontWeight(theme.WeightControl).TextColor(col).SingleLine().Ellipsis("…")
+							FontWeight(weight).TextColor(col).SingleLine().Ellipsis("…")
 						if opt.Badge != "" {
 							CountTag(c, opt.Badge, isAct)
 						}
 					})
 					return
 				}
-				ui.Text(c, opt.Label).FontSize(labelSize).FixedLineHeight(labelLine).FontWeight(theme.WeightControl).TextColor(col).SingleLine()
+				ui.Text(c, opt.Label).FontSize(labelSize).FixedLineHeight(labelLine).FontWeight(weight).TextColor(col).SingleLine().Ellipsis("…")
 			})
 		}
 	})

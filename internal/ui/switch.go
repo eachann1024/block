@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// SwitchSize selects the track and knob geometry of a Pluck Switch.
+// SwitchSize selects the hit area while sharing the same track and knob.
 type SwitchSize uint8
 
 const (
@@ -222,17 +222,12 @@ func resolveSwitchPhase(opts SwitchOptions) SwitchPhase {
 }
 
 func switchMetrics(size SwitchSize) (trackW, trackH, knobSize, pad, stretch, hitH float32) {
-	switch size {
-	case SwitchCompact:
-		return theme.SwitchCompactTrackW, theme.SwitchCompactTrackH, theme.SwitchCompactKnobSize,
-			theme.SwitchCompactPad, theme.SwitchCompactPressStretch, theme.SwitchCompactTrackH
-	case SwitchHero:
-		return theme.SwitchHeroTrackW, theme.SwitchHeroTrackH, theme.SwitchHeroKnobSize,
-			theme.SwitchHeroPad, theme.SwitchHeroPressStretch, theme.SwitchHeroHitH
-	default:
-		return theme.SwitchTrackW, theme.SwitchTrackH, theme.SwitchKnobSize,
-			theme.SwitchPad, theme.SwitchPressStretch, theme.SwitchTrackH
+	hitH = theme.SwitchTrackH
+	if size == SwitchHero {
+		hitH = theme.SwitchHeroHitH
 	}
+	return theme.SwitchTrackW, theme.SwitchTrackH, theme.SwitchKnobSize,
+		theme.SwitchPad, theme.SwitchPressStretch, hitH
 }
 
 func fillAlphaTarget(on bool, phase SwitchPhase) float32 {
@@ -514,7 +509,7 @@ func drawKnobSpinner(p *ui.Painter, knob ui.Rect, col ui.Color, angle float32, r
 		}
 	}
 	strokeW := float32(1.5)
-	if knob.H >= theme.SwitchHeroKnobSize {
+	if knob.H >= theme.SwitchKnobSize {
 		strokeW = 1.8
 	}
 	p.StrokePath(&path, strokeW, col)
@@ -810,7 +805,7 @@ func PluckDivider(c *ui.Context, key string) ui.Element {
 		}
 
 		W := float64(bounds.W)
-		x0 := W - float64(theme.SwitchHeroTrackW)*0.5
+		x0 := W - float64(theme.SwitchTrackW)*0.5
 		if hasX {
 			x0 = float64(anchorX - bounds.X)
 			if x0 < 0 {

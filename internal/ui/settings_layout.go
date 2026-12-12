@@ -174,9 +174,9 @@ func SettingsTextAction(c *ui.Context, id, label string, leading *icons.Icon) ui
 	return btn
 }
 
-// SettingsSegmented renders the settings variant of SegmentedControl.
+// SettingsSegmented shares the standard segmented control.
 func SettingsSegmented(c *ui.Context, id string, active *int, options []SegmentOption) bool {
-	return SegmentedControlWithOptions(c, id, active, options, SegmentedControlOptions{Quiet: true})
+	return SegmentedControl(c, id, active, options)
 }
 
 // MonoChip renders a compact inline monospace value badge (hostnames, versions,

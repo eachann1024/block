@@ -17,13 +17,11 @@ const (
 	SettingsPagePadBottom      = Space24
 
 	// Segmented control track & segment item geometry.
-	SegmentTrackHeight         = HeightCompact // 28
-	SegmentItemHeight  float32 = 24
 
 	// Standard form input geometry.
-	InputHeight          = HeightCompact // 28
-	InputPadX            = Space8
-	InputMultiLinePadY   = Space6
+	InputHeight                  = HeightCompact // 28
+	InputPadX                    = Space8
+	InputMultiLinePadY           = Space6
 	InputFocusHaloSpread float32 = 3
 
 	// Compact monospace metadata chip (hostnames, versions, addresses).
@@ -53,12 +51,12 @@ const (
 	// is the share of its length that melts into the glass at each end.
 	MenuSeparatorInset float32 = Space10
 	MenuSeparatorFade  float32 = 0.22
-	InlineConfirmPadX            = Space8
-	TooltipPadY          float32 = 5
-	TooltipPadXCompact           = Space10
-	TooltipPadXDefault   float32 = 11
-	TooltipGapCompact    float32 = 5
-	TooltipGapDefault    float32 = 7
+	InlineConfirmPadX          = Space8
+	TooltipPadY        float32 = 5
+	TooltipPadXCompact         = Space10
+	TooltipPadXDefault float32 = 11
+	TooltipGapCompact  float32 = 5
+	TooltipGapDefault  float32 = 7
 )
 
 // SettingsCardBG returns the card fill for settings sections: crisp Paper in
@@ -198,20 +196,18 @@ func (p Palette) ModalDangerColors(hovered, pressed bool) (fg, bg ui.Color) {
 	return fg, bg
 }
 
-// SegmentedTrackBG returns the track fill for segmented controls: translucent
-// selected gray in light mode, softly recessed trough in dark mode.
+// SegmentedTrackBG keeps the same contrast on settings cards and plain surfaces.
 func (p Palette) SegmentedTrackBG() ui.Color {
 	if p.Dark {
-		return ui.RGBA(0, 0, 0, 0.28)
+		return p.Paper.Mix(p.Text, 0.13)
 	}
-	return p.Selected
+	return p.Paper.Mix(p.Text, 0.09)
 }
 
-// SegmentedActiveBG returns the raised thumb fill for the active segment: pure
-// Paper white in light mode, elevated neutral in dark mode.
+// SegmentedActiveBG is the flat fill behind the selected label.
 func (p Palette) SegmentedActiveBG() ui.Color {
 	if p.Dark {
-		return p.Selected.Over(p.Card)
+		return p.Paper.Mix(p.Text, 0.30)
 	}
 	return p.Paper
 }

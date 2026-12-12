@@ -2725,19 +2725,11 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					if srcOpen {
 						modeIdx = 1
 					}
-					segRad := theme.RadiusXS
-					if glassShell {
-						segRad = theme.RadiusPill
-					}
 					if appUi.SegmentedControlWithOptions(c, fmt.Sprintf("cb-view-mode-%d", id), &modeIdx, []appUi.SegmentOption{
 						{ID: fmt.Sprintf("cb-preview-toggle-%d", id), Label: theme.Tr("预览", "Preview")},
 						{ID: fmt.Sprintf("cb-source-toggle-%d", id), Label: theme.Tr("源码", "Source")},
 					}, appUi.SegmentedControlOptions{
-						TrackHeight:   buttonH,
-						TrackPadding:  theme.Space2,
-						SegmentHeight: max(buttonH-2*theme.Space2, 0),
-						SegmentRadius: segRad,
-						ShellTrack:    true,
+						TrackHeight: buttonH,
 					}) {
 						b.ShowSource = modeIdx == 1
 						if b.ShowSource && !readOnly {

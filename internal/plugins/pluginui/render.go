@@ -595,12 +595,8 @@ func renderItem(
 					renderFieldLabel(c, item.Label)
 				}
 				if bui.SegmentedControlWithOptions(c, "plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts, bui.SegmentedControlOptions{
-					FillWidth:     true,
-					Quiet:         true,
-					TrackHeight:   theme.HeightLarge,
-					TrackPadding:  theme.Space4,
-					SegmentHeight: theme.HeightCompact,
-					SegmentRadius: theme.RadiusSM,
+					FillWidth:   true,
+					TrackHeight: theme.HeightLarge,
 				}) {
 					commitSeg()
 				}
@@ -613,12 +609,8 @@ func renderItem(
 					renderFieldLabel(c, item.Label)
 				}
 				if bui.SegmentedControlWithOptions(c, "plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts, bui.SegmentedControlOptions{
-					FillWidth:     true,
-					Quiet:         true,
-					TrackHeight:   theme.HeightControl,
-					TrackPadding:  theme.Space2,
-					SegmentHeight: theme.HeightChrome,
-					SegmentRadius: theme.RadiusSM,
+					FillWidth:   true,
+					TrackHeight: theme.HeightControl,
 				}) {
 					commitSeg()
 				}

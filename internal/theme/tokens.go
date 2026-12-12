@@ -179,12 +179,12 @@ const (
 	// grip centered on the image border; on hover or drag the grip smoothly
 	// expands to the Hover dimensions. MaxHeightPct caps the pill on very flat
 	// images so it stays proportional and still expands smoothly on hover.
-	ImageResizePillWidth              float32 = 4.5
-	ImageResizePillHeight             float32 = 36
-	ImageResizePillMaxHeightPct       float32 = 48
-	ImageResizePillHoverWidth         float32 = 6.5
-	ImageResizePillHoverHeight        float32 = 68
-	ImageResizePillHoverMaxHeightPct  float32 = 80
+	ImageResizePillWidth             float32 = 4.5
+	ImageResizePillHeight            float32 = 36
+	ImageResizePillMaxHeightPct      float32 = 48
+	ImageResizePillHoverWidth        float32 = 6.5
+	ImageResizePillHoverHeight       float32 = 68
+	ImageResizePillHoverMaxHeightPct float32 = 80
 
 	// Table border handles, seam splitters & context menu metrics (Scheme A).
 	TableSelectBorderWidth float32 = 1.5
@@ -242,16 +242,16 @@ const (
 	AIHistoryDrawerRowHeight float32 = 36
 
 	// Left-side Orca outline rail, hover card, and directory panel metrics.
-	OutlineIdleOpacity       float32 = 0.40
-	OutlineMaxTicks                  = 20
-	OutlineTickHeight        float32 = 3
-	OutlineTickWidthIdle     float32 = 12
-	OutlineTickWidthLit      float32 = 20
-	OutlineTickHitHeight     float32 = 12
-	OutlineTickHitPadX       float32 = 4
-	OutlineRailWidth         float32 = OutlineTickWidthLit + OutlineTickHitPadX*2
-	OutlineRailLeftOffset            = EdgeHotZoneWidth + Space8
-	OutlineRailMinLeftMargin float32 = 36
+	OutlineIdleOpacity        float32 = 0.40
+	OutlineMaxTicks                   = 20
+	OutlineTickHeight         float32 = 3
+	OutlineTickWidthIdle      float32 = 12
+	OutlineTickWidthLit       float32 = 20
+	OutlineTickHitHeight      float32 = 12
+	OutlineTickHitPadX        float32 = 4
+	OutlineRailWidth          float32 = OutlineTickWidthLit + OutlineTickHitPadX*2
+	OutlineRailLeftOffset             = EdgeHotZoneWidth + Space8
+	OutlineRailMinLeftMargin  float32 = 36
 	OutlineBridgeWidth        float32 = 12
 	OutlineHoverCardWidth     float32 = 272
 	OutlinePanelWidth         float32 = 288
@@ -280,8 +280,8 @@ const (
 	StoreCardPadTop                = CardPadY
 	StoreCardPadX                  = Space20
 	StoreCardPadBottom             = StoreCardInnerGap
-	StoreCardActionWidth   float32 = 72 // uniform width for App Store card action buttons
-	StoreUpdateGlyphSize   float32 = 14 // crisp circular upward-arrow badge inside update buttons
+	StoreCardActionWidth   float32 = 72  // uniform width for App Store card action buttons
+	StoreUpdateGlyphSize   float32 = 14  // crisp circular upward-arrow badge inside update buttons
 	StoreUpdateRailHeight  float32 = 2.5 // sleek bottom speed rail inside updating progress buttons
 	StoreTitleWidth        float32 = 120
 	StoreSearchWidth       float32 = 192
@@ -310,7 +310,7 @@ const (
 	StoreHeroArtH          float32 = 220 // illustration draw height inside hero
 	StoreHeroMinArtWidth   float32 = 580 // minimum hero card width to display side artwork
 	// Segmented control metrics.
-	SegmentedControlHeight = HeightControl
+	SegmentedControlHeight = HeightCompact
 	SegmentedInnerHeight   = HeightChrome
 
 	// Quick Note floating window & Swiss-ruler header metrics (方案一 · 纸页刻度).
@@ -336,28 +336,15 @@ const (
 	QuickNoticeInset        float32 = 14
 	QuickPaperBorderWidth   float32 = 0.5
 
-	// Global Pluck Switch & Plugin header metrics (designs/plugin-master-switch).
-	// Light switch (designs/settings-light V4 方案 C): 28×16 track, 12px knob when
-	// on, 10px when off, no shadow. Every size shares the same visual track; the
-	// hero size only keeps a taller hit box.
-	SwitchCompactTrackW       float32 = 28
-	SwitchCompactTrackH       float32 = 16
-	SwitchCompactKnobSize     float32 = 12
-	SwitchCompactPad          float32 = 2
-	SwitchCompactPressStretch float32 = 2
-	SwitchTrackW              float32 = 28
-	SwitchTrackH              float32 = 16
-	SwitchKnobSize            float32 = 12
+	// All switches share the same visual geometry. The titlebar has a taller hit box.
+	SwitchTrackW              float32 = 29
+	SwitchTrackH              float32 = 17
 	SwitchPad                 float32 = 2
+	SwitchKnobSize                    = SwitchTrackH - 2*SwitchPad
 	SwitchPressStretch        float32 = 2
-	SwitchHeroTrackW          float32 = 28
-	SwitchHeroTrackH          float32 = 16
-	SwitchHeroKnobSize        float32 = 12
-	SwitchHeroPad             float32 = 2
-	SwitchHeroPressStretch    float32 = 2
 	SwitchHeroHitH            float32 = min(TitleBarHeight, GlassCapsuleHeight)
 	SwitchKnobOffSize         float32 = 10
-	SwitchOnTrackAlpha        float32 = 0.24
+	SwitchOnTrackAlpha        float32 = 0.22
 	SwitchOnTrackHoverAlpha   float32 = 0.32
 	SwitchOnTrackPressedAlpha float32 = 0.40
 	PluckDividerHeight        float32 = 20
@@ -462,18 +449,18 @@ const (
 	VideoOSDVolumeBarH       float32 = 4
 
 	// Top-right notification banner & plugin permission confirmation modal metrics.
-	ToastBannerWidth          float32 = 360
-	ToastBannerActionWidth    float32 = 396 // expanded card width for action/body toasts to avoid orphan wraps
-	ToastBannerPillMinWidth   float32 = 188 // sleek compact Liquid Glass pill minimum width
-	ToastBannerMinHeight      float32 = 44
-	ToastBannerPillMinHeight  float32 = 38  // compact single-line Liquid Glass pill height
-	ToastBannerIconBox        float32 = 20
-	ToastBannerActionHeight   float32 = 26  // refined pill CTA button height
-	ToastBannerCloseSize      float32 = 24
-	ToastBannerMaxRatio       float32 = 0.55 // hug-content toasts cap at this share of their column width
-	ToastBannerMaxFloor       float32 = 260  // ratio cap never drops below this (keeps "message + action" on one line)
-	ToastBannerNarrowInset    float32 = 8    // side inset when the column is too narrow for the floor
-	PermissionModalWidth      float32 = 460
-	PermissionModalMaxHeight  float32 = 540
-	PermissionModalIconBox    float32 = 36
+	ToastBannerWidth         float32 = 360
+	ToastBannerActionWidth   float32 = 396 // expanded card width for action/body toasts to avoid orphan wraps
+	ToastBannerPillMinWidth  float32 = 188 // sleek compact Liquid Glass pill minimum width
+	ToastBannerMinHeight     float32 = 44
+	ToastBannerPillMinHeight float32 = 38 // compact single-line Liquid Glass pill height
+	ToastBannerIconBox       float32 = 20
+	ToastBannerActionHeight  float32 = 26 // refined pill CTA button height
+	ToastBannerCloseSize     float32 = 24
+	ToastBannerMaxRatio      float32 = 0.55 // hug-content toasts cap at this share of their column width
+	ToastBannerMaxFloor      float32 = 260  // ratio cap never drops below this (keeps "message + action" on one line)
+	ToastBannerNarrowInset   float32 = 8    // side inset when the column is too narrow for the floor
+	PermissionModalWidth     float32 = 460
+	PermissionModalMaxHeight float32 = 540
+	PermissionModalIconBox   float32 = 36
 )

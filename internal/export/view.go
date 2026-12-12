@@ -1184,15 +1184,8 @@ func renderExportSegmented(ctx *ui.Context, pal theme.Palette, id string, active
 		}
 	}
 	segmentOpts := internalui.SegmentedControlOptions{
-		FillWidth:     true,
-		TrackHeight:   38,
-		TrackPadding:  theme.Space2,
-		SegmentHeight: 30,
-		SegmentRadius: theme.RadiusMD,
-		ShellTrack:    true,
-	}
-	if theme.GlassShellEnabled() {
-		segmentOpts.SegmentRadius = theme.RadiusPill
+		FillWidth:   true,
+		TrackHeight: 38,
 	}
 	changed := internalui.SegmentedControlWithOptions(ctx, id, &cur, opts, segmentOpts)
 	return cur, changed
