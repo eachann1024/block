@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	toolAI       = plugins.TitlebarSlotAI
 	toolCollab   = "collab"
 	toolFeedback = plugins.TitlebarSlotFeedback
 )
@@ -22,7 +23,7 @@ func (p TitlebarProps) toolInline(id string, availW float32) bool {
 	if p.MenuState == nil {
 		return false
 	}
-	return (id == toolCollab && p.MenuState.showCollab) || (id == toolFeedback && p.MenuState.showFeedback)
+	return (id == toolAI && p.MenuState.showAI) || (id == toolCollab && p.MenuState.showCollab) || (id == toolFeedback && p.MenuState.showFeedback)
 }
 
 func (p TitlebarProps) toggleToolPin(id string) {
@@ -82,6 +83,9 @@ func renderTitlebarTools(c *ui.Context, p TitlebarProps, availW float32, divider
 				renderTitlebarCollabButton(c, p)
 				renderedCollab = true
 			}
+			if id == toolAI && m.showAI {
+				renderAIButton(c, p)
+			}
 			if id == toolFeedback && showFeedback {
 				renderFeedbackButton(c, p)
 			}
@@ -89,7 +93,7 @@ func renderTitlebarTools(c *ui.Context, p TitlebarProps, availW float32, divider
 		if showCollab && !renderedCollab {
 			renderTitlebarCollabButton(c, p)
 		}
-		if showCollab || showFeedback {
+		if showCollab || showFeedback || m.showAI {
 			divider()
 		}
 		renderToolDrawerButton(c, p, showCollab, showFeedback)
@@ -175,11 +179,22 @@ func drawerTools(p TitlebarProps) []drawerTool {
 		}},
 	}
 	if p.OnToggleCollab == nil {
-		return tools[1:]
+		tools = tools[1:]
 	}
-	if len(p.PinnedTools) > 0 && p.PinnedTools[0] == toolFeedback {
-		tools[0], tools[1] = tools[1], tools[0]
+	if p.AIEnabled {
+		ai, _ := plugins.BuiltinTitlebarSlotDef(toolAI)
+		tools = append(tools, drawerTool{toolAI, ai.UIText(), blockui.MenuItemSpec{
+			ID: "tools-ai", Label: ai.UIText(), Icon: &ai.Icon, Checked: p.AIOpen,
+			Disabled: p.OnToggleAI == nil, OnClick: p.OnToggleAI,
+		}})
 	}
+	rank := func(t drawerTool) int {
+		if i := slices.Index(p.PinnedTools, t.id); i >= 0 {
+			return i
+		}
+		return len(p.PinnedTools)
+	}
+	slices.SortStableFunc(tools, func(a, b drawerTool) int { return rank(a) - rank(b) })
 	return tools
 }
 
@@ -213,8 +228,8 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 			}
 		}})
 	}
-	canUnpinTool := slices.ContainsFunc(p.PinnedTools, func(id string) bool {
-		return !(id == toolCollab && p.CollabAnyActive)
+	canUnpinTool := slices.ContainsFunc(tools, func(t drawerTool) bool {
+		return slices.Contains(p.PinnedTools, t.id) && !(t.id == toolCollab && p.CollabAnyActive)
 	})
 	if (canUnpinTool || len(pins) > 0) && p.OnUnpinAllTools != nil {
 		fold := icons.FoldAll
@@ -227,14 +242,20 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 			},
 		})
 	}
-	spec := placeBelowTitlebarAnchor(m.ToolDrawerAnchor, true).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
+	anchor := m.ToolDrawerAnchor
+	anchor.W = max(anchor.W, m.drawerRight-anchor.X)
+	spec := placeBelowTitlebarAnchor(anchor, true).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
 	estimate := blockui.EstimateMenuHeight(items)
 	if len(buttons) > 0 {
 		estimate += theme.LineSmall + theme.Space16
 	}
+	width := float32(184)
+	if len(buttons) > 0 || p.OnToggleCollab != nil {
+		width = 264
+	}
 	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
 		ID: "tool-drawer", Spec: spec, Inline: true, AutoFocus: true,
-		Width: blockui.MenuPx(264), EstHeight: estimate,
+		Width: blockui.MenuPx(width), EstHeight: estimate,
 		OnClose: func() { m.CloseAndRestoreFocus(c) },
 	}, func(card ui.Element, layout blockui.FloatingMenuLayout) {
 		navigateTitlebarMenu(c, card, items, m)

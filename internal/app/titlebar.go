@@ -56,7 +56,7 @@ type TabMenuState struct {
 	ToolDrawerAnchor ui.Rect
 	PageMenuOpen     bool
 	PageMenuAnchor   ui.Rect
-	CollabAnchor ui.Rect
+	CollabAnchor     ui.Rect
 
 	// Brand menu (cat mark) and context menu for plugin titlebar buttons.
 	BrandMenuOpen     bool
@@ -70,7 +70,8 @@ type TabMenuState struct {
 	tabCenterW float32
 	// A single layout pass allocates optional controls on both rails.
 	pluginInlineN                          int
-	showCollab, showFeedback               bool
+	showCollab, showFeedback, showAI       bool
+	drawerRight                            float32
 	fixedTailW, tailExtraW, nextTailExtraW float32
 	// tabsNeedW is the tab cell width that shows every multi-tab title in full.
 	tabsNeedW float32

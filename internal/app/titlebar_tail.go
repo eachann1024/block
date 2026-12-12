@@ -46,7 +46,7 @@ func hasTitlebarTail(p TitlebarProps) bool {
 	return true
 }
 
-// renderTitlebarTail keeps pinned tools next to their drawer, before AI and page actions.
+// renderTitlebarTail keeps pinned tools next to their drawer, before page actions.
 func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float32) {
 	glassMode := theme.GlassShellEnabled()
 	vpW, _ := c.Size()
@@ -69,8 +69,13 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 		tailGap = theme.Space2
 	}
 	tail := ui.Row(c).FillHeight().Shrink(0).AlignItems(ui.Center).Gap(tailGap).Padding(0, pad, 0, 0)
-	showAI := p.AIEnabled
 	if m := p.MenuState; m != nil {
+		if b := tail.Bounds(); b.W > 0 {
+			m.drawerRight = b.X + b.W - pad
+			if glassMode {
+				m.drawerRight += theme.Space4 // outer edge of the capsule
+			}
+		}
 		if w := tail.LayoutBounds().W; w > 0 {
 			fixed := max(0, w-pad-m.tailExtraW)
 			if delta := fixed - m.fixedTailW; delta > 0.5 || delta < -0.5 {
@@ -125,10 +130,6 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 				ensureContextDivider()
 				renderTitlebarTools(c, p, availW, renderCapsuleDivider)
 			case plugins.TitlebarSlotAI:
-				if showAI {
-					ensureContextDivider()
-					renderAIButton(c, p)
-				}
 				if pos == model.PluginToolbarAfterAI {
 					renderPluginTitlebarButtons(c, p, true, showMore, availW)
 					pluginsRenderedAfterAI = true
@@ -389,7 +390,9 @@ func renderAIButton(c *ui.Context, p TitlebarProps) {
 			})
 		}
 	}
-	if btn.Clicked() && p.OnToggleAI != nil {
+	if btn.RightClicked() {
+		p.toggleToolPin(toolAI)
+	} else if btn.Clicked() && p.OnToggleAI != nil {
 		p.OnToggleAI()
 	}
 }

@@ -42,16 +42,13 @@ func planTitlebar(c *ui.Context, p TitlebarProps, width float32, glass bool) {
 		}
 	}
 	fixed := size // drawer always available
-	if p.AIEnabled {
-		fixed += size + gap
-	}
 	if resolveTitlebarSurface(p) != SurfaceEmpty {
 		fixed += size + gap
 	}
 	budget := width - max(fixed, m.fixedTailW) - pluginCenterNeed(p)
 	initial := budget
 	divider := 1 + 2*theme.Space2 + gap
-	m.showFeedback, m.showCollab = false, false
+	m.showFeedback, m.showCollab, m.showAI = false, false, false
 	collabLocked := p.CollabAnyActive && p.OnToggleCollab != nil
 	if collabLocked {
 		// A locked button still occupies its full width when the tabs overflow.
@@ -66,20 +63,27 @@ func planTitlebar(c *ui.Context, p TitlebarProps, width float32, glass bool) {
 			if m.showCollab || resolveTitlebarSurface(p) != SurfaceNote || p.OnToggleCollab == nil {
 				continue
 			}
+		case toolAI:
+			if !p.AIEnabled {
+				continue
+			}
 		case toolFeedback:
 		default:
 			continue
 		}
-		if !m.showFeedback && !m.showCollab {
+		if !m.showFeedback && !m.showCollab && !m.showAI {
 			cost += divider
 		}
 		if cost > budget {
 			continue
 		}
 		budget -= cost
-		if id == toolCollab {
+		switch id {
+		case toolCollab:
 			m.showCollab = true
-		} else {
+		case toolAI:
+			m.showAI = true
+		case toolFeedback:
 			m.showFeedback = true
 		}
 	}
