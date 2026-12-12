@@ -6325,7 +6325,13 @@ func (w *Workspace) activeWebPreviewPath() string {
 // HandleNavigationShortcut also covers mouse drivers that emit Cmd+[ / Cmd+]
 // instead of native side buttons. Explicit title bar clicks still navigate notes.
 func (w *Workspace) HandleNavigationShortcut(forward bool) {
-	if w.ActiveSurface() == nil && !w.noteSourceActive(w.ActiveNotePath()) && !w.modals.HasActiveModal() && !w.exportCtrl.IsOpen() && !w.IsPageHistoryOpen() {
+	// Native menu accelerators can arrive while the last rendered editor
+	// is hidden. Never apply a shortcut to a map behind another surface.
+	if w.modals.IsSettingsOpen() || w.modals.HasActiveModal() || w.palette.IsOpen() || w.hasActivePluginModal() ||
+		w.HasCollabModalOpen() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() {
+		return
+	}
+	if w.ActiveSurface() == nil && !w.noteSourceActive(w.ActiveNotePath()) {
 		if sess := w.ActiveSession(); sess != nil && sess.HandleMindMapNavigation(forward) {
 			w.RequestRedraw()
 			return
