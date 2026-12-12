@@ -335,6 +335,9 @@ export function feedbackBuildHash(root = repoRoot) {
 export function goBuild({ root = repoRoot, goos, goarch, outFile, profile = "fast", useMygo = false, tempDir } = {}) {
   mkdirSync(dirname(outFile), { recursive: true });
   const env = { ...process.env, CGO_ENABLED: "0" };
+  const web = spawnSync("go", ["run", "./scripts/build-web.go"], { cwd: root, stdio: "inherit" });
+  if (web.error) throw web.error;
+  if (web.status !== 0) throw new Error("Could not build the collaboration editor for browsers");
   if (tempDir) env.TMPDIR = tempDir;
   if (useMygo) {
     const result = spawnSync(

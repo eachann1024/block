@@ -116,8 +116,19 @@ func TestServerQuick(ctx context.Context, serverURL string) QuickServerTestResul
 	t1 := time.Now()
 	req2, _ := http.NewRequestWithContext(ctx, http.MethodHead, base+"/collab/", nil)
 	if resp2, err := httpClient.Do(req2); err == nil {
-		res.WebClient = h.WebClient && resp2.StatusCode == http.StatusOK && resp2.Header.Get("X-Block-Web-Client") == "2" && resp2.Request.URL.String() == req2.URL.String()
+		res.WebClient = h.WebClient && resp2.StatusCode == http.StatusOK && resp2.Header.Get("X-Block-Web-Client") == webClientVersion && resp2.Request.URL.String() == req2.URL.String()
 		_ = resp2.Body.Close()
+		if res.WebClient {
+			// A proxy may route the invitation but block large WASM assets or
+			// serve the site's HTML fallback at the same path.
+			asset, _ := http.NewRequestWithContext(ctx, http.MethodHead, base+"/collab/editor.wasm", nil)
+			wasm, err := httpClient.Do(asset)
+			res.WebClient = err == nil && wasm.StatusCode == http.StatusOK && wasm.Request.URL.String() == asset.URL.String() &&
+				wasm.Header.Get("X-Block-Web-Client") == webClientVersion && strings.HasPrefix(wasm.Header.Get("Content-Type"), "application/wasm")
+			if err == nil {
+				_ = wasm.Body.Close()
+			}
+		}
 		res.LatencyMs = max(time.Since(t1).Milliseconds(), 1)
 	} else {
 		res.LatencyMs = max(d1, 1)

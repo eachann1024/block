@@ -124,6 +124,14 @@ type Session struct {
 	closed bool
 }
 
+// Editor returns the underlying editor for in-module hosts that supply collaboration services.
+func (s *Session) Editor() *editor.Session {
+	if s == nil || s.closed {
+		return nil
+	}
+	return s.sess
+}
+
 // New creates a new embedded editor Session initialized with the given Markdown text.
 func New(md string, opts Options) *Session {
 	codec := markdown.NewCodec()
@@ -213,7 +221,7 @@ func (s *Session) Render(c *ui.Context, width, height float32) {
 		container.Children(func() {
 			ui.Themed(c, &paperTheme).Fill().Background(pal.Paper).Clip().Children(func() {
 				s.sess.SetMinCanvasHeight(max(height, 0))
-				s.sess.Render(c, width, false)
+				s.sess.Render(c, width, s.sess.IsCollabReadOnly())
 			})
 		})
 	})

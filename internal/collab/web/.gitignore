@@ -1,2 +1,4 @@
 node_modules/
 !bun.lock
+/editor.wasm.gz
+/wasm_exec.js.gz

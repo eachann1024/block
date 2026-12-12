@@ -29,7 +29,7 @@ func (w *Workspace) blockDecoratorsForNote(path string) []editor.BlockDecorator 
 			return n.guestDecorators
 		}
 	}
-	return blockDecorators(pluginDecorations(w.Plugins()))
+	return editor.BlockDecorators(pluginDecorations(w.Plugins()))
 }
 
 func (wc *workspaceCollab) provideBlocks(rc *collab.RoomClient, s *editor.Session) {
@@ -52,7 +52,7 @@ func (wc *workspaceCollab) fetchCatalog(n *collabNote, reconnected bool) {
 			}
 			n.catalogJSON = string(raw)
 			n.session.SetRemoteBlocks(cat, n.client.FetchPreview)
-			n.guestDecorators = append([]editor.BlockDecorator{}, blockDecorators(cat.Decorations)...)
+			n.guestDecorators = editor.BlockDecorators(cat.Decorations)
 			wc.w.RequestRedraw()
 		})
 	}()

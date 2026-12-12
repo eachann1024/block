@@ -28,11 +28,26 @@ func (s *Session) standardWidth() float32 {
 	return theme.EditorStandardWidth * s.zoom()
 }
 
+// SetCompactGutter keeps the block grip and heading fold controls available
+// on narrow screens without reserving a second full gutter on the right.
+func (s *Session) SetCompactGutter(compact bool) {
+	s.compactGutter = compact
+}
+
 func (s *Session) handleWidth() float32 {
+	if s.compactGutter {
+		if s.readOnly {
+			return s.scale(12)
+		}
+		return s.scale(50) // two 24px controls and their gap
+	}
 	return editorHandleWidth * s.zoom()
 }
 
 func (s *Session) rowGap() float32 {
+	if s.compactGutter {
+		return s.scale(4)
+	}
 	return editorRowGap * s.zoom()
 }
 

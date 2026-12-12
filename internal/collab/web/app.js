@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { baseURL, encode, random, roomCrypto } from './crypto.js'
-import { editor, presence } from './editor.js'
+import { editor, loadEditor, presence } from './editor.js'
 import { PreviewStore } from './previews.js'
 
 const byId = (id) => document.getElementById(id)
@@ -24,7 +24,8 @@ const peers = new Set()
 const pending = new Map()
 const decoder = new TextDecoder()
 const remote = Symbol('remote')
-let socket, crypt, setEditable, nextRetry, cursorTimer, deadline
+let socket, crypt, launch, setEditable, nextRetry, cursorTimer, deadline
+let editorReady = false
 let online = false,
   finished = false,
   writable = false,
@@ -45,6 +46,7 @@ function message(status, description = '', retry = false) {
 }
 function connectedStatus() {
   if (!online) return
+  if (!editorReady) return message('打开中…', '正在打开笔记…')
   const count = `${peers.size} 人在线`
   message(!writable ? `只读 · ${count}` : pending.size ? '同步中…' : count)
 }
@@ -83,9 +85,8 @@ function pause(reason, terminal = false) {
   old?.close()
   online = false
   finished = terminal
-  previews.pause(terminal)
+  previews.pause()
   setEditable?.(false)
-  document.querySelector('dialog[open]')?.close()
   peers.clear()
   awareness.remove()
   if (pending.size) reason += ' 有改动尚未同步，请先保留此页面。'
@@ -104,7 +105,7 @@ function apply(payload) {
   Y.applyUpdate(doc, crypt.open('sync', payload), remote)
 }
 function joined(ack) {
-  if (!ack?.accepted || ack.roomId !== room || ack.negotiatedProtocol !== '1.3')
+  if (!ack?.accepted || !ack.webEditor || ack.roomId !== room || ack.negotiatedProtocol !== '1.3')
     return fail('protocol_incompatible')
   epoch = ack.keyEpoch
   writable = role === 'edit' && ack.role === 'edit'
@@ -113,7 +114,17 @@ function joined(ack) {
   for (const id of ack.onlinePeerIds ?? []) peers.add(id)
   peers.add(peerId)
   byId('editor').hidden = false
-  setEditable ??= editor(text, awareness, previews)
+  setEditable ??= editor(
+    text,
+    awareness,
+    previews,
+    launch,
+    () => {
+      editorReady = true
+      connectedStatus()
+    },
+    editorFailed,
+  )
   setEditable(writable)
   online = true
   previews.resume()
@@ -169,7 +180,7 @@ function armDeadline() {
   deadline = setTimeout(() => pause('连接超时，正在重新连接。'), online ? 26000 : 12000)
 }
 function connect() {
-  if (finished || socket) return
+  if (!launch || finished || socket) return
   clearTimeout(nextRetry)
   message('连接中…', '正在连接发起人的 Block…')
   const ws = (socket = new WebSocket(wsURL))
@@ -206,6 +217,13 @@ function connect() {
   }
 }
 
+function editorFailed() {
+  if (finished) return
+  pause('编辑器加载失败，请重新打开邀请链接。', true)
+  byId('native').hidden = false
+  byId('retry').hidden = false
+  byId('retry').onclick = () => location.reload()
+}
 function start() {
   byId('title').textContent = name
   document.title = `${name} · Block`
@@ -245,7 +263,11 @@ function start() {
     }
   })
   window.addEventListener('hashchange', () => location.reload())
-  connect()
+  message('打开中…', '正在加载 Block 编辑器…')
+  loadEditor().then((run) => {
+    launch = run
+    connect()
+  }, editorFailed)
 }
 try {
   start()

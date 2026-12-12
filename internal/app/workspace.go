@@ -17,7 +17,6 @@ import (
 	"weak"
 
 	"block/internal/ai"
-	"block/internal/blockview"
 	"block/internal/editor"
 	"block/internal/export"
 	"block/internal/feedback"
@@ -9455,38 +9454,6 @@ func (w *Workspace) pluginEditorBackground() editor.BackgroundStyle {
 		return editor.BackgroundStyle{}
 	}
 	return editor.BackgroundStyle{Backdrop: spec}
-}
-
-func blockDecorators(decs []blockview.Decoration) []editor.BlockDecorator {
-	if len(decs) == 0 {
-		return nil
-	}
-	out := make([]editor.BlockDecorator, 0, len(decs))
-	for _, d := range decs {
-		kind := model.BlockQuote
-		switch d.Kind {
-		case "paragraph":
-			kind = model.BlockParagraph
-		case "callout":
-			kind = model.BlockCallout
-		}
-		var byKind map[string]model.CalloutKind
-		if len(d.ByKind) > 0 {
-			byKind = make(map[string]model.CalloutKind, len(d.ByKind))
-			for k, v := range d.ByKind {
-				byKind[k] = model.CalloutKind(strings.ToUpper(v))
-			}
-		}
-		out = append(out, editor.BlockDecorator{
-			BlockKind:        kind,
-			SignaturePrefix:  d.Signature,
-			LegacyTagPrefix:  d.Legacy,
-			DefaultCallout:   model.CalloutKind(strings.ToUpper(d.Callout)),
-			CalloutByKind:    byKind,
-			EmptyPlaceholder: d.Placeholder,
-		})
-	}
-	return out
 }
 
 func (w *Workspace) nativeMindMapConfig() mindmap.Config {

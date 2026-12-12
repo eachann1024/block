@@ -5,16 +5,9 @@
     "bundle": "bun bundle.ts"
   },
   "dependencies": {
-    "@codemirror/commands": "6",
-    "@codemirror/lang-markdown": "6",
-    "@codemirror/language": "6",
-    "@codemirror/state": "6",
-    "@codemirror/view": "6",
-    "@lezer/highlight": "1",
     "@noble/ciphers": "2.5.0",
     "@noble/hashes": "2.5.0",
-    "katex": "^0.19.1",
-    "y-codemirror.next": "0.3.6",
+    "lib0": "^0.2.114",
     "yjs": "13"
   },
   "devDependencies": {

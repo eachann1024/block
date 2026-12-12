@@ -133,6 +133,7 @@ type HelloPayload struct {
 type HelloAck struct {
 	Accepted           bool     `json:"accepted"`
 	WebClient          bool     `json:"webClient"`
+	WebEditor          bool     `json:"webEditor"`
 	BlockPreviews      bool     `json:"blockPreviews"`
 	NegotiatedProtocol string   `json:"negotiatedProtocol"`
 	ServerVersion      string   `json:"serverVersion"`

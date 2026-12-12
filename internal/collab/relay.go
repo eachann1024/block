@@ -253,7 +253,7 @@ func (rs *RelayServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 	resp := HealthResponse{
 		Status:      "ok",
 		Service:     "block-collab-relay",
-		WebClient:   true,
+		WebClient:   webEditorAvailable,
 		Version:     rs.cfg.Version,
 		ProtocolMin: ProtocolMinVersion,
 		ProtocolMax: ProtocolMaxVersion,
@@ -600,7 +600,8 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		KeyEpoch: epoch,
 		HelloAck: &HelloAck{
 			Accepted:           true,
-			WebClient:          true,
+			WebClient:          webEditorAvailable,
+			WebEditor:          webEditorAvailable,
 			BlockPreviews:      true,
 			NegotiatedProtocol: agreedProto,
 			ServerVersion:      rs.cfg.Version,

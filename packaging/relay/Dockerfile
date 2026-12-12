@@ -8,7 +8,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/block ./cmd/block
+RUN go run ./scripts/build-web.go && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/block ./cmd/block
 
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata \

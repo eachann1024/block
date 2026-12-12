@@ -3,6 +3,7 @@ package editor
 import (
 	"strings"
 
+	"block/internal/blockview"
 	"block/internal/model"
 )
 
@@ -15,6 +16,33 @@ type BlockDecorator struct {
 	DefaultCallout   model.CalloutKind
 	CalloutByKind    map[string]model.CalloutKind
 	EmptyPlaceholder string
+}
+
+// BlockDecorators translates the shared catalog for both native and web editors.
+func BlockDecorators(decs []blockview.Decoration) []BlockDecorator {
+	out := make([]BlockDecorator, 0, len(decs))
+	for _, d := range decs {
+		kind := model.BlockQuote
+		switch d.Kind {
+		case "paragraph":
+			kind = model.BlockParagraph
+		case "callout":
+			kind = model.BlockCallout
+		}
+		var byKind map[string]model.CalloutKind
+		if len(d.ByKind) > 0 {
+			byKind = make(map[string]model.CalloutKind, len(d.ByKind))
+			for k, v := range d.ByKind {
+				byKind[k] = model.CalloutKind(strings.ToUpper(v))
+			}
+		}
+		out = append(out, BlockDecorator{
+			BlockKind: kind, SignaturePrefix: d.Signature, LegacyTagPrefix: d.Legacy,
+			DefaultCallout: model.CalloutKind(strings.ToUpper(d.Callout)),
+			CalloutByKind:  byKind, EmptyPlaceholder: d.Placeholder,
+		})
+	}
+	return out
 }
 
 // SetBlockDecorators updates the active plugin block decorators for this frame.

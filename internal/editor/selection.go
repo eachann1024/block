@@ -1195,6 +1195,7 @@ func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
 	if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
 		s.clearInlinePathContextMenuLock()
 		s.lastPressMods = ev.Mods
+		s.lastPressTouch = ev.Pointer == ui.PointerTouch
 		s.lastPressCmdIntact = ev.Mods == ui.Cmd
 		s.lastPressClicks = max(ev.Clicks, 1)
 		s.lastPressLocal = ui.Point{X: ev.X, Y: ev.Y}
@@ -1626,12 +1627,13 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 	cmdIntact := s.lastPressCmdIntact && c.WindowActive() && c.Modifiers() == ui.Cmd
 	s.lastPressCmdIntact = false
 	exactCmdClick := cmdIntact && s.lastPressMods == ui.Cmd && releaseMods == ui.Cmd && s.lastPressClicks == 1 && !s.lastPressComposing && !s.isAnyInputComposing()
-	if mode == mouseSelText && !dragged && c.WindowActive() && (readOnly || exactCmdClick) {
+	touchLink := s.lastPressTouch && s.lastPressClicks == 1 && !s.lastPressComposing && s.OnOpenLocalLink != nil
+	if mode == mouseSelText && !dragged && c.WindowActive() && (readOnly || exactCmdClick || touchLink) {
 		pos := s.hitPositionAtPoint(pt.X, pt.Y)
 		if pos.Block >= 0 && pos.Block < len(s.doc.Blocks) {
 			blk := &s.doc.Blocks[pos.Block]
 			link := s.hitExplicitLinkAtPoint(pos.Block, blk, pt)
-			if link == "" && blk.Kind != model.BlockTable {
+			if link == "" && blk.Kind != model.BlockTable && !touchLink {
 				link = spanLinkAtOffset(blk, pos.Offset)
 			}
 			if link != "" {

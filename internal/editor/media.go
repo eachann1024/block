@@ -619,6 +619,10 @@ func (s *Session) openBlockLink(svc ui.Services, rawLink string) {
 		s.openExternalURL(svc, href)
 		return
 	}
+	if s.OnOpenLocalLink != nil {
+		s.OnOpenLocalLink(rawLink)
+		return
+	}
 	s.openLocalMarkdownLink(svc, rawLink)
 }
 

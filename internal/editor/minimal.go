@@ -175,6 +175,9 @@ func (s *Session) rightContentInset() float32 {
 	if s.minimal {
 		return minimalRightInset
 	}
+	if s.compactGutter {
+		return s.scale(16)
+	}
 	return editorRightInset * s.zoom()
 }
 

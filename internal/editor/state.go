@@ -210,6 +210,7 @@ type Session struct {
 	mouseUnitRange   [2]Position
 	mouseDragged     bool
 	lastPressMods    ui.Modifiers
+	lastPressTouch   bool
 	lastPressClicks  int
 	lastPressLocal   ui.Point
 	lastPressScrollY float32
@@ -223,6 +224,7 @@ type Session struct {
 	searchPicker    *searchPickerState
 	placeholder     string
 	OnOpenURL       func(url string)
+	OnOpenLocalLink func(src string) // optional host resolver for local Markdown attachments
 	SlashExtensions func() []SlashExtension
 
 	// Selection floating toolbar & format popovers
@@ -502,6 +504,7 @@ type Session struct {
 
 	readOnly                 bool
 	minimal                  bool
+	compactGutter            bool
 	embedded                 bool
 	notePreview              bool
 	previewPadTop            float32

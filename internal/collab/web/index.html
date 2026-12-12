@@ -10,14 +10,16 @@
     <meta name="referrer" content="no-referrer" />
     <title>Block · 协同笔记</title>
     <link rel="stylesheet" href="./client.css" />
+    <link rel="preload" href="./editor.wasm" as="fetch" type="application/wasm" crossorigin />
+    <script defer src="./wasm_exec.js"></script>
     <script defer src="./client.js"></script>
   </head>
-  <body class="min-h-dvh bg-paper text-ink antialiased">
+  <body class="fixed inset-x-0 top-0 h-dvh flex flex-col overflow-hidden bg-paper text-ink antialiased">
     <header
       class="sticky top-0 z-10 bg-paper/95 backdrop-blur-lg border-b border-hair pt-[env(safe-area-inset-top)]"
     >
-      <div class="mx-auto flex max-w-5xl items-center px-5 sm:px-9 min-h-16 gap-4">
-        <div class="flex items-center gap-2 font-semibold text-lg tracking-tight">
+      <div class="mx-auto flex items-center px-3 sm:px-8 min-h-14 gap-2 sm:gap-3">
+        <div class="hidden sm:flex items-center gap-2 font-semibold text-lg tracking-tight shrink-0">
           <svg
             viewBox="0 0 24 24"
             width="23"
@@ -30,19 +32,22 @@
           >
             <path d="M12 2 22 7.5v9L12 22 2 16.5v-9Z" />
             <path d="m2 7.5 10 5.6 10-5.6M12 13v9" /></svg
-          >Block
+          ><span>Block</span>
         </div>
-        <div class="flex min-w-0 items-center gap-1.5 text-sm text-muted" role="status" aria-live="polite">
+        <h1 id="title" class="min-w-0 flex-1 truncate font-semibold"></h1>
+        <div class="flex shrink-0 items-center gap-1.5 text-sm text-muted" role="status" aria-live="polite">
           <span id="dot" class="size-2 shrink-0 rounded-full bg-current"></span><span id="status">连接中…</span>
         </div>
         <a
           id="native"
           hidden
           class="ml-auto min-h-12 items-center gap-1 text-sm font-medium text-link whitespace-nowrap hover:underline"
+          aria-label="用 Block 打开"
           href="#"
         >
-          <span>用 Block 打开</span
-          ><svg
+          <span class="hidden min-[400px]:inline">用 Block 打开</span
+          ><span class="min-[400px]:hidden">Block</span>
+          <svg
             viewBox="0 0 20 20"
             width="16"
             height="16"
@@ -58,12 +63,8 @@
         </a>
       </div>
     </header>
-    <main class="max-w-3xl mx-auto px-6 sm:px-10 pt-10 sm:pt-16 pb-32">
-      <h1
-        id="title"
-        class="font-bold tracking-tight text-[1.875rem] sm:text-4xl leading-tight wrap-anywhere mb-6"
-      ></h1>
-      <div id="notice" class="mb-7" aria-live="polite">
+    <main class="relative flex-1 min-h-0">
+      <div id="notice" class="absolute inset-x-0 top-0 z-10 p-5 bg-paper text-center" aria-live="polite">
         <p id="message" class="text-muted leading-relaxed">正在打开笔记…</p>
         <button
           id="retry"
@@ -74,12 +75,17 @@
         </button>
         <noscript>请在浏览器中启用 JavaScript 后打开邀请。</noscript>
       </div>
-      <div id="editor" hidden></div>
+      <div
+        id="hint"
+        role="status"
+        class="absolute inset-x-4 bottom-4 z-10 mx-auto w-fit rounded-xl bg-ink px-4 py-2 text-sm text-paper empty:hidden"
+      ></div>
+      <div id="editor" hidden class="absolute inset-0"><div id="mygo" class="absolute inset-0"></div></div>
     </main>
     <div
       id="dock"
       hidden
-      class="fixed inset-x-0 z-20 flex justify-center pointer-events-none pb-[max(env(safe-area-inset-bottom),1rem)]"
+      class="shrink-0 flex justify-center pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1"
     >
       <div
         id="tools"
