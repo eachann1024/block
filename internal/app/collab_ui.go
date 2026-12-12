@@ -149,13 +149,13 @@ func renderTitlebarCollabButton(c *ui.Context, p TitlebarProps) {
 	m := p.MenuState
 	pal := theme.Ocean()
 	active := p.CollabAnyActive
-	label := theme.Tr("协同", "Collaboration")
+	label := theme.Tr("协同工作", "Collaboration")
 	if active && p.CollabStatusText != "" {
-		label = theme.Tr("协同", "Collaboration") + " · " + p.CollabStatusText
+		label += " · " + p.CollabStatusText
 	}
 	var tipSpec *bui.TooltipSpec
 	if !p.CollabOpen {
-		first := bui.TooltipRow{Trigger: theme.Tr("协同", "Collaboration")}
+		first := bui.TooltipRow{Trigger: theme.Tr("协同工作", "Collaboration")}
 		rows := []bui.TooltipRow{first}
 		if active {
 			rows[0].Badge = p.CollabStatusText
@@ -327,7 +327,7 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 			estHeight += bui.MenuPx(44) + bui.MenuPx(float32(min(otherCount, 4))*30)
 		}
 		bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{ID: "collab-panel", Spec: spec, Width: bui.MenuPx(collabPanelWidth), EstHeight: estHeight, Role: ui.RoleDialog, NoPadding: true, OnClose: dismiss}, func(card ui.Element, layout bui.FloatingMenuLayout) {
-			card.Label(theme.Tr("实时协同", "Collaboration")).Children(func() {
+			card.Label(theme.Tr("协同工作", "Collaboration")).Children(func() {
 				if layout.MaxHeight < estHeight {
 					bui.Scroll(c.Key("collab-panel-scroll")).Column().FillWidth().MaxHeight(layout.MaxHeight).Children(func() { wc.renderPanel(c, cleanPath, dismiss) })
 				} else {

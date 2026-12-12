@@ -150,6 +150,18 @@ func DefaultSeedIndex() *StoreIndex {
 	}
 }
 
+// BuiltinHero returns packaged artwork even before an optional plugin is installed.
+func BuiltinHero(id string) []byte {
+	builtinMu.RLock()
+	seed, ok := builtinSeeds[id]
+	builtinMu.RUnlock()
+	if !ok || seed.FS == nil {
+		return nil
+	}
+	raw, _ := fs.ReadFile(seed.FS, path.Join(seed.Sub, "store/hero.svg"))
+	return raw
+}
+
 func readBuiltinSeedReadme(id string, en bool) (PluginReadme, bool) {
 	builtinMu.RLock()
 	seed, ok := builtinSeeds[id]
@@ -568,11 +580,16 @@ func (s *StoreManager) EffectiveDownloads(entry StoreAppEntry) int {
 // LoadCachedOrSeedCatalog returns the on-disk catalog, with any registered built-in entries.
 func (s *StoreManager) LoadCachedOrSeedCatalog() *StoreIndex {
 	seed := DefaultSeedIndex()
-	raw, err := os.ReadFile(s.cacheIndexPath())
-	if err != nil {
-		return seed
-	}
+	// A fresh profile can show all featured entries during the first fetch.
+	// Never let the bundled snapshot override a successful live refresh.
+	raw, _ := os.ReadFile(s.cacheIndexPath())
 	parsed, err := ParseStoreIndex(raw)
+	if err != nil && os.Getenv("BLOCKMD_STORE_URL") == "" {
+		parsed, err = ParseStoreIndex(storedata.InitialCatalog)
+		if err == nil {
+			parsed.UpdatedAt = ""
+		}
+	}
 	if err != nil {
 		return seed
 	}
@@ -891,6 +908,9 @@ func (s *StoreManager) ListInstalled() ([]InstalledApp, error) {
 			Dev:         dev,
 			nativeCollaboration: isNativeCollaboration(m.ID, dir),
 			InstalledAt: pluginInstalledAt(dir),
+		}
+		if app.nativeCollaboration {
+			app.Manifest.Name = collaborationEntry.Name
 		}
 		if prevIdx, exists := seenID[m.ID]; exists {
 			if e.Name() == m.ID {

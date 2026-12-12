@@ -2,11 +2,17 @@
 package store
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"slices"
 	"strings"
 )
+
+//go:embed store-index.json
+var InitialCatalog []byte
+
+//go:embed heroes/*.svg
+var Heroes embed.FS
 
 //go:embed featured.json
 var FeaturedJSON []byte

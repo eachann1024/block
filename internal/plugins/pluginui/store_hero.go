@@ -35,6 +35,22 @@ type storeHeroSlide struct {
 
 var storeHeroCatalog = loadStoreHeroCatalog()
 
+var bundledHeroes = func() map[string]*ui.SVG {
+	out := make(map[string]*ui.SVG)
+	for _, spec := range storeHeroCatalog {
+		data := plugins.BuiltinHero(spec.PluginID)
+		if len(data) == 0 {
+			data, _ = storedata.Heroes.ReadFile("heroes/" + spec.PluginID + ".svg")
+		}
+		if len(data) > 0 {
+			if svg, err := ui.ParseSVG(data); err == nil {
+				out[spec.PluginID] = svg
+			}
+		}
+	}
+	return out
+}()
+
 func loadStoreHeroCatalog() []storeHeroSpec {
 	var ids []string
 	if err := json.Unmarshal(storedata.FeaturedJSON, &ids); err != nil {
@@ -59,6 +75,11 @@ var storeArtSlots = make(chan struct{}, 4)
 func (ctrl *Controller) storeArtSVG(c *ui.Context, entry plugins.StoreAppEntry, filename string) *ui.SVG {
 	if svg := ctrl.installedArtSVG(entry.ID, filename); svg != nil {
 		return svg
+	}
+	if filename == "hero.svg" {
+		if svg, ok := bundledHeroes[entry.ID]; ok {
+			return svg
+		}
 	}
 	ref := entry.ArtworkBaseURL()
 	if ref == nil {

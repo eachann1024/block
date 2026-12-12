@@ -419,7 +419,7 @@ func (w *Workspace) OpenCollabInviteURL(raw string) {
 		} else {
 			w.OpenPluginStoreSource(id)
 		}
-		w.notify(theme.Tr("请先安装并启用「协同」，再打开邀请链接。", "Install and enable Collaboration, then reopen the invitation."), "info")
+		w.notify(theme.Tr("请先安装并启用「协同工作」，再打开邀请链接。", "Install and enable Collaboration, then reopen the invitation."), "info")
 		return
 	}
 	w.modals.CloseSettings()

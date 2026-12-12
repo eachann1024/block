@@ -22,7 +22,7 @@ func (w *Workspace) releaseNotice() (string, plugins.ToastRequest) {
 	}
 	return id, plugins.ToastRequest{
 		Message: theme.Tr("一起编辑同一篇笔记", "Edit a note together"),
-		Body:    theme.Tr("安装「协同」，就能邀请同一局域网的伙伴实时编辑。", "Install Collaboration to edit a note with others on your local network."),
+		Body:    theme.Tr("安装「协同工作」，就能邀请同一局域网的伙伴实时编辑。", "Install Collaboration to edit a note with others on your local network."),
 		Tone:    "info", Icon: &entry.Icon,
 		Action:   &plugins.ToastAction{ID: "open-collaboration", Label: theme.Tr("在应用商店查看", "View in App Store")},
 		OnAction: func() { w.OpenPluginStoreSource(entry.ID) },

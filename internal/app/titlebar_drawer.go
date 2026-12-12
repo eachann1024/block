@@ -160,16 +160,16 @@ type drawerTool struct {
 func drawerTools(p TitlebarProps) []drawerTool {
 	collabIcon := icons.Collab
 	feedback, _ := plugins.BuiltinTitlebarSlotDef(toolFeedback)
-	collabLabel := theme.Tr("协同", "Collaboration")
+	collabLabel := theme.Tr("协同工作", "Collaboration")
 	collabHint := ""
 	note := resolveTitlebarSurface(p) == SurfaceNote
 	if p.CollabAnyActive {
 		collabHint = p.CollabStatusText
 	} else if !note {
-		collabLabel = theme.Tr("协同（请先打开笔记）", "Collaboration (open a note first)")
+		collabLabel = theme.Tr("协同工作（请先打开笔记）", "Collaboration (open a note first)")
 	}
 	tools := []drawerTool{
-		{toolCollab, theme.Tr("协同", "Collaboration"), blockui.MenuItemSpec{
+		{toolCollab, theme.Tr("协同工作", "Collaboration"), blockui.MenuItemSpec{
 			ID: "tools-collab", Label: collabLabel, Hint: collabHint, Icon: &collabIcon, Checked: p.CollabAnyActive,
 			Disabled: (!note && !p.CollabAnyActive) || p.OnToggleCollab == nil, OnClick: p.OnToggleCollab,
 		}},
