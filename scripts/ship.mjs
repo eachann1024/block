@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { resolve, relative, extname } from "node:path";
 import { resolveFeedbackBuildConfig } from "./app-bundle.mjs";
+import { isExcludedCommit } from "./release/release-notes.mjs";
 
 const ROOT = resolve(import.meta.dir, "..");
 const DESIGN_EXTS = new Set([".pen", ".fig", ".sketch", ".xd", ".psd"]);
@@ -228,8 +229,15 @@ function getMaxReleaseRunId() {
   return runs.reduce((max, r) => Math.max(max, Number(r?.databaseId) || 0), 0);
 }
 
+function isAncestor(olderSha, newerSha) {
+  if (!olderSha || !newerSha) return false;
+  if (olderSha === newerSha) return true;
+  const res = run("git", ["merge-base", "--is-ancestor", olderSha, newerSha], { capture: true, allowFail: true });
+  return res.status === 0;
+}
+
 async function waitForReleaseRun(headSha, prevMaxId) {
-  for (let attempt = 1; attempt <= 6; attempt++) {
+  const listRuns = () => {
     const res = run(
       "gh",
       [
@@ -246,37 +254,30 @@ async function waitForReleaseRun(headSha, prevMaxId) {
       ],
       { capture: true }
     );
-    const runs = JSON.parse(res.stdout || "[]");
-    const match = runs.find((r) => r.headSha === headSha);
-    if (match) return match;
-    if (attempt < 6) await sleep(5000);
+    return JSON.parse(res.stdout || "[]");
+  };
+
+  // 先查一次现有任务：如果本提交或包含本提交的更新提交已经在跑/排队，就不重复触发，避免顶掉在跑任务并重复消耗 AI。
+  const existing = listRuns();
+  const exact = existing.find((r) => r.headSha === headSha && r.conclusion !== "cancelled");
+  if (exact) return exact;
+  const activeCovering = existing.find(
+    (r) => (r.status === "queued" || r.status === "in_progress") && isAncestor(headSha, r.headSha)
+  );
+  if (activeCovering) {
+    console.log(`[ship] Release already ${activeCovering.status} for newer commit ${activeCovering.headSha.slice(0, 7)}; reusing it.`);
+    return activeCovering;
   }
 
-  console.log("[ship] Push did not auto-trigger release.yml (likely paths-ignore); triggering manually...");
+  console.log("[ship] Triggering release.yml for main...");
   const dispatchPrevMaxId = Math.max(prevMaxId, getMaxReleaseRunId());
   run("gh", ["workflow", "run", "release.yml", "--ref", "main"]);
 
   for (let attempt = 1; attempt <= 6; attempt++) {
     await sleep(4000);
-    const res = run(
-      "gh",
-      [
-        "run",
-        "list",
-        "--workflow",
-        "release.yml",
-        "--branch",
-        "main",
-        "--limit",
-        "10",
-        "--json",
-        "databaseId,headSha,status,conclusion,url,event",
-      ],
-      { capture: true }
-    );
-    const runs = JSON.parse(res.stdout || "[]");
+    const runs = listRuns();
     const match = runs.find(
-      (r) => Number(r.databaseId) > dispatchPrevMaxId && r.headSha === headSha
+      (r) => Number(r.databaseId) > dispatchPrevMaxId && (r.headSha === headSha || isAncestor(headSha, r.headSha))
     );
     if (match) return match;
   }
@@ -396,13 +397,19 @@ async function main() {
   }
 
   const headSha = run("git", ["rev-parse", "HEAD"], { capture: true }).stdout.trim();
-  console.log(`[ship] Checking release.yml for ${headSha.slice(0, 7)}...`);
-  const releaseRun = await waitForReleaseRun(headSha, prevMaxId);
+  const skipRelease = isExcludedCommit({ subject: message, paths: files });
+  let releaseRun = null;
+  if (skipRelease) {
+    console.log(`[ship] Non-user-facing commit (${headSha.slice(0, 7)}); skipping release.yml trigger.`);
+  } else {
+    console.log(`[ship] Checking release.yml for ${headSha.slice(0, 7)}...`);
+    releaseRun = await waitForReleaseRun(headSha, prevMaxId);
+  }
 
   console.log(`[ship] Done!`);
   console.log(`  Commit:  ${headSha}`);
   console.log(`  Version: v${pkg.version}`);
-  console.log(`  Release: ${releaseRun ? `${releaseRun.url} (${releaseRun.status})` : "pending (check GitHub Actions)"}`);
+  console.log(`  Release: ${skipRelease ? "skipped (non-user-facing commit)" : releaseRun ? `${releaseRun.url} (${releaseRun.status})` : "pending (check GitHub Actions)"}`);
   if (autostashConflicts.size > 0) {
     console.error(`[ship] ERROR: shipped, but putting back other uncommitted work hit merge conflicts in: ${[...autostashConflicts].join(", ")}. That work cannot build or ship until the conflict markers are resolved (originals stay in git stash). Tell the user.`);
     process.exitCode = 1;
