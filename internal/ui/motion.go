@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -504,23 +505,23 @@ func OutlinePopoverTransition() ui.ElementTransition {
 	}
 }
 
-var toastEnterAnim = ui.Animation{Duration: 240 * time.Millisecond, Ease: treeDrawerEase}
-
-// ToastBannerTransition floats top-right Liquid Glass notification banners in
-// with a gentle downward drop and micro-scale settle, lifting crisply away on exit.
-func ToastBannerTransition() ui.ElementTransition {
-	if testing.Testing() {
+// ToastBannerTransition leaves the toolbar stationary. Only cards move.
+func ToastBannerTransition(detail, reduceMotion bool) ui.ElementTransition {
+	if testing.Testing() || reduceMotion {
 		return ui.ElementTransition{Duration: -1}
 	}
+	duration := 140 * time.Millisecond
+	enter := ui.Motion{Opacity: 0.01, Scale: 1}
+	if detail {
+		duration = 180 * time.Millisecond
+		enter.Y = -theme.Space4
+	}
 	return ui.ElementTransition{
-		Animation:    &toastEnterAnim,
-		ExitDuration: 130 * time.Millisecond,
+		Animation:    &ui.Animation{Duration: duration, Ease: motionEase},
+		ExitDuration: 100 * time.Millisecond,
 		ExitEase:     motionEase,
-		Colors:       true,
-		Shadows:      true,
-		Position:     true,
-		Enter:        &ui.Motion{X: 4, Y: -10, Scale: 0.96, Opacity: 0.01},
-		Exit:         &ui.Motion{Y: -6, Scale: 0.97, Opacity: 0},
+		Enter:        &enter,
+		Exit:         &ui.Motion{Opacity: 0, Scale: 1},
 	}
 }
 

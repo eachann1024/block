@@ -1659,7 +1659,7 @@ func (t *HistoryToast) RenderBanner(c *ui.Context, colW float32, onUndo func(), 
 				Padding(theme.Space6, theme.Space8, theme.Space6, theme.Space12).
 				Gap(theme.Space8).
 				AlignItems(ui.Center).
-				Transition(blockui.ToastBannerTransition())
+				Transition(blockui.ToastBannerTransition(t.CanUndo, c.Preferences().ReduceMotion))
 			blockui.FloatingSurface(card, blockui.FloatingPopover)
 			if glassShell {
 				card.Radius(theme.RadiusPill)

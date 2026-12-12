@@ -1243,9 +1243,13 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 					default:
 						if IsPluginSystemTab(tab) && m.PluginHost != nil {
 							if tab == m.CollabTab && m.RenderCollabSettings != nil {
-								m.RenderCollabSettings(c)
+								ui.Column(c.Key("collaboration-settings")).FillWidth().Gap(settingsGroupGap()).Children(func() {
+									m.RenderCollabSettings(c)
+									m.PluginHost.RenderTabBody(c, tab, m.selectSettingsTab)
+								})
+							} else {
+								m.PluginHost.RenderTabBody(c, tab, m.selectSettingsTab)
 							}
-							m.PluginHost.RenderTabBody(c, tab, m.selectSettingsTab)
 							if pluginID, ok := strings.CutPrefix(tab, TabPluginPrefix); ok && pluginID != "" {
 								m.renderPluginShortcutsSection(c, pluginID)
 							}

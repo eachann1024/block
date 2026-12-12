@@ -37,7 +37,6 @@ type workspaceCollab struct {
 	mgr               *collab.Manager
 	notes             map[string]*collabNote
 	remote, awareness sync.Map
-	preview           bool
 	panelOpen         bool
 	lastActiveTab     string
 	keepPanelOnSwitch bool
@@ -79,7 +78,7 @@ type collabSettings struct {
 }
 
 func (w *Workspace) collaborationEnabled() bool {
-	return (w.collab != nil && w.collab.preview) || w.Plugins().CollaborationEnabled()
+	return w.Plugins().CollaborationEnabled()
 }
 
 func (w *Workspace) ensureCollab() *workspaceCollab {
@@ -878,8 +877,10 @@ func (w *Workspace) ShutdownCollab() {
 
 // SeedCollabPreview uses the real note and controls without writing to the clipboard.
 func (w *Workspace) SeedCollabPreview(scene string) {
+	if !w.collaborationEnabled() {
+		return
+	}
 	wc := w.ensureCollab()
-	wc.preview = true
 	path := ""
 	if cur := w.ActiveNotePath(); cur != "" {
 		path = filepath.Clean(cur)

@@ -12,6 +12,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/mod/semver"
 )
@@ -158,7 +159,19 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 				Loading:  busy,
 			})
 			if btn.Clicked() && !busy {
-				c.RequestInstallEntry(entry, nil)
+				var installed func(string)
+				if entry.ID == plugins.CollaborationEntry().ID && entry.IsBundled() && onSelectTab != nil {
+					installed = func(id string) {
+						mygo.RunOnMain(func() {
+							// Do not redirect someone who has already left the detail page.
+							current, _, ok, _, open := c.resolveStoreDetailState()
+							if open && ok && current.ID == id && modals.IsStoreTab(c.activeSettingsTab) {
+								onSelectTab(modals.TabPluginPrefix + id)
+							}
+						})
+					}
+				}
+				c.RequestInstallEntry(entry, installed)
 			}
 			return
 		}

@@ -313,6 +313,12 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 
 	dark := th == "dark"
 
+	if strings.HasPrefix(scene, "collab") || scene == "tool-drawer-pinned" {
+		store := plugins.NewStoreManager(dataDir)
+		if _, err := store.InstallEntryExplicit(context.Background(), plugins.CollaborationEntry()); err != nil {
+			return SceneShotResult{}, fmt.Errorf("install collaboration for preview: %w", err)
+		}
+	}
 	ws := app.NewWorkspace(dataDir)
 	defer func() {
 		ws.ShutdownCollab()

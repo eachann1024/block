@@ -54,7 +54,6 @@ type pluginToast struct {
 	ActionBinding *plugins.ToastActionBinding
 	actionKey     string
 	OnAction      func()
-	totalDuration time.Duration
 	remaining     time.Duration
 	startedAt     time.Time
 	hovered       bool
@@ -76,6 +75,7 @@ type pluginHostUI struct {
 	systemReveal func()
 	w            *Workspace
 
+	noticeChecked   bool // UI thread only
 	mu              sync.Mutex
 	nextToastID     uint64
 	nextDialogID    uint64
@@ -318,6 +318,10 @@ func (h *pluginHostUI) OpenPluginSettings(pluginID string) {
 }
 
 func (h *pluginHostUI) toastReq(req plugins.ToastRequest) plugins.ToastResult {
+	return h.enqueueToast(req, "")
+}
+
+func (h *pluginHostUI) enqueueToast(req plugins.ToastRequest, noticeID string) plugins.ToastResult {
 	select {
 	case <-h.closing:
 		return plugins.ToastResult{}
@@ -348,6 +352,17 @@ func (h *pluginHostUI) toastReq(req plugins.ToastRequest) plugins.ToastResult {
 		h.mu.Unlock()
 		return plugins.ToastResult{}
 	}
+	if noticeID != "" {
+		if len(h.visibleToastsQ) != 0 || len(h.queuedToasts) != 0 {
+			h.mu.Unlock()
+			return plugins.ToastResult{}
+		}
+		h.noticeChecked = true
+		if !claimReleaseNotice(h.w.dataDir, noticeID) {
+			h.mu.Unlock()
+			return plugins.ToastResult{}
+		}
+	}
 	for i := range h.visibleToastsQ {
 		t := &h.visibleToastsQ[i]
 		if t.PluginID == req.PluginID && t.Message == msg && t.Body == body && t.Tone == normTone && t.actionKey == actKey {
@@ -357,7 +372,6 @@ func (h *pluginHostUI) toastReq(req plugins.ToastRequest) plugins.ToastResult {
 			if req.OnAction != nil {
 				t.OnAction = req.OnAction
 			}
-			t.totalDuration = dur
 			t.remaining = dur
 			if dur == 0 {
 				if t.timer != nil {
@@ -382,7 +396,6 @@ func (h *pluginHostUI) toastReq(req plugins.ToastRequest) plugins.ToastResult {
 			if req.OnAction != nil {
 				t.OnAction = req.OnAction
 			}
-			t.totalDuration = dur
 			t.remaining = dur
 			if req.PluginID == "" {
 				promoted := h.queuedToasts[i]
@@ -420,7 +433,6 @@ func (h *pluginHostUI) toastReq(req plugins.ToastRequest) plugins.ToastResult {
 			ActionBinding: nil,
 			actionKey:     actKey,
 			OnAction:      req.OnAction,
-			totalDuration: dur,
 			remaining:     dur,
 		}
 		shown := h.insertHostToastLocked(toast)
@@ -454,7 +466,6 @@ func (h *pluginHostUI) toastReq(req plugins.ToastRequest) plugins.ToastResult {
 		ActionBinding: bindingCopy,
 		actionKey:     actKey,
 		OnAction:      nil,
-		totalDuration: dur,
 		remaining:     dur,
 	}
 	if h.canShowPluginToastLocked(toast) {
@@ -662,11 +673,11 @@ func (h *pluginHostUI) expireToast(id uint64, tm *time.Timer) {
 	h.w.RequestRedraw()
 }
 
-func (h *pluginHostUI) setToastHovered(id uint64, hovered bool) (time.Duration, time.Time, bool) {
+func (h *pluginHostUI) setToastHovered(id uint64, hovered bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return 0, time.Time{}, false
+		return
 	}
 	idx := -1
 	for i := range h.visibleToastsQ {
@@ -676,11 +687,11 @@ func (h *pluginHostUI) setToastHovered(id uint64, hovered bool) (time.Duration, 
 		}
 	}
 	if idx < 0 {
-		return 0, time.Time{}, false
+		return
 	}
 	t := &h.visibleToastsQ[idx]
 	if t.hovered == hovered {
-		return t.remaining, t.startedAt, true
+		return
 	}
 	t.hovered = hovered
 	if hovered {
@@ -693,12 +704,11 @@ func (h *pluginHostUI) setToastHovered(id uint64, hovered bool) (time.Duration, 
 			}
 		}
 		t.startedAt = time.Time{}
-		return t.remaining, t.startedAt, true
+		return
 	}
 	if t.remaining > 0 {
 		h.startVisibleToastTimerLocked(idx)
 	}
-	return t.remaining, t.startedAt, true
 }
 
 // dismissHostToast removes the visible or queued host toast showing msg.
@@ -838,6 +848,9 @@ func hasWindowTopRightControls(c *ui.Context) bool {
 }
 
 func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
+	if dockID == blockui.CornerDockEditor {
+		h.presentReleaseNotice(c)
+	}
 	visible := h.visibleToasts()
 	if len(visible) == 0 {
 		return
@@ -855,7 +868,7 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 			if colW <= 0 {
 				colW, _ = c.Size()
 			}
-			minW, maxW := blockui.ToastWidthBounds(colW)
+			_, maxW := blockui.ToastWidthBounds(colW)
 
 			stack := ui.Column(c.Key("global-toast-layer")).
 				MaxWidth(maxW).
@@ -888,35 +901,26 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 						}
 					}
 
-					isPill := !hasBody && !hasAction && !strings.Contains(t.Message, "\n")
-					inlineAction := false
-					if !hasBody && hasAction {
-						msgW, _ := c.MeasureText(0, ui.Span{Text: msgText, Size: theme.FontBody, Weight: theme.WeightControl})
-						btnLabelW, _ := c.MeasureText(0, ui.Span{Text: actLabel, Size: theme.FontSmall, Weight: theme.WeightControl})
-						btnW := btnLabelW + 2*theme.Space12 + 2
-						inlineW := theme.Space12 + theme.ToastBannerIconBox + theme.Space8 +
-							msgW + theme.Space8 +
-							btnW + theme.Space8 +
-							theme.ToastBannerCloseSize + theme.Space8 + 4
-						inlineAction = inlineW <= maxW
+					// Persistent errors always need a dismiss button. Timed, plain
+					// messages use the smaller, button-free presentation.
+					isSingleRow := !hasBody && !hasAction && t.remaining > 0 && !strings.Contains(t.Message, "\n")
+					if isSingleRow {
+						textW, _ := c.MeasureText(0, ui.Span{Text: msgText, Size: theme.FontBody, Weight: theme.WeightControl})
+						isSingleRow = textW+theme.ToastBannerIconBox+theme.Space8+2*theme.Space12+theme.Space2 <= maxW
 					}
-					isSingleRow := isPill || inlineAction
-
+					motion := blockui.ToastBannerTransition(!isSingleRow, c.Preferences().ReduceMotion)
 					var card ui.Element
-					cardRadius := theme.RadiusLG
 					if isSingleRow {
 						card = ui.Row(c.Key(fmt.Sprintf("global-toast-%d", t.ID))).
-							MinWidth(minW).
 							MaxWidth(maxW).
 							MinHeight(theme.ToastBannerPillMinHeight).
-							Padding(theme.Space6, theme.Space8, theme.Space6, theme.Space12).
+							Padding(theme.Space6, theme.Space12).
 							Gap(theme.Space8).
 							AlignItems(ui.Center).
-							Transition(blockui.ToastBannerTransition())
+							Transition(motion)
 						blockui.FloatingSurface(card, blockui.FloatingPopover)
 						if glassShell {
-							cardRadius = theme.RadiusPill
-							card.Radius(cardRadius)
+							card.Radius(theme.RadiusPill)
 							if t.Tone == "error" {
 								card.Border(theme.GlassBorderWidth, borderCol)
 							}
@@ -925,15 +929,14 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 						}
 					} else {
 						card = ui.Column(c.Key(fmt.Sprintf("global-toast-%d", t.ID))).
-							MinWidth(minW).
-							MaxWidth(maxW).
+							Width(min(theme.ToastBannerWidth, maxW)).
 							MinHeight(theme.ToastBannerMinHeight).
-							Padding(theme.Space10, theme.Space10, theme.Space10, theme.Space12).
+							Padding(theme.Space12, theme.Space10, theme.Space10, theme.Space12).
 							Gap(theme.Space6).
-							Transition(blockui.ToastBannerTransition())
+							Transition(motion)
 						blockui.FloatingSurface(card, blockui.FloatingPopover)
 						if glassShell {
-							cardRadius = theme.RadiusMenuG
+							card.Radius(theme.RadiusMenuG)
 							if t.Tone == "error" {
 								card.Border(theme.GlassBorderWidth, borderCol)
 							}
@@ -947,12 +950,8 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 					} else {
 						blockui.Probe(card, fmt.Sprintf("global-toast-%d", t.ID))
 					}
-					cardHovered := card.Hovered()
 					if t.remaining > 0 {
-						if rem, startedAt, ok := h.setToastHovered(t.ID, cardHovered); ok {
-							t.remaining = rem
-							t.startedAt = startedAt
-						}
+						h.setToastHovered(t.ID, card.Hovered())
 					}
 
 					closeRadius := theme.RadiusSM
@@ -980,11 +979,10 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 						btn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
 							ID:          fmt.Sprintf("global-toast-action-%d", t.ID),
 							Label:       actLabel,
-							Style:       blockui.ButtonSecondary,
+							Style:       blockui.ButtonLink,
 							CompactText: true,
-							Pill:        glassShell,
 							Height:      theme.ToastBannerActionHeight,
-							PaddingX:    theme.Space12,
+							PaddingX:    theme.Space4,
 							Shrink:      &noShrink,
 						})
 						if btn.Clicked() {
@@ -1000,7 +998,7 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 						}
 					}
 
-					renderClose := func(alignFirstLine bool) {
+					renderClose := func() {
 						cls := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
 							ID:       fmt.Sprintf("global-toast-close-%d", t.ID),
 							Variant:  blockui.IconPlain,
@@ -1009,16 +1007,7 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 							IconSize: theme.IconMicro,
 							Label:    theme.Tr("关闭提示", "Dismiss"),
 						})
-						if alignFirstLine {
-							cls.Margin(-theme.Space2, 0, 0, 0)
-						}
-						blockui.AttachToastCountdownRing(c, cls, blockui.ToastCountdownOptions{
-							TotalDuration: t.totalDuration,
-							Remaining:     t.remaining,
-							StartedAt:     t.startedAt,
-							Hovered:       cardHovered,
-							ToneCol:       toneCol,
-						})
+						cls.Margin(-theme.Space2, 0, 0, 0)
 						if i == 0 {
 							blockui.Probe(cls, "global-toast-close")
 						}
@@ -1028,14 +1017,6 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 					}
 
 					card.Children(func() {
-						blockui.ToastAmbientFX(c, blockui.ToastFXOptions{
-							Seed:    t.ID,
-							ToneCol: toneCol,
-							IsTop:   i == 0,
-							Hovered: cardHovered,
-							Radius:  cardRadius,
-						})
-
 						if isSingleRow {
 							renderIcon()
 							ui.Text(c, msgText).
@@ -1045,11 +1026,7 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 								TextColor(pal.Text).
 								Grow(1).
 								MinWidth(0).
-								MaxLines(2)
-							if inlineAction {
-								renderAction()
-							}
-							renderClose(false)
+								SingleLine()
 							return
 						}
 
@@ -1064,7 +1041,7 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 									FontWeight(theme.WeightControl).
 									TextColor(pal.Text).
 									MinWidth(0).
-									MaxLines(2)
+									MaxLines(4)
 								if hasBody {
 									ui.Text(c, t.Body).
 										FontSize(theme.FontSmall).
@@ -1075,11 +1052,11 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 										MaxLines(4)
 								}
 							})
-							renderClose(true)
+							renderClose()
 						})
 
 						if hasAction {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Children(renderAction)
+							ui.Row(c).FillWidth().PaddingX(theme.ToastBannerIconBox + theme.Space10 - theme.Space4).AlignItems(ui.Center).Children(renderAction)
 						}
 					})
 				}
