@@ -1082,6 +1082,8 @@ func (s *Service) checkAsyncInternal(manual bool, onDone func(), retestGen uint6
 	mirrorHint := s.stableProbeHintLocked(ChannelMirror)
 	githubHint := s.stableProbeHintLocked(ChannelGitHub)
 	wasReady := s.status == StatusReady && s.readyRecord != nil
+	quick := !manual && retestGen == 0 && mode != SourceGitHub && !wasReady &&
+		s.latestEntry == nil && !s.notes.HasNewer && CompareVersion(s.highestKnownForChannelLocked(relCh), CurrentVersion()) <= 0
 	if !wasReady {
 		s.status = StatusChecking
 		s.errorMsg = ""
@@ -1099,6 +1101,19 @@ func (s *Service) checkAsyncInternal(manual bool, onDone func(), retestGen uint6
 		ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
 		defer cancel()
 
+		if quick && mirrorCurrent(ctx, relCh) {
+			s.mu.Lock()
+			if gen == s.checkGen && relCh == s.releaseChannel {
+				s.checkRunning = false
+				if s.status == StatusChecking && !s.downloadRunning && !s.installRunning {
+					s.status = StatusUpToDate
+					s.lastErrorSanitized = ""
+				}
+			}
+			s.mu.Unlock()
+			s.notify()
+			return
+		}
 		res, err := FetchReleasesRoutedForChannel(ctx, mode, relCh, mirrorHint, githubHint, func(ch string, cp ChannelProbe) {
 			s.mu.Lock()
 			if ch == ChannelMirror {

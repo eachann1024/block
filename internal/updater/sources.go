@@ -411,6 +411,11 @@ func isTrustedDownloadRedirect(reqURL, nextURL *url.URL) bool {
 	}
 	nextHost := strings.ToLower(nextURL.Hostname())
 	reqHost := strings.ToLower(reqURL.Hostname())
+	if nextHost == cosHost {
+		slot := reqURL.Query().Get("slot")
+		return reqHost == edgeHost && nextURL.User == nil && mirrorSlot.MatchString(slot) &&
+			nextURL.EscapedPath() == "/"+cosPrefix+slot && nextURL.Query().Get("q-signature") != ""
+	}
 	if nextHost == reqHost || strings.HasSuffix(nextHost, "."+reqHost) {
 		return true
 	}
@@ -1362,7 +1367,7 @@ func openDownloadStream(ctx context.Context, rawURL, expectedSHA string) (io.Rea
 		cancel()
 		return nil, 0, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	if u.Hostname() == cosHost && !strings.EqualFold(resp.Header.Get("X-Cos-Meta-Sha256"), expectedSHA) {
+	if resp.Request.URL.Hostname() == cosHost && !strings.EqualFold(resp.Header.Get("X-Cos-Meta-Sha256"), expectedSHA) {
 		resp.Body.Close()
 		cancel()
 		return nil, 0, errors.New("mirror slot no longer matches this release")

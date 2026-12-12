@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -38,11 +40,51 @@ func mirrorFeed(host string, ch ReleaseChannel) LabeledURL {
 // The sync job signs the exact bytes and the object key only after comparing
 // every asset with the GitHub release. Neither bucket writes nor an unsigned
 // on-disk cache alone can authorize installation. Reject old signed snapshots.
-func verifyMirrorFeed(ch ReleaseChannel, raw []byte, signature string) error {
+func validMirrorSignature(name string, raw []byte, signature string) bool {
 	key, _ := base64.StdEncoding.DecodeString(mirrorPublicKey)
 	sig, err := base64.StdEncoding.DecodeString(signature)
-	prefix := cosPrefix + "updates/" + feedFilename(ch) + "\n"
-	if err != nil || !ed25519.Verify(key, append([]byte(prefix), raw...), sig) {
+	prefix := cosPrefix + "updates/" + name + "\n"
+	return err == nil && ed25519.Verify(key, append([]byte(prefix), raw...), sig)
+}
+
+// A marker may only skip a background check for the exact installed build.
+// Failure, a different version or stale mirror always triggers normal routing.
+func mirrorCurrent(ctx context.Context, ch ReleaseChannel) bool {
+	ctx, cancel := context.WithTimeout(ctx, 1600*time.Millisecond)
+	defer cancel()
+	name := strings.TrimSuffix(feedFilename(ch), "feed.json") + "version.json"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+cosHost+"/"+cosPrefix+"updates/"+name, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Cache-Control", "no-cache")
+	client := *sharedHTTPClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return false
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 1025))
+	if err != nil || len(raw) > 1024 || !validMirrorSignature(name, raw, res.Header.Get("X-Cos-Meta-Ed25519")) {
+		return false
+	}
+	var head struct {
+		Tag     string `json:"latest_tag"`
+		Checked int64  `json:"cos_checked"`
+	}
+	if json.Unmarshal(raw, &head) != nil || head.Tag != "v"+CurrentVersion() {
+		return false
+	}
+	age := time.Now().Unix() - head.Checked
+	return age >= -600 && age <= 26*3600
+}
+
+func verifyMirrorFeed(ch ReleaseChannel, raw []byte, signature string) error {
+	if !validMirrorSignature(feedFilename(ch), raw, signature) {
 		return errors.New("invalid mirror feed signature")
 	}
 	var doc struct {
@@ -78,9 +120,9 @@ func downloadCandidates(canonical, slot string, mode SourceMode, mirrorHint, git
 	if mode == SourceGitHub || len(candidates) == 0 || !mirrorSlot.MatchString(slot) {
 		return candidates
 	}
-	// The signed slot is just a location hint. A reused slot must still match
-	// the expected response length, COS digest header and downloaded SHA-256.
-	cos := LabeledURL{Host: cosHost, URL: "https://" + cosHost + "/" + cosPrefix + slot, Channel: ChannelMirror, Kind: "asset"}
+	// The Worker checks the current inventory, then reserves the whole file
+	// before issuing a short-lived URL. Keep the plain edge URL as a retry.
+	cos := LabeledURL{Host: edgeHost, URL: edgeAssetURL(canonical) + "?slot=" + slot, Channel: ChannelMirror, Kind: "asset"}
 	if candidates[0].Channel == ChannelGitHub && mirrorHint.BestHost != cosHost {
 		return slices.Insert(candidates, 1, cos)
 	}
