@@ -667,6 +667,7 @@ func quitForUpdate(startInstaller func() error) error {
 
 func applyThemeFromState(st model.AppState) {
 	theme.SetLanguage(st.Language)
+	theme.SetAppearance(st.InterfaceTheme, st.AccentColor)
 	if mygo.App.IsReady() {
 		theme.SetThemeMode(st.Theme, mygo.Theme.IsDark())
 	} else {
@@ -1153,7 +1154,7 @@ func (w *Workspace) wireModalCallbacks() {
 			w.startWatching(next.Folder)
 		}
 		if sup := w.Plugins(); sup != nil {
-			if prevState.Theme != next.Theme {
+			if prevState.Theme != next.Theme || prevState.InterfaceTheme != next.InterfaceTheme || prevState.AccentColor != next.AccentColor {
 				mode := string(next.Theme)
 				if mode == "" {
 					mode = string(model.ThemeSystem)
@@ -8465,6 +8466,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			ui.Box(c.Key("shell-drag-right")).Absolute().Right(0).Top(pad).Bottom(pad).Width(pad).DragWindow()
 		}
 		renderBrandBand := func(key string, sceneW float32) {
+			if pal.OceanStyle {
+				return // The ocean scene lives at the foot of the sidebar.
+			}
 			if glassShell {
 				// Keep the artwork's 24pt feather inside the clipped sidebar slab.
 				sceneW = max(sceneW-theme.Space24, 0)
@@ -9829,6 +9833,12 @@ func (w *Workspace) renderSidebarColumn(
 		hideAssets = *stSnap.HideAssetsFolder
 	}
 	w.sidebarPopupsQueued = true
+	var pauseScene bool
+	if stSnap.InterfaceTheme == model.InterfaceOcean {
+		if sess := w.ActiveSession(); sess != nil {
+			pauseScene = sess.IsScrollingForHover(c.Now())
+		}
+	}
 	RenderSidebar(c, SidebarProps{
 		DeferPopups:      w.deferChromePopup,
 		State:            w.sidebarUI,
@@ -9838,6 +9848,8 @@ func (w *Workspace) renderSidebarColumn(
 		Glass:            stSnap.WindowGlassOn(),
 		RenderGlassTop:   renderGlassTop,
 		RenderGlassBrand: renderGlassBrand,
+		BrandDeco:        stSnap.BrandDeco,
+		PauseDecoration:  pauseScene,
 		OnWidthChanged: func(nw float32) {
 			w.scheduleSaveSidebarWidth(ClampSidebarWidth(nw))
 		},
@@ -10131,7 +10143,7 @@ func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, e
 	st := w.state
 	c.Key("workspace-empty")
 	if activeNB != "" && !emptyFolder {
-		w.renderGhostPage(c, st, allowGhostFocus, winBackdrop)
+		w.renderGhostPage(c, st, allowGhostFocus, paneW, winBackdrop)
 		return
 	}
 	mascotSize := theme.EmptyMascotSize
@@ -10140,6 +10152,13 @@ func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, e
 	}
 	box := blockui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
 		if activeNB == "" {
+			// Leave all three recent notebooks reachable in a zoomed, short window.
+			if _, h := c.Size(); pal.OceanStyle && h < WindowMinH && len(st.Notebooks) >= 2 {
+				mascotSize = theme.EmptyMascotCompactSize
+				if len(st.Notebooks) >= 3 {
+					mascotSize = theme.EmptyMascotSize / 2
+				}
+			}
 			icons.Mascot(c, icons.MascotNoFolder, mascotSize)
 			blockui.EmptyHeading(c, theme.Tr("打开一个文件夹开始记录", "Open a folder to start writing"))
 			blockui.EmptyLead(c, theme.Tr("笔记就是这个文件夹里的 Markdown 文件。", "Notes are the Markdown files in that folder."))
@@ -10208,9 +10227,12 @@ func renderWorkspaceEmptyActions(c *ui.Context, rows func()) {
 
 // renderGhostPage is the no-note state: a blank page whose title field creates
 // a note on Enter (named after what was typed, or the default name).
-func (w *Workspace) renderGhostPage(c *ui.Context, st model.AppState, allowAutoFocus bool, winBackdrop *editor.BackdropSpec) {
+func (w *Workspace) renderGhostPage(c *ui.Context, st model.AppState, allowAutoFocus bool, paneW float32, winBackdrop *editor.BackdropSpec) {
 	pal := theme.Ocean()
 	box := blockui.EmptyPageStage(c, pal.Paper, theme.EditorStandardWidth, func() {
+		if pal.OceanStyle {
+			blockui.OceanPageIllustration(c, paneW)
+		}
 		in := ui.TextInputBase(c.Key("empty-ghost-title"), &w.ghostTitle).
 			FillWidth().Padding(0).Label(theme.Tr("新笔记标题", "New note title")).
 			Placeholder(theme.Tr("输入标题…", "Note title…")).PlaceholderColor(pal.Placeholder).

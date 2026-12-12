@@ -621,6 +621,9 @@ func (c *Controller) renderBlockedCover(cUI *ui.Context, pal theme.Palette, full
 	title := theme.Tr("先完成 AI Agent 配置", "Configure AI Agent")
 	cta := theme.Tr("前往设置", "Open AI Agent Settings")
 	mascot := icons.MascotAIGreeting
+	if pal.OceanStyle {
+		mascot = icons.MascotAIDisabled
+	}
 	if !enabled {
 		title = theme.Tr("先启用 AI Agent", "Enable AI Agent")
 		mascot = icons.MascotAIDisabled
@@ -648,6 +651,15 @@ func (c *Controller) renderEmptySuggestions(cUI *ui.Context, pal theme.Palette, 
 	centered := c.emptyCentered
 	c.mu.RUnlock()
 
+	greeting := func() {
+		if pal.OceanStyle && minH >= theme.EmptyMascotSize*3 {
+			size := theme.EmptyMascotCompactSize
+			if fullscreen {
+				size = theme.EmptyMascotSize
+			}
+			icons.Mascot(cUI, icons.MascotAIGreeting, size).Margin(0, 0, theme.Space16, 0)
+		}
+	}
 	if centered {
 		col := ui.Column(cUI.Key("ai-empty-state")).FillWidth().Justify(ui.End).AlignItems(ui.Center).
 			Padding(theme.Space16, theme.Space16, theme.Space24, theme.Space16)
@@ -655,6 +667,7 @@ func (c *Controller) renderEmptySuggestions(cUI *ui.Context, pal theme.Palette, 
 			col.MinHeight(minH)
 		}
 		col.Children(func() {
+			greeting()
 			ui.Text(cUI, theme.Tr("我们来做些什么？", "What shall we work on?")).
 				FontSize(theme.FontPage).FixedLineHeight(theme.LinePage).FontWeight(theme.WeightTitle).TextColor(pal.Text).TextAlign(ui.Center)
 		})
@@ -670,6 +683,7 @@ func (c *Controller) renderEmptySuggestions(cUI *ui.Context, pal theme.Palette, 
 		titleFont, titleLine = theme.FontSettingsTitle, theme.LineSettingsTitle
 	}
 	col.Children(func() {
+		greeting()
 		ui.Text(cUI, theme.Tr("我们来做些什么？", "What shall we work on?")).
 			FontSize(titleFont).FixedLineHeight(titleLine).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).TextAlign(ui.Center)
 	})

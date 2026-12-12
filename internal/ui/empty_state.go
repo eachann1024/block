@@ -70,6 +70,26 @@ func emptyStage(c *ui.Context, bg ui.Color, width float32, fill bool, content fu
 	return stage
 }
 
+// OceanPageIllustration fits the panorama to the same column as the title.
+// Keep short windows usable at large interface zoom levels.
+func OceanPageIllustration(c *ui.Context, paneW float32) {
+	img := icons.OceanImage(icons.MascotNoNote, theme.Ocean().Dark)
+	if img == nil {
+		return
+	}
+	iw, ih := ui.ImageSize(img)
+	if iw <= 0 || ih <= 0 {
+		return
+	}
+	_, h := c.Size()
+	width := min(theme.EditorStandardWidth, paneW-2*emptyStageGutter(paneW))
+	height := min(width*ih/iw, h*0.25)
+	if height > 0 {
+		ui.Image(c.Key("ocean-coast"), img).FillWidth().Height(height).Fit(ui.Contain).
+			Margin(0, 0, theme.Space24, 0).Shrink(0).IgnoreInput(true)
+	}
+}
+
 // EmptyHeading is the 18px empty-state title placed under the illustration.
 func EmptyHeading(c *ui.Context, text string) ui.Element {
 	pal := theme.Ocean()
@@ -94,7 +114,7 @@ func EmptyActions(c *ui.Context, rows func()) ui.Element {
 // EmptyActionSeparator is a hairline between groups of empty-state actions.
 func EmptyActionSeparator(c *ui.Context) ui.Element {
 	pal := theme.Ocean()
-	return ui.Box(c).FillWidth().Height(1).Shrink(0).Margin(theme.Space8, theme.Space10).Background(pal.Hairline)
+	return ui.Box(c).AlignSelf(ui.Stretch).Height(1).Shrink(0).Margin(theme.Space8, theme.Space10).Background(pal.Hairline)
 }
 
 // EmptyActionRow renders one 36px action row: lead (an icon or badge), the

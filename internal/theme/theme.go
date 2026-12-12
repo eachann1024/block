@@ -54,6 +54,7 @@ func TitleBarActionTrailing() float32 {
 
 // Palette holds the complete Ocean Paper Light or Dark token set.
 type Palette struct {
+	OceanStyle     bool
 	Dark           bool
 	Shell          ui.Color
 	Sidebar        ui.Color
@@ -416,6 +417,9 @@ func (p Palette) DuoIconColors(line ui.Color) IconColors {
 	}
 	if line == p.Success || line == p.Danger || line == p.Warning {
 		return p.TintedIconColors(line)
+	}
+	if p.OceanStyle && line == p.Text {
+		line = p.TextSecondary.Mix(p.Text, 0.35)
 	}
 	return IconColors{
 		Line:      line,
@@ -989,12 +993,22 @@ func WithSurface(surface string, fn func()) {
 }
 
 func Ocean() Palette {
-	base := OceanLight
-	if IsDark() {
-		base = OceanDark
+	dark := IsDark()
+	if !SkinControlsColors() {
+		if pair := builtInAppearance.Load(); pair != nil {
+			if dark {
+				return pair.dark
+			}
+			return pair.light
+		}
+		if dark {
+			return OceanDark
+		}
+		return OceanLight
 	}
-	if !skinActive() {
-		return base
+	base := OceanLight
+	if dark {
+		base = OceanDark
 	}
 	surfaceMu.RLock()
 	surface := surfaceOverlay

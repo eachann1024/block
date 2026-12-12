@@ -36,6 +36,12 @@ func normalizeState(st *model.AppState) {
 	if st.Theme == "" {
 		st.Theme = model.ThemeSystem
 	}
+	if st.InterfaceTheme != model.InterfaceOcean {
+		st.InterfaceTheme = model.InterfaceClassic
+	}
+	if st.AccentColor != model.AccentGreen && st.AccentColor != model.AccentClay {
+		st.AccentColor = model.AccentBlue
+	}
 	if st.Language == "" {
 		st.Language = theme.SystemLanguage()
 	}

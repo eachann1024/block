@@ -666,10 +666,16 @@ var mascotLayers = map[MascotState][]mascotRole{
 	MascotAIDisabled:  {mascotFill, mascotLine, mascotSoft, mascotPaper, mascotLine},
 }
 
-// Mascot renders a small square line illustration for an empty state at size px.
+// Mascot uses the compact line illustration as the fallback for every theme.
 func Mascot(c *ui.Context, state MascotState, size float32) ui.Element {
 	size = max(size, 1)
 	pal := theme.Ocean()
+	if pal.OceanStyle {
+		if img := OceanImage(state, pal.Dark); img != nil {
+			width := size * 2.5
+			return ui.Image(c, img).Size(width, width*3/4).Fit(ui.Contain).Shrink(0).IgnoreInput(true)
+		}
+	}
 	root := ui.Box(c).Size(size, size).Shrink(0)
 	root.Children(func() {
 		for i, role := range mascotLayers[state] {

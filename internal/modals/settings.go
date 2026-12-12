@@ -677,6 +677,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 			col.Background(pal.Sidebar)
 		}
 		col.Children(func() {
+			navRows := len(settingsTabs) + 1 // Includes the back button.
 			sbScroll := internalui.Scroll(c.Key("settings-sidebar-scroll"), &m.settingsSidebarScroll).Grow(1).MinHeight(0).FillWidth()
 			internalui.ScrollEdgeFade(sbScroll, &m.settingsSidebarScroll, 0)
 			sbScroll.Children(func() {
@@ -749,6 +750,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					if m.PluginHost != nil {
 						pluginNavs := m.PluginHost.NavEntries()
 						if len(pluginNavs) > 0 {
+							navRows += len(pluginNavs) + 1 // Plugin pages and installed header.
 							ui.Box(c.Key("settings-plugin-divider")).FillWidth().Height(theme.Space8)
 							baseIdx := len(settingsTabs)
 							installedHeaderRendered := false
@@ -889,6 +891,9 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					}
 				})
 			})
+			if pal.OceanStyle && !isDrawer {
+				internalui.OceanSidebarScene(c, m.currentState().BrandDeco, theme.HeightControl+theme.Space16, navRows, internalui.IsScrollingForHover(c, sbScroll))
+			}
 			ui.Column(c.Key("settings-about-footer")).FillWidth().Shrink(0).
 				Padding(theme.Space8, theme.Space8, theme.Space8, footerPadLeft).Gap(theme.Space8).Children(func() {
 				active := tab == "about"
@@ -1341,7 +1346,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 			case model.ThemeDark:
 				themeIdx = 2
 			}
-			internalui.SettingsRow(c, theme.Tr("外观主题", "Theme"), func() {
+			internalui.SettingsRow(c, theme.Tr("外观模式", "Appearance"), func() {
 				if internalui.SettingsSegmented(c, "settings-theme-seg", &themeIdx, []internalui.SegmentOption{
 					{ID: "settings-theme-system", Label: theme.Tr("跟随系统", "System")},
 					{ID: "settings-theme-light", Label: theme.Tr("浅色", "Light")},
@@ -1369,6 +1374,43 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 					})
 				}
 			})
+
+			if theme.SkinControlsColors() {
+				internalui.SettingsRow(c, theme.Tr("界面主题", "Theme"), func() {
+					ui.Text(c, theme.Tr("由主题插件管理", "Managed by a theme plugin")).
+						FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
+				})
+			} else {
+				style := 0
+				if st.InterfaceTheme == model.InterfaceOcean {
+					style = 1
+				}
+				internalui.SettingsRow(c, theme.Tr("界面主题", "Theme"), func() {
+					if internalui.SettingsSegmented(c, "settings-style", &style, []internalui.SegmentOption{
+						{ID: "settings-style-classic", Label: theme.Tr("经典", "Classic")},
+						{ID: "settings-style-ocean", Label: theme.Tr("海洋", "Ocean")},
+					}) {
+						picked := [...]model.InterfaceTheme{model.InterfaceClassic, model.InterfaceOcean}[style]
+						m.mutateState(func(s *model.AppState) { s.InterfaceTheme = picked })
+					}
+				})
+				internalui.SettingsRow(c, theme.Tr("强调色", "Accent color"), func() {
+					colors := []model.AccentColor{model.AccentBlue, model.AccentGreen, model.AccentClay}
+					active := max(0, slices.Index(colors, st.AccentColor))
+					options := []internalui.SegmentOption{
+						{ID: "settings-accent-blue", Label: theme.Tr("海洋蓝", "Ocean")},
+						{ID: "settings-accent-green", Label: theme.Tr("青野绿", "Meadow")},
+						{ID: "settings-accent-clay", Label: theme.Tr("陶土橙", "Clay")},
+					}
+					for i, color := range colors {
+						swatch := theme.AccentSwatch(color, pal.Dark)
+						options[i].DotColor = &swatch
+					}
+					if internalui.SettingsSegmented(c, "settings-accent", &active, options) {
+						m.mutateState(func(s *model.AppState) { s.AccentColor = colors[active] })
+					}
+				})
+			}
 
 			langIdx := 0
 			if theme.Language() == model.LangEn {

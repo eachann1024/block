@@ -152,6 +152,15 @@ type GlassColors struct {
 // material shine through; otherwise they use calibrated opaque-backed tints
 // so contrast stays crisp on Linux and with Reduce Transparency.
 func (p Palette) Glass(vibrancy bool) GlassColors {
+	g := p.glassColors(vibrancy)
+	if p.OceanStyle {
+		g.ListSelectedBG = p.Selected
+		g.ListSelectedBorder = p.SelectedBorder
+	}
+	return g
+}
+
+func (p Palette) glassColors(vibrancy bool) GlassColors {
 	if p.Dark {
 		shellBG := ui.Hex("#13151a")
 		slabBG := ui.RGBA(0x18, 0x1a, 0x20, 0.88)

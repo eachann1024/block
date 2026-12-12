@@ -334,10 +334,25 @@ func GlassShellEnabled() bool {
 	return ActiveShellStyle() != "solid"
 }
 
-// SkinRepaintsShell reports whether the active skin replaces p's window surfaces.
+// SkinControlsColors lets a plugin color scheme take priority without making
+// shell-only plugins (e.g. solid chrome) turn off the built-in appearance.
+func SkinControlsColors() bool {
+	if !skinActive() {
+		return false
+	}
+	skinMu.RLock()
+	defer skinMu.RUnlock()
+	s := activeSkin
+	return s != nil && (s.ChromeDark || len(s.Light)+len(s.Dark)+len(s.Surfaces) > 0)
+}
+
+// SkinRepaintsShell reports whether a built-in or plugin skin replaces p's window surfaces.
 // A skin that leaves the stock surfaces untouched only recolors accents, so
 // the shell keeps the built-in ground, borders, shadows, and brand artwork.
 func (p Palette) SkinRepaintsShell() bool {
+	if p.OceanStyle {
+		return true
+	}
 	if !skinActive() {
 		return false
 	}

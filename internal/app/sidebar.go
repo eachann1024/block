@@ -353,6 +353,8 @@ type SidebarProps struct {
 	Glass            bool
 	RenderGlassTop   func()
 	RenderGlassBrand func()
+	BrandDeco        model.BrandDeco
+	PauseDecoration  bool
 
 	ActiveNotebook string
 	Notebooks      []string
@@ -812,6 +814,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 
 						anyDragOver := false
 						suppressHover := blockui.IsScrollingForHover(c, treeScroll)
+						p.PauseDecoration = p.PauseDecoration || suppressHover
 						rowGap := theme.TreeRowPitch - theme.HeightControl
 						canVirtTree := len(rows) > 100 && !blockui.IsProbeEnabled()
 						firstIdx, lastIdx := 0, len(rows)
@@ -915,8 +918,12 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				footerH = theme.GlassFooterCtrlH + theme.Space8
 				footerPadL, footerPadR, footerGap = theme.GlassShellPad, theme.GlassShellPad, theme.Space6
 			}
+			showShore := pal.OceanStyle && p.BrandDeco.Mode != model.BrandDecoOff
+			if showShore {
+				blockui.OceanSidebarScene(c, p.BrandDeco, footerH, len(rows), p.PauseDecoration)
+			}
 			footer := ui.Row(c).FillWidth().Height(footerH).Shrink(0).Padding(0, footerPadR, theme.Space8, footerPadL).Gap(footerGap).AlignItems(ui.Center)
-			if p.FloatingCard && !glassShell {
+			if p.FloatingCard && !glassShell && !showShore {
 				footer.Background(pal.Sidebar)
 				if !glassActive {
 					footer.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
@@ -1930,6 +1937,9 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		lineCol := pal.TextSecondary
 		if lineHot {
 			lineCol = pal.Text
+		}
+		if pal.OceanStyle && iconLit && !hasCustomIcon {
+			lineCol = pal.IconLitDetail
 		}
 		if hasCustomIcon {
 			ic := pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), lineCol, false)

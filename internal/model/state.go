@@ -10,6 +10,23 @@ const (
 	ThemeDark   ThemeMode = "dark"
 )
 
+// InterfaceTheme and AccentColor are independent of the system light/dark mode.
+// Their zero values preserve the appearance of existing notebooks.
+type InterfaceTheme string
+
+const (
+	InterfaceClassic InterfaceTheme = ""
+	InterfaceOcean   InterfaceTheme = "ocean"
+)
+
+type AccentColor string
+
+const (
+	AccentBlue  AccentColor = ""
+	AccentGreen AccentColor = "green"
+	AccentClay  AccentColor = "clay"
+)
+
 type LineHeightMode string
 
 const (
@@ -241,6 +258,8 @@ type AppState struct {
 	AIPanelWidth         *float32                       `json:"ai_panel_width,omitempty"`
 	AIFullscreen         bool                           `json:"ai_fullscreen,omitempty"`
 	Theme                ThemeMode                      `json:"theme,omitempty"`
+	InterfaceTheme       InterfaceTheme                 `json:"interface_theme,omitempty"`
+	AccentColor          AccentColor                    `json:"accent_color,omitempty"`
 	Language             LanguageMode                   `json:"language,omitempty"`
 	FontFamily           FontChoice                     `json:"font_family,omitempty"`
 	FontSmoothing        *bool                          `json:"font_smoothing,omitempty"`
