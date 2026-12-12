@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"math"
 
 	"block/internal/icons"
 	"block/internal/modals"
@@ -35,6 +34,7 @@ func renderTitlebarUpdate(c *ui.Context, p TitlebarProps) {
 		Radius:   theme.RadiusSM,
 	}
 	if theme.GlassShellEnabled() {
+		opts.InCapsule = true
 		opts.Radius = theme.RadiusPill
 	}
 	var action func()
@@ -62,7 +62,7 @@ func renderTitlebarUpdate(c *ui.Context, p TitlebarProps) {
 		}
 		opts.AccessibilityLabel = theme.Tr("查看更新下载进度", "View update download progress") + " " + opts.Label
 		opts.LeadingCustom = func(size float32, _ theme.IconColors, _ bool) {
-			renderTitlebarUpdateRing(c, size, snap.Percent)
+			blockui.UpdateProgressRing(c, size, snap.Percent)
 		}
 		action = p.OnOpenUpdater
 	case updater.StatusReady:
@@ -86,30 +86,4 @@ func renderTitlebarUpdate(c *ui.Context, p TitlebarProps) {
 	if btn.Clicked() && action != nil {
 		action()
 	}
-}
-
-func renderTitlebarUpdateRing(c *ui.Context, size float32, percent int) {
-	colors := theme.Ocean().UpdaterColors()
-	ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
-		const stroke = 1.5
-		x, y := r.X+r.W/2, r.Y+r.H/2
-		radius := (min(r.W, r.H) - stroke) / 2
-		var circle ui.Path
-		circle.Circle(x, y, radius)
-		p.StrokePath(&circle, stroke, colors.ProgressTrack)
-		if percent >= 100 {
-			p.StrokePath(&circle, stroke, colors.ProgressFill)
-		} else if percent > 0 {
-			const circleSegments = 32
-			sweep := float64(percent) * 2 * math.Pi / 100
-			segments := (percent*circleSegments + 99) / 100
-			var arc ui.Path
-			arc.MoveTo(x, y-radius).Cap(ui.RoundCap)
-			for i := 1; i <= segments; i++ {
-				angle := sweep*float64(i)/float64(segments) - math.Pi/2
-				arc.LineTo(x+radius*float32(math.Cos(angle)), y+radius*float32(math.Sin(angle)))
-			}
-			p.StrokePath(&arc, stroke, colors.ProgressFill)
-		}
-	})
 }

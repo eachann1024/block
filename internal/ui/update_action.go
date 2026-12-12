@@ -41,6 +41,7 @@ type UpdateActionOptions struct {
 	PaddingX           float32
 	Radius             float32
 	CompactText        bool
+	InCapsule          bool
 
 	// Optional surface override (used by themed Hero showcase cards).
 	CustomBG        ui.Color
@@ -58,6 +59,16 @@ const UpdateDoneHoldDuration = updateDoneHoldMs * time.Millisecond
 // kinetic progress bar while updating and flashing a clean checkmark on finish.
 func UpdateActionButton(c *ui.Context, opts UpdateActionOptions) ui.Element {
 	pal := theme.Ocean()
+	opts.InCapsule = opts.InCapsule && theme.GlassShellEnabled()
+	if opts.InCapsule && !opts.Updating && !opts.Done {
+		arrow := icons.ArrowUp
+		return ActionButtonWithOptions(c, ActionButtonOptions{
+			ID: opts.ID, Label: opts.Label, AccessibilityLabel: opts.AccessibilityLabel,
+			Style: ButtonPrimary, Leading: &arrow, InCapsule: true, Disabled: opts.Disabled,
+			Height: opts.Height, MinWidth: opts.MinWidth, PaddingX: opts.PaddingX,
+			Radius: theme.RadiusPill, CompactText: opts.CompactText,
+		})
+	}
 	uc := pal.UpdateActionColors()
 	if opts.CustomBG.A > 0 {
 		uc.BG = opts.CustomBG
@@ -241,69 +252,75 @@ func renderUpdateProgressSurface(
 	if theme.GlassShellEnabled() && !pal.Dark {
 		textCol = pal.GlassTextColor(textCol, fillEnd.Over(trackBG))
 	}
-	btn.Border(1, borderCol).Clip()
 	if opts.Done {
 		btn.Role(ui.RoleStatus)
 	} else {
 		btn.Role(ui.RoleProgress)
 	}
-
-	reduceMotion := c.Preferences().ReduceMotion
-	isDone := opts.Done
-	railH := theme.StoreUpdateRailHeight
-	btn.Draw(func(p *ui.Painter, r ui.Rect) {
-		if r.W <= 0 || r.H <= 0 {
-			return
+	if opts.InCapsule {
+		textCol = pal.Text
+		if opts.Done {
+			textCol = pal.GlassTextColor(pal.Success, ui.Transparent)
 		}
-		rad := min(radius, r.H*0.5)
-		p.Clip(r, rad, func() {
-			p.Fill(r, trackBG, 0)
-			fillW := r.W * shown
-			if fillW > 0 {
-				fillRect := ui.Rect{X: r.X, Y: r.Y, W: fillW, H: r.H}
-				p.FillGradient(fillRect, ui.LinearGradient{
-					Angle: 90,
-					From:  fillStart,
-					To:    fillEnd,
-				}, 0)
-
-				// High-speed kinetic sheen racing left-to-right across the filled bar.
-				if !isDone && !reduceMotion && !testing.Testing() {
-					raw := float32(p.Now().UnixMilli()%updateSheenCycleMs) / float32(updateSheenCycleMs)
-					u := 1 - float32(math.Pow(float64(1-raw), 2.2))
-					bandW := max(r.W*0.46, 26)
-					half := bandW * 0.5
-					center := r.X - half + (fillW+bandW)*u
-					p.Clip(fillRect, 0, func() {
-						p.FillGradient(ui.Rect{X: center - half, Y: r.Y, W: half, H: r.H}, ui.LinearGradient{
-							Angle: 90,
-							From:  sheen.Alpha(0),
-							To:    sheen,
-						}, 0)
-						p.FillGradient(ui.Rect{X: center, Y: r.Y, W: half, H: r.H}, ui.LinearGradient{
-							Angle: 90,
-							From:  sheen,
-							To:    sheen.Alpha(0),
-						}, 0)
-					})
-					p.AnimationFrameRate(60)
-				}
-
-				// Crisp solid speed rail along the bottom edge with a bright leading tip.
-				railRect := ui.Rect{X: r.X, Y: r.Y + r.H - railH, W: fillW, H: railH}
-				p.Fill(railRect, railFill, 0)
-				if !isDone && fillW > 6 {
-					tipW := min(fillW, float32(12))
-					p.FillGradient(ui.Rect{X: r.X + fillW - tipW, Y: railRect.Y, W: tipW, H: railH}, ui.LinearGradient{
-						Angle: 90,
-						From:  railTip.Alpha(0),
-						To:    railTip,
-					}, 0)
-				}
+	} else {
+		btn.Border(1, borderCol).Clip()
+		reduceMotion := c.Preferences().ReduceMotion
+		isDone := opts.Done
+		railH := theme.StoreUpdateRailHeight
+		btn.Draw(func(p *ui.Painter, r ui.Rect) {
+			if r.W <= 0 || r.H <= 0 {
+				return
 			}
-		})
-	})
+			rad := min(radius, r.H*0.5)
+			p.Clip(r, rad, func() {
+				p.Fill(r, trackBG, 0)
+				fillW := r.W * shown
+				if fillW > 0 {
+					fillRect := ui.Rect{X: r.X, Y: r.Y, W: fillW, H: r.H}
+					p.FillGradient(fillRect, ui.LinearGradient{
+						Angle: 90,
+						From:  fillStart,
+						To:    fillEnd,
+					}, 0)
 
+					// High-speed kinetic sheen racing left-to-right across the filled bar.
+					if !isDone && !reduceMotion && !testing.Testing() {
+						raw := float32(p.Now().UnixMilli()%updateSheenCycleMs) / float32(updateSheenCycleMs)
+						u := 1 - float32(math.Pow(float64(1-raw), 2.2))
+						bandW := max(r.W*0.46, 26)
+						half := bandW * 0.5
+						center := r.X - half + (fillW+bandW)*u
+						p.Clip(fillRect, 0, func() {
+							p.FillGradient(ui.Rect{X: center - half, Y: r.Y, W: half, H: r.H}, ui.LinearGradient{
+								Angle: 90,
+								From:  sheen.Alpha(0),
+								To:    sheen,
+							}, 0)
+							p.FillGradient(ui.Rect{X: center, Y: r.Y, W: half, H: r.H}, ui.LinearGradient{
+								Angle: 90,
+								From:  sheen,
+								To:    sheen.Alpha(0),
+							}, 0)
+						})
+						p.AnimationFrameRate(60)
+					}
+
+					// Crisp solid speed rail along the bottom edge with a bright leading tip.
+					railRect := ui.Rect{X: r.X, Y: r.Y + r.H - railH, W: fillW, H: railH}
+					p.Fill(railRect, railFill, 0)
+					if !isDone && fillW > 6 {
+						tipW := min(fillW, float32(12))
+						p.FillGradient(ui.Rect{X: r.X + fillW - tipW, Y: railRect.Y, W: tipW, H: railH}, ui.LinearGradient{
+							Angle: 90,
+							From:  railTip.Alpha(0),
+							To:    railTip,
+						}, 0)
+					}
+				}
+			})
+		})
+
+	}
 	btn.Children(func() {
 		ui.Row(c.Key("update-prog-content")).Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.Center).
 			Transition(PanelContentSwapTransition()).Children(func() {
@@ -316,6 +333,9 @@ func renderUpdateProgressSurface(
 				}
 				return
 			}
+			if opts.InCapsule {
+				UpdateProgressRing(c, checkSize, pct)
+			}
 			if opts.BusyLabel != "" {
 				ui.Text(c, opts.BusyLabel).
 					FontSize(fontSize).FixedLineHeight(lineHeight).
@@ -325,6 +345,33 @@ func renderUpdateProgressSurface(
 				FontSize(fontSize).FixedLineHeight(lineHeight).
 				FontWeight(theme.WeightControl).TextColor(textCol).SingleLine()
 		})
+	})
+}
+
+// UpdateProgressRing keeps progress visible without adding a second toolbar surface.
+func UpdateProgressRing(c *ui.Context, size float32, percent int) {
+	colors := theme.Ocean().UpdaterColors()
+	ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		const stroke = 1.5
+		x, y := r.X+r.W/2, r.Y+r.H/2
+		radius := (min(r.W, r.H) - stroke) / 2
+		var circle ui.Path
+		circle.Circle(x, y, radius)
+		p.StrokePath(&circle, stroke, colors.ProgressTrack)
+		if percent >= 100 {
+			p.StrokePath(&circle, stroke, colors.ProgressFill)
+		} else if percent > 0 {
+			const circleSegments = 32
+			sweep := float64(percent) * 2 * math.Pi / 100
+			segments := (percent*circleSegments + 99) / 100
+			var arc ui.Path
+			arc.MoveTo(x, y-radius).Cap(ui.RoundCap)
+			for i := 1; i <= segments; i++ {
+				angle := sweep*float64(i)/float64(segments) - math.Pi/2
+				arc.LineTo(x+radius*float32(math.Cos(angle)), y+radius*float32(math.Sin(angle)))
+			}
+			p.StrokePath(&arc, stroke, colors.ProgressFill)
+		}
 	})
 }
 

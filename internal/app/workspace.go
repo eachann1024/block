@@ -8574,6 +8574,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				RenderSettingsLeading:    w.modals.RenderSettingsTitlebarLeading,
 				RenderSettingsTrailing:   settingsTrailing,
 				SettingsTrailingIsField:  settingsTrailing != nil && w.modals.SettingsTitlebarTrailingIsField(),
+				SettingsStoreDetail:      settingsTrailing != nil && modals.IsStoreTab(w.modals.ActiveSettingsTab()) && !w.modals.SettingsTitlebarTrailingIsField(),
 				RenderSettingsOverlays:   w.modals.RenderSettingsTitlebarOverlays,
 				AIImmersive:              aiImmersive,
 				AIEnabled:                aiEnabled,

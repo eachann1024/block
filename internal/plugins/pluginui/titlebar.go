@@ -142,7 +142,19 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 		return
 	}
 	busy := c.sup.IsInstalling(entry.ID)
-	ui.Row(ctx.Key("store-detail-tb-actions-" + entry.ID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+	glass := theme.GlassShellEnabled()
+	actionH, pad := theme.HeightCompact, float32(0)
+	row := ui.Row(ctx.Key("store-detail-tb-actions-" + entry.ID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0)
+	hasUpdate := isInstalled && storeEntryHasUpdate(entry, installedApp)
+	if glass {
+		if isInstalled && (installedApp.Manifest.HasSettingsPage() || installedApp.NeedsUpdate || hasUpdate || entry.ID == plugins.DiagnosticsPluginID) {
+			row.PaddingX(theme.Space4)
+			pad = theme.Space8
+		} else {
+			actionH, pad = theme.GlassCapsuleHeight, theme.Space16
+		}
+	}
+	row.Children(func() {
 		if !isInstalled {
 			lbl := theme.Tr("安装", "Install")
 			if busy {
@@ -150,13 +162,15 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 			}
 			dlIc := icons.Download
 			btn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
-				ID:       "app-store-detail-install",
-				Label:    lbl,
-				Leading:  &dlIc,
-				Style:    bui.ButtonPrimary,
-				Height:   theme.HeightCompact,
-				Disabled: installingID != "" && !busy,
-				Loading:  busy,
+				ID:        "app-store-detail-install",
+				Label:     lbl,
+				Leading:   &dlIc,
+				Style:     bui.ButtonPrimary,
+				Height:    actionH,
+				PaddingX:  pad,
+				InCapsule: glass,
+				Disabled:  installingID != "" && !busy,
+				Loading:   busy,
 			})
 			if btn.Clicked() && !busy {
 				var installed func(string)
@@ -189,12 +203,12 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 		if installedApp.NeedsUpdate {
 			renderPluginUpdateRequired(ctx)
 		}
-		hasUpdate := storeEntryHasUpdate(entry, installedApp)
 		updating, done, prog, startedAt := c.storeUpdateState(ctx, entry, installedApp, true)
 		pluginBusy := c.sup.IsPluginBusyAnyNotebook(entry.ID)
 		if updating || done {
 			bui.UpdateActionButton(ctx, bui.UpdateActionOptions{
 				ID:          "app-store-detail-update",
+				InCapsule:   glass,
 				Label:       theme.Tr("更新", "Update"),
 				BusyLabel:   theme.Tr("更新中", "Updating"),
 				DoneLabel:   theme.Tr("已更新", "Updated"),
@@ -239,13 +253,15 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 		trashIc := icons.Trash
 		uninstDisabled := c.sup.StoreBusy() || uninstBusy || pluginBusy
 		uninstBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
-			ID:       "app-store-detail-uninstall",
-			Label:    uninstLbl,
-			Leading:  &trashIc,
-			Style:    bui.ButtonDanger,
-			Height:   theme.HeightCompact,
-			Disabled: uninstDisabled,
-			Loading:  uninstBusy,
+			ID:        "app-store-detail-uninstall",
+			Label:     uninstLbl,
+			Leading:   &trashIc,
+			Style:     bui.ButtonDanger,
+			Height:    actionH,
+			PaddingX:  pad,
+			InCapsule: glass,
+			Disabled:  uninstDisabled,
+			Loading:   uninstBusy,
 		})
 		if uninstBtn.Clicked() && !uninstDisabled {
 			c.CloseTitlebarOverlays()

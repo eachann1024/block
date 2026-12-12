@@ -243,6 +243,7 @@ type ActionButtonOptions struct {
 	Grow               float32
 	Shrink             *float32
 	Truncate           bool
+	InCapsule          bool // Glass toolbar owns the surface. Keep only interaction feedback.
 	SecondaryShellBG   bool
 	RegularWeight      bool
 	CompactText        bool
@@ -390,7 +391,18 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 	default:
 		fg, bg, bd = pal.SecondaryButtonColors(opts.SecondaryShellBG, hovered, pressed)
 	}
-	if glassMode {
+	if glassMode && opts.InCapsule {
+		switch opts.Style {
+		case ButtonPrimary, ButtonAccentOutline:
+			fg = pal.Text
+		case ButtonDanger:
+			fg = pal.Danger
+		}
+		bg = glassGhostBackground(pal.Glass(false), hovered, pressed, false)
+		fg = pal.GlassTextColor(fg, bg)
+		AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+		glassControlFocus(btn, pal, bg)
+	} else if glassMode {
 		g := pal.Glass(false)
 		switch opts.Style {
 		case ButtonPrimary, ButtonModalDanger:
@@ -460,6 +472,9 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 				ic = pal.TintedIconColors(pal.Success)
 			default:
 				ic = pal.DuoIconColors(fg)
+			}
+			if glassMode && opts.InCapsule && (opts.Style == ButtonPrimary || opts.Style == ButtonAccentOutline) {
+				ic = pal.TintedIconColors(pal.Accent)
 			}
 			if opts.Leading != nil {
 				icons.DrawAnimated(c, *opts.Leading, theme.IconAction, ic, hovered || pressed)

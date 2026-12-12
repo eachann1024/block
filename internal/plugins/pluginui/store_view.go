@@ -85,6 +85,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 		disabled := (ctrl.sup.StoreBusy() && !batchUpdating) || (!batchUpdating && !batchDone && allBusy)
 		upAllBtn := bui.UpdateActionButton(c, bui.UpdateActionOptions{
 			ID:        "app-store-update-all",
+			InCapsule: inTitlebar,
 			Label:     label,
 			BusyLabel: busyLabel,
 			DoneLabel: theme.Tr("已更新", "Updated"),
@@ -97,6 +98,9 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 			Radius:    hm.buttonRadius(),
 			PaddingX:  theme.Space12,
 		})
+		if inTitlebar && theme.GlassShellEnabled() {
+			ui.Box(c).Width(1).Height(theme.IconInline).Shrink(0).Background(pal.Hairline)
+		}
 		if upAllBtn.Clicked() && !batchUpdating && !batchDone && !disabled && len(updatable) > 0 {
 			ctrl.closeStoreMenus()
 			ctrl.RequestUpdateAll(updatable, ctrl.clearPluginState)

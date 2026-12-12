@@ -347,6 +347,7 @@ func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller, hm storeHead
 	zeroShrink := float32(0)
 	btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 		ID:                 "app-store-create-plugin",
+		InCapsule:          hm.inTitlebar,
 		Label:              label,
 		AccessibilityLabel: a11yLabel,
 		Leading:            &leading,

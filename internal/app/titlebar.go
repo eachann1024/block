@@ -231,6 +231,7 @@ type TitlebarProps struct {
 	RenderSettingsTrailing func(c *ui.Context)
 	// SettingsTrailingIsField: the right capsule is itself a search field, so hovering it stays subtle.
 	SettingsTrailingIsField bool
+	SettingsStoreDetail     bool
 	RenderSettingsOverlays  func(c *ui.Context)
 	AIImmersive             bool
 	AIEnabled               bool
@@ -925,8 +926,13 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 				if p.SettingsTrailingIsField {
 					capSurface = blockui.GlassToolbarFieldCapsuleSurface
 				}
+				pad := theme.Space12
+				if p.SettingsStoreDetail {
+					// The detail action owns its padding so the capsule edges are clickable.
+					pad = 0
+				}
 				rightCap := capSurface(
-					ui.Row(c.Key("glass-cap-settings-tail")).Shrink(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center),
+					ui.Row(c.Key("glass-cap-settings-tail")).Shrink(0).PaddingX(pad).Gap(theme.Space6).AlignItems(ui.Center),
 				)
 				rightCap.Children(func() {
 					if p.RenderSettingsTrailing != nil {

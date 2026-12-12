@@ -6013,7 +6013,7 @@ func (st *BlockState) renderSelectionQuickBar(c *ui.Context, id string, sel *Nod
 				if warn {
 					btn.Background(pal.Warning.Alpha(0.18)).Border(0.5, pal.Warning.Alpha(0.45))
 				} else if active || hov {
-					bui.GlassControlSurface(btn, btn.Hovered(), btn.Pressed(), active)
+					bui.GlassBareControlSurface(btn, btn.Hovered(), btn.Pressed(), active, true)
 				}
 			} else {
 				btn.Background(bg)
@@ -6498,12 +6498,15 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 					}
 					renderInsBtn := func(key, label, snippet string) {
 						btn := ui.ButtonBase(c.Key(key)).Height(theme.HeightMicro+theme.Space2).
-							PaddingX(theme.Space6).Radius(theme.RadiusSM).Border(1, pal.BtnBorder).
-							Background(pal.Paper).Center().Cursor(ui.CursorPointer).Shrink(0).Label(label)
+							PaddingX(theme.Space6).Radius(theme.RadiusSM).
+							Center().Cursor(ui.CursorPointer).Shrink(0).Label(label)
 						if glassShell {
-							bui.GlassControlSurface(btn, btn.Hovered(), btn.Pressed(), false)
-						} else if btn.Hovered() || btn.Pressed() {
-							btn.Background(pal.Hover)
+							bui.GlassBareControlSurface(btn, btn.Hovered(), btn.Pressed(), false, true)
+						} else {
+							btn.Border(1, pal.BtnBorder).Background(pal.Paper)
+							if btn.Hovered() || btn.Pressed() {
+								btn.Background(pal.Hover)
+							}
 						}
 						btn.Children(func() {
 							ui.Text(c, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
