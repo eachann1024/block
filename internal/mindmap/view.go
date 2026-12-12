@@ -6548,9 +6548,6 @@ func (st *BlockState) renderMoreActions(c *ui.Context, content ui.Element, id st
 	items := []bui.MenuItemSpec{
 		item("find", icons.FindSearch, theme.Tr("查找节点", "Find in map"), mmShortcutLabel("⌘F", "Ctrl+F"), st.OpenFind),
 		item("layout", layoutIcon, layoutLabel, mmShortcutLabel("⌘⇧L", "Ctrl+Shift+L"), st.ToggleLayout),
-		item("fit", icons.TbReset, theme.Tr("适配画布", "Fit to view"), mmShortcutLabel("⌘0", "Ctrl+0"), st.FitCanvas),
-		item("zoom-in", icons.Plus, theme.Tr("放大画布", "Zoom in"), mmShortcutLabel("⌘+", "Ctrl++"), func() { st.ZoomBy(1.15) }),
-		item("zoom-out", icons.Minus, theme.Tr("缩小画布", "Zoom out"), mmShortcutLabel("⌘-", "Ctrl+-"), func() { st.ZoomBy(1 / 1.15) }),
 		{Separator: true},
 	}
 	if !cb.ReadOnly {
