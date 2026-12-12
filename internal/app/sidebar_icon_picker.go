@@ -172,6 +172,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 	applyIcon := func(iconID string) {
 		p.State.IconPickerTint = activeTint
 		p.OnSetFileIcon(pack.PluginID, nbRoot, rel, iconID, string(activeTint))
+		p.State.CloseIconPicker()
 	}
 
 	applyTint := func(tint theme.IconTint) {
