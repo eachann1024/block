@@ -1071,6 +1071,10 @@ func validateThemeFilePath(raw string) (string, error) {
 }
 
 func loadPluginThemeSkin(pluginDir, relPath string) (*theme.ThemeSkinSpec, error) {
+	return readPluginThemeSkin(pluginDir, relPath, nil)
+}
+
+func readPluginThemeSkin(pluginDir, relPath string, checks *skinImageChecks) (*theme.ThemeSkinSpec, error) {
 	clean, err := validateThemeFilePath(relPath)
 	if err != nil {
 		return nil, err
@@ -1088,7 +1092,7 @@ func loadPluginThemeSkin(pluginDir, relPath string) (*theme.ThemeSkinSpec, error
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", clean, err)
 	}
-	spec.UI, err = readSkinUI(root, clean)
+	spec.UI, err = readSkinUI(root, clean, checks)
 	if err != nil {
 		return nil, fmt.Errorf("%s UI: %w", clean, err)
 	}
@@ -1100,12 +1104,15 @@ func ValidatePluginThemes(pluginDir string, m *Manifest) error {
 	if m == nil || m.Contributes == nil || len(m.Contributes.Themes) == 0 {
 		return nil
 	}
+	checks := &skinImageChecks{seen: make(map[[32]byte]bool), slots: make(chan struct{}, 3)}
 	for _, th := range m.Contributes.Themes {
-		if _, err := loadPluginThemeSkin(pluginDir, th.File); err != nil {
+		if _, err := readPluginThemeSkin(pluginDir, th.File, checks); err != nil {
+			checks.wg.Wait()
 			return fmt.Errorf("themes %q: %w", th.ID, err)
 		}
 	}
-	return nil
+	checks.wg.Wait()
+	return checks.err
 }
 
 var blockDecoratorSigRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`)

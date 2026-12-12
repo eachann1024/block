@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	"block/internal/icons"
 	"block/internal/theme"
@@ -40,7 +42,34 @@ type skinImageFiles struct {
 	Dark  string `json:"dark,omitempty"`
 }
 
+// During installation only, validate shared illustrations once per content
+// digest. Paths, formats and pixel limits are still checked for each skin.
+// Bound simultaneous decodes and release the decoded bitmaps immediately.
+type skinImageChecks struct {
+	seen  map[[32]byte]bool
+	slots chan struct{}
+	wg    sync.WaitGroup
+	once  sync.Once
+	err   error
+}
+
+func (v *skinImageChecks) queue(name string, raw []byte) {
+	key := sha256.Sum256(raw)
+	if v.seen[key] {
+		return
+	}
+	v.seen[key] = true
+	v.slots <- struct{}{}
+	v.wg.Go(func() {
+		defer func() { <-v.slots }()
+		if img, err := ui.DecodeImage(raw); err != nil || img == nil {
+			v.once.Do(func() { v.err = fmt.Errorf("cannot decode theme image %s", name) })
+		}
+	})
+}
+
 type skinImages struct {
+	checks  *skinImageChecks
 	root    *os.Root
 	decoded map[string]ui.ImageSource
 	pixels  int64
@@ -50,7 +79,7 @@ func (s *skinImages) load(name string) (ui.ImageSource, error) {
 	if !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00\r\n") || len(name) > 256 {
 		return nil, fmt.Errorf("invalid theme image path %q", name)
 	}
-	if img := s.decoded[name]; img != nil {
+	if img, ok := s.decoded[name]; ok {
 		return img, nil
 	}
 	ext := strings.ToLower(path.Ext(name))
@@ -68,6 +97,11 @@ func (s *skinImages) load(name string) (ui.ImageSource, error) {
 	s.pixels += int64(cfg.Width) * int64(cfg.Height)
 	if s.pixels > 8<<20 {
 		return nil, errors.New("theme images exceed 8 Mi pixels")
+	}
+	if s.checks != nil {
+		s.checks.queue(name, raw)
+		s.decoded[name] = nil
+		return nil, nil
 	}
 	img, err := ui.DecodeImage(raw)
 	if err != nil || img == nil {
@@ -98,7 +132,7 @@ func validProductIconKey(key string) bool {
 	return icons.IsProductIcon(key)
 }
 
-func readSkinUI(root *os.Root, skin string) (theme.SkinUI, error) {
+func readSkinUI(root *os.Root, skin string, checks *skinImageChecks) (theme.SkinUI, error) {
 	var out theme.SkinUI
 	file := strings.TrimSuffix(skin, path.Ext(skin)) + ".ui.json"
 	raw, err := readPluginFile(root, file, maxThemeSkinFileBytes)
@@ -140,7 +174,7 @@ func readSkinUI(root *os.Root, skin string) (theme.SkinUI, error) {
 		}
 		out.Icon = func(id string) *theme.ProductIcon { return pack[id] }
 	}
-	images := skinImages{root: root, decoded: make(map[string]ui.ImageSource)}
+	images := skinImages{checks: checks, root: root, decoded: make(map[string]ui.ImageSource)}
 	if len(def.Illustrations) > 0 {
 		art := make(map[string][2]ui.ImageSource)
 		for state, files := range def.Illustrations {
