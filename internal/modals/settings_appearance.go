@@ -141,25 +141,27 @@ func drawModePreview(p *ui.Painter, r ui.Rect, pal theme.Palette, decor, glass b
 func (m *Manager) appearanceColors(c *ui.Context, st model.AppState, width float32) {
 	pal := theme.Ocean()
 	label := theme.Tr("界面配色", "Palette")
-	if theme.SkinControlsColors() {
-		bui.SettingsRow(c, label, func() {
-			ui.Text(c, theme.Tr("由主题插件管理", "Managed by a theme plugin")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
-		})
-		return
-	}
 	palette := func() {
-		style := 0
-		if st.InterfaceTheme == model.InterfaceOcean {
-			style = 1
+		name := theme.Tr("云雾灰", "Mist Gray")
+		if theme.SkinControlsColors() || pal.SidebarArt().Scene != "" {
+			name = theme.Tr("由主题插件管理", "Managed by a theme plugin")
+			if m.PluginHost != nil {
+				tab := TabPluginPrefix + theme.ActiveSkinOwner()
+				for _, entry := range m.PluginHost.NavEntries() {
+					if entry.TabID == tab {
+						if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "settings-active-theme", Label: entry.Title, Style: bui.ButtonGhost, Truncate: true}).Clicked() {
+							m.selectSettingsTab(tab)
+						}
+						return
+					}
+				}
+			}
 		}
-		gray, blue := theme.OceanLight.IconShade, theme.OceanLight.IconLitShade
-		if bui.SettingsSegmented(c, "settings-style", &style, []bui.SegmentOption{
-			{ID: "settings-style-classic", Label: theme.Tr("云雾灰", "Mist Gray"), DotColor: &gray},
-			{ID: "settings-style-ocean", Label: theme.Tr("海盐蓝", "Sea Salt Blue"), DotColor: &blue},
-		}) {
-			picked := [...]model.InterfaceTheme{model.InterfaceClassic, model.InterfaceOcean}[style]
-			m.mutateState(func(s *model.AppState) { s.InterfaceTheme = picked })
-		}
+		ui.Text(c, name).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+	}
+	if theme.SkinControlsColors() && !theme.SkinUsesAppAccent() {
+		bui.SettingsRow(c, label, palette)
+		return
 	}
 	accent := func() {
 		options := []struct {

@@ -986,7 +986,7 @@ export default function render({code, language}) {
 
 #### 可选的主题界面元素
 
-在 `themes/dawn.json` 旁放置 `themes/dawn.ui.json`。只将 `dawn.json` 登记到 `contributes.themes`。旧版忽略配套文件。`host.ui.theme_skin_state` 返回 `ui_version: 1` 表示支持此格式。沿用已有的主题设置、权限和单一激活规则。
+在 `themes/dawn.json` 旁放置 `themes/dawn.ui.json`。只将 `dawn.json` 登记到 `contributes.themes`。旧版忽略配套文件。`host.ui.theme_skin_state` 返回 `ui_version >= 1` 表示支持此格式。沿用已有的主题设置、权限和单一激活规则。
 
 ```json
 {
@@ -1002,8 +1002,24 @@ export default function render({code, language}) {
 - `icons` 最多 256 项。用内置图标 ID（`assets/icons/<id>.*.svg`）或 `plugin:<插件ID>/<按钮ID>` 对应 `DuoIconSpec`。顶栏与抽屉共用同一个位置标识。显示、固定、配色、点击范围和命令由 Block 管理。用户指定的文件图标保持原有图形。
 - `illustrations` 支持 `no-folder`、`empty-folder`、`no-note`、`read-error`、`ai-greeting`、`ai-disabled`。`no-note` 推荐宽幅，其余推荐 4∶3。每张图必填 `light`，省略 `dark` 时复用 `light`。
 - 图片路径相对插件根目录，只接受 PNG 或 WebP 普通文件。单张最多 2 MiB，每边最多 2048 像素。每个预设的图片去重后合计最多 8,388,608 像素。
-- `sidebar` 可填 `{"scene":"ocean"}` 或使用示例中的 `image`。`motion` 默认 `still`，可选 `drift`。图片限于侧栏底部操作区上方。关闭装饰时隐藏，滚动、窗口失焦或系统要求减少动态效果时暂停。
+- `sidebar` 可用示例中的 `image`，`motion` 默认 `still`，可选 `drift`。也可使用下方的矢量场景。关闭装饰时隐藏，滚动、窗口失焦或系统要求减少动态效果时暂停。
 - `start_actions` 按顺序列出 1 至 3 个互不重复的 ID，保留 `write`。其余可选 `search`、`ai`、`open-folder`、`new-folder`。Block 提供名称和快捷键，AI 停用时隐藏对应入口。操作由用户触发。
+
+#### 侧栏矢量场景（`ui_version >= 2`）
+
+在 `.ui.json` 中写 `"sidebar":{"scene":"dusk"}`，将 `dusk.scene.json` 放在配色文件旁。旧版 `ocean` 引用缺少场景文件时复用预装包的图层。场景上限 128 KiB，按顺序绘制 1 至 64 层。
+
+```json
+{"schema_version":1,"layers":[
+  {"kind":"disc","x":0.7,"y":0.35,"radius":10,"light":"#ffd695","dark":"#dae8fa","part":"orb"},
+  {"path":"MQ","points":[0,40,120,20,240,40],"to":[0,42,120,50,240,42],"stretch":true,"stroke":2,"light":"#99ccec","dark":"#6284a8","period":10}
+]}
+```
+
+- 每层至少提供 `light` 或 `dark`，缺色的模式跳过该层。`kind` 支持 `wash`、`glow`、`disc`、`path`（默认）。`x`、`y` 是锚点比例（0–1），`radius` 最多 128。`part` 可选 `orb` 或 `mascot`，跟随对应显示开关。
+- `path` 以 `M` 开头，最多 64 个 `M/L/Q/C/Z` 指令，依次从 `points` 取 2/2/4/6/0 个坐标（±512）。默认以高度 60 等比绘制，`stretch` 将 240×60 映射到整条侧栏装饰区。`stroke` 为 0 时填充，上限 16。
+- `period` 是往返周期（1–600 秒），`delay` 是相位偏移（0–600 秒）。`to` 与 `points` 等长，`opacity` 和 `end_opacity` 取 0–1。`calm_only` 只在舒缓模式绘制，`calm_motion` 只在舒缓模式运动。
+- 界面主题的昼夜配色均指定 `Paper` 且均省略 `Accent` 时，沿用应用强调色。
 
 #### 配色字段
 

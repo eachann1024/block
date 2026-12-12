@@ -16,6 +16,7 @@ type ProductIcon struct{ Fill, Line, Accent *ui.SVG }
 type SidebarArt struct {
 	Scene       string
 	Light, Dark ui.ImageSource
+	Layers      []SceneLayer
 	Drift       bool
 }
 
@@ -51,16 +52,12 @@ func SkinIcon(id string) *ProductIcon {
 	return nil
 }
 
-// Resolve each surface independently. Hiding a contributed surface also
-// suppresses its built-in twin until the user leaves the active preset.
+// Surfaces live only as long as their active theme.
 func (p Palette) SidebarArt() SidebarArt {
 	skinMu.RLock()
 	defer skinMu.RUnlock()
-	if activeSkin != nil && activeSkin.OfferedUI.Sidebar.Scene != "" {
+	if activeSkin != nil {
 		return activeSkin.UI.Sidebar
-	}
-	if p.OceanStyle {
-		return SidebarArt{Scene: "ocean"}
 	}
 	return SidebarArt{}
 }
@@ -68,25 +65,17 @@ func (p Palette) SidebarArt() SidebarArt {
 func (p Palette) StartActions() [3]string {
 	skinMu.RLock()
 	defer skinMu.RUnlock()
-	if activeSkin != nil && activeSkin.OfferedUI.StartActions[0] != "" {
+	if activeSkin != nil {
 		return activeSkin.UI.StartActions
-	}
-	if p.OceanStyle {
-		return [3]string{"write", "search", "ai"}
 	}
 	return [3]string{}
 }
 
-func (p Palette) SkinIllustration(state string) (ui.ImageSource, bool) {
+func (p Palette) SkinIllustration(state string) ui.ImageSource {
 	skinMu.RLock()
 	defer skinMu.RUnlock()
-	if activeSkin != nil && activeSkin.OfferedUI.Illustration != nil {
-		if activeSkin.UI.Illustration == nil {
-			return nil, false
-		}
-		if img := activeSkin.UI.Illustration(state, p.Dark); img != nil {
-			return img, false
-		}
+	if activeSkin != nil && activeSkin.UI.Illustration != nil {
+		return activeSkin.UI.Illustration(state, p.Dark)
 	}
-	return nil, p.OceanStyle
+	return nil
 }

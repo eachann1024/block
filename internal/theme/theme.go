@@ -54,7 +54,7 @@ func TitleBarActionTrailing() float32 {
 
 // Palette holds the complete Ocean Paper Light or Dark token set.
 type Palette struct {
-	OceanStyle     bool
+	TintedControls bool
 	Dark           bool
 	Shell          ui.Color
 	Sidebar        ui.Color
@@ -418,7 +418,7 @@ func (p Palette) DuoIconColors(line ui.Color) IconColors {
 	if line == p.Success || line == p.Danger || line == p.Warning {
 		return p.TintedIconColors(line)
 	}
-	if p.OceanStyle && line == p.Text {
+	if p.TintedControls && line == p.Text {
 		line = p.TextSecondary.Mix(p.Text, 0.35)
 	}
 	return IconColors{

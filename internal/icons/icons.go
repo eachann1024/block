@@ -703,16 +703,11 @@ func IsMascot(state MascotState) bool {
 }
 
 func HasIllustration(state MascotState, p theme.Palette) bool {
-	img, builtin := p.SkinIllustration(string(state))
-	return img != nil || builtin
+	return p.SkinIllustration(string(state)) != nil
 }
 
 func Illustration(state MascotState, p theme.Palette) ui.ImageSource {
-	img, builtin := p.SkinIllustration(string(state))
-	if builtin {
-		return OceanImage(state, p.Dark)
-	}
-	return img
+	return p.SkinIllustration(string(state))
 }
 
 // Mascot uses the compact line illustration as the fallback for every theme.

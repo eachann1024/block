@@ -159,7 +159,7 @@ type GlassColors struct {
 // so contrast stays crisp on Linux and with Reduce Transparency.
 func (p Palette) Glass(vibrancy bool) GlassColors {
 	g := p.glassColors(vibrancy)
-	if p.OceanStyle {
+	if p.TintedControls {
 		g.ListSelectedBG = p.Selected
 		g.ListSelectedBorder = p.SelectedBorder
 	}

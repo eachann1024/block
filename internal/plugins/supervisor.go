@@ -122,6 +122,7 @@ type PluginViewState struct {
 
 type SupervisorConfig struct {
 	AppDataDir           string
+	LegacyPalette        string // Migrated once by a bundled theme, never reapplied on restart.
 	HostVersion          string
 	GetNotebookRoot      func() string
 	GetNotebooks         func() []string
@@ -284,7 +285,10 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	sm.OnStoreError = cfg.ReportStoreError
 	_ = sm.EnsureDirs()
 	installed, listErr := sm.ListInstalled()
+	registry := newContribRegistry(cfg.AppDataDir)
+	prefs := readDisplayPreferences(cfg.AppDataDir)
 	if listErr == nil {
+		installed = sm.preinstallThemes(installed, cfg.LegacyPalette, registry, prefs)
 		installed = sm.preinstallShell(installed)
 	}
 	wasmCtx, wasmCancel := context.WithCancel(context.Background())
@@ -297,7 +301,7 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	s := &Supervisor{
 		store:                    sm,
 		cfg:                      cfg,
-		contrib:                  newContribRegistry(cfg.AppDataDir),
+		contrib:                  registry,
 		catalog:                  sm.LoadCachedOrSeedCatalog(),
 		installed:                installed,
 		wasmEngine:               wasmEng,
@@ -331,7 +335,7 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	}
 	s.contrib.onMenubarChanged = s.notifyMenubarChanged
 	sm.beforeReplace = s.preparePluginReplacement
-	s.publishDisplayPreferences(readDisplayPreferences(cfg.AppDataDir))
+	s.publishDisplayPreferences(prefs)
 	s.refreshIgnoredDirsLocked()
 	SyncActiveLanguagesSeq(s.managedFormats(installed), NextLanguageSyncSeq())
 	s.restoreActiveThemeSkin()

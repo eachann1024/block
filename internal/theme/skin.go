@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"block/internal/model"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -254,6 +255,7 @@ func cloneThemeSkinSpec(spec *ThemeSkinSpec) *ThemeSkinSpec {
 }
 
 type skinPaletteCacheKey struct {
+	accent      model.AccentColor
 	skin        *ThemeSkinSpec
 	dark        bool
 	normSurface string
@@ -354,11 +356,22 @@ func SkinControlsColors() bool {
 	return s != nil && (s.ChromeDark || len(s.Light)+len(s.Dark)+len(s.Surfaces) > 0)
 }
 
+// A palette paired with UI art may leave both accent colors to Block.
+func (s *ThemeSkinSpec) usesAppAccent() bool {
+	return s != nil && s.OfferedUI.Sidebar.Scene != "" && s.Light["Paper"] != "" && s.Dark["Paper"] != "" && s.Light["Accent"] == "" && s.Dark["Accent"] == ""
+}
+
+func SkinUsesAppAccent() bool {
+	skinMu.RLock()
+	defer skinMu.RUnlock()
+	return activeSkin.usesAppAccent()
+}
+
 // SkinRepaintsShell reports whether a built-in or plugin skin replaces p's window surfaces.
 // A skin that leaves the stock surfaces untouched only recolors accents, so
 // the shell keeps the built-in ground, borders, shadows, and brand artwork.
 func (p Palette) SkinRepaintsShell() bool {
-	if p.OceanStyle {
+	if p.TintedControls {
 		return true
 	}
 	if !skinActive() {
@@ -427,6 +440,10 @@ func applySkinPaletteNormalized(base Palette, normSurface string) Palette {
 		return base
 	}
 	cacheKey := skinPaletteCacheKey{skin: skin, dark: base.Dark, normSurface: normSurface}
+	inherit := skin.usesAppAccent()
+	if pair := builtInAppearance.Load(); inherit && pair != nil {
+		cacheKey.accent = pair.accent
+	}
 	if cached, ok := skinPaletteCache[cacheKey]; ok {
 		skinMu.RUnlock()
 		return cached
@@ -450,6 +467,10 @@ func applySkinPaletteNormalized(base Palette, normSurface string) Palette {
 		applyColorMap(&out, skin.Dark, applied)
 	} else {
 		applyColorMap(&out, skin.Light, applied)
+	}
+	if inherit {
+		out.TintedControls = true
+		out.applyAccent(cacheKey.accent)
 	}
 	if normSurface != "" && !skipSurface {
 		if surfColors, ok := skin.Surfaces[normSurface]; ok {

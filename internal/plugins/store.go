@@ -924,6 +924,7 @@ func (e *PermissionEscalationError) Error() string {
 }
 
 type installPolicy struct {
+	startDisabled      bool // Optional preinstalls must never activate during installation.
 	allowReplace       bool
 	enforceSourceMatch bool
 	enforceApproved    bool
@@ -2373,17 +2374,17 @@ func (s *StoreManager) installDirectory(srcDir, source string, entry *StoreAppEn
 		}
 	}
 
-	return s.commitInstallDirLocked(m, tmpDir, dstDir, backup, wasInstalled)
+	return s.commitInstallDirLocked(m, tmpDir, dstDir, backup, wasInstalled, policy.startDisabled)
 }
 
-func (s *StoreManager) commitInstallDirLocked(m *Manifest, tmpDir, dstDir, backup string, wasInstalled bool) (*InstalledApp, error) {
+func (s *StoreManager) commitInstallDirLocked(m *Manifest, tmpDir, dstDir, backup string, wasInstalled, startDisabled bool) (*InstalledApp, error) {
 	if wasInstalled && s.beforeReplace != nil {
 		if err := s.beforeReplace(m.ID); err != nil {
 			return nil, err
 		}
 	}
 	if !wasInstalled {
-		if err := s.SetEnabled(m.ID, true); err != nil {
+		if err := s.SetEnabled(m.ID, !startDisabled); err != nil {
 			return nil, err
 		}
 	}

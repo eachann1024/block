@@ -1945,7 +1945,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		if lineHot {
 			lineCol = pal.Text
 		}
-		if pal.OceanStyle && iconLit && !hasCustomIcon {
+		if pal.TintedControls && iconLit && !hasCustomIcon {
 			lineCol = pal.IconLitDetail
 		}
 		if hasCustomIcon {

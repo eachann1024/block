@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "layers": [
+    {"light": "#cce8ff", "dark": "#344664", "kind": "wash", "opacity": 0.64},
+    {"light": "#ffcd80", "dark": "#ffe2ad", "x": 0.77, "y": 0.44, "kind": "glow", "radius": 24.6, "part": "orb", "opacity": 0.2},
+    {"light": "#ffcd80", "dark": "", "x": 0.77, "y": 0.44, "kind": "disc", "radius": 11.7, "part": "orb"},
+    {"light": "", "dark": "#ffe2ad", "x": 0.77, "y": 0.44, "path": "MCCCCZ", "points": [0.166, -9.091, -4.855, -6.421, -6.76, -0.187, -4.091, 4.834, -1.421, 9.855, 4.813, 11.76, 9.834, 9.091, 6.52, 10.853, 1.67, 8.211, -1.0, 3.19, -3.67, -1.831, -3.147, -7.329, 0.166, -9.091], "part": "orb"},
+    {"light": "", "dark": "#ffedcc", "x": 0.1, "y": 0.32, "kind": "disc", "radius": 1.1, "opacity": 0.48, "end_opacity": 0.81, "period": 5.6, "delay": 0},
+    {"light": "", "dark": "#ffedcc", "x": 0.31, "y": 0.22, "kind": "disc", "radius": 0.7, "opacity": 0.48, "end_opacity": 0.81, "period": 5.6, "delay": 1},
+    {"light": "", "dark": "#ffedcc", "x": 0.56, "y": 0.4, "kind": "disc", "radius": 0.7, "opacity": 0.48, "end_opacity": 0.81, "period": 5.6, "delay": 2},
+    {"light": "", "dark": "#ffedcc", "x": 0.89, "y": 0.23, "kind": "disc", "radius": 1.1, "opacity": 0.48, "end_opacity": 0.81, "period": 5.6, "delay": 3},
+    {"light": "", "dark": "#ffedcc", "x": 0.64, "y": 0.15, "kind": "disc", "radius": 0.7, "opacity": 0.48, "end_opacity": 0.81, "period": 5.6, "delay": 4},
+    {"light": "", "dark": "#ffedcc", "x": 0.46, "y": 0.27, "kind": "disc", "radius": 0.7, "opacity": 0.48, "end_opacity": 0.81, "period": 5.6, "delay": 5},
+    {"light": "#7394b1", "dark": "", "x": 0.53, "y": 0.34, "path": "MQQ", "points": [-6.0, -1, -2.0999999999999996, -1.8, 0, 1.6, 1.7999999999999998, -2.6, 6.0, -2.4], "to": [1.0, 1, 4.9, 0.2, 7, 3.6, 8.8, -0.6, 13.0, -0.4], "stroke": 1.35, "period": 16, "delay": 0, "calm_motion": true},
+    {"light": "#7394b1", "dark": "", "x": 0.61, "y": 0.24, "path": "MQQ", "points": [-4.2, -1, -1.47, -1.8, 0, 1.6, 1.26, -2.6, 4.2, -2.4], "to": [2.8, 1, 5.53, 0.2, 7, 3.6, 8.26, -0.6, 11.2, -0.4], "stroke": 1.35, "period": 16, "delay": 1, "calm_motion": true},
+    {"light": "#beddf1", "dark": "#435e82", "path": "MCCLLZ", "points": [0, 33.7, 40.8, 28.3, 74.4, 38.56, 120, 33.7, 168, 31.0, 189.6, 38.56, 240, 32.35, 240, 156, 0, 156], "to": [0, 35.9, 40.8, 24.02, 74.4, 46.592, 120, 35.9, 168, 29.96, 189.6, 46.592, 240, 32.93, 240, 156, 0, 156], "stretch": true, "period": 13.09, "delay": 3.2725},
+    {"light": "#9ecae6", "dark": "#3a5071", "path": "MCCLLZ", "points": [0, 43.6, 40.8, 38.2, 74.4, 48.46, 120, 43.6, 168, 40.9, 189.6, 48.46, 240, 42.25, 240, 156, 0, 156], "to": [0, 45.8, 40.8, 33.92, 74.4, 56.492, 120, 45.8, 168, 39.86, 189.6, 56.492, 240, 42.83, 240, 156, 0, 156], "stretch": true, "period": 10.6495, "delay": 6.5607},
+    {"light": "#b5d8ed", "dark": "#2e415e", "path": "MCCLLZ", "points": [0, 53.5, 40.8, 48.1, 74.4, 58.36, 120, 53.5, 168, 50.8, 189.6, 58.36, 240, 52.15, 240, 156, 0, 156], "to": [0, 55.7, 40.8, 43.82, 74.4, 66.392, 120, 55.7, 168, 49.76, 189.6, 66.392, 240, 52.73, 240, 156, 0, 156], "stretch": true, "period": 8.976, "delay": 8.8154},
+    {"light": "#fffdf0", "dark": "#ffedcc", "x": 0.77, "y": 0.66, "path": "ML", "points": [-7.956, 0, 7.956, 0], "to": [-10.179, 1, 10.179, 1], "stroke": 1.2, "opacity": 0.87, "period": 7.6, "delay": 0.0, "part": "orb"},
+    {"light": "#fffdf0", "dark": "#ffedcc", "x": 0.77, "y": 0.735, "path": "ML", "points": [-10.296, 0, 2.808, 0], "to": [-12.519, 1, 5.031, 1], "stroke": 1.2, "opacity": 0.76, "period": 7.6, "delay": 1.6, "part": "orb"},
+    {"light": "#fffdf0", "dark": "#ffedcc", "x": 0.77, "y": 0.81, "path": "ML", "points": [-1.872, 0, 8.424, 0], "to": [-4.095, 1, 10.647, 1], "stroke": 1.2, "opacity": 0.65, "period": 7.6, "delay": 3.2, "part": "orb"},
+    {"light": "#fffdf0", "dark": "#ffedcc", "x": 0.77, "y": 0.885, "path": "ML", "points": [-4.446, 0, 3.042, 0], "to": [-6.669, 1, 5.265, 1], "stroke": 1.2, "opacity": 0.54, "period": 7.6, "delay": 4.8, "part": "orb"},
+    {"light": "#fffdf0", "dark": "#ffedcc", "x": 0.32, "y": 0.75, "path": "ML", "points": [0, 0, 4, 0], "to": [0, 1, 8, 1], "stroke": 1, "period": 6, "delay": 0, "opacity": 0.45, "calm_only": true},
+    {"light": "#fffdf0", "dark": "#ffedcc", "x": 0.38, "y": 0.86, "path": "ML", "points": [0, 0, 4, 0], "to": [0, 1, 8, 1], "stroke": 1, "period": 6, "delay": 1, "opacity": 0.45, "calm_only": true},
+    {"light": "#fffdf0", "dark": "#ffedcc", "x": 0.55, "y": 0.71, "path": "ML", "points": [0, 0, 4, 0], "to": [0, 1, 8, 1], "stroke": 1, "period": 6, "delay": 2, "opacity": 0.45, "calm_only": true},
+    {"light": "#fffdf0", "dark": "#ffedcc", "x": 0.59, "y": 0.88, "path": "ML", "points": [0, 0, 4, 0], "to": [0, 1, 8, 1], "stroke": 1, "period": 6, "delay": 3, "opacity": 0.45, "calm_only": true},
+    {"light": "#fffdf0", "dark": "#ffedcc", "x": 0.93, "y": 0.74, "path": "ML", "points": [0, 0, 4, 0], "to": [0, 1, 8, 1], "stroke": 1, "period": 6, "delay": 4, "opacity": 0.45, "calm_only": true},
+    {"light": "#88aec9", "dark": "#324562", "x": 0.21, "y": 0.85, "path": "MQLLQLZ", "points": [-170, -4, -20, -2, 9, -1, 17, 2, 20, 6, 27, 6, 33, 11, -170, 19], "part": "mascot"},
+    {"light": "#29374b", "dark": "#0b1220", "x": 0.21, "y": 0.85, "path": "MCQLLQLLQQQZ", "points": [-6, 0, -8, -5, -4, -10, -1, -12, -4, -14, -3, -18, -3, -23, 1, -20, 3, -20.6, 5, -20, 8, -23, 8, -17, 9, -13, 5, -12, 8, -8, 7, 0, 0, 1, -6, 0], "part": "mascot"},
+    {"light": "#29374b", "dark": "#0b1220", "x": 0.21, "y": 0.85, "path": "MCQ", "points": [-4, -2, -15, 1, -20, -4, -16, -8, -13, -11, -11, -7], "to": [-4, -2, -15, 1, -20, -4, -16, -10, -13, -13, -11, -9], "part": "mascot", "period": 10, "stroke": 3.3},
+    {"light": "#ffcd80", "dark": "#ffe2ad", "x": 0.21, "y": 0.85, "path": "MQ", "points": [5, -12, 8, -8, 7, -3], "stroke": 1, "opacity": 0.55, "part": "mascot"}
+  ]
+}

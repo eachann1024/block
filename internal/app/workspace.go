@@ -359,8 +359,9 @@ func NewWorkspace(dataDir string) *Workspace {
 	w.htmlPreviewCtrl = newHTMLPreviewController(w)
 	w.pluginViewerCtrl = newPluginFileViewerController(w)
 	w.pluginsUI = pluginui.NewController(plugins.NewSupervisor(plugins.SupervisorConfig{
-		AppDataDir:  actualDir,
-		HostVersion: updater.CurrentVersion(),
+		AppDataDir:    actualDir,
+		LegacyPalette: st.LegacyPalette,
+		HostVersion:   updater.CurrentVersion(),
 		GetNotebookRoot: func() string {
 			return w.State().Folder
 		},
@@ -667,7 +668,7 @@ func quitForUpdate(startInstaller func() error) error {
 
 func applyThemeFromState(st model.AppState) {
 	theme.SetLanguage(st.Language)
-	theme.SetAppearance(st.InterfaceTheme, st.AccentColor)
+	theme.SetAppearance(st.AccentColor)
 	if mygo.App.IsReady() {
 		theme.SetThemeMode(st.Theme, mygo.Theme.IsDark())
 	} else {
@@ -1154,7 +1155,7 @@ func (w *Workspace) wireModalCallbacks() {
 			w.startWatching(next.Folder)
 		}
 		if sup := w.Plugins(); sup != nil {
-			if prevState.Theme != next.Theme || prevState.InterfaceTheme != next.InterfaceTheme || prevState.AccentColor != next.AccentColor {
+			if prevState.Theme != next.Theme || prevState.AccentColor != next.AccentColor {
 				mode := string(next.Theme)
 				if mode == "" {
 					mode = string(model.ThemeSystem)
@@ -9831,7 +9832,7 @@ func (w *Workspace) renderSidebarColumn(
 	}
 	w.sidebarPopupsQueued = true
 	var pauseScene bool
-	if stSnap.InterfaceTheme == model.InterfaceOcean {
+	if theme.Ocean().SidebarArt().Scene != "" {
 		if sess := w.ActiveSession(); sess != nil {
 			pauseScene = sess.IsScrollingForHover(c.Now())
 		}
@@ -10292,15 +10293,15 @@ func (w *Workspace) renderStartActions(c *ui.Context, st model.AppState, paneW f
 		for _, id := range actions {
 			switch id {
 			case "write":
-				if action("ocean-write", write, icons.Pencil, "") {
+				if action("start-write", write, icons.Pencil, "") {
 					w.openDraftTab(false)
 				}
 			case "search":
-				if action("ocean-search", search, icons.FindSearch, modals.EffectiveShortcut(st, "search")) {
+				if action("start-search", search, icons.FindSearch, modals.EffectiveShortcut(st, "search")) {
 					w.modals.OpenSearch(false)
 				}
 			case "ai":
-				if w.ai.Enabled() && action("ocean-ai", "AI Agent", icons.Sparkles, modals.EffectiveShortcut(st, "toggle_ai")) {
+				if w.ai.Enabled() && action("start-ai", "AI Agent", icons.Sparkles, modals.EffectiveShortcut(st, "toggle_ai")) {
 					w.ToggleAIPanel()
 				}
 			case "new-folder":

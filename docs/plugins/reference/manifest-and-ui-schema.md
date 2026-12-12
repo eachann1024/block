@@ -986,7 +986,7 @@ export default function render({code, language}) {
 
 #### Optional theme elements
 
-Place `themes/dawn.ui.json` beside `themes/dawn.json`. Declare only `dawn.json` under `contributes.themes`. Older clients ignore the companion. Check `host.ui.theme_skin_state` for `ui_version: 1`. The same settings, permissions and single active theme apply.
+Place `themes/dawn.ui.json` beside `themes/dawn.json`. Declare only `dawn.json` under `contributes.themes`. Older clients ignore the companion. Check `host.ui.theme_skin_state` for `ui_version >= 1`. The same settings, permissions and single active theme apply.
 
 ```json
 {
@@ -1002,8 +1002,24 @@ Place `themes/dawn.ui.json` beside `themes/dawn.json`. Declare only `dawn.json` 
 - `icons` maps up to 256 built-in glyph IDs (`assets/icons/<id>.*.svg`) or `plugin:<plugin-id>/<button-id>` slots to `DuoIconSpec`. The toolbar and drawer share the slot. The host owns visibility, pinning, tint, hit targets and commands. Explicit file icons keep their original shapes.
 - `illustrations` accepts `no-folder`, `empty-folder`, `no-note`, `read-error`, `ai-greeting` and `ai-disabled`. Prefer a wide image for `no-note` and 4∶3 for the rest. Each image needs `light`. Missing `dark` uses `light`.
 - Use regular PNG or WebP files relative to the plugin root. Each is limited to 2 MiB and 2048 pixels per side. Distinct images together can contain at most 8,388,608 pixels per preset.
-- `sidebar` accepts `{"scene":"ocean"}` or `image` with optional `motion` (`still` by default or `drift`). The host clips artwork above the footer, respects disabled decoration and pauses motion for scrolling, inactive windows and reduced motion.
+- `sidebar` accepts an `image` with optional `motion` (`still` by default or `drift`) or a vector scene as described below. The host respects disabled decoration and pauses motion for scrolling, inactive windows and reduced motion.
 - `start_actions` lists one to three distinct IDs in order. Include `write`. Other choices are `search`, `ai`, `open-folder` and `new-folder`. Block supplies labels and shortcuts and hides `ai` when disabled. Actions run only on user input.
+
+#### Sidebar vector scenes (`ui_version >= 2`)
+
+Set `"sidebar":{"scene":"dusk"}` in the UI companion and put `dusk.scene.json` beside the palette. Legacy `ocean` references without a scene file use the bundled package's layers. Scene files contain 1–64 ordered layers and are limited to 128 KiB.
+
+```json
+{"schema_version":1,"layers":[
+  {"kind":"disc","x":0.7,"y":0.35,"radius":10,"light":"#ffd695","dark":"#dae8fa","part":"orb"},
+  {"path":"MQ","points":[0,40,120,20,240,40],"to":[0,42,120,50,240,42],"stretch":true,"stroke":2,"light":"#99ccec","dark":"#6284a8","period":10}
+]}
+```
+
+- Give each layer at least one of `light` and `dark`. Omit a color to skip that mode. `kind` is `wash`, `glow`, `disc` or `path` (default). `x` and `y` are anchor fractions (0–1). `radius` is at most 128. Optional `part` values `orb` and `mascot` respect user visibility settings.
+- `path` begins with `M` and contains up to 64 commands. `M/L/Q/C/Z` consume 2/2/4/6/0 values from `points` (±512). Shapes scale uniformly from height 60. `stretch` maps 240×60 to the entire strip. A `stroke` of zero fills the path. Maximum width is 16.
+- `period` is the round trip in seconds (1–600). `delay` offsets the phase (0–600 seconds). `to` must match the length of `points`. `opacity` and `end_opacity` range from 0 to 1. `calm_only` limits visibility to Calm. `calm_motion` limits animation to Calm.
+- UI themes that set `Paper` in both modes and omit both `Accent` values inherit the app accent.
 
 #### Palette fields
 

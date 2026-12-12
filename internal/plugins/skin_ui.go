@@ -19,7 +19,7 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-const skinUIVersion = 1
+const skinUIVersion = 2
 
 // A companion keeps the original, strictly decoded skin usable on older hosts.
 // Nothing in this file can register commands, event handlers or layout bounds.
@@ -117,7 +117,7 @@ func readSkinUI(root *os.Root, skin string) (theme.SkinUI, error) {
 	if err := d.Decode(&def); err != nil {
 		return out, err
 	}
-	if def.Version != skinUIVersion {
+	if def.Version != 1 {
 		return out, errors.New("expected one UI object with schema_version 1")
 	}
 	if len(def.Icons) > 256 {
@@ -162,10 +162,6 @@ func readSkinUI(root *os.Root, skin string) (theme.SkinUI, error) {
 	}
 	if side := def.Sidebar; side != nil {
 		switch side.Scene {
-		case "ocean":
-			if side.Image != nil || side.Motion != "" {
-				return out, errors.New("ocean uses the host's sidebar preferences")
-			}
 		case "image":
 			if side.Image == nil || (side.Motion != "" && side.Motion != "still" && side.Motion != "drift") {
 				return out, errors.New("sidebar image requires image and supports still or drift")
@@ -177,7 +173,13 @@ func readSkinUI(root *os.Root, skin string) (theme.SkinUI, error) {
 			out.Sidebar.Light, out.Sidebar.Dark = pair[0], pair[1]
 			out.Sidebar.Drift = side.Motion == "drift"
 		default:
-			return out, fmt.Errorf("unknown sidebar scene %q", side.Scene)
+			if side.Image != nil || side.Motion != "" {
+				return out, errors.New("named scenes supply their own layers and motion")
+			}
+			out.Sidebar.Layers, err = readScene(root, skin, side.Scene)
+			if err != nil {
+				return out, err
+			}
 		}
 		out.Sidebar.Scene = side.Scene
 	}

@@ -1865,7 +1865,7 @@ Params: none (`{}`)
 
 Returns: `{ id: string; enabled: boolean; skin_id?: string; ui_version?: number }`
 
-- ui_version 1 supports a matching .ui.json file beside the palette. Older hosts omit this field.
+- ui_version >= 1 supports a matching .ui.json beside the palette. Version 2 adds plugin-defined vector scenes. Older hosts omit this field.
 - ui:appearance is default-allowed; enabled becomes false when another plugin owns the active skin.
 
 #### `host.ui.toast`
