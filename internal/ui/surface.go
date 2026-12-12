@@ -246,21 +246,19 @@ func (h *toolbarCapsuleHover) value(now time.Time) float32 {
 	return h.from + (h.target-h.from)*k*(2-k)
 }
 
-// hoverGlassMaterial lights the glass rim on pointer hover without calling
-// Element.Pressed(), which would mark the capsule container clickable and
-// block window dragging on its padding and inter-button gaps. The hover is
-// read as the capsule paints, so moving onto it repaints the capsule alone
-// instead of building the window anew for every frame of the fade.
+// Snapshot hover while building. A departing capsule can still paint during
+// a transition after its Element has expired. Only the fade needs paint frames.
+// Hovered alone keeps the padding and gaps available for window dragging.
 type hoverGlassMaterial struct {
 	glass     glass.Glass
 	lift, rim ui.Color
 	soft      bool // 胶囊里是输入框时只留很淡的悬停反馈
-	el        ui.Element
+	hovered   bool
 	st        *toolbarCapsuleHover
 }
 
 func (m hoverGlassMaterial) BuildMaterial(e ui.Element) ui.Material {
-	m.el = e
+	m.hovered = e.Hovered()
 	m.st = ui.Local(e, toolbarCapsuleHoverKey{}, func() toolbarCapsuleHover { return toolbarCapsuleHover{} })
 	return m
 }
@@ -272,7 +270,7 @@ func (m hoverGlassMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]f
 	}
 	now := p.Now()
 	target := float32(0)
-	if m.el.Hovered() {
+	if m.hovered {
 		target = 1
 	}
 	if target != m.st.target {
