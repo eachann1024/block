@@ -141,8 +141,8 @@ type pluginPanelScrollKey struct{}
 // renderDockedPanel must run every frame, open or not, so the shared dock
 // motion animates a plugin panel opened or closed through the plugin API;
 // wrap styles its surface (the glass slab) inside the moving slot.
-func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, cardHorizMargin, gap float32, handoff blockui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
-	return blockui.DockPanelGapHandoff(c, "docked-plugin-slot", open, width, gap, true, false, handoff, func() {
+func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellLayout, gap float32, handoff blockui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
+	return blockui.DockPanelGapHandoff(c, "docked-plugin-slot", open, layout.ChatWidth, gap, true, false, handoff, func() {
 		ref := h.currentOrClosingPanel()
 		if ref == nil {
 			return
@@ -156,25 +156,15 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 			return
 		}
 		pal := theme.Ocean()
-		pw := h.panelWidth()
-		h.w.mu.RLock()
-		sbW := h.w.sidebarWidth
-		sbCollapsed := h.w.state.SidebarCollapsed
-		h.w.mu.RUnlock()
-		maxW := ChatLimit(vpW-cardHorizMargin, sbW, sbCollapsed, ChatMinW, ChatMaxW)
+		blockui.DockResizeHandle(c, "plugin-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, h.setPanelWidth)
 		host := ui.Row(c.Key("plugin-panel-host")).FillHeight().Shrink(0)
 		if wrap != nil {
 			host = wrap(host)
 		}
 		host.Children(func() {
-			if blockui.ResizeHandle(c, "plugin-panel-resize", &pw, ChatMinW, maxW, true, ChatDefaultW) {
-				h.setPanelWidth(pw)
-				c.Invalidate()
-			}
-
 			glassShell := theme.GlassShellEnabled()
 			glassEdges := glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences())
-			col := ui.Column(c.Key("plugin-side-panel")).FillHeight().Width(width).Shrink(0).
+			col := ui.Column(c.Key("plugin-side-panel")).FillHeight().Width(layout.ChatWidth).Shrink(0).
 				TextColor(pal.Text)
 			if !glassShell {
 				col.Background(pal.Paper)

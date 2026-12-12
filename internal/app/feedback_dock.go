@@ -41,27 +41,20 @@ func (w *Workspace) feedbackPanelWidth() float32 {
 	return ClampChatWidth(w.feedbackPanelW)
 }
 
-func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, cardHorizMargin, gap float32, handoff blockui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
-	return blockui.DockPanelGapHandoff(c, "docked-feedback-slot", open, width, gap, true, false, handoff, func() {
+func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, layout ShellLayout, gap float32, handoff blockui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
+	return blockui.DockPanelGapHandoff(c, "docked-feedback-slot", open, layout.ChatWidth, gap, true, false, handoff, func() {
 		pal := theme.Ocean()
-		pw := w.feedbackPanelWidth()
-		w.mu.RLock()
-		sbW := w.sidebarWidth
-		sbCollapsed := w.state.SidebarCollapsed
-		w.mu.RUnlock()
-		maxW := ChatLimit(vpW-cardHorizMargin, sbW, sbCollapsed, ChatMinW, ChatMaxW)
+		blockui.DockResizeHandle(c, "feedback-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, func(width float32) {
+			w.feedbackPanelW = width
+		})
 		host := ui.Row(c.Key("feedback-panel-host")).FillHeight().Shrink(0)
 		if wrap != nil {
 			host = wrap(host)
 		}
 		host.Children(func() {
-			if blockui.ResizeHandle(c, "feedback-panel-resize", &pw, ChatMinW, maxW, true, ChatDefaultW) {
-				w.feedbackPanelW = ClampChatWidth(pw)
-				c.Invalidate()
-			}
 			glassShell := theme.GlassShellEnabled()
 			glassEdges := glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences())
-			col := ui.Column(c.Key("feedback-side-panel")).FillHeight().Width(width).Shrink(0).TextColor(pal.Text)
+			col := ui.Column(c.Key("feedback-side-panel")).FillHeight().Width(layout.ChatWidth).Shrink(0).TextColor(pal.Text)
 			if !glassShell {
 				col.Background(pal.Paper)
 			}

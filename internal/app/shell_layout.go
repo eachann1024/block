@@ -14,9 +14,9 @@ const (
 	SidebarDefaultW float32 = theme.SidebarDefaultWidth
 	SidebarMaxW     float32 = theme.SidebarMaxWidth
 
-	ChatMinW     float32 = 320
-	ChatDefaultW float32 = 380
-	ChatMaxW     float32 = 720
+	ChatMinW     float32 = theme.AIPanelMinWidth
+	ChatDefaultW float32 = theme.AIPanelDefaultWidth
+	ChatMaxW     float32 = theme.AIPanelMaxWidth
 
 	TitlebarHeight float32 = theme.TitleBarHeight
 	OutlineShowMin float32 = 960
@@ -46,6 +46,7 @@ type ShellLayout struct {
 	ChatOverlay    bool
 	ChatFullscreen bool
 	ChatWidth      float32
+	ChatMaxWidth   float32 // Drag limit for the shared right dock, after all visible insets.
 	MainWidth      float32
 	ShowOutline    bool
 }
@@ -97,25 +98,6 @@ func ClampChatWidth(w float32) float32 {
 		return ChatMaxW
 	}
 	return w
-}
-
-// ChatLimit returns the widest chat width a drag may commit without pushing the note under its floor.
-func ChatLimit(windowW, sidebarW float32, sidebarCollapsed bool, chatMin, chatMax float32) float32 {
-	threeColFloor := max(NoteFloor, ThreeColumnNoteFloor)
-	docks := !sidebarCollapsed && sidebarW+threeColFloor+chatMin <= windowW+0.5
-	var room float32
-	if docks {
-		room = windowW - sidebarW - threeColFloor
-	} else {
-		room = windowW - NoteFloor
-	}
-	if room < chatMin {
-		return chatMin
-	}
-	if room > chatMax {
-		return chatMax
-	}
-	return room
 }
 
 // ResolveShellLayout resolves sidebar docking/yielding and AI panel docking
@@ -204,17 +186,10 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	}
 
 	free := bodyW - dockedSidebar - pageFloor - gap - leftInset - rightInset
-	cw := free
-	if cw < ChatMinW {
-		cw = ChatMinW
-	}
-	if cw > desiredChat {
-		cw = desiredChat
-	}
-	cw = min(cw, max(bodyW-gap, 0))
+	out.ChatMaxWidth = min(max(free, ChatMinW), ChatMaxW, max(bodyW-gap, 0))
 	out.ChatDocked = true
 	out.ChatOverlay = false
-	out.ChatWidth = cw
+	out.ChatWidth = min(desiredChat, out.ChatMaxWidth)
 
 	mainW := bodyW - dockedSidebar - out.ChatWidth - gap
 	if mainW < 0 {

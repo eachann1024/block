@@ -8,6 +8,24 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// DockResizeHandle sits outside the clipped slab so its grip can fill the gap.
+// Start dragging at the displayed width, even if the preferred width is larger.
+func DockResizeHandle(c *ui.Context, id string, width, limit float32, setWidth func(float32)) {
+	if limit < theme.AIPanelMinWidth {
+		return
+	}
+	var changed bool
+	if theme.GlassShellEnabled() {
+		changed = SeamlessInvertResizeHandle(c, id, &width, theme.AIPanelMinWidth, limit, theme.AIPanelDefaultWidth)
+	} else {
+		changed = ResizeHandle(c, id, &width, theme.AIPanelMinWidth, limit, true, theme.AIPanelDefaultWidth)
+	}
+	if changed {
+		setWidth(width)
+		c.Invalidate()
+	}
+}
+
 // DockHeader aligns the right-hand panels. Only glass panels share a row
 // with the window controls. Solid panels start below the title bar.
 func DockHeader(c *ui.Context, key string, overlay, fullscreen bool) ui.Element {
