@@ -984,6 +984,29 @@ export default function render({code, language}) {
 
 ### 4.5 Theme Skin Specification (`themes/*.json`)
 
+#### Optional theme elements
+
+Place `themes/dawn.ui.json` beside `themes/dawn.json`. Declare only `dawn.json` under `contributes.themes`. Older clients ignore the companion. Check `host.ui.theme_skin_state` for `ui_version: 1`. The same settings, permissions and single active theme apply.
+
+```json
+{
+  "schema_version": 1,
+  "icons": {"search": {"view_box": "0 0 24 24", "stroke_paths": ["M16 16L21 21M17 10A7 7 0 1 0 3 10A7 7 0 1 0 17 10Z"]}},
+  "illustrations": {"no-note": {"light": "art/day.webp", "dark": "art/night.webp"}},
+  "sidebar": {"scene": "image", "image": {"light": "art/hills.png"}, "motion": "drift"},
+  "start_actions": ["write", "search", "ai"]
+}
+```
+
+- Only `schema_version` is required. Omit unused groups. The host rejects unknown fields, duplicate keys and files over 512 KiB. The active theme exposes each supplied group in **Settings → Plugin Controls**. Hiding a group persists for that plugin. Disabling it restores the underlying appearance.
+- `icons` maps up to 256 built-in glyph IDs (`assets/icons/<id>.*.svg`) or `plugin:<plugin-id>/<button-id>` slots to `DuoIconSpec`. The toolbar and drawer share the slot. The host owns visibility, pinning, tint, hit targets and commands. Explicit file icons keep their original shapes.
+- `illustrations` accepts `no-folder`, `empty-folder`, `no-note`, `read-error`, `ai-greeting` and `ai-disabled`. Prefer a wide image for `no-note` and 4∶3 for the rest. Each image needs `light`. Missing `dark` uses `light`.
+- Use regular PNG or WebP files relative to the plugin root. Each is limited to 2 MiB and 2048 pixels per side. Distinct images together can contain at most 8,388,608 pixels per preset.
+- `sidebar` accepts `{"scene":"ocean"}` or `image` with optional `motion` (`still` by default or `drift`). The host clips artwork above the footer, respects disabled decoration and pauses motion for scrolling, inactive windows and reduced motion.
+- `start_actions` lists one to three distinct IDs in order. Include `write`. Other choices are `search`, `ai`, `open-folder` and `new-folder`. Block supplies labels and shortcuts and hides `ai` when disabled. Actions run only on user input.
+
+#### Palette fields
+
 - **Global single-active & strict decode**: Only 1 theme skin can be active globally at a time (activating a new skin disables the previous one); files are `<= 512 KiB` and strictly reject unknown fields even in local dev mode.
 - **Fields**: `id` (req `^[a-z][a-z0-9_-]{0,63}$`), `shell_style` (`""` default glass / `"glass"` / `"solid"`; if `""`, at least one of `light`, `dark`, or `surfaces` is required), `chrome_dark` (bool: forces `OceanDark` chrome in light mode), `fonts` (`{ "serif": "...", "display": "..." }`, `<= 512` chars each, no newline/NUL), `light`/`dark`/`surfaces` (`#rrggbb` or `#rrggbbaa`; **in dark mode, if `surfaces.paper` is light with perceived luminance `> 0.5`, the host auto-skips `surfaces.paper` and falls back to `dark`**), `quick_note` (`{ border_accent, header_tint, badge_text: {zh, en}, flash_accent }`), `ai_indicator` (`{ style, accent, label: {zh, en} }`).
 - **All 100 valid PascalCase palette token keys** (**strictly case-sensitive—lowercase keys like `paper`/`muted` are silently ignored!**):

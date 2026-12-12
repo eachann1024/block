@@ -389,7 +389,7 @@ func renderPageMoreExtensionsSection(
 						}
 						sel.Children(func() {
 							ic := pal.DuoIconColors(pal.MenuIcon)
-							pluginui.DrawDuoSpecAnimated(c, b.Icon, theme.IconRow, ic, b.Active || rowHover || kbActive)
+							pluginui.DrawTitlebarIcon(c, b, theme.IconRow, ic, b.Active || rowHover || kbActive)
 							ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 								TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 							badge := strings.TrimSpace(b.Badge)

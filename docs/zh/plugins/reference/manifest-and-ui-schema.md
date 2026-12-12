@@ -984,6 +984,29 @@ export default function render({code, language}) {
 
 ### 4.5 主题皮肤完整规范（`themes/*.json`）
 
+#### 可选的主题界面元素
+
+在 `themes/dawn.json` 旁放置 `themes/dawn.ui.json`。只将 `dawn.json` 登记到 `contributes.themes`。旧版忽略配套文件。`host.ui.theme_skin_state` 返回 `ui_version: 1` 表示支持此格式。沿用已有的主题设置、权限和单一激活规则。
+
+```json
+{
+  "schema_version": 1,
+  "icons": {"search": {"view_box": "0 0 24 24", "stroke_paths": ["M16 16L21 21M17 10A7 7 0 1 0 3 10A7 7 0 1 0 17 10Z"]}},
+  "illustrations": {"no-note": {"light": "art/day.webp", "dark": "art/night.webp"}},
+  "sidebar": {"scene": "image", "image": {"light": "art/hills.png"}, "motion": "drift"},
+  "start_actions": ["write", "search", "ai"]
+}
+```
+
+- 只有 `schema_version` 必填，未用的分组可省略。文件上限 512 KiB，拒绝未知字段和重复键。当前主题提供的分组出现在「设置 → 插件管理」，每项按插件独立记忆，停用插件后恢复原有外观。
+- `icons` 最多 256 项。用内置图标 ID（`assets/icons/<id>.*.svg`）或 `plugin:<插件ID>/<按钮ID>` 对应 `DuoIconSpec`。顶栏与抽屉共用同一个位置标识。显示、固定、配色、点击范围和命令由 Block 管理。用户指定的文件图标保持原有图形。
+- `illustrations` 支持 `no-folder`、`empty-folder`、`no-note`、`read-error`、`ai-greeting`、`ai-disabled`。`no-note` 推荐宽幅，其余推荐 4∶3。每张图必填 `light`，省略 `dark` 时复用 `light`。
+- 图片路径相对插件根目录，只接受 PNG 或 WebP 普通文件。单张最多 2 MiB，每边最多 2048 像素。每个预设的图片去重后合计最多 8,388,608 像素。
+- `sidebar` 可填 `{"scene":"ocean"}` 或使用示例中的 `image`。`motion` 默认 `still`，可选 `drift`。图片限于侧栏底部操作区上方。关闭装饰时隐藏，滚动、窗口失焦或系统要求减少动态效果时暂停。
+- `start_actions` 按顺序列出 1 至 3 个互不重复的 ID，保留 `write`。其余可选 `search`、`ai`、`open-folder`、`new-folder`。Block 提供名称和快捷键，AI 停用时隐藏对应入口。操作由用户触发。
+
+#### 配色字段
+
 - **全局单活与严格校验**：全应用同一时刻最多激活 1 套皮肤（启用新皮肤自动关闭旧皮肤）；文件 `<= 512 KiB` 且始终严格解码禁未知字段。
 - **字段清单**：`id`（必填 `^[a-z][a-z0-9_-]{0,63}$`）、`shell_style`（`""` 默认玻璃 / `"glass"` / `"solid"`；为空时 `light`/`dark`/`surfaces` 至少填一）、`chrome_dark`（bool：浅色下强行用 `OceanDark` 外壳）、`fonts`（`{ "serif": "...", "display": "..." }`，各 `<= 512` 字符无换行/NUL）、`light`/`dark`/`surfaces`（`#rrggbb` 或 `#rrggbbaa`；**暗色模式下若 `surfaces.paper` 感知亮度 `> 0.5` 将自动跳过改用 `dark` 色板**）、`quick_note`（`{ border_accent, header_tint, badge_text: {zh, en}, flash_accent }`）、`ai_indicator`（`{ style, accent, label: {zh, en} }`）。
 - **全部 100 个合法 PascalCase 配色 Token 键名**（**严格区分大小写，严禁写小写如 `paper`/`muted`**，否则运行期静默忽略）：

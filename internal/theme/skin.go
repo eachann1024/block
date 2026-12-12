@@ -62,6 +62,9 @@ type ThemeSkinAIIndicator struct {
 
 // ThemeSkinSpec describes a declarative plugin theme skin loaded from JSON.
 type ThemeSkinSpec struct {
+	// The optional companion file is decoded separately for older clients.
+	OfferedUI   SkinUI                       `json:"-"`
+	UI          SkinUI                       `json:"-"`
 	ID          string                       `json:"id"`
 	ShellStyle  string                       `json:"shell_style,omitempty"` // "" (platform default) | "glass" | "solid"
 	Fonts       ThemeSkinFonts               `json:"fonts,omitempty"`

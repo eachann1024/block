@@ -2601,6 +2601,7 @@ func AttachHeadlessCheckHost(cfg *HostConfig) {
 			if st.ID == "" && m.Contributes != nil && len(m.Contributes.Themes) > 0 {
 				st.ID = m.Contributes.Themes[0].ID
 			}
+			st.UIVersion = skinUIVersion
 			return st, nil, true
 
 		case "host.ui.set_theme_skin":

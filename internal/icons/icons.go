@@ -365,6 +365,21 @@ func loadIconLayers(glyph Icon) iconLayers {
 }
 
 func loadIconLayersForBucket(glyph Icon, bucket strokeBucket) iconLayers {
+	if custom := theme.SkinIcon(string(glyph)); custom != nil {
+		return productLayers(custom)
+	}
+	return builtinLayers(glyph, bucket)
+}
+
+func productLayers(custom *theme.ProductIcon) iconLayers {
+	return iconLayers{fill: custom.Fill, line: custom.Line, accent: custom.Accent}
+}
+
+func DrawProductIcon(c *ui.Context, custom *theme.ProductIcon, size float32, colors theme.IconColors, active bool) ui.Element {
+	return drawAnimatedLayers(c, productLayers(custom), size, colors, active)
+}
+
+func builtinLayers(glyph Icon, bucket strokeBucket) iconLayers {
 	key := layerCacheKey{glyph: glyph, bucket: bucket}
 	layerMu.RLock()
 	cached, ok := layerCache[key]
@@ -447,7 +462,19 @@ func Draw(c *ui.Context, glyph Icon, size float32, colors theme.IconColors) ui.E
 	if size <= 0 {
 		return ui.Box(c).Size(0, 0).Shrink(0)
 	}
-	layers := loadIconLayersForBucket(glyph, strokeBucketForSize(size))
+	return drawLayers(c, loadIconLayersForBucket(glyph, strokeBucketForSize(size)), size, colors)
+}
+
+// DrawFileRef preserves explicit user assignments across product icon themes.
+func DrawFileRef(c *ui.Context, glyph Icon, size float32, colors theme.IconColors, animated, active bool) ui.Element {
+	layers := builtinLayers(glyph, strokeBucketForSize(size))
+	if animated {
+		return drawAnimatedLayers(c, layers, size, colors, active)
+	}
+	return drawLayers(c, layers, size, colors)
+}
+
+func drawLayers(c *ui.Context, layers iconLayers, size float32, colors theme.IconColors) ui.Element {
 	root := ui.Box(c).Size(size, size).Shrink(0)
 	root.Children(func() {
 		if colors.Fill.A > 0 && layers.fill != nil {
@@ -499,7 +526,10 @@ func DrawAnimated(c *ui.Context, glyph Icon, size float32, colors theme.IconColo
 	if size <= 0 {
 		return ui.Box(c).Size(0, 0).Shrink(0)
 	}
-	layers := loadIconLayersForBucket(glyph, strokeBucketForSize(size))
+	return drawAnimatedLayers(c, loadIconLayersForBucket(glyph, strokeBucketForSize(size)), size, colors, active)
+}
+
+func drawAnimatedLayers(c *ui.Context, layers iconLayers, size float32, colors theme.IconColors, active bool) ui.Element {
 	root := ui.Box(c).Size(size, size).Shrink(0)
 
 	lit := active && colors.Lit
@@ -667,15 +697,31 @@ var mascotLayers = map[MascotState][]mascotRole{
 	MascotAIDisabled:  {mascotFill, mascotLine, mascotSoft, mascotPaper, mascotLine},
 }
 
+func IsMascot(state MascotState) bool {
+	_, ok := mascotLayers[state]
+	return ok
+}
+
+func HasIllustration(state MascotState, p theme.Palette) bool {
+	img, builtin := p.SkinIllustration(string(state))
+	return img != nil || builtin
+}
+
+func Illustration(state MascotState, p theme.Palette) ui.ImageSource {
+	img, builtin := p.SkinIllustration(string(state))
+	if builtin {
+		return OceanImage(state, p.Dark)
+	}
+	return img
+}
+
 // Mascot uses the compact line illustration as the fallback for every theme.
 func Mascot(c *ui.Context, state MascotState, size float32) ui.Element {
 	size = max(size, 1)
 	pal := theme.Ocean()
-	if pal.OceanStyle {
-		if img := OceanImage(state, pal.Dark); img != nil {
-			width := size * 2.5
-			return ui.Image(c, img).Size(width, width*3/4).Fit(ui.Contain).Shrink(0).IgnoreInput(true)
-		}
+	if img := Illustration(state, pal); img != nil {
+		width := size * 2.5
+		return ui.Image(c, img).Size(width, width*3/4).Fit(ui.Contain).Shrink(0).IgnoreInput(true)
 	}
 	root := ui.Box(c).Size(size, size).Shrink(0)
 	root.Children(func() {

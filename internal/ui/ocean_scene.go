@@ -14,29 +14,60 @@ type oceanClock struct {
 	seconds float64
 }
 
-// OceanSidebarScene reserves the sky above the footer. Only the pale water
-// extends under the controls, never the file tree or the plugin sections.
-func OceanSidebarScene(c *ui.Context, deco model.BrandDeco, footerH float32, rows int, paused bool) {
-	if deco.Mode == model.BrandDecoOff {
-		return
+// SidebarScene reserves a host-sized strip above the footer. Plugin artwork is
+// clipped to this strip and cannot intercept tree or footer input.
+func SidebarScene(c *ui.Context, scene theme.SidebarArt, deco model.BrandDeco, footerH float32, rows int, paused bool) bool {
+	if scene.Scene == "" || deco.Mode == model.BrandDecoOff {
+		return false
 	}
 	_, winH := c.Size()
 	// A full tree gives up just over one row. Grow into unused space.
 	available := winH - float32(rows)*theme.TreeRowPitch - footerH - theme.GlassTopOverlayClear - theme.Space24
 	sky := clampF(available, 44, clampF(winH*0.12, 44, 84))
+	pal := theme.Ocean()
+	paused = paused || !c.WindowActive() || c.Preferences().ReduceMotion
+	calm := ResolveBrandMotion(deco).Density == BrandDensityCalm
+	if scene.Scene == "image" {
+		img := scene.Light
+		if pal.Dark {
+			img = scene.Dark
+		}
+		if img == nil {
+			return false
+		}
+		strip := ui.Box(c.Key("skin-sidebar-art")).FillWidth().Height(sky).Shrink(0).Clip().IgnoreInput(true)
+		var offset, bleed float32
+		if scene.Drift {
+			clock := ui.Local(strip, oceanClock{}, func() oceanClock { return oceanClock{} })
+			now := c.Now()
+			if !paused {
+				if dt := now.Sub(clock.last); dt > 0 && dt < time.Second {
+					clock.seconds += dt.Seconds()
+				}
+				strip.Draw(func(p *ui.Painter, _ ui.Rect) { p.AnimationFrameRate(brandSceneMinimalFrameRate) })
+			}
+			clock.last = now
+			bleed = theme.Space4
+			if calm {
+				bleed = theme.Space8
+			}
+			offset = bleed * float32(math.Sin(clock.seconds*0.35))
+		}
+		strip.Children(func() {
+			ui.Image(c, img).Absolute().Left(-bleed).Right(-bleed).Top(0).Bottom(0).Translate(offset, 0).Fit(ui.Cover).IgnoreInput(true)
+		})
+		return true
+	}
 	ui.Box(c.Key("ocean-shore-space")).FillWidth().Height(sky).Shrink(0).IgnoreInput(true)
 	art := ui.Box(c.Key("ocean-shore")).Absolute().Bottom(0).Left(0).Right(0).
 		Height(footerH + sky).IgnoreInput(true).Clip().ZIndex(-1)
 	clock := ui.Local(art, oceanClock{}, func() oceanClock { return oceanClock{} })
-	pal := theme.Ocean()
-	paused = paused || !c.WindowActive()
-	calm := ResolveBrandMotion(deco).Density == BrandDensityCalm
 	art.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= footerH {
 			return
 		}
 		now := p.Now()
-		if !paused && !p.Preferences().ReduceMotion {
+		if !paused {
 			if dt := now.Sub(clock.last); dt > 0 && dt < time.Second {
 				clock.seconds += dt.Seconds()
 			}
@@ -50,6 +81,7 @@ func OceanSidebarScene(c *ui.Context, deco model.BrandDeco, footerH float32, row
 		rc := sceneRenderCtx{p: p, ox: r.X, oy: r.Y, w: r.W, h: r.H - footerH, alpha: 1, t: clock.seconds, showCat: !deco.HideCat}
 		rc.paintOcean(r, pal, !deco.HideOrb, calm)
 	})
+	return true
 }
 
 func (rc *sceneRenderCtx) paintOcean(r ui.Rect, pal theme.Palette, orb, calm bool) {

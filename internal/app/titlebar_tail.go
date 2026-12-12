@@ -249,7 +249,7 @@ func renderPluginTitlebarButton(c *ui.Context, p TitlebarProps, b plugins.Resolv
 		if active || hovered || pressed {
 			ic = pal.DuoIconColors(pal.Text)
 		}
-		pluginui.DrawDuoSpecAnimated(c, b.Icon, theme.IconChrome, ic, active || hovered || pressed)
+		pluginui.DrawTitlebarIcon(c, b, theme.IconChrome, ic, active || hovered || pressed)
 		if badge != "" && !dotBadge {
 			chip := ui.Box(c).Absolute().Top(0).Right(0).Height(13).MinWidth(13).PaddingX(theme.Space2).
 				Center().Radius(theme.RadiusPill).Background(pal.Accent).IgnoreInput(true)

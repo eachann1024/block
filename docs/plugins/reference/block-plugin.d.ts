@@ -1390,7 +1390,7 @@ declare namespace BlockPlugin {
     /** Query the active state of this plugin's theme skin. Permission: ui:appearance. */
     "host.ui.theme_skin_state": {
       params: {};
-      result: { id: string; enabled: boolean; skin_id?: string };
+      result: { id: string; enabled: boolean; skin_id?: string; ui_version?: number };
     };
     /** Show an in-app notification banner in the top-right corner. */
     "host.ui.toast": {

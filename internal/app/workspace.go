@@ -8494,8 +8494,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			ui.Box(c.Key("shell-drag-right")).Absolute().Right(0).Top(pad).Bottom(pad).Width(pad).DragWindow()
 		}
 		renderBrandBand := func(key string, sceneW float32) {
-			if pal.OceanStyle {
-				return // The ocean scene lives at the foot of the sidebar.
+			if pal.SidebarArt().Scene != "" {
+				return // The active scene lives at the foot of the sidebar.
 			}
 			if glassShell {
 				// Keep the artwork's 24pt feather inside the clipped sidebar slab.
@@ -10193,7 +10193,7 @@ func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, e
 	box := blockui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
 		if activeNB == "" {
 			// Leave all three recent notebooks reachable in a zoomed, short window.
-			if _, h := c.Size(); pal.OceanStyle && h < WindowMinH && len(st.Notebooks) >= 2 {
+			if _, h := c.Size(); icons.HasIllustration(icons.MascotNoFolder, pal) && h < WindowMinH && len(st.Notebooks) >= 2 {
 				mascotSize = theme.EmptyMascotCompactSize
 				if len(st.Notebooks) >= 3 {
 					mascotSize = theme.EmptyMascotSize / 2
@@ -10265,9 +10265,8 @@ func renderWorkspaceEmptyActions(c *ui.Context, rows func()) {
 	}
 }
 
-// renderOceanStart keeps the illustration in focus until the user chooses an action.
-func (w *Workspace) renderOceanStart(c *ui.Context, st model.AppState, paneW float32) {
-	blockui.OceanPageIllustration(c, paneW)
+// Themes choose order only. Block owns labels, shortcuts and dispatch.
+func (w *Workspace) renderStartActions(c *ui.Context, st model.AppState, paneW float32, actions [3]string) {
 	write, search := theme.Tr("开始写作", "Start Writing"), theme.Tr("搜索笔记", "Search Notes")
 	if paneW < NoteFloor {
 		write, search = theme.Tr("写作", "Write"), theme.Tr("搜索", "Search")
@@ -10288,24 +10287,41 @@ func (w *Workspace) renderOceanStart(c *ui.Context, st model.AppState, paneW flo
 			}
 			return btn.Clicked()
 		}
-		if action("ocean-write", write, icons.Pencil, "") {
-			w.openDraftTab(false)
-		}
-		if action("ocean-search", search, icons.FindSearch, modals.EffectiveShortcut(st, "search")) {
-			w.modals.OpenSearch(false)
-		}
-		if w.ai.Enabled() && action("ocean-ai", "AI Agent", icons.Sparkles, modals.EffectiveShortcut(st, "toggle_ai")) {
-			w.ToggleAIPanel()
+		for _, id := range actions {
+			switch id {
+			case "write":
+				if action("ocean-write", write, icons.Pencil, "") {
+					w.openDraftTab(false)
+				}
+			case "search":
+				if action("ocean-search", search, icons.FindSearch, modals.EffectiveShortcut(st, "search")) {
+					w.modals.OpenSearch(false)
+				}
+			case "ai":
+				if w.ai.Enabled() && action("ocean-ai", "AI Agent", icons.Sparkles, modals.EffectiveShortcut(st, "toggle_ai")) {
+					w.ToggleAIPanel()
+				}
+			case "new-folder":
+				if action("start-new-folder", theme.Tr("新建文件夹", "New Folder"), icons.FolderPlus, "") {
+					_, _ = w.CreateNewFolder()
+				}
+			case "open-folder":
+				if action("start-open-folder", theme.Tr("切换笔记本", "Switch Notebook"), icons.FolderOpen, "") {
+					w.ChooseNotebookDialog()
+				}
+			}
 		}
 	})
 }
 
-// Only the classic no-note page accepts a title before opening a note.
+// Without a start action row, keep the regular title editor and its focus behavior.
 func (w *Workspace) renderGhostPage(c *ui.Context, st model.AppState, allowAutoFocus bool, paneW float32, winBackdrop *editor.BackdropSpec) {
 	pal := theme.Ocean()
 	box := blockui.EmptyPageStage(c, pal.Paper, theme.EditorStandardWidth, func() {
-		if pal.OceanStyle {
-			w.renderOceanStart(c, st, paneW)
+		blockui.EmptyPageIllustration(c, paneW)
+		actions := pal.StartActions()
+		if actions[0] != "" {
+			w.renderStartActions(c, st, paneW, actions)
 			return
 		}
 		in := ui.TextInputBase(c.Key("empty-ghost-title"), &w.ghostTitle).

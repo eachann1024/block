@@ -73,7 +73,7 @@ func (s *Supervisor) DisplayEntries() []DisplayEntry {
 	prefs := s.displayPrefs()
 	loc := s.Locale()
 	var out []DisplayEntry
-	owner := theme.ActiveSkinOwner()
+	owner, offered := theme.AvailableSkinUI()
 	activeBackdrop, _ := s.ActiveBackdrop()
 	picker := s.ActiveFileIconPicker()
 	s.mu.RLock()
@@ -159,6 +159,20 @@ func (s *Supervisor) DisplayEntries() []DisplayEntry {
 			}
 			if len(c.Themes) > 0 {
 				add("themes", "*", name)
+				if owner == m.ID {
+					if offered.Icon != nil {
+						add("theme_ui", "icons", theme.Tr("界面图标", "Product icons"))
+					}
+					if offered.Illustration != nil {
+						add("theme_ui", "illustrations", theme.Tr("空状态插画", "Empty state illustrations"))
+					}
+					if offered.Sidebar.Scene != "" {
+						add("theme_ui", "sidebar", theme.Tr("侧栏装饰", "Sidebar decoration"))
+					}
+					if offered.StartActions[0] != "" {
+						add("theme_ui", "start_actions", theme.Tr("空白页操作", "Start page actions"))
+					}
+				}
 				add("quick_note", "*", name)
 				add("ai_indicator", "*", name)
 			}
@@ -207,11 +221,31 @@ func orderStatus[T any](items []T, order []string, key func(T) string) {
 	slices.SortStableFunc(items, func(a, b T) int { return cmp.Compare(ranks[key(a)], ranks[key(b)]) })
 }
 
+func (s *Supervisor) visibleSkinUI(plugin string, v theme.SkinUI) theme.SkinUI {
+	p := s.displayPrefs()
+	hidden := func(id string) bool { return p.Hidden[displayKey(plugin, "theme_ui", id)] }
+	if hidden("icons") {
+		v.Icon = nil
+	}
+	if hidden("illustrations") {
+		v.Illustration = nil
+	}
+	if hidden("sidebar") {
+		v.Sidebar = theme.SidebarArt{}
+	}
+	if hidden("start_actions") {
+		v.StartActions = [3]string{}
+	}
+	return v
+}
+
 func (s *Supervisor) setDisplaySkin(plugin string, spec *theme.ThemeSkinSpec) {
 	if s.hidden(plugin, "themes", "*") {
 		return
 	}
 	skin := *spec
+	skin.OfferedUI = spec.UI
+	skin.UI = s.visibleSkinUI(plugin, spec.UI)
 	if s.hidden(plugin, "quick_note", "*") {
 		skin.QuickNote = nil
 	}
@@ -336,6 +370,9 @@ func (s *Supervisor) SetDisplayEntry(e DisplayEntry, action string) error {
 	s.mu.Unlock()
 	if seq != 0 {
 		s.syncActiveLanguagesAndViewers(apps, seq)
+	}
+	if e.Kind == "theme_ui" && action != "reset" {
+		theme.RefreshSkinUI(e.PluginID, func(v theme.SkinUI) theme.SkinUI { return s.visibleSkinUI(e.PluginID, v) })
 	}
 	if e.Kind == "themes" || e.Kind == "quick_note" || e.Kind == "ai_indicator" || action == "reset" {
 		theme.ClearActiveSkin("")

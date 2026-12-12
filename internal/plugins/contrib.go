@@ -323,9 +323,10 @@ type ThemeContrib struct {
 
 // ThemeSkinState tracks a plugin's persisted theme skin activation state.
 type ThemeSkinState struct {
-	ID      string `json:"id"`
-	Enabled bool   `json:"enabled"`
-	SkinID  string `json:"skin_id,omitempty"`
+	ID        string `json:"id"`
+	Enabled   bool   `json:"enabled"`
+	SkinID    string `json:"skin_id,omitempty"`
+	UIVersion int    `json:"ui_version,omitempty"` // Query only. Never persisted.
 }
 
 func (c *Contributes) hasRuntimeContributions() bool {
@@ -1086,6 +1087,10 @@ func loadPluginThemeSkin(pluginDir, relPath string) (*theme.ThemeSkinSpec, error
 	spec, err := theme.ParseThemeSkinJSON(raw)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", clean, err)
+	}
+	spec.UI, err = readSkinUI(root, clean)
+	if err != nil {
+		return nil, fmt.Errorf("%s UI: %w", clean, err)
 	}
 	return spec, nil
 }
@@ -3726,6 +3731,7 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		} else {
 			st.Enabled = false
 		}
+		st.UIVersion = skinUIVersion
 		return st, nil, true
 
 	case "host.ui.set_theme_skin":

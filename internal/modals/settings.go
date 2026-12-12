@@ -901,8 +901,8 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					}
 				})
 			})
-			if pal.OceanStyle && !isDrawer {
-				internalui.OceanSidebarScene(c, m.currentState().BrandDeco, theme.HeightControl+theme.Space16, navRows, internalui.IsScrollingForHover(c, sbScroll))
+			if !isDrawer {
+				internalui.SidebarScene(c, pal.SidebarArt(), m.currentState().BrandDeco, theme.HeightControl+theme.Space16, navRows, internalui.IsScrollingForHover(c, sbScroll))
 			}
 			ui.Column(c.Key("settings-about-footer")).FillWidth().Shrink(0).
 				Padding(theme.Space8, theme.Space8, theme.Space8, footerPadLeft).Gap(theme.Space8).Children(func() {

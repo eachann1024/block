@@ -14,10 +14,10 @@ import (
 )
 
 var (
-	specSVGMu      sync.RWMutex
-	specSVGCache   = make(map[string]*ui.SVG)
-	menuIconMu     sync.RWMutex
-	menuIconCache  = make(map[string]ui.MenuIcon)
+	specSVGMu     sync.RWMutex
+	specSVGCache  = make(map[string]*ui.SVG)
+	menuIconMu    sync.RWMutex
+	menuIconCache = make(map[string]ui.MenuIcon)
 )
 
 const (
@@ -105,11 +105,20 @@ func DrawDuoSpecAnimated(c *ui.Context, spec plugins.DuoIconSpec, size float32, 
 	})
 }
 
+// DrawTitlebarIcon resolves the same host-owned slot in the toolbar and drawer.
+func DrawTitlebarIcon(c *ui.Context, b plugins.ResolvedTitlebarButton, size float32, colors theme.IconColors, active bool) {
+	if custom := theme.SkinIcon(b.SlotID); custom != nil {
+		icons.DrawProductIcon(c, custom, size, colors, active)
+		return
+	}
+	DrawDuoSpecAnimated(c, b.Icon, size, colors, active)
+}
+
 // DrawFileIcon renders a resolved custom file icon (either a host built-in ref
 // or an inline DuoIconSpec) at the given size and colors.
 func DrawFileIcon(c *ui.Context, ref string, spec plugins.DuoIconSpec, size float32, colors theme.IconColors) {
 	if ref != "" {
-		icons.Draw(c, icons.Icon(ref), size, colors)
+		icons.DrawFileRef(c, icons.Icon(ref), size, colors, false, false)
 		return
 	}
 	DrawDuoSpec(c, spec, size, colors)
@@ -118,7 +127,7 @@ func DrawFileIcon(c *ui.Context, ref string, spec plugins.DuoIconSpec, size floa
 // DrawFileIconAnimated renders a resolved custom file icon with staggered color lighting.
 func DrawFileIconAnimated(c *ui.Context, ref string, spec plugins.DuoIconSpec, size float32, colors theme.IconColors, active bool) {
 	if ref != "" {
-		icons.DrawAnimated(c, icons.Icon(ref), size, colors, active)
+		icons.DrawFileRef(c, icons.Icon(ref), size, colors, true, active)
 		return
 	}
 	DrawDuoSpecAnimated(c, spec, size, colors, active)
@@ -266,7 +275,7 @@ func assembleColoredSVG(spec plugins.DuoIconSpec, colors theme.IconColors) strin
 }
 
 func cachedLayerSVG(layer string, paths []string) *ui.SVG {
-	raw := assembleLayerSVG(layer, paths)
+	raw := icons.AssembleLayerSVG(layer, paths)
 	if raw == "" {
 		return nil
 	}
@@ -287,30 +296,4 @@ func cachedLayerSVG(layer string, paths []string) *ui.SVG {
 	specSVGCache[raw] = parsed
 	specSVGMu.Unlock()
 	return parsed
-}
-
-func assembleLayerSVG(layer string, paths []string) string {
-	var b strings.Builder
-	hasPath := false
-	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">`)
-	if layer == "fill" {
-		b.WriteString(`<g fill="black" fill-rule="evenodd" stroke="none">`)
-	} else {
-		b.WriteString(`<g fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">`)
-	}
-	for _, p := range paths {
-		trimmed := strings.TrimSpace(p)
-		if trimmed == "" {
-			continue
-		}
-		hasPath = true
-		b.WriteString(`<path d="`)
-		b.WriteString(html.EscapeString(trimmed))
-		b.WriteString(`"/>`)
-	}
-	if !hasPath {
-		return ""
-	}
-	b.WriteString(`</g></svg>`)
-	return b.String()
 }

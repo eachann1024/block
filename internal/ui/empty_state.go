@@ -70,10 +70,10 @@ func emptyStage(c *ui.Context, bg ui.Color, width float32, fill bool, content fu
 	return stage
 }
 
-// OceanPageIllustration fits the panorama to the same column as the title.
+// EmptyPageIllustration fits the artwork to the same column as the title.
 // Keep short windows usable at large interface zoom levels.
-func OceanPageIllustration(c *ui.Context, paneW float32) {
-	img := icons.OceanImage(icons.MascotNoNote, theme.Ocean().Dark)
+func EmptyPageIllustration(c *ui.Context, paneW float32) {
+	img := icons.Illustration(icons.MascotNoNote, theme.Ocean())
 	if img == nil {
 		return
 	}

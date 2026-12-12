@@ -928,12 +928,9 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				footerH = theme.GlassFooterCtrlH + theme.Space8
 				footerPadL, footerPadR, footerGap = theme.GlassShellPad, theme.GlassShellPad, theme.Space6
 			}
-			showShore := pal.OceanStyle && p.BrandDeco.Mode != model.BrandDecoOff
-			if showShore {
-				blockui.OceanSidebarScene(c, p.BrandDeco, footerH, len(rows), p.PauseDecoration)
-			}
+			showArt := blockui.SidebarScene(c, pal.SidebarArt(), p.BrandDeco, footerH, len(rows), p.PauseDecoration)
 			footer := ui.Row(c).FillWidth().Height(footerH).Shrink(0).Padding(0, footerPadR, theme.Space8, footerPadL).Gap(footerGap).AlignItems(ui.Center)
-			if p.FloatingCard && !glassShell && !showShore {
+			if p.FloatingCard && !glassShell && !showArt {
 				footer.Background(pal.Sidebar)
 				if !glassActive {
 					footer.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)

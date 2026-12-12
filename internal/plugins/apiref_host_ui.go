@@ -641,8 +641,9 @@ var hostMethodSpecsUI = []HostMethodSpec{
 		Method:     "host.ui.theme_skin_state",
 		Permission: "ui:appearance",
 		Summary:    APIText{Zh: "查询本插件主题皮肤的当前启用与激活状态。", En: "Query the active state of this plugin's theme skin."},
-		Returns:    "{ id: string; enabled: boolean; skin_id?: string }",
+		Returns:    "{ id: string; enabled: boolean; skin_id?: string; ui_version?: number }",
 		Notes: []APIText{
+			{Zh: "ui_version 为 1 时支持与配色文件同名的 .ui.json。旧版省略此字段。", En: "ui_version 1 supports a matching .ui.json file beside the palette. Older hosts omit this field."},
 			{Zh: "ui:appearance 默认放行，无需在 manifest 声明；当其他插件接管全局皮肤时 enabled 返回 false。", En: "ui:appearance is default-allowed; enabled becomes false when another plugin owns the active skin."},
 		},
 	},

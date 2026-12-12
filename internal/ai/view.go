@@ -563,7 +563,7 @@ func (c *Controller) renderBlockedCover(cUI *ui.Context, pal theme.Palette, full
 	title := theme.Tr("先完成 AI Agent 配置", "Configure AI Agent")
 	cta := theme.Tr("前往设置", "Open AI Agent Settings")
 	mascot := icons.MascotAIGreeting
-	if pal.OceanStyle {
+	if icons.HasIllustration(icons.MascotAIDisabled, pal) {
 		mascot = icons.MascotAIDisabled
 	}
 	if !enabled {
@@ -594,7 +594,7 @@ func (c *Controller) renderEmptySuggestions(cUI *ui.Context, pal theme.Palette, 
 	c.mu.RUnlock()
 
 	greeting := func() {
-		if pal.OceanStyle && minH >= theme.EmptyMascotSize*3 {
+		if icons.HasIllustration(icons.MascotAIGreeting, pal) && minH >= theme.EmptyMascotSize*3 {
 			size := theme.EmptyMascotCompactSize
 			if fullscreen {
 				size = theme.EmptyMascotSize

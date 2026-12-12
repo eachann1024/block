@@ -1863,8 +1863,9 @@ callHost("host.ui.set_theme_skin", { id: "ocean", enabled: true });
 
 参数：无（传 `{}`）
 
-返回：`{ id: string; enabled: boolean; skin_id?: string }`
+返回：`{ id: string; enabled: boolean; skin_id?: string; ui_version?: number }`
 
+- ui_version 为 1 时支持与配色文件同名的 .ui.json。旧版省略此字段。
 - ui:appearance 默认放行，无需在 manifest 声明；当其他插件接管全局皮肤时 enabled 返回 false。
 
 #### `host.ui.toast`
