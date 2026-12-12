@@ -358,6 +358,7 @@ type SidebarProps struct {
 	Notebooks      []string
 	Entries        []model.FileEntry
 	ActiveNote     string
+	CollabLive     func(path string) bool
 
 	SettingsOpen bool
 	SearchOpen   bool
@@ -2005,8 +2006,9 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 					FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine()
 			})
 		}
-		if entry.IsDir && !r.Expanded && p.ActiveNote != "" && isSameOrDescendant(p.ActiveNote, entry.Path) {
-			ui.Box(c).Size(6, 6).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
+		containsActive := entry.IsDir && !r.Expanded && p.ActiveNote != "" && isSameOrDescendant(p.ActiveNote, entry.Path)
+		if containsActive || (!entry.IsDir && p.CollabLive != nil && p.CollabLive(cleanEntry)) {
+			ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
 		}
 		if extBadge != "" {
 			blockui.FileExtBadge(c, extBadge, litRow)

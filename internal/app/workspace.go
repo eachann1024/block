@@ -9843,6 +9843,7 @@ func (w *Workspace) renderSidebarColumn(
 		Notebooks:         notebooks,
 		Entries:           entries,
 		ActiveNote:        activeNote,
+		CollabLive:        w.collabLive,
 		SettingsOpen:      w.modals.IsSettingsOpen(),
 		SearchOpen:        w.modals.IsSearchOpen(),
 		SortMode:          stSnap.TreeSort,

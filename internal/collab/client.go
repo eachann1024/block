@@ -63,6 +63,7 @@ type RoomClient struct {
 	lastSyncAt        time.Time
 	lastProbeAt       time.Time
 	hostOffline       bool
+	lanUnavailable    bool
 	needsCompact      bool
 
 	ws       *websocket.Conn
@@ -277,6 +278,10 @@ func (rc *RoomClient) Snapshot() ClientSnapshot {
 		}
 		peers = append(peers, p)
 	}
+	phase := rc.phase
+	if phase == PhaseConnected && rc.lanUnavailable {
+		phase = PhaseHostOffline
+	}
 	return ClientSnapshot{
 		NotePath:          rc.notePath,
 		NoteTitle:         rc.noteTitle,
@@ -290,7 +295,7 @@ func (rc *RoomClient) Snapshot() ClientSnapshot {
 		PeerID:            rc.peerID,
 		Nickname:          rc.nickname,
 		ColorHex:          rc.colorHex,
-		Phase:             rc.phase,
+		Phase:             phase,
 		LastError:         rc.lastError,
 		AgreedProto:       rc.agreedProto,
 		ServerMinProto:    rc.serverMinProto,
@@ -798,6 +803,17 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 					return
 				}
 			case <-pingTicker.C:
+				// The embedded host keeps its loopback socket even when Wi-Fi drops.
+				if rc.mode == ModePlan1Host {
+					offline := len(DiscoverLANAddresses()) == 0
+					rc.mu.Lock()
+					changed := rc.lanUnavailable != offline
+					rc.lanUnavailable = offline
+					rc.mu.Unlock()
+					if changed {
+						rc.notifyStateChanged()
+					}
+				}
 				rc.repeatPresence()
 				pingSeq++
 				pBytes, _ := marshalEnvelope(WireEnvelope{

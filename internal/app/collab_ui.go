@@ -20,6 +20,10 @@ func (w *Workspace) HasCollabModalOpen() bool {
 	return w.collab != nil && (w.collab.invite != nil || w.collab.panelPath != "")
 }
 
+func (w *Workspace) collabLive(path string) bool {
+	return w.collab != nil && w.collab.notes[path] != nil && w.collab.notes[path].phase == collab.PhaseConnected
+}
+
 type collabTitlebarSummary struct {
 	Active     bool
 	StatusText string
@@ -45,6 +49,9 @@ func (w *Workspace) collabSummaryForTitlebar(path string) collabTitlebarSummary 
 		label = theme.Tr("协同已结束", "Sharing ended")
 	default:
 		label = theme.Tr("协同暂停", "Paused")
+	}
+	if s.Phase != collab.PhaseConnected {
+		s.Peers = nil
 	}
 	return collabTitlebarSummary{Active: true, StatusText: label, Peers: s.Peers}
 }
@@ -82,8 +89,13 @@ func renderTitlebarCollabPill(c *ui.Context, p TitlebarProps) {
 			m.collabPreview = false
 		}
 	}
-	bg := ui.Transparent
+	bg, fg := ui.Transparent, pal.Text
 	switch {
+	case len(p.CollabPeers) != 0:
+		bg, fg = pal.Accent.Alpha(0.13), pal.AccentHover
+		if p.CollabOpen || hover || press {
+			bg = pal.Accent.Alpha(0.21)
+		}
 	case p.CollabOpen || press || m.collabPreview:
 		bg = pal.Selected
 	case hover || p.CollabActive:
@@ -93,13 +105,16 @@ func renderTitlebarCollabPill(c *ui.Context, p TitlebarProps) {
 	bui.TactileButton(btn, hover, press, false)
 	btn.Children(func() {
 		if p.CollabActive {
+			if len(p.CollabPeers) == 0 {
+				ui.Box(c).Size(theme.Space8, theme.Space8).Radius(theme.RadiusPill).Background(pal.TextSecondary).Shrink(0)
+			}
 			for _, peer := range p.CollabPeers[:min(3, len(p.CollabPeers))] {
 				ui.Box(c).Size(theme.Space8, theme.Space8).Radius(theme.RadiusPill).Background(theme.CollabColor(peer.ColorHex, pal)).Shrink(0)
 			}
 		} else {
 			icons.Draw(c, icons.TbLink, theme.IconChrome, pal.MinimalIconColors(pal.TextSecondary))
 		}
-		ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+		ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
 	})
 	bui.Probe(btn, "titlebar-collab")
 	if btn.Clicked() {
@@ -221,6 +236,10 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 		} else if len(snap.Peers) > 2 {
 			heading = fmt.Sprintf(theme.Tr("%d 人正在协同", "%d people online"), len(snap.Peers))
 		}
+	case snap.Mode == collab.ModePlan1Host && snap.Phase == collab.PhaseHostOffline:
+		heading = theme.Tr("协同已暂停", "Sharing paused")
+		desc = theme.Tr("重新连上局域网后会自动继续。", "Sharing will resume when you rejoin the local network.")
+		hint = theme.Tr("本机已离线", "This device is offline")
 	case snap.Phase == collab.PhaseRevoked:
 		heading = theme.Tr("邀请已失效", "Invitation expired")
 		desc = theme.Tr("请向发起人索取新的邀请链接。", "Ask the host for a new link.")
@@ -270,7 +289,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 						c.After(left)
 						label = theme.Tr("邀请链接已复制", "Link Copied")
 						icon = icons.Check
-						style = bui.ButtonSecondary
+						style = bui.ButtonAccentSoft
 					}
 				}
 				button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: label, Leading: &icon, Style: style, Loading: busy, Height: theme.HeightLarge, Pill: true, Grow: 1, Truncate: true})
