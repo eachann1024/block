@@ -818,7 +818,11 @@ func (s *Session) paintTableSelectionFrames(
 	pal theme.Palette,
 	tblCols theme.TableColors,
 ) {
-	if s.tableMenuBlock != id || gr.W <= 0 || gr.H <= 0 {
+	if gr.W <= 0 || gr.H <= 0 {
+		return
+	}
+	s.paintCollabTableSelections(p, id, tbl, pal)
+	if s.tableMenuBlock != id {
 		return
 	}
 	ruleW := appUi.TableGridRuleWidth

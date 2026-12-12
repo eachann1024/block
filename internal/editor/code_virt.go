@@ -258,6 +258,7 @@ func (s *Session) renderVirtualizedReadOnlyCode(
 	codeMinLineH float32,
 	codeSelMinH float32,
 	padTop float32,
+	peerBands []appUi.RichBand,
 ) {
 	id := b.ID
 	pal := theme.Ocean()
@@ -392,7 +393,7 @@ func (s *Session) renderVirtualizedReadOnlyCode(
 			// Highlight search matches and selections that overlap this chunk.
 			hasChunkMatch := len(matches) > 0 && chunkHasOverlapMatch(matches, ch.startRune, ch.endRune)
 			hasChunkSel := selOk && selHi > selLo && selHi > ch.startRune && selLo < ch.endRune
-			if hasChunkMatch || hasChunkSel {
+			if hasChunkMatch || hasChunkSel || len(peerBands) > 0 {
 				chText := ch.text
 				chStartRune := ch.startRune
 				chEndRune := ch.endRune
@@ -422,6 +423,7 @@ func (s *Session) renderVirtualizedReadOnlyCode(
 					if lay == nil {
 						return
 					}
+					drawCollabCodeBands(p, r, lay, chText, chStartRune, peerBands)
 					if hasChunkMatch {
 						for mi, m := range matches {
 							if m.EndRune <= chStartRune {

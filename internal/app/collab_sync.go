@@ -55,10 +55,13 @@ type collabNote struct {
 	client                 *collab.RoomClient
 	session                *editor.Session
 	startedAt              time.Time
+	lastPeerRev            uint64
 	lastPushedRev          uint64
 	lastCursorAt           time.Time
 	lastStatAt             time.Time
 	lastDiskMD             string
+	lastTarget             string
+	cursorWakePending      bool
 	lastAnchor, lastHead   int
 	copyOnConnect, joining bool
 	phase                  collab.ConnectionPhase
@@ -672,20 +675,18 @@ func (wc *workspaceCollab) syncNotes(tabs []string, active string) {
 				}
 			}
 			sess.SetCollabReadOnly(n.joining || s.Role == collab.RoleView)
-			if _, ok := wc.awareness.LoadAndDelete(s.RoomID); ok || changed || reattached {
+			if _, ok := wc.awareness.LoadAndDelete(s.RoomID); ok || changed || reattached || remote || n.lastPeerRev != sess.DocRev() {
+				n.lastPeerRev = sess.DocRev()
 				var peers []editor.CollabPeerOverlay
 				for _, p := range s.Peers {
 					if p.IsSelf || s.Phase != collab.PhaseConnected {
 						continue
 					}
-					head, anchor := p.GlobalOffset, p.GlobalAnchorOffset
-					if head < 0 {
-						head = 0
+					anchor, head, valid := rc.ResolveSelection(p)
+					if !valid {
+						continue
 					}
-					if anchor < 0 {
-						anchor = head
-					}
-					peers = append(peers, editor.CollabPeerOverlay{ClientID: p.PeerID, Name: p.Name, ColorHex: p.ColorHex, Anchor: anchor, Head: head, ReadOnly: p.Role == collab.RoleView, LastSeen: p.LastSeen})
+					peers = append(peers, editor.CollabPeerOverlay{ClientID: p.PeerID, Name: p.Name, ColorHex: p.ColorHex, Anchor: anchor, Head: head, Target: p.Target, ReadOnly: p.Role == collab.RoleView, LastSeen: p.LastSeen})
 				}
 				sess.SetCollabPeers(peers)
 			}
@@ -719,13 +720,24 @@ func (w *Workspace) syncCollabFrame(sess *editor.Session, path string) {
 		n.lastDiskMD = md
 		n.client.PushLocalMarkdown(md)
 	}
-	if n.phase != collab.PhaseConnected || time.Since(n.lastCursorAt) < 80*time.Millisecond {
+	if n.phase != collab.PhaseConnected {
 		return
 	}
-	if blk, off, aIdx, aOff, head, anchor, ok := sess.CollabSelectionInfo(); ok && (anchor != n.lastAnchor || head != n.lastHead) {
-		n.lastAnchor, n.lastHead, n.lastCursorAt = anchor, head, time.Now()
-		n.client.SendAwareness(blk, off, aIdx, aOff, head, anchor)
+	blk, off, aIdx, aOff, head, anchor, target := sess.CollabSelectionInfo()
+	if anchor == n.lastAnchor && head == n.lastHead && target == n.lastTarget {
+		return
 	}
+	// A click can be the last frame. Schedule the trailing update even when idle.
+	if delay := 80*time.Millisecond - time.Since(n.lastCursorAt); delay > 0 {
+		if !n.cursorWakePending {
+			n.cursorWakePending = true
+			time.AfterFunc(delay, w.RequestRedraw)
+		}
+		return
+	}
+	n.cursorWakePending = false
+	n.lastAnchor, n.lastHead, n.lastTarget, n.lastCursorAt = anchor, head, target, time.Now()
+	n.client.SendAwareness(blk, off, aIdx, aOff, head, anchor, target)
 }
 
 func (w *Workspace) collabSettingsChanged(open bool) {

@@ -427,8 +427,21 @@ func (rc *RoomClient) ForkAndMergeDisk(diskMD string) (mergedMD string, changed 
 	return mergedMD, changed, nil
 }
 
+// ResolveSelection follows insertions and deletions made since the last presence packet.
+func (rc *RoomClient) ResolveSelection(p PeerCursor) (anchor, head int, ok bool) {
+	head, ok = rc.crdt.ResolveRelativeCursor(p.caretRelPos)
+	if !ok {
+		return 0, 0, false
+	}
+	anchor, found := rc.crdt.ResolveRelativeCursor(p.selRelPos)
+	if !found {
+		anchor = head
+	}
+	return anchor, head, true
+}
+
 // SendAwareness encrypts cursor & selection coordinates + relative position and broadcasts to peers.
-func (rc *RoomClient) SendAwareness(blockIdx, focusOffset, anchorIdx, anchorOff, globalU16Caret, globalU16Anchor int) {
+func (rc *RoomClient) SendAwareness(blockIdx, focusOffset, anchorIdx, anchorOff, globalU16Caret, globalU16Anchor int, target string) {
 	rc.mu.RLock()
 	phase := rc.phase
 	keys := rc.keys
@@ -450,9 +463,12 @@ func (rc *RoomClient) SendAwareness(blockIdx, focusOffset, anchorIdx, anchorOff,
 		FocusOffset: focusOffset,
 		AnchorIdx:   anchorIdx,
 		AnchorOff:   anchorOff,
-		CaretRelPos: rc.crdt.EncodeRelativeCursor(globalU16Caret),
-		SelRelPos:   rc.crdt.EncodeRelativeCursor(globalU16Anchor),
+		Target:      target,
 		UpdatedAtMs: time.Now().UnixMilli(),
+	}
+	if globalU16Caret >= 0 {
+		ap.CaretRelPos = rc.crdt.EncodeRelativeCursor(globalU16Caret)
+		ap.SelRelPos = rc.crdt.EncodeRelativeCursor(globalU16Anchor)
 	}
 	raw, err := json.Marshal(ap)
 	if err != nil {
@@ -779,7 +795,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		}
 	}
 
-	rc.SendAwareness(0, 0, 0, 0, 0, 0)
+	rc.SendAwareness(0, 0, 0, 0, -1, -1, "")
 	rc.notifyStateChanged()
 
 	connCtx, connCancel := context.WithCancel(rc.ctx)
@@ -972,34 +988,21 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 		if json.Unmarshal(plain, &ap) != nil || ap.PeerID == "" || ap.PeerID == rc.peerID {
 			return "", false
 		}
-		globalOff := -1
-		if len(ap.CaretRelPos) > 0 {
-			if resolved, ok := rc.crdt.ResolveRelativeCursor(ap.CaretRelPos); ok {
-				globalOff = resolved
-			}
-		}
-		globalAnchor := globalOff
-		if len(ap.SelRelPos) > 0 {
-			if resolved, ok := rc.crdt.ResolveRelativeCursor(ap.SelRelPos); ok {
-				globalAnchor = resolved
-			}
-		}
-		hasSel := ap.AnchorIdx != ap.BlockIdx || ap.AnchorOff != ap.FocusOffset || (globalOff >= 0 && globalAnchor >= 0 && globalAnchor != globalOff)
 		rc.mu.Lock()
 		_, known := rc.peers[ap.PeerID]
 		rc.peers[ap.PeerID] = PeerCursor{
-			PeerID:             ap.PeerID,
-			Name:               ap.Name,
-			ColorHex:           ap.ColorHex,
-			Role:               ap.Role,
-			BlockIdx:           ap.BlockIdx,
-			FocusOffset:        ap.FocusOffset,
-			AnchorIdx:          ap.AnchorIdx,
-			AnchorOff:          ap.AnchorOff,
-			GlobalOffset:       globalOff,
-			GlobalAnchorOffset: globalAnchor,
-			HasSelection:       hasSel,
-			LastSeen:           time.Now(),
+			PeerID:      ap.PeerID,
+			Name:        ap.Name,
+			ColorHex:    ap.ColorHex,
+			Role:        ap.Role,
+			BlockIdx:    ap.BlockIdx,
+			FocusOffset: ap.FocusOffset,
+			AnchorIdx:   ap.AnchorIdx,
+			AnchorOff:   ap.AnchorOff,
+			caretRelPos: ap.CaretRelPos,
+			selRelPos:   ap.SelRelPos,
+			Target:      ap.Target,
+			LastSeen:    time.Now(),
 		}
 		rc.mu.Unlock()
 		if !known {

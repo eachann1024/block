@@ -27,6 +27,8 @@ type NoteCandidate struct {
 
 // Callbacks bridges mindmap block actions back to the host editor and workspace.
 type Callbacks struct {
+	PeerSelections    []PeerSelection
+	outlinePeerColors map[int][]ui.Color
 	OnChange          func(newMarkdown string)
 	OnUndo            func()
 	OnRedo            func()
@@ -762,6 +764,8 @@ func (st *BlockState) ClearFocus() {
 	if st == nil {
 		return
 	}
+	st.lastHasFocus = false
+	st.LastCanvasFocused = false
 	st.cancelViewFocus()
 	st.EditFocusPending = false
 	st.FindFocusPending = false
@@ -5191,6 +5195,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		opt := PaintOptions{
 			SelectedID:  selID,
 			SelectedIDs: selIDs,
+			PeerColors:  resolvePeerSelections(st.Root, cb.PeerSelections),
 			HoveredID:   hoveredID,
 			HoveredHit:  hoveredHit,
 			EditingID:   paintEditID,

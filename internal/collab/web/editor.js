@@ -36,6 +36,7 @@ export function presence(doc, changed) {
             name: String(p.name || '访客').slice(0, 32),
             colorHex: /^#[0-9a-f]{6}$/i.test(p.colorHex) ? p.colorHex : '#547dd0',
             anchor: absolute(p.selRelPos) ?? head,
+            target: typeof p.target === 'string' ? p.target : '',
             head,
             readOnly: p.role === 'view',
           })
@@ -52,8 +53,8 @@ export function presence(doc, changed) {
       receive = fn
       refresh()
     },
-    move(anchor, head) {
-      local = head < 0 ? {} : { caretRelPos: relative(head), selRelPos: relative(anchor) }
+    move(anchor, head, target) {
+      local = head < 0 ? {} : { caretRelPos: relative(head), selRelPos: relative(anchor), target }
       changed()
     },
     cursor: () => local,

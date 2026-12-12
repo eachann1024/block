@@ -60,6 +60,9 @@ type Decoration struct {
 }
 
 type Catalog struct {
+	LightAccent string            `json:"lightAccent,omitempty"`
+	DarkAccent  string            `json:"darkAccent,omitempty"`
+	Zoom        float32           `json:"zoom,omitempty"`
 	Languages   map[string]string `json:"languages"`
 	Layouts     map[string]string `json:"layouts,omitempty"`
 	Decorations []Decoration      `json:"decorations,omitempty"`

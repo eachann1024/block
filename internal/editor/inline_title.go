@@ -2,6 +2,7 @@ package editor
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -329,6 +330,35 @@ func (s *Session) updateInlineTitleScrolledPast() {
 	}
 }
 
+func (s *Session) drawCollabTitleSelection(p *ui.Painter, r ui.Rect, pal theme.Palette) {
+	var layout *ui.TextLayout
+	for _, peer := range s.collabPeersSnapshot() {
+		var start, end int
+		if !strings.HasPrefix(peer.Target, "title:") || r.W <= 0 {
+			continue
+		}
+		if _, err := fmt.Sscanf(peer.Target, "title:%d:%d", &start, &end); err != nil {
+			continue
+		}
+		if layout == nil {
+			layout = ui.ShapeText(s.inlineTitleDraft, s.inlineTitleFont(), r.W)
+			if layout == nil {
+				return
+			}
+		}
+		n := utf8.RuneCountInString(s.inlineTitleDraft)
+		a := utf8RuneToUTF16(s.inlineTitleDraft, clampInt(start, 0, n))
+		h := utf8RuneToUTF16(s.inlineTitleDraft, clampInt(end, 0, n))
+		for _, band := range layout.SelectionRects(ui.TextInputRange{Start: min(a, h), End: max(a, h)}) {
+			band.X += r.X
+			band.Y += r.Y
+			p.Fill(band, theme.CollabSelectionColor(peer.ColorHex, pal), theme.RadiusXS)
+		}
+		caret := layout.Caret(h)
+		p.Fill(ui.Rect{X: r.X + caret.X, Y: r.Y + caret.Y, W: theme.Space2, H: caret.H}, theme.CollabColor(peer.ColorHex, pal), 0)
+	}
+}
+
 func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 	if !s.canShowInlineTitle() {
 		s.inlineTitleInputRect = ui.Rect{}
@@ -341,6 +371,8 @@ func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 		return
 	}
 
+	// The web guest displays the shared title but cannot rename the host's file.
+	readOnly = readOnly || (s.blockViews.remote != nil && s.inlineTitleCallbacks.Commit == nil)
 	s.updateInlineTitleScrolledPast()
 
 	pal := theme.Ocean()
@@ -482,8 +514,6 @@ func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 				s.inlineTitleFocusX = 0
 			}
 
-			s.inlineTitleSelStart, s.inlineTitleSelEnd = in.TextSelection()
-
 			composing := in.Composing()
 			s.inlineTitleComposing = composing
 
@@ -531,7 +561,8 @@ func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 			s.inlineTitleComposing = false
 		}
 
-		focused := !readOnly && in.Focused()
+		s.inlineTitleSelStart, s.inlineTitleSelEnd = in.TextSelection()
+		focused := in.Focused()
 		hovered := !readOnly && in.Hovered()
 		s.inlineTitleFocusEntered = focused && !s.inlineTitleWasFocused
 		s.inlineTitleWasFocused = focused
@@ -541,6 +572,7 @@ func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 		hasErr := !readOnly && s.inlineTitleErr != ""
 		in.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			s.inlineTitleInputRect = r
+			s.drawCollabTitleSelection(p, r, pal)
 			var lineCol ui.Color
 			var lineH float32
 			switch {

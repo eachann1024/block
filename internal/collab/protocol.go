@@ -174,25 +174,25 @@ type AwarenessPayload struct {
 	AnchorIdx   int      `json:"anchorIdx"`
 	AnchorOff   int      `json:"anchorOff"`
 	CaretRelPos []byte   `json:"caretRelPos,omitempty"` // Yjs RelativePosition in whole MD
+	Target      string   `json:"target,omitempty"`
 	SelRelPos   []byte   `json:"selRelPos,omitempty"`
 	UpdatedAtMs int64    `json:"updatedAtMs"`
 }
 
 // PeerCursor exposes decoded live collaborator info for rendering avatars & editor carets.
 type PeerCursor struct {
-	PeerID             string
-	Name               string
-	ColorHex           string
-	Role               RoomRole
-	BlockIdx           int
-	FocusOffset        int
-	AnchorIdx          int
-	AnchorOff          int
-	GlobalOffset       int // resolved UTF-16 caret offset via RelativePosition
-	GlobalAnchorOffset int // resolved UTF-16 anchor offset via RelativePosition
-	HasSelection       bool
-	IsSelf             bool
-	LastSeen           time.Time
+	PeerID                 string
+	Name                   string
+	ColorHex               string
+	Role                   RoomRole
+	BlockIdx               int
+	FocusOffset            int
+	AnchorIdx              int
+	AnchorOff              int
+	caretRelPos, selRelPos []byte // Resolved against the current document when painting.
+	Target                 string
+	IsSelf                 bool
+	LastSeen               time.Time
 }
 
 // CollaboratorPalette lists accessible high-contrast cursor colors paired with Ocean Paper.

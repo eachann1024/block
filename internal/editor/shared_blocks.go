@@ -3,6 +3,7 @@ package editor
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -97,7 +98,14 @@ func (b *SharedBlocks) Resolve(ctx context.Context, key, md string) []byte {
 	renderers := b.renderers()
 	layouts, _ := b.layouts.Load().(map[string]string)
 	if key == "catalog" {
-		cat := blockview.Catalog{Languages: make(map[string]string), Layouts: layouts, Decorations: b.decorations()}
+		accent := func(dark bool) string {
+			color := theme.OceanForMode(dark).Accent
+			return fmt.Sprintf("#%02x%02x%02x", color.R, color.G, color.B)
+		}
+		cat := blockview.Catalog{
+			Languages: make(map[string]string), Layouts: layouts, Decorations: b.decorations(),
+			LightAccent: accent(false), DarkAccent: accent(true), Zoom: theme.Zoom(),
+		}
 		for lang, r := range renderers {
 			cat.Languages[lang] = blockview.CodeKey(lang, r.ID)
 		}

@@ -291,6 +291,7 @@ func (st *BlockState) commitOutlineLiveText(nodeID int, raw string, cb Callbacks
 func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen bool, cb Callbacks) {
 	st.LastCanvasFocused = false
 	st.OutlineComposing = false
+	cb.outlinePeerColors = resolvePeerSelections(st.Root, cb.PeerSelections)
 	pal := theme.Ocean()
 	activeRoot := st.outlineActiveRoot()
 	if activeRoot == nil {
@@ -519,21 +520,26 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 		FillWidth().Padding(theme.Space2, theme.Space4, theme.Space8, theme.Space4).
 		AlignItems(ui.Start).Gap(theme.Space6).Radius(theme.RadiusSM)
 	titleHovered := titleRow.Hovered()
+	dropInside := false
 	if !cb.ReadOnly {
 		// Dropping a row on the title makes it the first item under it.
 		if dragged, over := ui.DragOver[outlineDragItem](titleRow); over && outlineCanDrop(st.Root.FindByID(dragged.NodeID), activeRoot) {
 			titleRow.Background(pal.Accent.Alpha(0.1))
-			titleRow.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				if r.W > 1 && r.H > 1 {
-					p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent.Alpha(0.5), theme.RadiusSM, 1)
-				}
-			})
+			dropInside = true
 		}
 		if dropped, ok := ui.Drop[outlineDragItem](titleRow); ok {
 			st.outlinePending = &outlineAction{kind: outlineActDrop, nodeID: dropped.NodeID, selStart: rootID, selEnd: int(DropInside)}
 		}
 	}
 
+	if colors := cb.outlinePeerColors[rootID]; dropInside || len(colors) > 0 {
+		titleRow.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			if dropInside && r.W > 1 && r.H > 1 {
+				p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent.Alpha(0.5), theme.RadiusSM, 1)
+			}
+			strokePeerSelections(p, r, theme.RadiusSM, -2, colors)
+		})
+	}
 	titleRow.Children(func() {
 		ta := ui.TextAreaBase(c.Key(fmt.Sprintf("mm-out-title-%s-%d", id, rootID)), &draft).
 			Grow(1).Shrink(1).MinWidth(0).Lines(1, 20).Scrollbars(false).
@@ -772,6 +778,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					}
 				}
 			}
+			colors := cb.outlinePeerColors[node.ID]
 			if inRange && theme.GlassShellEnabled() {
 				g := pal.Glass(false)
 				row.Background(g.ListSelectedBG)
@@ -780,6 +787,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 						half := theme.GlassBorderWidth * 0.5
 						p.Stroke(ui.Rect{X: r.X + half, Y: r.Y + half, W: r.W - theme.GlassBorderWidth, H: r.H - theme.GlassBorderWidth}, g.ListSelectedBorder, theme.RadiusSM, theme.GlassBorderWidth)
 					}
+					strokePeerSelections(p, r, theme.RadiusSM, -2, colors)
 				})
 			} else if inRange {
 				row.Background(pal.EditorSelectionBG())
@@ -793,6 +801,11 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 				row.Background(pal.Hover.Over(pal.Paper).Alpha(0.55))
 			}
 
+			if len(colors) > 0 && !(inRange && theme.GlassShellEnabled()) {
+				row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+					strokePeerSelections(p, r, theme.RadiusSM, -2, colors)
+				})
+			}
 			row.Children(func() {
 				// Leading gutter aligned to first text line (theme.LineTitle = 22px).
 				gutter := ui.Row(c.Key(fmt.Sprintf("mm-out-gut-%s-%d", id, node.ID))).

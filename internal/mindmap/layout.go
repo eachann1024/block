@@ -1487,6 +1487,7 @@ func nodeFirstLineCenterY(n *Node) float32 {
 type PaintOptions struct {
 	SelectedID  int
 	SelectedIDs map[int]bool
+	PeerColors  map[int][]ui.Color
 	HoveredID   int
 	HoveredHit  HitKind
 	EditingID   int
@@ -2006,6 +2007,13 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						ringStroke = ringStroke.Alpha(0.45)
 					}
 					p.Stroke(ringR, ringStroke, ringRad, max(1.6*scale, 1.2))
+				}
+				if colors := opt.PeerColors[n.ID]; len(colors) > 0 {
+					bounds, radius := ringR, ringRad
+					if n.Depth > 1 {
+						bounds, radius = leafR, leafRad
+					}
+					strokePeerSelections(p, bounds, radius, 2, colors)
 				}
 				if opt.DragNodeID != 0 && n.ID == opt.DragTargetID && opt.DragPos == DropInside {
 					if n.Depth > 1 {

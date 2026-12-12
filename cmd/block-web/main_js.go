@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"syscall/js"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"block/internal/editor"
 	"block/internal/markdown"
 	"block/internal/model"
+	"block/internal/theme"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -26,17 +28,28 @@ type guest struct {
 	rev          uint64
 	source       string
 	writable     bool
+	target       string
 	anchor, head int
 	history      int
 	// WebSocket callbacks only enqueue state. Update the live session on
 	// the next UI frame, before handling any local input for that frame.
-	next     *string
-	catalog  *blockview.Catalog
-	peers    []editor.CollabPeerOverlay
-	actions  []string
-	scroll   []ui.InputEvent
-	previews map[int]chan []byte
-	serial   int
+	next                    *string
+	lightAccent, darkAccent string
+	catalog                 *blockview.Catalog
+	peers                   []editor.CollabPeerOverlay
+	actions                 []string
+	scroll                  []ui.InputEvent
+	previews                map[int]chan []byte
+	serial                  int
+}
+
+func (g *guest) applyAppearance() {
+	dark := mygo.Theme.IsDark()
+	accent := g.lightAccent
+	if dark {
+		accent = g.darkAccent
+	}
+	editorkit.SetAppearance(editorkit.Appearance{Dark: dark, Lang: "zh", Accent: accent})
 }
 
 func main() {
@@ -44,19 +57,24 @@ func main() {
 	js.Global().Delete("blockPage")
 	mygo.App.SetName("Block")
 	mygo.App.WhenReady(func() {
-		appearance := func() { editorkit.SetAppearance(editorkit.Appearance{Dark: mygo.Theme.IsDark(), Lang: "zh"}) }
-		appearance()
-		mygo.Theme.OnUpdated(func() { appearance(); g.redraw() })
+		g.applyAppearance()
+		mygo.Theme.OnUpdated(func() { g.applyAppearance(); g.redraw() })
 		editorkit.EnsureFonts()
 		g.source = g.page.Call("document").String()
 		g.kit = editorkit.New(g.source, editorkit.Options{OnRedraw: g.redraw, OpenURL: func(raw string) { g.page.Call("open", raw) }})
 		s := g.kit.Editor()
+		doc := js.Global().Get("document")
+		// The invitation supplies a display name, never a local path or Markdown block.
+		name := doc.Call("getElementById", "title").Get("textContent").String()
+		s.SetNotePath(filepath.Base(name + ".md"))
+		s.SetCanvasTopPad(0)
+		s.SetInlineTitleEnabled(true)
 		s.OnOpenLocalLink = func(src string) { g.page.Call("attachment", blockview.AssetKey(src)) }
 		s.SetRemoteBlocks(blockview.Catalog{}, g.fetch)
 		s.SetCollabReadOnly(true)
 		s.SetOutlineForceNarrow(true)
 		g.rev = g.kit.Revision()
-		g.window = mygo.NewWindow(mygo.WindowOptions{Title: js.Global().Get("document").Get("title").String(), Content: ui.View(g.render)})
+		g.window = mygo.NewWindow(mygo.WindowOptions{Title: doc.Get("title").String(), Content: ui.View(g.render)})
 		g.page.Call("ready", js.FuncOf(g.receive))
 	})
 	if err := mygo.App.Run(); err != nil {
@@ -144,6 +162,11 @@ func (g *guest) render(c *ui.Context) {
 		}
 	}
 	if g.catalog != nil {
+		g.lightAccent, g.darkAccent = g.catalog.LightAccent, g.catalog.DarkAccent
+		g.applyAppearance()
+		if g.catalog.Zoom > 0 {
+			theme.SetZoom(g.catalog.Zoom)
+		}
 		s.SetRemoteBlocks(*g.catalog, g.fetch)
 		s.SetBlockDecorators(editor.BlockDecorators(g.catalog.Decorations))
 		g.catalog = nil
@@ -199,12 +222,9 @@ func (g *guest) render(c *ui.Context) {
 		g.history = history
 		g.page.Call("history", history)
 	}
-	anchor, head, ok := s.CollabCursorUTF16()
-	if !ok {
-		anchor, head = -1, -1
-	}
-	if anchor != g.anchor || head != g.head {
-		g.anchor, g.head = anchor, head
-		g.page.Call("cursor", anchor, head)
+	_, _, _, _, head, anchor, target := s.CollabSelectionInfo()
+	if anchor != g.anchor || head != g.head || target != g.target {
+		g.anchor, g.head, g.target = anchor, head, target
+		g.page.Call("cursor", anchor, head, target)
 	}
 }

@@ -678,6 +678,7 @@ func (s *Session) renderMindMapCodeBlock(c *ui.Context, idx int, b *model.Block,
 	cfg := s.effectiveMindMapConfig()
 	id := fmt.Sprintf("block-%d", b.ID)
 	cb := s.mindMapCallbacks(c, b.ID, readOnly)
+	cb.PeerSelections = s.collabMindMapPeers(idx)
 	cb.OnHostNavKey = func(key ui.Key, mods ui.Modifiers) bool {
 		if !s.outlinePanelCapturesNav(nil) || !isOutlineNavKey(key, mods) {
 			return false
@@ -719,6 +720,7 @@ func (s *Session) renderMindMapFullscreen(c *ui.Context, readOnly bool) {
 		st.SetEditorBounds(s.editorRect)
 		id := fmt.Sprintf("block-%d", b.ID)
 		cb := s.mindMapCallbacks(c, b.ID, readOnly)
+		cb.PeerSelections = s.collabMindMapPeers(i)
 		prevLayout := st.Layout
 		if s.blockViews.remote != nil {
 			cfg.DefaultLayout = s.sharedLayout(b.Code)

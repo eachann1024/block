@@ -1035,6 +1035,10 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 			p.Stroke(band, pal.Editor().JumpRing.Alpha(s.jumpAlpha), theme.RadiusSM, theme.JumpHighlightBorderW)
 			appUi.RecordBounds("outline-target-highlight", band)
 		}
+		if b.Kind == model.BlockCode && len(s.collabPeersSnapshot()) > 0 && s.isPreviewOnlyCodeBlock(idx) {
+			left := s.leftContentGutter()
+			s.paintCollabObject(p, ui.Rect{X: r.X + left, Y: r.Y + topGap, W: r.W - left - rightPad, H: r.H - topGap}, idx, theme.RadiusSM, pal)
+		}
 		if dragTarget {
 			s.paintBlockDropMarker(p, r, b, pal)
 		}
@@ -1398,6 +1402,9 @@ func (s *Session) renderDividerBlock(c *ui.Context, idx int, isFocused bool) {
 	box.Children(func() {
 		ui.Box(c.Key("hr-line")).FillWidth().Height(lineH).Background(lineColor)
 	})
+	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		s.paintCollabObject(p, r, idx, theme.RadiusXS, pal)
+	})
 	appUi.Probe(box, fmt.Sprintf("divider-%d", s.doc.Blocks[idx].ID))
 }
 
@@ -1716,6 +1723,7 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 	}
 
 	pal := theme.Ocean()
+	imagePeers := s.collabTargetPeers(s.blockIndexByID(b.ID))
 	col := ui.Column(c.Key(fmt.Sprintf("inline-imgs-%d", b.ID))).FillWidth().Gap(theme.Space8).Margin(theme.Space8, 0, 0, 0)
 	col.Children(func() {
 		for i := 0; i < len(items); {
@@ -1736,6 +1744,7 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 						}
 						box := ui.Box(c.Key(fmt.Sprintf("inline-badge-%d-%d", b.ID, j))).
 							Width(bw).Height(bh).Radius(theme.RadiusXS).Clip()
+						s.markCollabInlineImage(box, imagePeers, it.src, pal)
 						if it.link != "" {
 							box.Cursor(ui.CursorPointer)
 						} else if s.previewMedia != nil && s.onPreviewMediaOpen != nil {
@@ -1765,6 +1774,7 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 			docExpandable := s.previewMedia == nil && it.hasImage
 			box := ui.Box(c.Key(fmt.Sprintf("inline-img-%d-%d", b.ID, idxItem))).
 				FillWidth().Radius(theme.RadiusSM).Clip().Border(1, pal.Hairline)
+			s.markCollabInlineImage(box, imagePeers, it.src, pal)
 			if it.hasImage && it.natW > 0 {
 				box.MaxWidth(it.natW)
 			}
@@ -2836,6 +2846,15 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 			codeMinLineH := s.scale(21)
 			codeSelMinH := s.scale(19)
 			codePlaceholder := theme.Tr("// 输入代码…", "// Write code…")
+			peerBands := s.collabHighlightBands(idx, b, pal)
+			codeText := b.Code
+			drawCodeOverlay := func(p *ui.Painter, r ui.Rect) {
+				s.recordBlockTextWinRect(id, r)
+				if len(peerBands) > 0 && r.W > 0 {
+					layout := s.cachedShapeBlock(id, codeText, nil, idx, cdFont, codeFontSz, theme.WeightRegular, 1.5, r.W, false)
+					drawCollabCodeBands(p, r, layout, codeText, 0, peerBands)
+				}
+			}
 			inOriginDrag := s.isMouseDragging() && s.mouseOriginBlock == idx
 			if isFocused && !readOnly && !s.needsDetachedSelectionFocus() && (!s.hasMultiBlockSelection() || inOriginDrag) {
 				draft := b.Code
@@ -2860,9 +2879,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					return false
 				})
 				s.recordBlockTextLayoutBounds(id, ta)
-				ta.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-					s.recordBlockTextWinRect(id, r)
-				})
+				ta.DrawOver(drawCodeOverlay)
 				taDragging := s.updateFocusedInputDrag(c, s.frameRoot, ta, idx)
 				var codeSelLo, codeSelHi int
 				hasCodeSel := false
@@ -3034,7 +3051,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				}
 				s.setBlockHandle(id, handle)
 			} else if s.shouldVirtualizeReadOnlyCode(b) {
-				s.renderVirtualizedReadOnlyCode(c, idx, b, canon, dark, cdFont, codeFG, codeFontSz, codeMinLineH, codeSelMinH, padTop)
+				s.renderVirtualizedReadOnlyCode(c, idx, b, canon, dark, cdFont, codeFG, codeFontSz, codeMinLineH, codeSelMinH, padTop, peerBands)
 			} else {
 				spans, _ := s.cachedCodeSyntaxFor(id, b.Code, canon, dark)
 				var rt ui.Element
@@ -3083,9 +3100,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				}
 				rt.Cursor(ui.CursorText)
 				s.recordBlockTextLayoutBounds(id, rt)
-				rt.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-					s.recordBlockTextWinRect(id, r)
-				})
+				rt.DrawOver(drawCodeOverlay)
 			}
 		}
 	})
@@ -4546,6 +4561,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				if borderHighlighted && r.W > borderW && r.H > borderW {
 					p.Stroke(r, pal.Accent, picRadius, borderW)
 				}
+				s.paintCollabObject(p, r, idx, picRadius, pal)
 				if imgSelected && s.hasMultiBlockSelection() {
 					p.Fill(r, pal.SelectionBG.Alpha(0.28), theme.RadiusSM)
 				}

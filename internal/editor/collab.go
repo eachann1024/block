@@ -8,6 +8,8 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"block/internal/blockview"
+	"block/internal/markdown"
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
@@ -19,6 +21,7 @@ type CollabPeerOverlay struct {
 	ClientID string
 	Name     string
 	ColorHex string
+	Target   string
 	Anchor   int
 	Head     int
 	ReadOnly bool
@@ -128,6 +131,14 @@ func (s *Session) CollabCursorUTF16() (anchor, head int, ok bool) {
 			return 0
 		}
 		sp := spans[idx]
+		// An image without alt text and a divider have no text offsets. Use the
+		// source boundaries so a drag across them survives the round trip.
+		if s.hasMultiBlockSelection() && (s.collabAtomicBlock(idx) || s.doc.Blocks[idx].Kind == model.BlockTable) {
+			if pos.Offset > 0 || (s.blockSelectionLen(idx) == 0 && idx == max(s.selAnchor.Block, s.selHead.Block)) {
+				return sp.u16Start + utf16Len(strings.TrimRight(sp.mdText, "\r\n"))
+			}
+			return sp.u16Start
+		}
 		rOff := clampInt(pos.Offset, 0, utf8.RuneCountInString(sp.plain))
 		relU16 := collabPlainRuneToMDU16(sp.mdText, sp.plain, rOff)
 		return sp.u16Start + relU16
@@ -143,13 +154,111 @@ func (s *Session) CollabCursorUTF16() (anchor, head int, ok bool) {
 	return 0, 0, false
 }
 
-// CollabSelectionInfo returns both block-level and global UTF-16 cursor coordinates.
-func (s *Session) CollabSelectionInfo() (blockIdx, focusOff, anchorIdx, anchorOff, u16Head, u16Anchor int, ok bool) {
+// CollabSelectionInfo anchors nested objects to Markdown, independent of zoom and layout.
+func (s *Session) CollabSelectionInfo() (blockIdx, focusOff, anchorIdx, anchorOff, u16Head, u16Anchor int, target string) {
+	if s != nil && s.doc != nil && s.lightbox.Open {
+		entries := s.collectDocMedia()
+		if i := s.lightbox.Index; i >= 0 && i < len(entries) {
+			entry := entries[i]
+			idx := entry.blockIdx
+			if idx >= 0 && idx < len(s.doc.Blocks) && s.doc.Blocks[idx].ID == entry.blockID {
+				pos := s.collabBlockSpans()[idx].u16Start
+				target := "block"
+				if s.doc.Blocks[idx].Kind != model.BlockImage {
+					target = "image:" + blockview.AssetKey(entry.src)
+				}
+				return idx, 0, idx, 0, pos, pos, target
+			}
+		}
+	}
+	if s != nil && s.inlineTitleWasFocused && s.canShowInlineTitle() {
+		return 0, 0, 0, 0, 0, 0, fmt.Sprintf("title:%d:%d", s.inlineTitleSelStart, s.inlineTitleSelEnd)
+	}
+	if s != nil && s.doc != nil {
+		// Grips keep the previous text focus while their menu is open.
+		if s.tableMenuBlock != 0 {
+			if idx := s.blockIndexByID(s.tableMenuBlock); idx >= 0 {
+				if target := s.collabTableTarget(idx); target != "" {
+					pos := s.collabBlockSpans()[idx].u16Start
+					return idx, 0, idx, 0, pos, pos, target
+				}
+			}
+		}
+		idx := s.focusedBlock
+		if s.hasNonEmptySelection() && s.selAnchor.Block == s.selHead.Block {
+			idx = s.selHead.Block
+		}
+		if idx >= 0 && idx < len(s.doc.Blocks) && !s.hasMultiBlockSelection() {
+			target = s.collabMindMapTarget(idx)
+			if target == "" {
+				target = s.collabTableTarget(idx)
+			}
+			if target == "" {
+				target = s.collabObjectTarget(idx)
+			}
+			if target != "" {
+				pos := s.collabBlockSpans()[idx].u16Start
+				return idx, 0, idx, 0, pos, pos, target
+			}
+		}
+	}
 	u16A, u16H, ok := s.CollabCursorUTF16()
 	if !ok {
-		return 0, 0, 0, 0, 0, 0, false
+		return 0, 0, 0, 0, -1, -1, ""
 	}
-	return s.focusedBlock, s.selHead.Offset, s.selAnchor.Block, s.selAnchor.Offset, u16H, u16A, true
+	return s.focusedBlock, s.selHead.Offset, s.selAnchor.Block, s.selAnchor.Offset, u16H, u16A, ""
+}
+
+func (s *Session) markCollabInlineImage(box ui.Element, peers []CollabPeerOverlay, src string, pal theme.Palette) {
+	if len(peers) == 0 {
+		return
+	}
+	target := "image:" + blockview.AssetKey(src)
+	for _, peer := range peers {
+		if peer.Target == target {
+			box.Border(theme.Space2, theme.CollabColor(peer.ColorHex, pal))
+			return
+		}
+	}
+}
+
+func (s *Session) collabAtomicBlock(idx int) bool {
+	switch s.doc.Blocks[idx].Kind {
+	case model.BlockImage, model.BlockDivider:
+		return true
+	case model.BlockCode:
+		return s.isPreviewOnlyCodeBlock(idx)
+	}
+	return false
+}
+
+func (s *Session) collabTargetPeers(idx int) []CollabPeerOverlay {
+	peers := s.collabPeersSnapshot()
+	if idx < 0 || len(peers) == 0 || s.doc == nil || idx >= len(s.doc.Blocks) {
+		return nil
+	}
+	sp := s.collabBlockSpans()[idx]
+	var out []CollabPeerOverlay
+	for _, peer := range peers {
+		if peer.Target == "" {
+			lo, hi := min(peer.Anchor, peer.Head), max(peer.Anchor, peer.Head)
+			if lo > sp.u16Start || hi <= sp.u16Start {
+				continue
+			}
+			switch {
+			case s.doc.Blocks[idx].Kind == model.BlockTable:
+				peer.Target = "table:all"
+			case s.collabAtomicBlock(idx):
+				peer.Target = "block"
+			default:
+				continue
+			}
+		} else if peer.Head != sp.u16Start {
+			continue
+		}
+		out = append(out, peer)
+	}
+	return out
 }
 
 // ApplyCollabRemoteDoc applies merged remote collaboration content without pushing onto the local undo stack.
@@ -338,8 +447,8 @@ func (s *Session) collabPeersSnapshot() []CollabPeerOverlay {
 		collabMu.RUnlock()
 		return nil
 	}
-	out := make([]CollabPeerOverlay, len(st.peers))
-	copy(out, st.peers)
+	// SetCollabPeers replaces the immutable slice on each update.
+	out := st.peers
 	collabMu.RUnlock()
 	return out
 }
@@ -358,7 +467,8 @@ func (s *Session) collabBlockSpans() []collabBlockSpan {
 	}
 	collabMu.RUnlock()
 
-	md := s.Markdown()
+	source := markdown.MapSource(s.doc)
+	md := source.Text
 	lines := strings.SplitAfter(md, "\n")
 	lineU16 := make([]int, len(lines)+1)
 	lineByte := make([]int, len(lines)+1)
@@ -375,12 +485,12 @@ func (s *Session) collabBlockSpans() []collabBlockSpan {
 	for i := range s.doc.Blocks {
 		b := &s.doc.Blocks[i]
 		plain := collabBlockText(b)
-		if b.SourceLine >= 1 && b.SourceEndLine >= b.SourceLine && b.SourceEndLine <= len(lines) {
-			sByte := lineByte[b.SourceLine-1]
-			eByte := lineByte[b.SourceEndLine]
+		if first, last, ok := source.BlockLineRange(i); ok && first >= 1 && last >= first && last <= len(lines) {
+			sByte := lineByte[first-1]
+			eByte := lineByte[last]
 			spans[i] = collabBlockSpan{
-				u16Start: lineU16[b.SourceLine-1],
-				u16End:   lineU16[b.SourceEndLine],
+				u16Start: lineU16[first-1],
+				u16End:   lineU16[last],
 				mdText:   md[sByte:eByte],
 				plain:    plain,
 			}
@@ -460,7 +570,7 @@ func collabMDU16ToBlockRune(spans []collabBlockSpan, doc *model.Doc, u16Off int)
 	}
 	idx := len(spans) - 1
 	for i, sp := range spans {
-		if u16Off <= sp.u16End {
+		if u16Off < sp.u16End || (u16Off == sp.u16End && (i+1 == len(spans) || spans[i+1].u16Start > u16Off)) {
 			idx = i
 			break
 		}
@@ -540,6 +650,9 @@ func collabLeadingMarkerBytes(mdText, plain string) int {
 		lineEnd = nl
 	}
 	line := mdText[:lineEnd]
+	if strings.HasPrefix(strings.TrimSpace(line), "```") || strings.HasPrefix(strings.TrimSpace(line), "~~~") {
+		return min(lineEnd+1, len(mdText))
+	}
 	trimmed := strings.TrimLeft(line, " >#")
 	// Handle list markers (`- `, `* `, `+ `, `1. `, `- [ ] `, `- [x] `).
 	for _, pfx := range []string{"- [x] ", "- [ ] ", "- ", "* ", "+ "} {
@@ -593,7 +706,7 @@ func (s *Session) collabHighlightBands(idx int, b *model.Block, pal theme.Palett
 	var out []appUi.RichBand
 	rlen := s.blockSelectionLen(idx)
 	for _, p := range peers {
-		if p.Anchor < 0 || p.Head < 0 || p.Anchor == p.Head {
+		if p.Target != "" || p.Anchor < 0 || p.Head < 0 || p.Anchor == p.Head {
 			continue
 		}
 		u0, u1 := p.Anchor, p.Head
@@ -628,6 +741,25 @@ func (s *Session) collabHighlightBands(idx int, b *model.Block, pal theme.Palett
 	return out
 }
 
+func drawCollabCodeBands(p *ui.Painter, r ui.Rect, layout *ui.TextLayout, text string, base int, bands []appUi.RichBand) {
+	if layout == nil || len(bands) == 0 {
+		return
+	}
+	length := utf8.RuneCountInString(text)
+	for _, band := range bands {
+		lo, hi := max(0, band.Start-base), min(length, band.End-base)
+		if hi <= lo {
+			continue
+		}
+		span := ui.TextInputRange{Start: utf8RuneToUTF16(text, lo), End: utf8RuneToUTF16(text, hi)}
+		for _, rect := range layout.SelectionRects(span) {
+			rect.X += r.X
+			rect.Y += r.Y
+			p.Fill(rect, band.Fill, theme.RadiusXS)
+		}
+	}
+}
+
 func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 || s.previewMedia != nil || s.lightbox.Open {
 		return
@@ -653,7 +785,7 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 	}
 	var visuals []caretVisual
 	for _, p := range peers {
-		if p.Head < 0 {
+		if p.Target != "" || p.Head < 0 {
 			continue
 		}
 		bIdx, rOff, ok := collabMDU16ToBlockRune(spans, s.doc, p.Head)
@@ -716,7 +848,7 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 			}
 			keyBase := fmt.Sprintf("collab-caret-%s", v.peer.ClientID)
 			// Vertical caret bar.
-			ui.Box(c.Key(keyBase+"-bar")).
+			ui.Box(c.Key(keyBase + "-bar")).
 				Absolute().
 				Left(v.rect.X).
 				Top(v.rect.Y).

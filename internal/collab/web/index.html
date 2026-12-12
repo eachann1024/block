@@ -34,14 +34,13 @@
             <path d="m2 7.5 10 5.6 10-5.6M12 13v9" /></svg
           ><span>Block</span>
         </div>
-        <h1 id="title" class="min-w-0 flex-1 truncate font-semibold"></h1>
-        <div class="flex shrink-0 items-center gap-1.5 text-sm text-muted" role="status" aria-live="polite">
+        <div class="flex shrink-0 items-center gap-1.5 text-sm text-muted sm:ml-auto" role="status" aria-live="polite">
           <span id="dot" class="size-2 shrink-0 rounded-full bg-current"></span><span id="status">连接中…</span>
         </div>
         <a
           id="native"
           hidden
-          class="ml-auto min-h-12 items-center gap-1 text-sm font-medium text-link whitespace-nowrap hover:underline"
+          class="ml-auto sm:ml-0 min-h-12 items-center gap-1 text-sm font-medium text-link whitespace-nowrap hover:underline"
           aria-label="用 Block 打开"
           href="#"
         >
@@ -64,6 +63,7 @@
       </div>
     </header>
     <main class="relative flex-1 min-h-0">
+      <h1 id="title" class="sr-only"></h1>
       <div id="notice" class="absolute inset-x-0 top-0 z-10 p-5 bg-paper text-center" aria-live="polite">
         <p id="message" class="text-muted leading-relaxed">正在打开笔记…</p>
         <button
