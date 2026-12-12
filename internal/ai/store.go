@@ -214,9 +214,10 @@ type Controller struct {
 	streamRedrawLast      time.Time
 	streamRedrawTimer     *time.Timer
 	draftPersistTimer     *time.Timer
+	draftPersistPending   *model.ActiveDraft
+	draftPersistDone      chan struct{}
 	chatPersistMu         sync.Mutex
 	chatPersistTimer      *time.Timer
-	chatPersistPending    []model.Conversation
 	chatPersistDirty      bool
 	chatPersistSeq        uint64
 	chatPersistWrittenSeq uint64
@@ -707,20 +708,18 @@ func (c *Controller) snapshotChatsLocked() []model.Conversation {
 }
 
 func (c *Controller) persistChatsLocked() {
-	snap := c.snapshotChatsLocked()
 	c.chatPersistSeq++
-	seq := c.chatPersistSeq
 	if testing.Testing() {
 		c.chatPersistDirty = false
-		c.chatPersistPending = nil
 		if c.chatPersistTimer != nil {
 			c.chatPersistTimer.Stop()
 			c.chatPersistTimer = nil
 		}
-		c.writeChatsSnapshot(snap, seq)
+		c.writeChatsSnapshot(c.snapshotChatsLocked(), c.chatPersistSeq)
 		return
 	}
-	c.chatPersistPending = snap
+	// Coalesce rapid changes before copying the history, including switches
+	// that only update the conversation's last-active timestamp.
 	c.chatPersistDirty = true
 	if c.chatPersistTimer == nil {
 		c.chatPersistTimer = time.AfterFunc(chatPersistDelay, c.flushPendingChatsAsync)
@@ -734,23 +733,29 @@ func (c *Controller) flushPendingChatsAsync() {
 		c.mu.Unlock()
 		return
 	}
-	snap := c.chatPersistPending
+	snap := c.snapshotChatsLocked()
 	seq := c.chatPersistSeq
-	c.chatPersistPending = nil
-	c.chatPersistDirty = false
 	c.mu.Unlock()
 
+	// Keep dirty set until the write finishes so shutdown also waits for it.
 	c.writeChatsSnapshot(snap, seq)
+	c.mu.Lock()
+	if seq == c.chatPersistSeq {
+		c.chatPersistDirty = false
+	}
+	c.mu.Unlock()
 }
 
 func (c *Controller) writeChatsSnapshot(snap []model.Conversation, seq uint64) {
 	c.chatPersistMu.Lock()
 	defer c.chatPersistMu.Unlock()
-	if seq < c.chatPersistWrittenSeq {
+	if seq <= c.chatPersistWrittenSeq {
 		return
 	}
-	_ = c.writeJSONFile("ai-chats.json", snap)
-	c.chatPersistWrittenSeq = seq
+	data, err := json.Marshal(snap)
+	if err == nil && files.WriteFileAtomic(c.filePath("ai-chats.json"), data, 0o600) == nil {
+		c.chatPersistWrittenSeq = seq
+	}
 }
 
 // Flush synchronously persists any pending conversation or active draft writes to disk.
@@ -764,18 +769,21 @@ func (c *Controller) Flush() {
 	var snap []model.Conversation
 	var seq uint64
 	if needChats {
-		snap = c.chatPersistPending
+		snap = c.snapshotChatsLocked()
 		seq = c.chatPersistSeq
-		c.chatPersistPending = nil
 		c.chatPersistDirty = false
 	}
 	if c.draftPersistTimer != nil {
 		c.cancelDraftPersistLocked()
 		c.writeActiveDraftLocked()
 	}
+	draftDone := c.draftPersistDone
 	c.mu.Unlock()
 	if needChats {
 		c.writeChatsSnapshot(snap, seq)
+	}
+	if draftDone != nil {
+		<-draftDone
 	}
 }
 
@@ -828,7 +836,32 @@ func (c *Controller) writeActiveDraftLocked() {
 		Retry:        cloneSentDraft(curState.Retry),
 		ByNotebook:   byNotebook,
 	}
-	_ = c.writeJSONFile("ai-active-draft.json", draft)
+	if testing.Testing() {
+		_ = c.writeJSONFile("ai-active-draft.json", draft)
+		return
+	}
+	// One writer preserves ordering without holding the UI lock over disk I/O.
+	c.draftPersistPending = &draft
+	if c.draftPersistDone == nil {
+		c.draftPersistDone = make(chan struct{})
+		go c.drainDrafts()
+	}
+}
+
+func (c *Controller) drainDrafts() {
+	for {
+		c.mu.Lock()
+		draft := c.draftPersistPending
+		if draft == nil {
+			close(c.draftPersistDone)
+			c.draftPersistDone = nil
+			c.mu.Unlock()
+			return
+		}
+		c.draftPersistPending = nil
+		c.mu.Unlock()
+		_ = c.writeJSONFile("ai-active-draft.json", draft)
+	}
 }
 
 func (c *Controller) persistFailedDraftsLocked() {
