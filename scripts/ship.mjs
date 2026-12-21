@@ -303,15 +303,9 @@ async function commitAndRebase(files, message, version, note) {
     }
   }
   const body = `${message}\n\n${note}Block-Version: ${version}`;
-  if (files.length) {
-    await reviewNoteImpact(files);
-    run("git", ["commit", "--only", "-m", body, "--", ...files]);
-  } else {
-    // A standalone build records its number without taking anyone's staged files.
-    const parent = gitText("rev-parse", "HEAD");
-    const sha = gitText("commit-tree", `${parent}^{tree}`, "-p", parent, "-m", body);
-    run("git", ["update-ref", "HEAD", sha, parent]);
-  }
+  if (!files.length) fail("A version is recorded only after the build succeeds.");
+  await reviewNoteImpact(files);
+  run("git", ["commit", "--only", "-m", body, "--", ...files]);
 
   console.log("[ship] Rebasing onto origin/main...");
   const pullRes = run("git", ["pull", "--rebase", "--autostash", "origin", "main"], { allowFail: true });
@@ -334,6 +328,45 @@ async function commitAndRebase(files, message, version, note) {
       run("git", ["add", "--", ...toRestore]);
     }
   }
+}
+
+// Bring a local install up to origin/main without recording a version.
+// The number is committed only after that tree has built.
+function syncOntoOriginMain() {
+  const stagedBefore = getStagedFiles();
+  console.log("[ship] Rebasing onto origin/main...");
+  const pullRes = run("git", ["pull", "--rebase", "--autostash", "origin", "main"], { allowFail: true });
+  if (pullRes.status !== 0) {
+    run("git", ["rebase", "--abort"], { capture: true, allowFail: true });
+    if (stagedBefore.length > 0) {
+      run("git", ["add", "--", ...stagedBefore], { capture: true, allowFail: true });
+    }
+    fail(`git pull --rebase --autostash origin main failed (exit ${pullRes.status}); rebase aborted and workspace restored.`);
+  }
+  checkAutostashConflicts();
+  if (stagedBefore.length > 0) {
+    const toRestore = stagedBefore.filter((f) => {
+      if (existsSync(resolve(ROOT, f))) return true;
+      const tr = run("git", ["ls-files", "--error-unmatch", "--", f], { capture: true, allowFail: true });
+      return tr.status === 0;
+    });
+    if (toRestore.length > 0) {
+      run("git", ["add", "--", ...toRestore]);
+    }
+  }
+}
+
+// An empty commit names the version of a tree that already built. It does
+// not take staged files, and a failed build never reaches it.
+function recordStandaloneVersion(message, version, note, amend) {
+  const body = `${message}\n\n${note}Block-Version: ${version}`;
+  if (amend) {
+    run("git", ["commit", "--amend", "--only", "--allow-empty", "-m", body]);
+    return;
+  }
+  const parent = gitText("rev-parse", "HEAD");
+  const sha = gitText("commit-tree", `${parent}^{tree}`, "-p", parent, "-m", body);
+  run("git", ["update-ref", "HEAD", sha, parent]);
 }
 
 const BUILD_PREFIX = "chore(build): ";
@@ -444,14 +477,16 @@ async function shipLocked(standaloneBuild, options, dir) {
   }
 
   run("git", ["fetch", "--quiet", "--tags", "origin", "main"]);
-  if (standaloneBuild && gitText("diff", "--name-only", "origin/main...HEAD")) {
+  if (standaloneBuild && gitText("rev-list", "--count", "origin/main..HEAD") !== "0") {
     fail("Unpushed commits must go through ship checks before a standalone build can push.");
   }
   if (standaloneBuild) message = await standaloneBuildMessage(cacheFile);
-  let version = reserveVersion(versionFloor("origin/main"), dir);
-  await commitAndRebase(files, message, version, note);
+  if (standaloneBuild) syncOntoOriginMain();
+  let version = reserveVersion(versionFloor(standaloneBuild ? "HEAD" : "origin/main"), dir);
+  if (!standaloneBuild) await commitAndRebase(files, message, version, note);
 
   let headSha, result, saveInstall;
+  let standaloneCommitted = false;
   const build = async (compile, sourceDir) => {
     if (ciBuild || !options.install) return compile();
     const before = buildFingerprint(options, sourceDir);
@@ -468,19 +503,28 @@ async function shipLocked(standaloneBuild, options, dir) {
     return output;
   };
   for (let attempt = 1; ; attempt++) {
-    if (gitText("log", "-1", "--format=%(trailers:key=Block-Version,valueonly)") !== version) {
-      fail("HEAD changed during ship. Refusing to amend or push a different commit.");
-    }
-    const floor = versionFloor("HEAD^");
-    const renumber = compareVersions(version, floor) <= 0;
-    if (renumber) {
-      version = reserveVersion(floor, dir);
-      run("git", ["commit", "--amend", "--only", "--allow-empty", "-m", `${message}\n\n${note}Block-Version: ${version}`]);
+    let renumbered = false;
+    if (!standaloneBuild || standaloneCommitted) {
+      if (gitText("log", "-1", "--format=%(trailers:key=Block-Version,valueonly)") !== version) {
+        fail("HEAD changed during ship. Refusing to amend or push a different commit.");
+      }
+      const floor = versionFloor("HEAD^");
+      if (compareVersions(version, floor) <= 0) {
+        version = reserveVersion(floor, dir);
+        renumbered = true;
+        if (!standaloneBuild) {
+          run("git", ["commit", "--amend", "--only", "--allow-empty", "-m", `${message}\n\n${note}Block-Version: ${version}`]);
+        }
+      }
     }
     headSha = gitText("rev-parse", "HEAD");
     if (!standaloneBuild) await reviewNoteImpact(files, true);
     process.env.BLOCK_SHIP_VERSION = version;
-    console.log(`[ship] v${version} (${headSha.slice(0, 7)})`);
+    if (standaloneBuild && !standaloneCommitted) {
+      console.log(`[ship] Building v${version} before recording it...`);
+    } else {
+      console.log(`[ship] v${version} (${headSha.slice(0, 7)})`);
+    }
     if (standaloneBuild) {
       result = await build(standaloneBuild);
     } else if (useArchive) {
@@ -490,6 +534,11 @@ async function shipLocked(standaloneBuild, options, dir) {
       if (!noBuild) await build(() => run("bun", ["run", buildScript], { env: { ...process.env, BLOCK_SHIP_VERSION: version } }));
     }
     if (gitText("rev-parse", "HEAD") !== headSha) fail("HEAD changed while building.");
+    if (standaloneBuild && (!standaloneCommitted || renumbered)) {
+      recordStandaloneVersion(message, version, note, standaloneCommitted);
+      standaloneCommitted = true;
+      headSha = gitText("rev-parse", "HEAD");
+    }
     console.log(`[ship] Pushing ${branch} (${headSha.slice(0, 7)}) to origin/main (attempt ${attempt})...`);
     const push = run("git", ["push", "origin", `${headSha}:refs/heads/main`], { allowFail: true });
     if (push.status === 0) break;
