@@ -29,6 +29,26 @@ export function withArrival(root, run) {
       chmodSync(path, 0o644);
       writeFileSync(path, source.replace(anchor, replacement));
     }
+    // Route complete emoji graphemes to each desktop's system font before
+    // shaping. The document, layout cache keys and caret offsets stay intact.
+    const text = join("..", "internal", "text");
+    const emoji = readFileSync(join(root, "scripts/mygo-emoji.go"), "utf8");
+    writeFileSync(join(src, "internal", "text", "block_emoji.go"), emoji.slice(emoji.indexOf("package text")));
+    for (const [file, engine, family] of [
+      ["coretext_darwin.go", "coreText", "Apple Color Emoji"],
+      ["dwrite_windows.go", "dwrite", "Segoe UI Emoji"],
+      ["pango_linux.go", "pangoEngine", "emoji, Noto Color Emoji"],
+    ]) {
+      patch(join(text, file), `func (e *${engine}) shape(text []rune, style Style, spans []Span, width float32, rtl, wholeWords bool) []shapedLine {`,
+        `$&\n\tspans = blockEmojiSpans(text, spans, "${family}")`);
+    }
+    // DirectWrite would otherwise replace the picker arrows with Segoe UI
+    // Symbol even after selecting the color face. Keep the VS15/VS16 checks.
+    patch(join(text, "dwrite_windows.go"), "return r >= 0x1F1E6 && r <= 0x1F1FF",
+      `if blockEmojiArrow(r) || u16[len(u16)-1] == 0x20E3 || len(u16) > 2 && slices.ContainsFunc(utf16.Decode(u16), blockEmojiRune) {
+        return true
+    }
+    $&`);
     // Core Text's inline-object metrics in 0.9.2 are process-global.
     // A preview must not unpin another window's objects while it typesets.
     // Only the immutable callback addresses are shared between engines.
