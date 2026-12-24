@@ -191,7 +191,13 @@ func (s *Session) needsDetachedSelectionFocus() bool {
 	if s.isMouseDragging() {
 		return false
 	}
-	if s.toolbarPop == "link" || s.toolbarPop == "comment" || s.hasVisibleFindBar() || s.inlineAI != nil || s.editingAnnotID != "" {
+	if s.toolbarPop == "link" || s.toolbarPop == "comment" || s.inlineAI != nil || s.editingAnnotID != "" {
+		return false
+	}
+	// A cross-block drag leaves no individual text input to receive keys.
+	// Keep the selection target available while Find is open. Only an
+	// explicit selection focus request moves focus away from the query.
+	if s.hasVisibleFindBar() && !s.hasMultiBlockSelection() {
 		return false
 	}
 	if s.readOnly && s.hasNonEmptySelection() {
