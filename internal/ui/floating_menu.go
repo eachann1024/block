@@ -63,6 +63,14 @@ func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(p
 		menuW = maxW
 	}
 	pl := ResolvePlacement(opts.Spec, menuW, popH, vpW, vpH)
+	// An upward menu's content can be shorter or taller than its estimated
+	// height (custom rows, empty states, and search results). Keep the edge
+	// nearest the trigger fixed, not the estimated top of the card.
+	pinBottom := pl.Above && !pointAnchor && opts.Spec.AlignX.Kind != AlignCascadeRight && !opts.FixedHeight
+	if pinBottom {
+		_, _, minY, _ := safeLimits(opts.Spec, vpW, vpH)
+		maxH = min(maxH, max(pl.Y+popH-minY, 1))
+	}
 	layout := FloatingMenuLayout{
 		Placement:      pl,
 		MaxHeight:      maxH,
@@ -75,7 +83,12 @@ func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(p
 		if opts.ID != "" {
 			c.Key(opts.ID)
 		}
-		card := ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW)
+		card := ui.Column(c).Absolute().Left(pl.X).Width(menuW)
+		if pinBottom {
+			card.Bottom(vpH - pl.Y - popH)
+		} else {
+			card.Top(pl.Y)
+		}
 		if opts.FixedHeight {
 			card.Height(popH)
 		} else {

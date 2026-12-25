@@ -2472,7 +2472,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 		OnClose: func() {
 			m.fontPickerOpen = ""
 		},
-	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
+	}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
 		panel.Padding(theme.Space6).Gap(theme.Space4).Clip()
 		bui.ObserveMenuPointer(c, panel, &m.fontCursor)
 
@@ -2509,8 +2509,12 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 						curListH = min(bui.MenuListHeight(min(curRows, fontPickerMaxRows), 0), listCapH)
 					}
 					npl := bui.ResolvePlacement(spec, popW, min(curListH+54, maxH), winW, winH)
-					panel.Left(npl.X).Top(npl.Y)
-					bui.ApplyPlacementMotion(panel, npl)
+					// Upward menus already pin their real bottom edge. Let the
+					// next frame resolve a change of opening direction.
+					if !layout.Placement.Above && !npl.Above {
+						panel.Left(npl.X).Top(npl.Y)
+						bui.ApplyPlacementMotion(panel, npl)
+					}
 				}
 				in.OnTextKey(func(k ui.TextKey) bool {
 					hasDef := role == "body" && strings.TrimSpace(m.fontQuery) == ""
