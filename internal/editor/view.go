@@ -217,7 +217,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		}
 
 		renderCanvas := func() {
-			// Center column: max 672px body + symmetric 68px left/right gutters (54px handle gutter + 14px gap) = 808px (scaled by editor zoom).
+			// Center column: max 600px body + symmetric 68px left/right gutters (54px handle gutter + 14px gap) = 736px (scaled by editor zoom).
 			outerMaxW := s.outerFlowWidth()
 			// 可编辑时底部留白改成一个占位块，悬停它即可知道指针进了「末尾空白区」，
 			// 不必每帧读指针位置（那会让鼠标每动一下就整窗重建）。
@@ -877,11 +877,11 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 
 func blockMargins(b *model.Block) (top, bottom float32) {
 	if b == nil {
-		return 9.6, 9.6
+		return 12, 12
 	}
 	switch b.Kind {
 	case model.BlockHeading1:
-		return 0, 8
+		return 44, 8
 	case model.BlockHeading2:
 		return 35.2, 11
 	case model.BlockHeading3:
@@ -895,7 +895,7 @@ func blockMargins(b *model.Block) (top, bottom float32) {
 	case model.BlockDivider:
 		return 16.5, 16.5
 	default:
-		return 9.6, 9.6
+		return 12, 12
 	}
 }
 
@@ -908,7 +908,8 @@ func blockGutterSpacing(prev, cur *model.Block) float32 {
 	}
 	_, above := blockMargins(prev)
 	below, _ := blockMargins(cur)
-	if prev.Kind == model.BlockHeading1 && !cur.Kind.IsHeading() && cur.Kind != model.BlockDivider && cur.Kind != model.BlockTable {
+	// A heading's own bottom margin keeps it close to the text it introduces.
+	if prev.Kind.IsHeading() && !cur.Kind.IsHeading() && cur.Kind != model.BlockDivider && cur.Kind != model.BlockTable {
 		below = 0
 	}
 	if prev.Kind == model.BlockTable {
@@ -1421,7 +1422,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 				ui.Box(c.Key("indent-pad")).Width(indentPx).Shrink(0)
 			}
 
-			// Standard 672px body column (scaled by editor zoom); all block kinds align to the paragraph text start.
+			// Standard 600px body column (scaled by editor zoom); all block kinds align to the paragraph text start.
 			stdW := s.standardWidth()
 			bodyMaxW := max(stdW-indentPx, s.scale(240))
 			if b.Kind.IsList() {
@@ -2341,6 +2342,10 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 	})
 }
 
+// Monospace glyphs look larger than the body text at the same size, so inline
+// code is set at 13px in 15px body copy and scales along in other blocks.
+const inlineCodeScale float32 = 13.0 / 15.0
+
 func inlineCodeMetrics(baseSize float32) (padX, padY, radius float32) {
 	scale := min(baseSize/16, 1)
 	padX = min(baseSize*0.2+0.8*scale, 7)
@@ -2464,7 +2469,7 @@ func (style *displaySpanStyle) pure(sp model.Span) (ui.Span, bool) {
 	hasNamedBG := false
 	if sp.Marks&model.MarkCode != 0 {
 		u.Font = style.codeFont
-		u.Size = style.size
+		u.Size = style.size * inlineCodeScale
 		u.Weight = max(u.Weight, theme.WeightRegular)
 		u.Color = style.codeFG
 		u.Background = style.codeBG

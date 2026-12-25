@@ -504,7 +504,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		sess.AddReaction("👍")
 		tt.Frame()
 		// 1200px window minus the sidebar is below the wide-rail threshold
-		// (672+72 body + 232 rail + 14 gutter), so the card sits in the block foot.
+		// (600+72 body + 232 rail + 14 gutter), so the card sits in the block foot.
 		_, railOK := bui.TargetBounds("annotation-rail")
 		_, cardOK := bui.TargetBounds("annotation-card-" + ann.ID)
 		if !railOK && !cardOK {

@@ -1469,7 +1469,7 @@ func (h *PageHistoryView) ensureCleanPreview(padX float32) *editor.Session {
 	}
 	pv := editor.NewNotePreview(h.NotePath, h.cleanCachedDoc, h.cleanCodec)
 	pv.SetPreviewPadding(28, padX, 40, padX)
-	pv.SetPreviewMaxWidth(672)
+	pv.SetPreviewMaxWidth(theme.EditorStandardWidth)
 	h.cleanPreview = pv
 	h.cleanPreviewID = h.SelectedID
 	if entry := h.cache[h.SelectedID]; entry != nil {
@@ -1708,7 +1708,7 @@ func (h *PageHistoryView) Render(
 				codeFont := theme.ResolvedCodeFont()
 				previewCol.Children(func() {
 					c.Key("history-stage:" + h.Mode)
-					inner := ui.Column(c).FillWidth().MaxWidth(672).Gap(theme.Space8).MarginX(0)
+					inner := ui.Column(c).FillWidth().MaxWidth(theme.EditorStandardWidth).Gap(theme.Space8).MarginX(0)
 					inner.Children(func() {
 						if len(h.Entries) == 0 {
 							ui.Column(c).FillWidth().PaddingY(2*theme.Space24).Center().Gap(theme.Space10).Children(func() {

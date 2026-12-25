@@ -59,7 +59,7 @@ const (
 	LineHeading       float32 = 24
 	LineSettingsTitle float32 = 28
 	LinePage          float32 = 32
-	LineDisplay       float32 = 36
+	LineDisplay       float32 = 42
 )
 
 // Font weights: 3 UI weights (400 body/list/nav, 500 buttons/emphasis, 600 titles);

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"block/internal/model"
+	"block/internal/theme"
 )
 
 // Codec implements model.MarkdownCodec using the lossless block parser/serializer
@@ -1062,8 +1063,8 @@ func parseImageWidth(raw string) float32 {
 		}
 		return float32(f)
 	}
-	// Pixel width on 672px standard editor column -> percentage 10..100.
-	pct := float32(f) / 672.0 * 100.0
+	// Pixel width on the standard editor column -> percentage 10..100.
+	pct := float32(f) / theme.EditorStandardWidth * 100.0
 	if pct < 10 {
 		pct = 10
 	}

@@ -29,7 +29,7 @@ const (
 	AIPanelDefaultWidth float32 = 380
 	AIPanelMinWidth     float32 = 320
 	AIPanelMaxWidth     float32 = 720
-	EditorStandardWidth float32 = 672
+	EditorStandardWidth float32 = 600
 	EditorMaxOuterWidth float32 = 720
 	EditorSelectionPadX float32 = 3
 )
