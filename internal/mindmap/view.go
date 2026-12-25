@@ -122,6 +122,7 @@ type BlockState struct {
 	dragHoverID              int
 	dragHoverSince, dragTick time.Time
 	editAt                   *ui.Point
+	editLineSelect           bool
 	foldAnchor    *Node
 	hoveredMarkID string
 	DragActive    bool
@@ -400,6 +401,7 @@ func (st *BlockState) clearTransientNodeState() {
 	st.EditFocusPending = false
 	st.EditInsertNewlinePending = false
 	st.EditSelectAll = false
+	st.editLineSelect = false
 	st.EditCompose = ""
 	st.editLastLayoutText = ""
 	st.ComposeText = ""
@@ -3259,6 +3261,7 @@ func (st *BlockState) beginEdit(n *Node, fresh bool) {
 		st.motionFor(n).born = time.Now()
 	}
 	st.editAt = nil
+	st.editLineSelect = false
 	st.EditSeq++
 	st.EditDraft = n.Text
 	st.EditCompose = ""
@@ -3288,6 +3291,7 @@ func (st *BlockState) beginEditWithText(n *Node, initial string) {
 	st.resetBoxSelect()
 	st.EditingID = n.ID
 	st.editAt = nil
+	st.editLineSelect = false
 	st.EditSeq++
 	st.EditDraft = initial
 	st.EditCompose = ""
@@ -3313,6 +3317,7 @@ func (st *BlockState) finishEdit(commit bool, cb Callbacks) {
 	st.EditInsertNewlinePending = false
 	st.EditHandle.CancelFocus()
 	st.EditSelectAll = false
+	st.editLineSelect = false
 	st.ComposeText = ""
 	st.lastKeyMod = 0
 	st.Measure.ClearTextOverride()
@@ -5864,6 +5869,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					st.beginEdit(hit.Node, false)
 					if st.EditingID == hit.Node.ID {
 						st.EditSelectAll = false
+						st.editLineSelect = true
 						st.editAt = &ui.Point{X: ev.X, Y: ev.Y}
 					}
 					return true
@@ -6072,8 +6078,14 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 						m := st.inlineEditMetrics(n, pal, st.EditDraft)
 						pos := m.caretAt(st.EditDraft, *st.editAt)
 						draft := []rune(st.EditDraft)
-						st.EditDraft = string(draft[:pos]) + ev.Text + string(draft[pos:])
+						if st.editLineSelect {
+							start, end := editLineRange(st.EditDraft, pos)
+							st.EditDraft = string(draft[:start]) + ev.Text + string(draft[end:])
+						} else {
+							st.EditDraft = string(draft[:pos]) + ev.Text + string(draft[pos:])
+						}
 						st.editAt = nil
+						st.editLineSelect = false
 					} else if st.EditSelectAll {
 						st.EditDraft = ev.Text
 						st.EditSelectAll = false
@@ -6629,8 +6641,14 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					st.EditHandle.SelectAll(c)
 				} else if pt := st.editAt; pt != nil {
 					caret := m.caretAt(st.EditDraft, *pt)
-					input.SetTextSelection(caret, caret)
+					if st.editLineSelect {
+						start, end := editLineRange(st.EditDraft, caret)
+						input.SetTextSelection(start, end)
+					} else {
+						input.SetTextSelection(caret, caret)
+					}
 					st.editAt = nil
+					st.editLineSelect = false
 				} else {
 					st.EditHandle.Focus(c)
 				}
@@ -6780,6 +6798,25 @@ func (m inlineEditMetrics) caretAt(text string, pt ui.Point) int {
 		offset++
 	}
 	return offset
+}
+
+func editLineRange(text string, caret int) (int, int) {
+	runes := []rune(text)
+	if caret < 0 {
+		caret = 0
+	}
+	if caret > len(runes) {
+		caret = len(runes)
+	}
+	start := caret
+	for start > 0 && runes[start-1] != '\n' {
+		start--
+	}
+	end := caret
+	for end < len(runes) && runes[end] != '\n' {
+		end++
+	}
+	return start, end
 }
 
 func (st *BlockState) inlineEditMetrics(n *Node, pal theme.Palette, activeText string) inlineEditMetrics {
