@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-24T19:06:30.589Z",
+  "updated_at": "2026-12-25T08:14:46.180Z",
   "latest_version": "1.0.1596",
   "latest_tag": "v1.0.1596",
   "releases": [
@@ -1540,14 +1540,15 @@
       "tag": "v1.0.1593",
       "published_at": "2026-12-21T11:08:45Z",
       "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1593",
-      "prerelease": true,
-      "channel": "nightly",
+      "prerelease": false,
+      "channel": "stable",
       "zh": {
         "highlights": "",
         "new": [],
         "improvements": [],
         "fixes": [
-          "正文：双击文字会立刻选中，并切到这一行。"
+          "正文：双击文字会立刻选中，并切到这一行。",
+          "编辑器：修复长笔记向下滚动时正文中间可能出现大片空白的问题。"
         ],
         "other": []
       },
@@ -1556,7 +1557,8 @@
         "new": [],
         "improvements": [],
         "fixes": [
-          "Editor: Double-clicking text selects it immediately and focuses that line."
+          "Editor: Double-clicking text selects it immediately and focuses that line.",
+          "Editor: Fix large blank gaps that could appear when scrolling down a long note."
         ],
         "other": []
       },
