@@ -898,6 +898,9 @@ func (w *Workspace) publishExternalTree(stop <-chan struct{}, folder string, rev
 	if metaChanged || w.entries == nil {
 		w.entries = list
 		w.entriesRevision++
+		if changed {
+			files.SaveTreeSnapshotAsync(w.dataDir, folder, opts, list)
+		}
 	}
 	return changed
 }

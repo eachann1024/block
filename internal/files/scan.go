@@ -263,6 +263,9 @@ func readScanLevel(dir string, opts ScanOptions, depth int, sem chan struct{}) (
 					var modUnix int64
 					var identity string
 					if info, infoErr := de.Info(); infoErr == nil {
+						if !opts.ShowHidden && nativeEntryHidden(fullPath, info) {
+							continue
+						}
 						modUnix = info.ModTime().Unix()
 						identity = FileIdentityToken(info, nil)
 					}
@@ -327,6 +330,9 @@ func readScanLevel(dir string, opts ScanOptions, depth int, sem chan struct{}) (
 				var modUnix int64
 				var identity string
 				if info, infoErr := de.Info(); infoErr == nil {
+					if !opts.ShowHidden && nativeEntryHidden(fullPath, info) {
+						continue
+					}
 					modUnix = info.ModTime().Unix()
 					identity = FileIdentityToken(info, nil)
 				}
@@ -399,7 +405,16 @@ func scanFileDirEntry(dir string, de os.DirEntry, opts ScanOptions) (model.FileE
 	var info fs.FileInfo
 	if mode.IsRegular() {
 		info, _ = de.Info()
+		if !opts.ShowHidden && nativeEntryHidden(fullPath, info) {
+			return model.FileEntry{}, false
+		}
 	} else if mode&os.ModeSymlink != 0 {
+		if !opts.ShowHidden {
+			linkInfo, _ := de.Info()
+			if nativeEntryHidden(fullPath, linkInfo) {
+				return model.FileEntry{}, false
+			}
+		}
 		st, statErr := os.Stat(fullPath)
 		if statErr != nil || !st.Mode().IsRegular() {
 			return model.FileEntry{}, false

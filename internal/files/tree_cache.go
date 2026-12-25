@@ -11,7 +11,7 @@ import (
 	"block/internal/model"
 )
 
-const treeSnapshotVersion = 1
+const treeSnapshotVersion = 2
 
 type treeSnapshotFile struct {
 	Version int               `json:"version"`

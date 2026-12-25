@@ -389,6 +389,12 @@ func collectRootSearchFiles(ctx context.Context, root string, opts ScanOptions) 
 					continue
 				}
 				fullPath := filepath.Join(dir, rawName)
+				if !opts.ShowHidden {
+					info, _ := entry.Info()
+					if nativeEntryHidden(fullPath, info) {
+						continue
+					}
+				}
 				nextPrefix := rawName
 				if relPrefix != "" {
 					nextPrefix = relPrefix + "/" + rawName
@@ -407,6 +413,12 @@ func collectRootSearchFiles(ctx context.Context, root string, opts ScanOptions) 
 			fullPath := filepath.Join(dir, rawName)
 			var fileInfo os.FileInfo
 			if mode&os.ModeSymlink != 0 {
+				if !opts.ShowHidden {
+					linkInfo, _ := entry.Info()
+					if nativeEntryHidden(fullPath, linkInfo) {
+						continue
+					}
+				}
 				st, statErr := os.Stat(fullPath)
 				if statErr != nil || !st.Mode().IsRegular() {
 					continue
@@ -417,6 +429,9 @@ func collectRootSearchFiles(ctx context.Context, root string, opts ScanOptions) 
 			} else {
 				info, infoErr := entry.Info()
 				if infoErr != nil {
+					continue
+				}
+				if !opts.ShowHidden && nativeEntryHidden(fullPath, info) {
 					continue
 				}
 				fileInfo = info
