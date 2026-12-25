@@ -775,6 +775,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 
 						// Blank area below rows: a drag lands at the end of the notebook root;
 						// plain left-click clears multi-selection while keeping tree focus.
+						// This area is clickable, so a right-click never reaches the tree focus.
 						contentH := float32(len(rows))*theme.TreeRowPitch + theme.Space16
 						rootDropMinH := max(scrollBounds.H-contentH, theme.Space24)
 						c.Key("tree-root-drop")
@@ -799,6 +800,16 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 								treeFocus.Focus()
 								commitTreeDrop(p, dropped, spot)
 							}
+						}
+						if rootDrop.RightClicked() && p.ActiveNotebook != "" {
+							treeFocus.Focus()
+							p.State.KeyboardNav = false
+							b := rootDrop.Bounds()
+							cx, cy := b.X+24, b.Y+24
+							if px, py, ok := rootDrop.PointerPosition(); ok {
+								cx, cy = b.X+px, b.Y+py
+							}
+							p.State.OpenBlankContextMenu(cx, cy)
 						}
 						if rootDrop.Clicked() && !rowClicked && (rootDrop.ClickModifiers()&(ui.Shift|ui.Cmd)) == 0 {
 							treeFocus.Focus()
