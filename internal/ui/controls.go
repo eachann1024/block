@@ -798,6 +798,10 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	if item.Disabled {
 		row.Opacity(theme.DisabledOpacity)
 	}
+	dangerMark := ui.Transparent
+	if item.Danger && active && !glassMode {
+		dangerMark = fg
+	}
 	row.Children(func() {
 		if item.Icon != nil || item.CustomIcon != nil {
 			var ic theme.IconColors
@@ -857,6 +861,7 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 			}
 			icons.Draw(c.Key("menu-check"), icons.Check, MenuPx(theme.IconMenuCheck), pal.MinimalIconColors(checkColor))
 		}
+		reindeerMark(c, label, item.Label, active, pressed, dangerMark)
 		// Keep the conditional hover pill last so mounting/unmounting it never shifts
 		// sibling child indices and triggers content-arrival fades on the row.
 		if hoverPill.A > 0 {
@@ -930,6 +935,11 @@ func renderMenuRowWithSwitch(
 	}
 
 	var actionClicked bool
+	var label ui.Element
+	dangerMark := ui.Transparent
+	if item.Danger && active && !glassMode {
+		dangerMark = fg
+	}
 	row.Children(func() {
 		action := ui.ButtonBase(c.Key("menu-action")).Grow(1).MinWidth(0).FillHeight().
 			Padding(0, 0, 0, MenuPx(theme.Space10+item.Indent)).Gap(MenuPx(theme.Space8)).
@@ -956,7 +966,7 @@ func renderMenuRowWithSwitch(
 					item.CustomIcon(c, MenuPx(theme.IconRow), ic)
 				}
 			}
-			label := HighlightedFadeText(c.Key("menu-label"), item.Label, item.LabelMarks, MenuPx(theme.FontBody), 0, fg, pal.SearchHighlight).
+			label = HighlightedFadeText(c.Key("menu-label"), item.Label, item.LabelMarks, MenuPx(theme.FontBody), 0, fg, pal.SearchHighlight).
 				FixedLineHeight(MenuPx(theme.LineBody)).MinWidth(0)
 			if item.Hint == "" || !item.HintFlex {
 				label.Grow(1).MinWidth(0)
@@ -1017,6 +1027,7 @@ func renderMenuRowWithSwitch(
 			swSpec.OnToggle(swVal)
 		}
 
+		reindeerMark(c, label, item.Label, active, false, dangerMark)
 		// Keep the conditional hover pill last so mounting/unmounting it never shifts
 		// sibling child indices and triggers content-arrival fades on the row.
 		if hoverPill.A > 0 {
