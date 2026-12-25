@@ -37,7 +37,7 @@ func (l LineHeightMode) Factor() float32 {
 	case LineHeightLoose:
 		return 1.75
 	default:
-		return 1.5
+		return 1.6
 	}
 }
 
