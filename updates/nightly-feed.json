@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-25T11:10:33.232Z",
+  "updated_at": "2026-12-25T11:12:19.315Z",
   "latest_version": "1.0.1599",
   "latest_tag": "v1.0.1599",
   "releases": [
@@ -10,15 +10,20 @@
       "tag": "v1.0.1599",
       "published_at": "2026-12-25T11:10:31Z",
       "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1599",
-      "prerelease": true,
-      "channel": "nightly",
+      "prerelease": false,
+      "channel": "stable",
       "zh": {
         "highlights": "",
         "new": [
           "菜单：圣诞期间（12 月 1 日至 1 月 6 日），红鼻子小鹿会跟着你在菜单里走动，走过的地方留下渐淡的蹄印。"
         ],
         "improvements": [],
-        "fixes": [],
+        "fixes": [
+          "弹出菜单：统一与触发控件的间距，向上展开时保持贴合，左右级联菜单使用相同间隙。",
+          "文件侧栏：遵循系统隐藏属性，外部文件变动后实时更新，重启保持文件列表一致。",
+          "正文编辑：打开查找栏后，拖选多段文字也能用退格键或向前删除键删除。",
+          "编辑器：修复从系统表情面板插入的箭头显示为黑色的问题，组合表情使用系统彩色字体。"
+        ],
         "other": []
       },
       "en": {
@@ -27,7 +32,12 @@
           "Menus: during the Christmas season (December 1 to January 6), a red-nosed reindeer follows you through menus and leaves fading hoofprints."
         ],
         "improvements": [],
-        "fixes": [],
+        "fixes": [
+          "Menus: use consistent spacing from the trigger, keep upward menus attached, and align cascading menus.",
+          "File sidebar: respect system-hidden items, sync external changes live, and keep the tree up to date on restart.",
+          "Editor: Backspace and Delete now remove a selection spanning multiple blocks while Find is open.",
+          "Editor: Fixed black arrows inserted from the system emoji picker and kept emoji sequences together in the system color font."
+        ],
         "other": []
       },
       "assets": [
