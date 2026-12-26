@@ -10,7 +10,7 @@
  */
 import { reviewNoteImpact } from "./note-impact.mjs";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { resolve, relative, extname } from "node:path";
 import { resolveFeedbackBuildConfig } from "./app-bundle.mjs";
 import { buildFingerprint, buildOptions, rememberInstall, reuseInstall } from "./build-cache.mjs";
@@ -31,9 +31,9 @@ function fail(msg, code = 1) {
 // Autostash pops that conflict exit 0 and leave other sessions' unshipped
 // work in a broken, unbuildable state, so every pull is checked for them.
 const autostashConflicts = new Set();
-function checkAutostashConflicts() {
-  const unmerged = run("git", ["diff", "--name-only", "--diff-filter=U"], { capture: true, allowFail: true }).stdout.trim();
-  const markers = run("git", ["grep", "-l", "-E", "^(<<<<<<< |>>>>>>> )", "--", "*.go", "*.mjs", "*.ts"], { capture: true, allowFail: true }).stdout.trim();
+function checkAutostashConflicts(env) {
+  const unmerged = run("git", ["diff", "--name-only", "--diff-filter=U"], { env, capture: true, allowFail: true }).stdout.trim();
+  const markers = run("git", ["grep", "-l", "-E", "^(<<<<<<< |>>>>>>> )", "--", "*.go", "*.mjs", "*.ts"], { env, capture: true, allowFail: true }).stdout.trim();
   for (const f of `${unmerged}\n${markers}`.split("\n").filter(Boolean)) autostashConflicts.add(f);
 }
 
@@ -146,14 +146,6 @@ function validateFiles(rawFiles) {
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
-}
-
-function getStagedFiles() {
-  const res = run("git", ["diff", "--cached", "--name-only", "-z"], { capture: true });
-  return (res.stdout || "")
-    .split("\0")
-    .filter(Boolean)
-    .map((p) => p.replaceAll("\\", "/"));
 }
 
 function getExternalInterference(targetFiles) {
@@ -293,9 +285,6 @@ function reserveVersion(floor, dir) {
 }
 
 async function commitAndRebase(files, message, version, note) {
-  const fileSet = new Set(files);
-  const stagedBefore = getStagedFiles().filter((f) => !fileSet.has(f));
-
   for (const f of files) {
     const tracked = run("git", ["ls-files", "--error-unmatch", "--", f], { capture: true, allowFail: true });
     if (tracked.status !== 0) {
@@ -307,52 +296,41 @@ async function commitAndRebase(files, message, version, note) {
   await reviewNoteImpact(files);
   run("git", ["commit", "--only", "-m", body, "--", ...files]);
 
-  console.log("[ship] Rebasing onto origin/main...");
-  const pullRes = run("git", ["pull", "--rebase", "--autostash", "origin", "main"], { allowFail: true });
-  if (pullRes.status !== 0) {
-    run("git", ["rebase", "--abort"], { capture: true, allowFail: true });
-    if (stagedBefore.length > 0) {
-      run("git", ["add", "--", ...stagedBefore], { capture: true, allowFail: true });
-    }
-    fail(`git pull --rebase --autostash origin main failed (exit ${pullRes.status}); rebase aborted and workspace restored.`);
-  }
-  checkAutostashConflicts();
-
-  if (stagedBefore.length > 0) {
-    const toRestore = stagedBefore.filter((f) => {
-      if (existsSync(resolve(ROOT, f))) return true;
-      const tr = run("git", ["ls-files", "--error-unmatch", "--", f], { capture: true, allowFail: true });
-      return tr.status === 0;
-    });
-    if (toRestore.length > 0) {
-      run("git", ["add", "--", ...toRestore]);
-    }
-  }
+  syncOntoOriginMain();
 }
 
-// Bring a local install up to origin/main without recording a version.
-// The number is committed only after that tree has built.
 function syncOntoOriginMain() {
-  const stagedBefore = getStagedFiles();
+  // Snapshot the actual index after commit --only. A path may have unstaged
+  // hunks, a different mode or even a different file at the same name.
+  const base = gitText("rev-parse", "HEAD^{tree}");
+  const staged = gitText("write-tree");
   console.log("[ship] Rebasing onto origin/main...");
-  const pullRes = run("git", ["pull", "--rebase", "--autostash", "origin", "main"], { allowFail: true });
-  if (pullRes.status !== 0) {
-    run("git", ["rebase", "--abort"], { capture: true, allowFail: true });
-    if (stagedBefore.length > 0) {
-      run("git", ["add", "--", ...stagedBefore], { capture: true, allowFail: true });
+  // Autostash can re-stage the entire working copy of a newly added file.
+  // Let Git use a disposable index so even that case leaves the real one intact.
+  const scratch = staged === base ? null : mkdtempSync(resolve(ROOT, gitText("rev-parse", "--git-dir"), "ship-index-"));
+  const env = scratch ? { ...process.env, GIT_INDEX_FILE: resolve(scratch, "index") } : process.env;
+  try {
+    if (scratch) run("git", ["read-tree", staged], { env });
+    const pull = run("git", ["pull", "--rebase", "--autostash", "origin", "main"], { env, allowFail: true });
+    if (pull.status !== 0) {
+      run("git", ["rebase", "--abort"], { env, capture: true, allowFail: true });
     }
-    fail(`git pull --rebase --autostash origin main failed (exit ${pullRes.status}); rebase aborted and workspace restored.`);
-  }
-  checkAutostashConflicts();
-  if (stagedBefore.length > 0) {
-    const toRestore = stagedBefore.filter((f) => {
-      if (existsSync(resolve(ROOT, f))) return true;
-      const tr = run("git", ["ls-files", "--error-unmatch", "--", f], { capture: true, allowFail: true });
-      return tr.status === 0;
-    });
-    if (toRestore.length > 0) {
-      run("git", ["add", "--", ...toRestore]);
+    checkAutostashConflicts(env);
+    if (scratch) {
+      const head = gitText("rev-parse", "HEAD^{tree}");
+      if (head !== base) {
+        const recovery = `Original staged changes: git diff --binary ${base} ${staged}`;
+        const merge = run("git", ["merge-tree", "--write-tree", `--merge-base=${base}`, head, staged], { capture: true, allowFail: true });
+        if (merge.status !== 0) throw new Error(`Could not merge staged changes onto the new base. ${recovery}`);
+        const desired = merge.stdout.split("\n", 1)[0].trim();
+        // Two-tree mode refuses overlapping index changes and leaves working files alone.
+        const restore = run("git", ["read-tree", "-i", "-m", staged, desired], { allowFail: true });
+        if (restore.status !== 0) throw new Error(`Could not restore staged changes. ${recovery}`);
+      }
     }
+    if (pull.status !== 0) throw new Error(`Rebase onto origin/main failed (exit ${pull.status}).`);
+  } finally {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
   }
 }
 
@@ -543,12 +521,7 @@ async function shipLocked(standaloneBuild, options, dir) {
     const push = run("git", ["push", "origin", `${headSha}:refs/heads/main`], { allowFail: true });
     if (push.status === 0) break;
     if (attempt >= 4) fail("Pushing to origin/main kept failing after rebasing.");
-    const pull = run("git", ["pull", "--rebase", "--autostash", "origin", "main"], { allowFail: true });
-    if (pull.status !== 0) {
-      run("git", ["rebase", "--abort"], { capture: true, allowFail: true });
-      fail("Rebase onto the newer origin/main conflicted; rebase aborted, commit kept locally.");
-    }
-    checkAutostashConflicts();
+    syncOntoOriginMain();
   }
 
   if (saveInstall && !autostashConflicts.size) {

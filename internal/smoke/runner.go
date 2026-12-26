@@ -79,14 +79,16 @@ func waitUntil(timeout time.Duration, fn func() bool) error {
 
 // RunAll executes all 14 end-to-end Workspace click acceptance steps plus Quick Note
 // & 6-format Export verification inside a sandboxed DataDir and NotebookDir.
-func RunAll(baseTempDir string) (*Report, error) {
+func RunAll(parentDir string) (*Report, error) {
 	startAll := time.Now()
-	if strings.TrimSpace(baseTempDir) == "" {
-		tmp, err := os.MkdirTemp("", "block-go-smoke-*")
-		if err != nil {
-			return nil, err
-		}
-		baseTempDir = tmp
+	if strings.TrimSpace(parentDir) == "" {
+		parentDir = ""
+	} else if err := os.MkdirAll(parentDir, 0o755); err != nil {
+		return nil, err
+	}
+	baseTempDir, err := os.MkdirTemp(parentDir, "block-go-smoke-*")
+	if err != nil {
+		return nil, err
 	}
 
 	dataDir := filepath.Join(baseTempDir, "app-data")

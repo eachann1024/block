@@ -57,10 +57,12 @@ function parseArgs(argv) {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "--plugin" || arg === "-p") {
-      plugin = argv[++i] ?? "";
-    } else if (arg.startsWith("--plugin=")) {
-      plugin = arg.slice("--plugin=".length);
+    if (arg === "--plugin" || arg === "-p" || arg.startsWith("--plugin=")) {
+      const raw = arg.startsWith("--plugin=") ? arg.slice("--plugin=".length) : argv[++i];
+      plugin = raw?.trim() ?? "";
+      if (!plugin || plugin.startsWith("-")) {
+        fail("Expected a plugin name after --plugin or -p");
+      }
     } else if (arg === "--dry-run") {
       dryRun = true;
     } else if (arg === "--timeout-sec") {
@@ -90,7 +92,7 @@ function parseArgs(argv) {
   if (!["status", "check", "release"].includes(command)) {
     fail("Subcommand must be one of: status, check, release");
   }
-  return { command, plugin: plugin.trim(), dryRun, timeoutSec };
+  return { command, plugin, dryRun, timeoutSec };
 }
 
 function loadActivePlugins(filterName) {

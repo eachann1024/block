@@ -626,7 +626,7 @@ export function remove(path) {
   rmSync(path, { recursive: true, force: true });
 }
 
-export function assertInstallTarget(path) {
+export function assertInstallTarget(path, { legacyOnly = false } = {}) {
   let stat;
   try {
     stat = lstatSync(path);
@@ -636,9 +636,12 @@ export function assertInstallTarget(path) {
   }
   if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`${path} is not an app bundle directory`);
   const info = join(path, "Contents/Info.plist");
+  if (legacyOnly && (!lstatSync(dirname(info)).isDirectory() || !lstatSync(info).isFile())) {
+    throw new Error(`${path} has no regular bundle metadata`);
+  }
   const id = run("plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", info]).trim();
-  if (!acceptedBundleIds.has(id) && id !== legacyBundleId) {
-    throw new Error(`${path} is ${id}, not ${bundleId}`);
+  if (id !== legacyBundleId && (legacyOnly || !acceptedBundleIds.has(id))) {
+    throw new Error(`${path} has an unexpected bundle identifier: ${id}`);
   }
   return true;
 }

@@ -66,13 +66,9 @@ export function commitInstall(plan, { scanRegistrations = true } = {}) {
     unregisterMacBundle(plan.backup);
     remove(plan.backup);
   }
-  if (pathExists(legacyInstallPath)) {
-    replacedPaths.push(legacyInstallPath);
-    unregisterMacBundle(legacyInstallPath);
-    remove(legacyInstallPath);
-  }
-  cleanStaleInstallStaging(dirname(installPath), plan.staging);
   plan.keep = false;
+  retireLegacyBundle(plan);
+  cleanStaleInstallStaging(dirname(installPath), plan.staging);
   try {
     const now = new Date();
     utimesSync(installPath, now, now);
@@ -89,26 +85,47 @@ export function commitInstall(plan, { scanRegistrations = true } = {}) {
   return installPath;
 }
 
+function retireLegacyBundle(plan) {
+  const retired = join(plan.staging, "legacy-bundle");
+  try {
+    if (!assertInstallTarget(legacyInstallPath, { legacyOnly: true })) return;
+    const old = lstatSync(legacyInstallPath, { bigint: true });
+    renameSync(legacyInstallPath, retired);
+    // Only discard the exact bundle we isolated. Never delete by its public name.
+    plan.keep = true;
+    const moved = lstatSync(retired, { bigint: true });
+    if (old.dev !== moved.dev || old.ino !== moved.ino || !assertInstallTarget(retired, { legacyOnly: true })) {
+      throw new Error("Legacy bundle changed during installation");
+    }
+    unregisterMacBundle(retired);
+    remove(retired);
+    plan.keep = false;
+  } catch (error) {
+    console.warn(`Keeping legacy app at ${plan.keep ? retired : legacyInstallPath}: ${error.message}`);
+  }
+}
+
 function cleanStaleInstallStaging(appsDir, currentStaging) {
-  let entries = [];
+  let entries;
   try {
     entries = readdirSync(appsDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const ent of entries) {
-    if (!ent.isDirectory() || !ent.name.startsWith(".block-install.")) continue;
+    const match = /^\.block-install\.([1-9]\d*)\.[a-f0-9]{8}$/.exec(ent.name);
+    if (!match || !ent.isDirectory() || isProcessAlive(Number(match[1]))) continue;
     const candidate = join(appsDir, ent.name);
     if (candidate === currentStaging) continue;
-    const parts = ent.name.split(".");
-    const pid = Number.parseInt(parts[2] || "", 10);
-    if (isProcessAlive(pid)) continue;
     try {
-      for (const sub of readdirSync(candidate)) {
-        if (sub.endsWith(".app")) unregisterMacBundle(join(candidate, sub));
-      }
-    } catch {}
-    remove(candidate);
+      // Previous and unverified bundles may be the only recovery copies.
+      const names = readdirSync(candidate);
+      if (!names.includes(".metadata_never_index") || names.some(n => n !== ".metadata_never_index" && n !== "staged-bundle")) continue;
+      if (names.includes("staged-bundle") && !assertInstallTarget(join(candidate, "staged-bundle"))) continue;
+      remove(candidate);
+    } catch (error) {
+      console.warn(`Keeping unverified staging directory ${candidate}: ${error.message}`);
+    }
   }
 }
 
