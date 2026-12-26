@@ -86,6 +86,7 @@ type collabNote struct {
 	lastCursorAt           time.Time
 	lastStatAt             time.Time
 	lastDiskMD             string
+	backgroundSaving       bool
 	lastTarget             string
 	lastEditing            bool
 	lastActivity           string
@@ -119,7 +120,7 @@ func (w *Workspace) ensureCollab() *workspaceCollab {
 			folders: make(map[string]*collabFolder),
 		}
 		wc.mgr = collab.NewManager(w.dataDir, updater.CurrentVersion(), collab.RoomClientCallbacks{
-			OnRemoteMarkdown: func(_, room, _ string) { wc.remote.Store(room, true); w.RequestRedraw() },
+			OnRemoteMarkdown: func(_, room, md string) { wc.remote.Store(room, md == ""); w.RequestRedraw() },
 			OnAwareness:      func(_, room string) { wc.awareness.Store(room, true); w.RequestRedraw() },
 			OnStateChanged:   func(_, _ string) { w.RequestRedraw() },
 			OnNotification: func(msg, tone string) {
@@ -460,8 +461,8 @@ func (wc *workspaceCollab) stopFolder(dir string) {
 	if wc.problemPath == cleanDir {
 		wc.setProblem("", "")
 	}
-	for childPath := range f.childPaths {
-		if cn := wc.notes[childPath]; cn != nil && cn.ownedByFolder == cleanDir {
+	for childPath, cn := range wc.notes {
+		if cn.ownedByFolder == cleanDir {
 			wc.stop(childPath)
 		}
 	}
@@ -506,7 +507,7 @@ func (wc *workspaceCollab) setFolderDefaultRole(f *collabFolder, role collab.Roo
 	wc.mgr.SetDefaultRole(role)
 	f.client.SetDefaultRole(role)
 	for childPath := range f.childPaths {
-		if cn := wc.notes[childPath]; cn != nil {
+		if cn := wc.notes[childPath]; cn != nil && cn.ownedByFolder == f.dir {
 			cn.client.SetDefaultRole(role)
 		}
 	}
@@ -522,7 +523,7 @@ func (wc *workspaceCollab) kickFolderPeer(f *collabFolder, peerID, guestID, reas
 	}
 	f.client.KickPeer(peerID, guestID, reason)
 	for childPath := range f.childPaths {
-		if cn := wc.notes[childPath]; cn != nil {
+		if cn := wc.notes[childPath]; cn != nil && cn.ownedByFolder == f.dir {
 			cn.client.KickPeer(peerID, guestID, reason)
 		}
 	}
@@ -535,24 +536,19 @@ func (wc *workspaceCollab) handleFolderOpen(folderDir string, folderRC *collab.R
 		return
 	}
 	absPath, err := collab.SafeJoinFolderRel(cleanDir, relPath)
+	if err == nil && !sharedFolderContainsNote(cleanDir, absPath) {
+		err = fmt.Errorf("不允许访问文件夹外的路径")
+	}
+	var cn *collabNote
+	if err == nil {
+		cn, err = wc.startChildNoteForFolder(f, absPath)
+	}
 	if err != nil {
 		_ = folderRC.SendFolderReady(peerID, seq, collab.FolderOpenResponse{
 			RelPath: relPath,
 			Error:   err.Error(),
 		})
 		return
-	}
-	cn := wc.notes[absPath]
-	if cn == nil {
-		var startErr error
-		cn, startErr = wc.startChildNoteForFolder(f, absPath)
-		if startErr != nil {
-			_ = folderRC.SendFolderReady(peerID, seq, collab.FolderOpenResponse{
-				RelPath: relPath,
-				Error:   startErr.Error(),
-			})
-			return
-		}
 	}
 	childRC := cn.client
 	title := files.DisplayName(filepath.Base(absPath))
@@ -593,7 +589,9 @@ func (wc *workspaceCollab) handleFolderOpen(folderDir string, folderRC *collab.R
 func (wc *workspaceCollab) startChildNoteForFolder(f *collabFolder, absPath string) (*collabNote, error) {
 	clean := filepath.Clean(absPath)
 	if existing := wc.notes[clean]; existing != nil {
-		f.childPaths[clean] = true
+		if existing.ownedByFolder != f.dir {
+			return nil, fmt.Errorf("该笔记已通过其他链接共享，无法从此文件夹打开")
+		}
 		return existing, nil
 	}
 	w := wc.w
@@ -608,11 +606,15 @@ func (wc *workspaceCollab) startChildNoteForFolder(f *collabFolder, absPath stri
 		}
 		initialMD = sess.Markdown()
 	} else {
-		raw, err := os.ReadFile(clean)
+		rel, err := filepath.Rel(f.dir, clean)
+		if err != nil {
+			return nil, fmt.Errorf("不允许访问文件夹外的路径")
+		}
+		raw, _, err := files.ReadNoteInRoot(f.dir, rel, nil, nil)
 		if err != nil {
 			return nil, fmt.Errorf("无法读取笔记文件")
 		}
-		initialMD = strings.ReplaceAll(string(raw), "\r\n", "\n")
+		initialMD = strings.ReplaceAll(raw, "\r\n", "\n")
 	}
 	rc, err := wc.mgr.StartShareWithRole(clean, files.DisplayName(filepath.Base(clean)), initialMD, f.client.DefaultRole())
 	if err != nil {
@@ -789,6 +791,9 @@ func (wc *workspaceCollab) stop(path string) {
 		return
 	}
 	delete(wc.notes, clean)
+	if f := wc.folders[n.ownedByFolder]; f != nil {
+		delete(f.childPaths, clean)
+	}
 	if wc.codePath == clean {
 		wc.code = inviteCode{}
 		wc.codePath = ""
@@ -805,27 +810,35 @@ func (wc *workspaceCollab) stop(path string) {
 	}
 	room := n.client.Snapshot().RoomID
 	wc.mgr.StopNoteCollab(clean)
+	wc.w.externalSync.failedCollabMerges.Delete(clean)
 	wc.remote.Delete(room)
 	wc.awareness.Delete(room)
 	wc.w.RequestRedraw()
 }
 
+func sharedFolderContainsNote(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return false
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	info, err := root.Stat(rel)
+	return err == nil && info.Mode().IsRegular()
+}
+
 func (wc *workspaceCollab) rebase(from, to string) {
 	for dir, f := range wc.folders {
+		// Rebuild from room ownership below, even when only a child moved.
+		clear(f.childPaths)
 		if next, ok := rebasePath(dir, from, to); ok && next != dir {
 			cleanNext := filepath.Clean(next)
 			wc.mgr.RebindFolderPath(dir, cleanNext, filepath.Base(cleanNext))
 			delete(wc.folders, dir)
 			f.dir = cleanNext
-			rebuiltChildren := make(map[string]bool, len(f.childPaths))
-			for cp := range f.childPaths {
-				if cn, ok := rebasePath(cp, from, to); ok {
-					rebuiltChildren[filepath.Clean(cn)] = true
-				} else {
-					rebuiltChildren[cp] = true
-				}
-			}
-			f.childPaths = rebuiltChildren
 			wc.folders[cleanNext] = f
 			if wc.activeFolderPanel == dir {
 				wc.activeFolderPanel = cleanNext
@@ -844,6 +857,16 @@ func (wc *workspaceCollab) rebase(from, to string) {
 		}
 		if next, ok := rebasePath(path, from, to); ok && next != path {
 			cleanNext := filepath.Clean(next)
+			if owner := n.ownedByFolder; owner != "" {
+				// Stop at the old key, before the room can observe the new path.
+				if wc.folders[owner] == nil || !sharedFolderContainsNote(owner, cleanNext) {
+					wc.stop(path)
+					continue
+				}
+			}
+			if fp, pending := wc.w.externalSync.failedCollabMerges.LoadAndDelete(path); pending {
+				wc.w.externalSync.failedCollabMerges.Store(cleanNext, fp)
+			}
 			wc.mgr.RebindNotePath(path, cleanNext, files.DisplayName(filepath.Base(cleanNext)))
 			delete(wc.notes, path)
 			wc.notes[cleanNext] = n
@@ -857,6 +880,10 @@ func (wc *workspaceCollab) rebase(from, to string) {
 			if wc.problemPath == path {
 				wc.problemPath = cleanNext
 			}
+			path = cleanNext
+		}
+		if f := wc.folders[n.ownedByFolder]; f != nil {
+			f.childPaths[path] = true
 		}
 	}
 }
@@ -1080,22 +1107,87 @@ func (w *Workspace) NotifyCollabDiskSaved(path string) {
 	}
 }
 
-func (wc *workspaceCollab) persistBackgroundMarkdown(path, md string) {
-	clean := filepath.Clean(path)
-	if !files.IsMarkdown(clean) {
+func (n *collabNote) mergeCopyActionID() string {
+	return fmt.Sprintf("save_collab_copy_%p", n)
+}
+
+func (wc *workspaceCollab) offerMergeCopy(path string, n *collabNote) {
+	wc.w.offerSourceCopy(n.mergeCopyActionID(), path, theme.Tr(
+		"外部修改合并失败，已暂停协同写入。可另存协同版本，重新打开笔记时会重试合并。",
+		"Disk merge failed. Collaboration writes are paused. Save a copy of the shared version or reopen the note to retry."),
+		func() sourceOutput { return sourceOutput{body: strings.NewReader(n.client.Markdown())} },
+		func(bool) {})
+}
+
+func (wc *workspaceCollab) persistBackgroundMarkdown(path, md string, n *collabNote) {
+	if !files.IsMarkdown(path) {
 		return
 	}
+	n.backgroundSaving = true
+	previous, rc, folder := n.lastDiskMD, n.client, n.ownedByFolder
 	go func() {
+		saved, failed := false, false
+		defer func() {
+			wc.w.RunOnMain(func() {
+				n.backgroundSaving = false
+				if wc.notes[path] != n {
+					return
+				}
+				if saved && n.session == nil {
+					n.lastDiskMD = md
+				}
+				if failed {
+					wc.offerMergeCopy(path, n)
+				}
+				wc.w.RequestRedraw()
+			})
+		}()
 		wc.w.bgSaveMu.Lock()
 		defer wc.w.bgSaveMu.Unlock()
-		if _, err := os.Stat(clean); err != nil {
+		if _, pending := wc.w.externalSync.failedCollabMerges.Load(path); pending || wc.mgr.ClientForNote(path) != rc {
 			return
 		}
-		if _, err := files.WriteNoteAtomic(clean, md); err != nil {
-			files.LogWarnf("background collab save failed: path=%s err=%v", clean, err)
+		wc.w.mu.RLock()
+		reopened := wc.w.sessions[path] != nil || wc.w.surfaces[path] != nil
+		wc.w.mu.RUnlock()
+		if reopened || rc.Markdown() != md {
 			return
 		}
-		wc.w.NotifyCollabDiskSaved(clean)
+		info, err := os.Lstat(path)
+		var raw string
+		var fp int64
+		if err == nil {
+			raw, fp, err = files.ReadNoteChecked(path, info)
+		}
+		if err == nil && strings.ReplaceAll(raw, "\r\n", "\n") != previous {
+			err = fmt.Errorf("disk content changed before background save")
+		}
+		if err == nil && rc.Markdown() != md {
+			return
+		}
+		if err == nil {
+			if folder == "" {
+				_, _, _, err = files.WriteNoteConditionalFingerprintChecked(path, md, fp, info)
+			} else {
+				var rel string
+				rel, err = filepath.Rel(folder, path)
+				if err == nil {
+					_, _, _, err = files.WriteNoteConditionalFingerprintInRoot(folder, rel, md, fp, nil, info)
+				}
+			}
+		}
+		if err != nil {
+			files.LogWarnf("background collab save failed: path=%s err=%v", path, err)
+			if wc.mgr.ClientForNote(path) == rc {
+				wc.w.externalSync.failedCollabMerges.Store(path, fp)
+				failed = true
+			}
+			return
+		}
+		saved = true
+		if rc.Markdown() == md {
+			rc.MarkDiskSaved()
+		}
 	}()
 }
 
@@ -1203,18 +1295,50 @@ func (wc *workspaceCollab) syncNotes(tabs []string, active string) {
 				wc.copyInvite(path, rc)
 			}
 		}
-		_, remote := wc.remote.LoadAndDelete(s.RoomID)
+		update, remote := wc.remote.LoadAndDelete(s.RoomID)
+		emptyUpdate, _ := update.(bool)
+		if remote && (s.Phase != collab.PhaseConnected || !open && n.backgroundSaving) {
+			wc.remote.LoadOrStore(s.RoomID, emptyUpdate)
+			remote = false
+		}
+		failedFP, pending := wc.w.externalSync.failedCollabMerges.Load(path)
+		if !pending && reattached && s.Mode != collab.ModePlan1Guest && !n.joining {
+			// The file may have changed outside Block while its tab was closed.
+			if disk := sess.SavedMarkdown(); disk != n.lastDiskMD && disk != rc.Markdown() {
+				wc.w.externalSync.failedCollabMerges.Store(path, nil)
+				pending = true
+			}
+		}
+		if pending && reattached {
+			n.lastDiskMD = sess.SavedMarkdown()
+			n.lastPushedRev = sess.DocRev()
+			if sess.Dirty() {
+				n.lastPushedRev = 0
+			}
+			wc.w.ReconcileExternalChanges("collab-merge")
+		}
+		if failedFP != nil && remote {
+			// The room retains the latest text, including edits received with the tab closed.
+			wc.offerMergeCopy(path, n)
+		}
 		if open {
-			if remote || reattached || (n.joining && s.Phase == collab.PhaseConnected) {
+			if !pending && (remote || reattached || (n.joining && s.Phase == collab.PhaseConnected)) {
 				md := rc.Markdown()
-				if md != "" && sess.Markdown() != md {
-					wc.w.mu.RLock()
-					disk := wc.w.lastDiskMarkdown[path].editorText
-					wc.w.mu.RUnlock()
-					sess.ApplyCollabRemoteDoc(wc.w.codec.Parse(md), disk)
+				// An empty room on attach is not a deletion. Only accept a remote
+				// clear of known content, without discarding unpushed local edits.
+				local := sess.Markdown()
+				clearRemote := remote && emptyUpdate && n.lastDiskMD != "" &&
+					(local == n.lastDiskMD || (!reattached && sess.DocRev() == n.lastPushedRev))
+				if md != "" || clearRemote {
+					if local != md {
+						wc.w.mu.RLock()
+						disk := wc.w.lastDiskMarkdown[path].editorText
+						wc.w.mu.RUnlock()
+						sess.ApplyCollabRemoteDoc(wc.w.codec.Parse(md), disk)
+					}
+					n.lastPushedRev = sess.DocRev()
+					n.lastDiskMD = md
 				}
-				n.lastPushedRev = sess.DocRev()
-				n.lastDiskMD = md
 			}
 			if n.joining && s.Phase == collab.PhaseConnected {
 				n.joining = false
@@ -1261,11 +1385,10 @@ func (wc *workspaceCollab) syncNotes(tabs []string, active string) {
 			}
 		} else {
 			wc.awareness.Delete(s.RoomID)
-			if remote && s.Phase == collab.PhaseConnected {
+			if !pending && remote && s.Phase == collab.PhaseConnected {
 				md := rc.Markdown()
-				if md != "" && md != n.lastDiskMD {
-					n.lastDiskMD = md
-					wc.persistBackgroundMarkdown(path, md)
+				if md != n.lastDiskMD && (md != "" || emptyUpdate) {
+					wc.persistBackgroundMarkdown(path, md, n)
 				}
 			}
 			if n.joining && s.Phase == collab.PhaseConnected {
@@ -1357,6 +1480,9 @@ func (w *Workspace) syncCollabFrame(sess *editor.Session, path string) {
 
 	n := w.collab.notes[clean]
 	if n == nil || n.joining || sess != n.session {
+		return
+	}
+	if _, pending := w.externalSync.failedCollabMerges.Load(clean); pending {
 		return
 	}
 	if rev := sess.DocRev(); rev != n.lastPushedRev && !sess.IsCollabReadOnly() {
@@ -1503,6 +1629,7 @@ func (w *Workspace) ShutdownCollab() {
 			}
 		}
 		wc.mgr.Shutdown()
+		w.externalSync.failedCollabMerges.Clear()
 		w.collab = nil
 	}
 }

@@ -288,6 +288,24 @@ export function bindClipboard(input, previews, showHint, command) {
     return written
   }
 
+  // Event data has no write receipt. For cuts, publish the complete HTML
+  // (including embedded files) and wait for the browser before removing it.
+  async function writeCut(result) {
+    try {
+      if (result.html) {
+        const data = { 'text/html': new Blob([result.html], { type: 'text/html' }) }
+        if (result.plain) data['text/plain'] = new Blob([result.plain], { type: 'text/plain' })
+        if (result.image?.file.type === 'image/png') data['image/png'] = result.image.file
+        await navigator.clipboard.write([new ClipboardItem(data)])
+      } else {
+        await navigator.clipboard.writeText(result.plain)
+      }
+      return true
+    } catch {
+      return false
+    }
+  }
+
   function copySelection(id, plain, md, fragment, json, cutting) {
     handled = true
     endPreparation()
@@ -298,8 +316,25 @@ export function bindClipboard(input, previews, showHint, command) {
       preparing = false
       showHint(tr('未能复制全部文件，已保留原内容', 'Could not copy all files. The original content is unchanged.'))
     }
+    const publish = result => {
+      if (!cutting) return write(result)
+      preparing = true
+      writeCut(result).then(written => {
+        if (!current()) return
+        preparing = false
+        if (written) {
+          token = result.token
+          imageMarker = batch = null
+          showHint('')
+        } else {
+          showHint(tr('无法写入剪贴板，已保留原内容。请检查浏览器权限。', 'Could not write to the clipboard. Check browser permissions. The original content is unchanged.'))
+        }
+        command('cutResult', written && document.hasFocus())
+      })
+      return true
+    }
     try {
-      if (!id) return write({ plain, md, html: fragment })
+      if (!id) return publish({ plain, md, html: fragment })
       const items = JSON.parse(json), sources = []
       // Count occurrences, including duplicates. A failed or oversized batch
       // must never result in a partial clipboard or a destructive cut.
@@ -329,7 +364,7 @@ export function bindClipboard(input, previews, showHint, command) {
         append(value)
       }
       if (sources.length === items.length) {
-        if (write(build())) {
+        if (publish(build())) {
           showHint('')
           return true
         }

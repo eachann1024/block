@@ -2,6 +2,7 @@ package mindmap
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"path/filepath"
 	"runtime"
@@ -61,6 +62,7 @@ type Callbacks struct {
 
 // BlockState keeps all interactive runtime state for one mindmap block.
 type BlockState struct {
+	pendingCut *nodeCut
 	workspace
 	Root        *Node
 	NextID      int
@@ -339,6 +341,7 @@ func (st *BlockState) SyncSource(src string, cfg Config) {
 	if st.Root != nil && st.LastSource == src {
 		return
 	}
+	st.pendingCut = nil
 	st.beforeSelection, st.beforeSource = nil, ""
 	var foldPaths map[string]bool
 	if st.Root != nil && len(st.sheets) > 0 {
@@ -1484,6 +1487,7 @@ func (st *BlockState) commitChange(cb Callbacks) {
 		st.sheets[st.active].Source = source
 	}
 	md := st.joined(source)
+	st.pendingCut = nil
 	st.LastSource = md
 	if st.ImportUndoAfter != "" && md != st.ImportUndoAfter {
 		st.ImportUndoBefore = ""
@@ -2563,6 +2567,34 @@ func (st *BlockState) selectedGroup() []*Node {
 	return nil
 }
 
+func rekeyDuplicateMarkers(targets, copies []*Node, selectedMarkID string) string {
+	originals := make(map[*Node]bool, len(targets))
+	for _, n := range targets {
+		originals[n] = true
+	}
+	// One ID translation for the entire selection preserves internal links
+	// and gives the new group a distinct identity.
+	rekeyMarkers(&Node{Virtual: true, Children: copies})
+	var nextMark string
+	outside := groupsOutside(targets, originals)
+	for i, n := range targets {
+		for j, m := range n.Decor.Marks {
+			if !isGroupMark(m) {
+				continue
+			}
+			if m.ID == selectedMarkID {
+				nextMark = copies[i].Decor.Marks[j].ID
+				continue
+			}
+			// Duplicating one member inside a larger group keeps it in that group.
+			if outside[m.ID] {
+				copies[i].Decor.Marks[j].ID = m.ID
+			}
+		}
+	}
+	return nextMark
+}
+
 func (st *BlockState) opDuplicate(cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil {
 		return
@@ -2581,7 +2613,6 @@ func (st *BlockState) opDuplicate(cb Callbacks) {
 	st.pushTreeUndo()
 	copies := make([]*Node, len(targets))
 	selected := make(map[int]bool, len(targets))
-	originals := make(map[*Node]bool, len(targets))
 	now := time.Now()
 	for i, n := range targets {
 		cp := n.Clone()
@@ -2591,29 +2622,9 @@ func (st *BlockState) opDuplicate(cb Callbacks) {
 		st.NextID = cp.AssignIDs(st.NextID)
 		st.motionFor(cp).born = now
 		selected[cp.ID] = true
-		originals[n] = true
 		copies[i] = cp
 	}
-	// One ID translation for the entire selection preserves internal links
-	// and gives the new group a distinct identity.
-	rekeyMarkers(&Node{Virtual: true, Children: copies})
-	var nextMark string
-	outside := groupsOutside(targets, originals)
-	for i, n := range targets {
-		for j, m := range n.Decor.Marks {
-			if !isGroupMark(m) {
-				continue
-			}
-			if m.ID == st.selectedMarkID {
-				nextMark = copies[i].Decor.Marks[j].ID
-				continue
-			}
-			// Duplicating one member inside a larger group keeps it in that group.
-			if outside[m.ID] {
-				copies[i].Decor.Marks[j].ID = m.ID
-			}
-		}
-	}
+	nextMark := rekeyDuplicateMarkers(targets, copies, st.selectedMarkID)
 	// Keep each consecutive run together, with its copy immediately below it.
 	for end := len(targets); end > 0; {
 		n := targets[end-1]
@@ -2723,31 +2734,112 @@ func serializeNodesForClipboard(nodes []*Node) string {
 	return strings.Join(parts, "\n")
 }
 
-func (st *BlockState) opCopy(c *ui.Context) bool {
+func nodeClipboardText(nodes []*Node) string {
+	text := serializeNodesForClipboard(nodes)
+	if text == "" && len(nodes) == 1 {
+		// An empty leaf still needs a list item to survive a cut and paste.
+		text = SerializeSubtreeListItemMarkdown(nodes[0])
+	}
+	return text
+}
+
+func copyNodesToClipboard(c *ui.Context, nodes []*Node, cb Callbacks) {
+	if text := nodeClipboardText(nodes); text != "" {
+		bui.WriteClipboardData(c.Services(), transfer.TextData(text), cb.OnNotify)
+	}
+}
+
+type nodeCut struct {
+	write                  *bui.WebCut
+	root, outline          *Node
+	source                 string
+	view                   ViewMode
+	selected, anchor, head int
+	ids                    map[int]bool
+	nodes                  []*Node
+}
+
+func (st *BlockState) cutNodes(c *ui.Context, nodes []*Node, outline *Node, cb Callbacks) {
+	text := nodeClipboardText(nodes)
+	if text == "" || cb.ReadOnly {
+		return
+	}
+	if runtime.GOOS == "js" {
+		st.pendingCut = &nodeCut{
+			write: bui.BeginWebCut(c.Services(), text),
+			root:  st.Root, outline: outline, source: st.LastSource, view: st.View,
+			selected: st.SelectedID, anchor: st.OutlineRangeAnchor, head: st.OutlineRangeHead,
+			ids: maps.Clone(st.SelectedIDs), nodes: nodes,
+		}
+		return
+	}
+	if bui.WriteClipboardData(c.Services(), transfer.TextData(text), cb.OnNotify) {
+		st.removeCutNodes(nodes, outline, cb)
+	}
+}
+
+func (st *BlockState) removeCutNodes(nodes []*Node, outline *Node, cb Callbacks) {
+	if outline != nil {
+		st.outlineRangeDelete(outline, nodes, cb)
+	} else if st.hasMultiSelect() {
+		st.deleteTargetNodes(nodes, cb)
+	} else {
+		st.opDeleteBranch(nodes[0], cb)
+	}
+}
+
+func (st *BlockState) finishWebCut(c *ui.Context, cb Callbacks) {
+	cut := st.pendingCut
+	if cut == nil {
+		return
+	}
+	if cb.ReadOnly || !st.HasFocus(c) || st.Root != cut.root || st.LastSource != cut.source || st.View != cut.view || st.SelectedID != cut.selected ||
+		!maps.Equal(st.SelectedIDs, cut.ids) || st.EditingID != 0 || st.OutlineComposing || st.DragActive ||
+		st.OutlineRangeAnchor != cut.anchor || st.OutlineRangeHead != cut.head {
+		st.pendingCut = nil
+		return
+	}
+	done, ok := cut.write.Poll(c)
+	if !done {
+		return
+	}
+	st.pendingCut = nil
+	if !ok {
+		if cb.OnNotify != nil {
+			cb.OnNotify(theme.Tr("无法确认剪贴板写入，已保留原内容", "Could not confirm clipboard write. The original content is unchanged."), "warning")
+		}
+		return
+	}
+	if cut.outline != nil {
+		if st.outlineActiveRoot() != cut.outline || !slices.Equal(st.outlineRangeTops(cut.outline), cut.nodes) {
+			return
+		}
+	} else if st.hasMultiSelect() {
+		if !slices.Equal(st.topLevelSelectedNodesExcludingRoot(), cut.nodes) {
+			return
+		}
+	} else if st.selectedNode() != cut.nodes[0] {
+		return
+	}
+	if !cut.write.Matches(nodeClipboardText(cut.nodes)) {
+		return
+	}
+	st.removeCutNodes(cut.nodes, cut.outline, cb)
+	c.Invalidate()
+}
+
+func (st *BlockState) opCopy(c *ui.Context, cb Callbacks) bool {
 	if c == nil || st.Root == nil {
 		return false
 	}
 	nodes := st.selectedGroup()
-	if len(nodes) > 0 || st.hasMultiSelect() {
-		if len(nodes) == 0 {
-			nodes = st.topLevelSelectedNodes()
-		}
-		text := serializeNodesForClipboard(nodes)
-		if text == "" {
-			return false
-		}
-		c.Services().WriteClipboard(text)
-		return true
+	if len(nodes) == 0 {
+		nodes = st.topLevelSelectedNodes()
 	}
-	n := st.selectedNode()
-	if n == nil {
+	if len(nodes) == 0 {
 		return false
 	}
-	text := SerializeSubtreeMarkdown(n)
-	if text == "" {
-		return false
-	}
-	c.Services().WriteClipboard(text)
+	copyNodesToClipboard(c, nodes, cb)
 	return true
 }
 
@@ -2766,34 +2858,22 @@ func (st *BlockState) opCut(c *ui.Context, cb Callbacks) bool {
 				return true
 			}
 		}
-		text := serializeNodesForClipboard(targets)
-		if text == "" {
-			// Single empty-text leaf: encode as a list item so cut still copies what it removes.
-			text = SerializeSubtreeListItemMarkdown(targets[0])
-		}
-		if text == "" {
-			return false
-		}
-		c.Services().WriteClipboard(text)
-		st.deleteTargetNodes(targets, cb)
+		st.cutNodes(c, targets, nil, cb)
 		return true
 	}
 	n := st.selectedNode()
 	if n == nil {
 		return false
 	}
-	if !n.IsTopic() {
-		if lock, ok := st.lockedInSubtree(n); ok {
-			st.notifyNodeLocked(c.Now(), lock)
-			return true
-		}
+	if n.IsTopic() {
+		copyNodesToClipboard(c, []*Node{n}, cb)
+		return true
 	}
-	if !st.opCopy(c) {
-		return false
+	if lock, ok := st.lockedInSubtree(n); ok {
+		st.notifyNodeLocked(c.Now(), lock)
+		return true
 	}
-	if !n.IsTopic() {
-		st.opDeleteBranch(n, cb)
-	}
+	st.cutNodes(c, []*Node{n}, nil, cb)
 	return true
 }
 
@@ -3893,8 +3973,8 @@ func (st *BlockState) copyPNGToClipboard(c *ui.Context, cb Callbacks) {
 		}
 		return
 	}
-	c.Services().WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, data))))
-	if cb.OnNotify != nil {
+	clip := transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, data)))
+	if bui.WriteClipboardData(c.Services(), clip, cb.OnNotify) && cb.OnNotify != nil {
 		cb.OnNotify(theme.Tr("已复制 PNG 图片", "Copied PNG image"), "success")
 	}
 }
@@ -3904,8 +3984,8 @@ func (st *BlockState) copyMarkdownToClipboard(c *ui.Context, cb Callbacks) {
 		return
 	}
 	st.ExportMenuOpen = false
-	c.Services().WriteClipboard(SerializeMarkdown(st.Root))
-	if cb.OnNotify != nil {
+	clip := transfer.TextData(SerializeMarkdown(st.Root))
+	if bui.WriteClipboardData(c.Services(), clip, cb.OnNotify) && cb.OnNotify != nil {
 		cb.OnNotify(theme.Tr("已复制 Markdown", "Copied Markdown"), "success")
 	}
 }
@@ -4521,6 +4601,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 	st.allSheetPeers = st.peersBySheet(cb.allPeerSelections)
 	cb.PeerSelections = st.sheetPeers(cb.allPeerSelections)
 	st.refreshPeerLocks(cb.PeerSelections, cb.LocalClientID, c.Now(), cb)
+	st.finishWebCut(c, cb)
 	st.lastCfg = cfg
 	st.lastCfgSet = true
 	st.reduceMotion = c.Preferences().ReduceMotion
@@ -4675,6 +4756,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 	st.allSheetPeers = st.peersBySheet(cb.allPeerSelections)
 	cb.PeerSelections = st.sheetPeers(cb.allPeerSelections)
 	st.refreshPeerLocks(cb.PeerSelections, cb.LocalClientID, c.Now(), cb)
+	st.finishWebCut(c, cb)
 	st.lastCfg = cfg
 	st.lastCfgSet = true
 	st.reduceMotion = c.Preferences().ReduceMotion
@@ -5150,9 +5232,10 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						if src == "" && st.Root != nil {
 							src = SerializeMarkdown(st.Root)
 						}
-						c.Services().WriteClipboard(src)
-						st.SourceCopiedUntil = c.Now().Add(1500 * time.Millisecond)
-						c.After(1505 * time.Millisecond)
+						if bui.WriteClipboardData(c.Services(), transfer.TextData(src), cb.OnNotify) {
+							st.SourceCopiedUntil = c.Now().Add(1500 * time.Millisecond)
+							c.After(1505 * time.Millisecond)
+						}
 					}
 				}
 
@@ -6026,7 +6109,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				st.opSelectAll()
 				return true
 			case "copy":
-				return st.opCopy(c)
+				return st.opCopy(c, cb)
 			case "cut":
 				return st.opCut(c, cb)
 			case "paste", "pasteAndMatchStyle":
@@ -7163,7 +7246,7 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 	if n == nil && st.selectedMarkID != "" && isMMPrimaryMod(mods) {
 		switch key {
 		case ui.KeyC:
-			return st.opCopy(c)
+			return st.opCopy(c, cb)
 		case ui.KeyD:
 			if len(st.selectedGroup()) != 0 {
 				st.opDuplicate(cb)
@@ -7229,7 +7312,7 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 			st.opSelectAll()
 			return true
 		case ui.KeyC:
-			return st.opCopy(c)
+			return st.opCopy(c, cb)
 		case ui.KeyX:
 			return st.opCut(c, cb)
 		case ui.KeyV:

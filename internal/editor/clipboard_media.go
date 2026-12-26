@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"net/url"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 	"block/internal/media"
 	"block/internal/model"
 	"block/internal/theme"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -176,19 +178,20 @@ func clipboardDocText(doc *model.Doc) string {
 
 // Do not apply a delayed cut or paste to another block, table cell or revision.
 type clipboardTarget struct {
-	doc          *model.Doc
-	rev          uint64
-	focus        int
-	anchor, head Position
-	table        model.BlockID
-	row, col     int
+	doc                  *model.Doc
+	rev                  uint64
+	focus                int
+	anchor, head         Position
+	table, textSelection model.BlockID
+	row, col             int
 }
 
 func (s *Session) clipboardTarget() clipboardTarget {
 	return clipboardTarget{
 		doc: s.doc, rev: s.DocRev(), focus: s.focusedBlock,
 		anchor: s.selAnchor, head: s.selHead,
-		table: s.tableActiveBlock, row: s.tableActiveRow, col: s.tableActiveCol,
+		table: s.tableActiveBlock, textSelection: s.tableTextSelBlock,
+		row: s.tableActiveRow, col: s.tableActiveCol,
 	}
 }
 
@@ -196,34 +199,48 @@ func (s *Session) cutAfterCopy(copySelection func() bool, remove func()) bool {
 	if s.readOnly || s.IsCollabReadOnly() {
 		return copySelection()
 	}
-	s.clipboard.cut = remove
+	target := s.clipboardTarget()
+	cut := func() {
+		if !s.readOnly && !s.IsCollabReadOnly() && target == s.clipboardTarget() {
+			remove()
+		}
+	}
+	s.clipboard.cut = cut
 	defer func() { s.clipboard.cut = nil }()
 	if !copySelection() {
 		return false
 	}
-	if s.clipboard.pending == "" {
-		remove()
+	if s.OnCopySelection == nil && s.clipboard.pending == "" {
+		cut()
 	}
 	return true
 }
 
 func (s *Session) writeClipboardContent(svc ui.Services, plain, md, fragment string, assets clipboardAssets, rows [][]model.TableCell) bool {
 	s.clipboard.pending, s.clipboard.paste = "", nil
+	// Only the browser bridge can acknowledge a rich or file cut on Web.
+	if runtime.GOOS == "js" && s.clipboard.cut != nil && s.OnCopySelection == nil {
+		return false
+	}
 	if len(assets) == 0 {
 		if s.OnCopySelection != nil {
-			return s.OnCopySelection("", plain, md, fragment, nil, s.clipboard.cut != nil)
+			return s.OnCopySelection("", plain, md, fragment, nil, s.clipboard.cut)
 		}
-		if s.blockViews.remote == nil {
-			localClipboard.Store(nil)
-		}
+		var data transfer.Data
 		if fragment == "" {
-			svc.WriteClipboard(plain)
+			data = transfer.TextData(plain)
 		} else {
-			svc.WriteClipboardData(transfer.New(transfer.NewItem(
+			data = transfer.New(transfer.NewItem(
 				transfer.Bytes(transfer.Text, []byte(plain)),
 				transfer.Bytes(transfer.Markdown, []byte(md)),
 				transfer.Bytes(transfer.HTML, []byte(fragment)),
-			)))
+			))
+		}
+		if !bui.WriteClipboardData(svc, data, s.onNotify) {
+			return false
+		}
+		if s.blockViews.remote == nil {
+			localClipboard.Store(nil)
 		}
 		return true
 	}
@@ -244,7 +261,7 @@ func (s *Session) writeClipboardContent(svc ui.Services, plain, md, fragment str
 			}
 		}
 		s.clipboard.copied = snap
-		return s.OnCopySelection(snap.token, plain, "", fragment, assets, s.clipboard.cut != nil)
+		return s.OnCopySelection(snap.token, plain, "", fragment, assets, s.clipboard.cut)
 	}
 	source := clipboardSource{dir: s.mediaDir(), root: s.projectRootDir(), fetch: s.blockViews.remote}
 	write := func(data transfer.Data) bool {
@@ -263,8 +280,9 @@ func (s *Session) writeClipboardContent(svc ui.Services, plain, md, fragment str
 				}
 				return false
 			}
-		} else {
-			svc.WriteClipboardData(data)
+		} else if !bui.WriteClipboardData(svc, data, s.onNotify) {
+			snap.batch.discard()
+			return false
 		}
 		if source.fetch == nil {
 			localClipboard.Store(snap)
@@ -277,7 +295,7 @@ func (s *Session) writeClipboardContent(svc ui.Services, plain, md, fragment str
 		// Keep reads, image conversion, and base64 encoding off the UI thread.
 		// A newer command or a closed tab invalidates this particular write.
 		s.clipboard.pending = snap.token
-		cut, target := s.clipboard.cut, s.clipboardTarget()
+		cut := s.clipboard.cut
 		go func() {
 			data := source.build(snap, fragment, assets)
 			host.RunOnMain(func() {
@@ -291,7 +309,7 @@ func (s *Session) writeClipboardContent(svc ui.Services, plain, md, fragment str
 					return
 				}
 				current := s.clipboardTarget()
-				if cut != nil && target == current {
+				if cut != nil {
 					cut()
 				}
 				if paste != nil && *paste == current {

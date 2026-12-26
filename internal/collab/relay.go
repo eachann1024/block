@@ -42,6 +42,7 @@ type relayConn struct {
 	sendCh        chan []byte
 	done          chan struct{}
 	closedOnce    sync.Once
+	remoteUpdates uint64 // host only, under rs.mu; never reset by compaction
 }
 
 func (c *relayConn) enqueue(msg []byte) {
@@ -520,6 +521,11 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 				peers:   make(map[string]*relayConn),
 			}
 			rs.rooms[roomID] = rm
+		} else if !errors.Is(lErr, os.ErrNotExist) {
+			// An unreadable log must not be replaced by a newly created room.
+			rs.mu.Unlock()
+			rs.sendWSErrorAndClose(ws, ErrCodeBadRequest, "读取房间数据失败")
+			return
 		}
 	}
 	if rm == nil {
@@ -692,6 +698,9 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		done:          make(chan struct{}),
 	}
 	if isHost {
+		// Treat the entire replay log as remote, including legacy rooms whose
+		// metadata may not reflect the actual frames recovered from disk.
+		conn.remoteUpdates = uint64(len(rm.updates))
 		rm.host = conn
 	}
 	rm.peers[conn.id] = conn
@@ -747,6 +756,7 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			WebClient:          webEditorAvailable,
 			WebEditor:          webEditorAvailable,
 			BlockPreviews:      true,
+			GuardedCompaction:  true,
 			NegotiatedProtocol: agreedProto,
 			ServerVersion:      rs.cfg.Version,
 			ServerMinProtocol:  ProtocolMinVersion,
@@ -922,8 +932,16 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 		}
 		if len(env.CipherPayload) > 0 {
 			cp := append([]byte(nil), env.CipherPayload...)
+			if err := rs.store.AppendCipherUpdate(rm.meta, cp); err != nil && env.Seq != 0 {
+				// A browser drops its only pending copy on ACK. Keep the edit
+				// pending and let its acknowledgement timeout drive reconnect.
+				rs.mu.Unlock()
+				return
+			}
 			rm.updates = append(rm.updates, cp)
-			_ = rs.store.AppendCipherUpdate(rm.meta, cp)
+			if conn != rm.host {
+				rm.host.remoteUpdates++
+			}
 		}
 		peers := make([]*relayConn, 0, len(rm.peers))
 		for pid, p := range rm.peers {
@@ -947,18 +965,22 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 		}
 
 	case MsgCompactRoom:
-		if conn.role != RoleEdit || len(env.CipherPayload) == 0 {
+		rs.mu.Lock()
+		defer rs.mu.Unlock()
+		rm := rs.rooms[conn.roomID]
+		if rm == nil || rm.host != conn || conn.role != RoleEdit || len(env.CipherPayload) == 0 ||
+			(env.KeyEpoch != 0 && env.KeyEpoch != rm.meta.KeyEpoch) {
 			return
 		}
-		rs.mu.Lock()
-		rm := rs.rooms[conn.roomID]
-		if rm != nil && rm.host == conn && (env.KeyEpoch == 0 || env.KeyEpoch == rm.meta.KeyEpoch) {
-			cp := append([]byte(nil), env.CipherPayload...)
-			rm.snap = cp
-			rm.updates = nil
-			_ = rs.store.ReplaceSnapshot(rm.meta, cp)
+		// Guest edits can be durable and ACKed before their broadcast reaches
+		// the host. A legacy host omits the count, safe only with no remote tail.
+		if env.RemoteUpdates != conn.remoteUpdates {
+			return
 		}
-		rs.mu.Unlock()
+		if err := rs.store.ReplaceSnapshot(rm.meta, env.CipherPayload); err == nil {
+			rm.snap = append([]byte(nil), env.CipherPayload...)
+			rm.updates = nil
+		}
 
 	case MsgRoomPolicy:
 		if env.Policy == nil {

@@ -288,8 +288,8 @@ type Session struct {
 	placeholder     string
 	OnOpenURL       func(url string)
 	OnOpenLocalLink func(src string) // optional host resolver for local Markdown attachments
-	// The web surface supplies the browser's synchronous copy event.
-	OnCopySelection func(token, plain, markdown, fragment string, assets []ClipboardAsset, cutting bool) bool
+	// The web surface calls cut only after the browser confirms the write.
+	OnCopySelection func(token, plain, markdown, fragment string, assets []ClipboardAsset, cut func()) bool
 	clipboard       clipboardState
 	SlashExtensions func() []SlashExtension
 

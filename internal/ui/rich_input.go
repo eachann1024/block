@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"block/internal/theme"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -193,9 +194,16 @@ type RichEdge struct {
 	ColumnX float32
 }
 
+type richCut struct {
+	write         *WebCut
+	text          string
+	anchor, caret int
+}
+
 // RichInputState holds persistent editing, IME composition, selection, and cached layout state
 // for a single block or table cell.
 type RichInputState struct {
+	pendingCut          *richCut
 	text                string
 	anchor              int
 	caret               int
@@ -274,6 +282,9 @@ func (s *RichInputState) Sync(text string, anchor, caret int) {
 // SyncWithCodeEdge updates text, selection, and inline-code/math boundary bias immediately.
 func (s *RichInputState) SyncWithCodeEdge(text string, anchor, caret int, edge RichCodeEdge) {
 	n := utf8.RuneCountInString(text)
+	if s.text != text || s.anchor != anchor || s.caret != caret {
+		s.pendingCut = nil
+	}
 	s.text = text
 	s.anchor = clampRune(anchor, n)
 	s.caret = clampRune(caret, n)
@@ -1054,6 +1065,7 @@ func (s *RichInputState) replaceRunesWithCaret(a, z int, ins string, caretOverri
 	if caretOverride >= 0 {
 		newCaret = clampRune(caretOverride, utf8.RuneCountInString(next))
 	}
+	s.pendingCut = nil
 	s.text = next
 	s.anchor = newCaret
 	s.caret = newCaret
@@ -1377,6 +1389,7 @@ func (s *RichInputState) settleCompositionBeforeCommand() {
 }
 
 func (s *RichInputState) handleCommand(cmd string) bool {
+	s.pendingCut = nil
 	switch cmd {
 	case "copy":
 		if s.onCopy != nil && s.onCopy(s.services) {
@@ -1399,8 +1412,12 @@ func (s *RichInputState) handleCommand(cmd string) bool {
 		lo, hi := s.OrderedSelection()
 		if hi > lo {
 			rs := []rune(s.text)
-			s.services.WriteClipboard(string(rs[lo:hi]))
-			s.replaceRunes(lo, hi, "")
+			text := string(rs[lo:hi])
+			if runtime.GOOS == "js" {
+				s.pendingCut = &richCut{BeginWebCut(s.services, text), s.text, s.anchor, s.caret}
+			} else if WriteClipboardData(s.services, transfer.TextData(text), nil) {
+				s.replaceRunes(lo, hi, "")
+			}
 		}
 		return true
 	case "paste":
@@ -2815,6 +2832,17 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 	caretPos := -1
 	var caretAlpha float32
 	isFocused := box.Focused() || opts.FocusPending
+	if cut := st.pendingCut; cut != nil {
+		if !isFocused || st.readOnly || st.Composing() || st.text != cut.text || st.anchor != cut.anchor || st.caret != cut.caret {
+			st.pendingCut = nil
+		} else if done, ok := cut.write.Poll(c); done {
+			st.pendingCut = nil
+			if ok {
+				st.replaceRunes(lo, hi, "")
+				c.Invalidate()
+			}
+		}
+	}
 	if !opts.ReadOnly && !opts.HideCaret && !opts.SuppressSelection && (lo == hi || st.Composing()) && isFocused && c.WindowActive() {
 		now := c.Now()
 		visCaret := st.caret

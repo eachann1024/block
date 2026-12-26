@@ -146,18 +146,23 @@ func (s *CipherStore) AppendCipherUpdate(meta *StoredRoomMeta, cipherUpdate []by
 	if err != nil {
 		return err
 	}
+	before, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return err
+	}
 	var hdr [4]byte
 	binary.BigEndian.PutUint32(hdr[:], uint32(len(cipherUpdate)))
 	_, wErr := f.Write(hdr[:])
 	if wErr == nil {
 		_, wErr = f.Write(cipherUpdate)
 	}
-	cErr := f.Close()
 	if wErr != nil {
-		return wErr
+		// A partial frame would swallow the beginning of the next retry.
+		return errors.Join(wErr, f.Truncate(before.Size()), f.Close())
 	}
-	if cErr != nil {
-		return cErr
+	if err := f.Close(); err != nil {
+		return err
 	}
 
 	meta.UpdateCount++
@@ -177,12 +182,19 @@ func (s *CipherStore) ReplaceSnapshot(meta *StoredRoomMeta, compactedCipher []by
 	if err := writeFileAtomic(s.snapPath(id), compactedCipher, 0o600); err != nil {
 		return err
 	}
-	_ = os.Remove(s.updatesPath(id))
-	meta.SnapshotBytes = int64(len(compactedCipher))
-	meta.UpdatesBytes = 0
-	meta.UpdateCount = 0
-	meta.UpdatedAt = time.Now().UTC()
-	return s.writeMetaLocked(id, meta)
+	if err := os.Remove(s.updatesPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	next := *meta
+	next.SnapshotBytes = int64(len(compactedCipher))
+	next.UpdatesBytes = 0
+	next.UpdateCount = 0
+	next.UpdatedAt = time.Now().UTC()
+	if err := s.writeMetaLocked(id, &next); err != nil {
+		return err
+	}
+	*meta = next
+	return nil
 }
 
 func (s *CipherStore) ListRooms() ([]StoredRoomMeta, error) {

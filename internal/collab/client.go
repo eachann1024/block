@@ -82,6 +82,7 @@ type RoomClient struct {
 	hostOffline       bool
 	lanUnavailable    bool
 	needsCompact      bool
+	remoteUpdates     uint64
 
 	ws              *websocket.Conn
 	sendCh          chan []byte
@@ -1120,6 +1121,10 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 	rc.serverMinProto = ack.ServerMinProtocol
 	rc.serverMaxProto = ack.ServerMaxProtocol
 	rc.keyEpoch = ack.KeyEpoch
+	rc.remoteUpdates = uint64(len(ack.EncryptedUpdates))
+	if hostToken != "" && !rc.isFolder && ack.HasSnapshot && rc.remoteUpdates > 0 {
+		rc.needsCompact = true
+	}
 	rc.keys.Role = ack.Role
 	rc.hostOffline = false
 	rc.reconnectAttempt = 0
@@ -1187,27 +1192,32 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		}
 	}
 
+	// Write the initial snapshot before starting the writer. A queued local
+	// delta generated during encoding must follow the snapshot it extends.
+	writeSync := func(kind WireMessageType, epoch uint64, encrypted []byte, covered uint64) error {
+		raw, err := marshalEnvelope(WireEnvelope{
+			Type: kind, RoomID: roomID, PeerID: peerID, KeyEpoch: epoch,
+			CipherPayload: encrypted, RemoteUpdates: covered,
+		})
+		if err != nil {
+			return err
+		}
+		_ = ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		return ws.WriteMessage(websocket.TextMessage, raw)
+	}
 	if !isFolder && ack.Role == RoleEdit && !freshGuest {
 		fullUpdate := rc.crdt.SnapshotState()
 		if len(fullUpdate) > 0 && (hostToken != "" || !bytes.Equal(remoteSnap, fullUpdate)) {
-			if enc, eErr := EncryptPayload(keys.E2EEKey, ack.KeyEpoch, []byte("sync:"+roomID), fullUpdate); eErr == nil {
-				syncMsg, _ := marshalEnvelope(WireEnvelope{
-					Type:          MsgSyncUpdate,
-					RoomID:        roomID,
-					PeerID:        peerID,
-					KeyEpoch:      ack.KeyEpoch,
-					CipherPayload: enc,
-				})
-				sendCh <- syncMsg
-				if hostToken != "" && !ack.HasSnapshot {
-					compactMsg, _ := marshalEnvelope(WireEnvelope{
-						Type:          MsgCompactRoom,
-						RoomID:        roomID,
-						PeerID:        peerID,
-						KeyEpoch:      ack.KeyEpoch,
-						CipherPayload: enc,
-					})
-					sendCh <- compactMsg
+			enc, err := EncryptPayload(keys.E2EEKey, ack.KeyEpoch, aad, fullUpdate)
+			if err != nil {
+				return err, ""
+			}
+			if err := writeSync(MsgSyncUpdate, ack.KeyEpoch, enc, 0); err != nil {
+				return err, ""
+			}
+			if hostToken != "" && ack.GuardedCompaction && !ack.HasSnapshot {
+				if err := writeSync(MsgCompactRoom, ack.KeyEpoch, enc, uint64(len(ack.EncryptedUpdates))); err != nil {
+					return err, ""
 				}
 			}
 		}
@@ -1225,7 +1235,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		defer pingTicker.Stop()
 		// The relay only accepts compactions from the room host.
 		var compact <-chan time.Time
-		if hostToken != "" {
+		if hostToken != "" && ack.GuardedCompaction {
 			ticker := time.NewTicker(30 * time.Second)
 			defer ticker.Stop()
 			compact = ticker.C
@@ -1270,6 +1280,9 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 				}
 			case <-compact:
 				rc.mu.Lock()
+				// Capture before encoding. A racing apply may cause a conservative
+				// rejection, but cannot claim coverage for a newer edit.
+				remoteUpdates := rc.remoteUpdates
 				needC := rc.needsCompact && rc.keys.Role == RoleEdit
 				if needC {
 					rc.needsCompact = false
@@ -1280,16 +1293,9 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 				if needC {
 					snap := rc.crdt.SnapshotState()
 					if enc, eErr := EncryptPayload(k.E2EEKey, ep, []byte("sync:"+roomID), snap); eErr == nil {
-						cBytes, _ := marshalEnvelope(WireEnvelope{
-							Type:          MsgCompactRoom,
-							RoomID:        roomID,
-							PeerID:        peerID,
-							KeyEpoch:      ep,
-							CipherPayload: enc,
-						})
-						select {
-						case sendCh <- cBytes:
-						default:
+						if err := writeSync(MsgCompactRoom, ep, enc, remoteUpdates); err != nil {
+							_ = ws.Close()
+							return
 						}
 					}
 				}
@@ -1409,6 +1415,8 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 		}
 		rc.mu.Lock()
 		rc.lastSyncAt = time.Now()
+		rc.remoteUpdates++
+		rc.needsCompact = true
 		rc.mu.Unlock()
 		if changed && rc.callbacks.OnRemoteMarkdown != nil {
 			rc.callbacks.OnRemoteMarkdown(notePath, rc.roomID, md)

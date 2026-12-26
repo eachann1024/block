@@ -111,6 +111,7 @@ const (
 type WireEnvelope struct {
 	Type           WireMessageType     `json:"type"`
 	Seq            uint64              `json:"seq,omitempty"`
+	RemoteUpdates  uint64              `json:"remoteUpdates,omitempty"` // compact_room: handshake tail plus guest updates applied on this host connection
 	RoomID         string              `json:"roomId,omitempty"`
 	PeerID         string              `json:"peerId,omitempty"`
 	KeyEpoch       uint64              `json:"keyEpoch,omitempty"`
@@ -173,6 +174,7 @@ type HelloAck struct {
 	WebClient          bool              `json:"webClient"`
 	WebEditor          bool              `json:"webEditor"`
 	BlockPreviews      bool              `json:"blockPreviews"`
+	GuardedCompaction  bool              `json:"guardedCompaction,omitempty"`
 	NegotiatedProtocol string            `json:"negotiatedProtocol"`
 	ServerVersion      string            `json:"serverVersion"`
 	ServerMinProtocol  string            `json:"serverMinProtocol"`

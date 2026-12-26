@@ -111,6 +111,8 @@ const peers = new Set()
 const pending = new Map()
 
 let socket, crypt, launch, setEditable, nextRetry, cursorTimer, deadline, hintTimer, switchNoticeTimer
+let ackDeadline
+let noteWritable = false
 let editorReady = false
 let needsRebind = false
 let online = false,
@@ -121,7 +123,9 @@ let online = false,
   retries = 0
 
 // Folder root session state (only active when scope=folder).
-let folderSocket, folderCrypt, folderRetry, folderDeadline, folderPresenceTimer, presenceDecayTimer
+let folderSocket, folderCrypt, folderOpenDeadline, folderDeadline, folderPresenceTimer, presenceDecayTimer
+let folderWritable = !isFolderMode
+let switchAfterSync = ''
 let folderOnline = false
 let folderEpoch = 0
 let folderOpenSeq = 0
@@ -141,9 +145,9 @@ const previews = new PreviewStore((reqSeq, reqKey) =>
 
 function attachDocListener(targetDoc) {
   targetDoc.on('update', (bytes, origin) => {
-    if (origin === remote || !writable) return
+    if (targetDoc !== doc || origin === remote || !writable) return
     pending.set(++seq, bytes)
-    if (online) sendUpdate(seq, bytes)
+    sendUpdate(seq, bytes)
     connectedStatus()
   })
 }
@@ -196,7 +200,9 @@ function connectedStatus() {
   const count = tr(`${peers.size} 人在线`, `${peers.size} online`)
   message(
     !writable
-      ? tr(`只读，${count}`, `Read-only, ${count}`)
+      ? pending.size
+        ? tr('只读，有改动尚未同步', 'Read-only, unsynced changes')
+        : tr(`只读，${count}`, `Read-only, ${count}`)
       : pending.size
         ? tr('同步中…', 'Syncing…')
         : count,
@@ -215,6 +221,36 @@ function sendFolder(type, fields = {}) {
 
 function sendUpdate(id, bytes) {
   send('sync_update', { seq: id, cipherPayload: crypt.seal('sync', epoch, bytes) })
+  if (!ackDeadline) armAckDeadline()
+}
+
+// Pongs and presence traffic can keep a socket alive without acknowledging edits.
+function armAckDeadline() {
+  clearTimeout(ackDeadline)
+  ackDeadline = null
+  if (!writable || !pending.size) return
+  ackDeadline = setTimeout(
+    () => pause(tr('同步超时，正在重新连接。', 'Sync timed out. Reconnecting…')),
+    26000,
+  )
+}
+
+function updateAccess(joining = false) {
+  const enabled = online && noteWritable && folderWritable
+  if (enabled === writable) return
+  writable = enabled
+  setEditable?.(writable)
+  if (writable) {
+    for (const [id, bytes] of pending) sendUpdate(id, bytes)
+  } else {
+    armAckDeadline()
+    switchAfterSync = ''
+  }
+  if (online && !joining) {
+    showRoleChange()
+    connectedStatus()
+    scheduleCursor()
+  }
 }
 
 function readPresence(cipher, frame) {
@@ -355,6 +391,8 @@ function closeNoteSocket() {
   socket = null
   old?.close()
   online = false
+  noteWritable = false
+  updateAccess()
   previews.pause()
   peers.clear()
   peerSummaries = {}
@@ -364,8 +402,9 @@ function closeNoteSocket() {
 
 function pause(reason, terminal = false) {
   closeNoteSocket()
-  if (terminal && isFolderMode) {
-    clearTimeout(folderRetry)
+  if (isFolderMode) {
+    clearTimeout(folderOpenDeadline)
+    pendingRelPath = ''
     clearTimeout(folderDeadline)
     const oldFolder = folderSocket
     folderSocket = null
@@ -373,7 +412,6 @@ function pause(reason, terminal = false) {
     folderOnline = false
   }
   finished = terminal
-  setEditable?.(false)
   if (pending.size) {
     reason += terminal
       ? tr('关闭页面前，请先复制尚未同步的改动。', ' Copy your unsynced changes before closing this page.')
@@ -416,9 +454,8 @@ function fail(code) {
       true,
     )
   if (code === 'read_only_rejected') {
-    writable = false
-    pending.clear()
-    setEditable?.(false)
+    noteWritable = false
+    updateAccess()
     showHint(tr('当前为只读权限，无法修改内容', 'You have read-only access to this note.'))
     connectedStatus()
     return
@@ -444,8 +481,9 @@ function joined(ack) {
   if (!ack?.accepted || !ack.webEditor || ack.roomId !== room || ack.negotiatedProtocol !== '1.3')
     return fail('protocol_incompatible')
   clearTimeout(switchNoticeTimer)
+  if (pending.size && epoch !== ack.keyEpoch) return fail('epoch_mismatch')
   epoch = ack.keyEpoch
-  writable = ack.role === 'edit'
+  noteWritable = ack.role === 'edit'
   if (ack.encryptedSnapshot) apply(ack.encryptedSnapshot)
   for (const update of ack.encryptedUpdates ?? []) apply(update)
   for (const id of ack.onlinePeerIds ?? []) peers.add(id)
@@ -476,18 +514,17 @@ function joined(ack) {
       showHint,
     )
   }
-  setEditable(writable)
   online = true
+  updateAccess(true)
   previews.resume(room, key, role)
   retries = 0
-  if (writable) for (const [id, bytes] of pending) sendUpdate(id, bytes)
   connectedStatus()
   scheduleCursor()
 }
 
 function receive(frame) {
-  if (frame.type === 'revoked' || frame.type === 'error') return fail(frame.error?.code)
   if (frame.roomId && frame.roomId !== room) return
+  if (frame.type === 'revoked' || frame.type === 'error') return fail(frame.error?.code)
   if (!online) {
     if (frame.type === 'hello_ack') joined(frame.helloAck)
     return
@@ -503,7 +540,9 @@ function receive(frame) {
       break
     }
     case 'sync_ack':
-      pending.delete(frame.seq)
+      if (!pending.delete(frame.seq)) break
+      armAckDeadline()
+      if (!pending.size && switchAfterSync) openFolderNote(switchAfterSync)
       connectedStatus()
       break
     case 'peer_left':
@@ -513,21 +552,10 @@ function receive(frame) {
       connectedStatus()
       renderPeerChips()
       break
-    case 'role_changed': {
-      const nextWritable = frame.roleChanged?.role === 'edit'
-      const changed = writable !== nextWritable
-      writable = nextWritable
-      setEditable?.(writable)
-      if (writable) {
-        for (const [id, bytes] of pending) sendUpdate(id, bytes)
-      } else {
-        pending.clear()
-      }
-      if (changed) showRoleChange()
-      connectedStatus()
-      scheduleCursor()
+    case 'role_changed':
+      noteWritable = frame.roleChanged?.role === 'edit'
+      updateAccess()
       break
-    }
     case 'awareness': {
       const cursor = readPresence(crypt, frame)
       if (!cursor) break
@@ -602,12 +630,6 @@ function connect(silent = false) {
         true,
       )
     if (event.code === 4102) return fail('host_stopped')
-    if (isFolderMode && activeRelPath && folderOnline) {
-      socket = null
-      online = false
-      openFolderNote(activeRelPath)
-      return
-    }
     pause(
       tr('暂时连不上发起人，网络恢复后会自动重试。', 'Can’t reach the host. Block will retry automatically.'),
     )
@@ -769,7 +791,20 @@ function updateFolderPresenceDots() {
 
 function openFolderNote(relPath) {
   if (!folderOnline || !relPath) return
-  if (relPath === activeRelPath && online) return
+  if (relPath !== activeRelPath && pending.size && !writable) {
+    showHint(tr('有改动尚未同步，暂时无法切换笔记。', 'Wait for unsynced edits before switching notes.'))
+    return
+  }
+  clearTimeout(folderOpenDeadline)
+  clearTimeout(switchNoticeTimer)
+  pendingRelPath = switchAfterSync = ''
+  if (relPath === activeRelPath && online) return updateFolderActiveHighlight()
+  // Keep the document and its updates together until the relay confirms the last edit.
+  if (relPath !== activeRelPath && pending.size) {
+    switchAfterSync = relPath
+    updateFolderActiveHighlight()
+    return
+  }
   pendingRelPath = relPath
   updateFolderActiveHighlight()
   const reqSeq = ++folderOpenSeq
@@ -778,7 +813,13 @@ function openFolderNote(relPath) {
     seq: reqSeq,
     cipherPayload: folderCrypt.seal('fopen', folderEpoch, payload),
   })
-  clearTimeout(switchNoticeTimer)
+  folderOpenDeadline = setTimeout(() => {
+    pendingRelPath = ''
+    updateFolderActiveHighlight()
+    const reason = tr('打开笔记超时，请重试。', 'The note took too long to open. Try again.')
+    if (online) showHint(reason)
+    else pause(reason)
+  }, 12000)
   if (!editorReady) {
     if (!online) message(tr('打开中…', 'Opening…'), tr('正在加载笔记内容…', 'Loading note…'))
   } else {
@@ -792,30 +833,37 @@ function openFolderNote(relPath) {
 }
 
 function switchToChildNote(resp) {
-  if (resp.error) {
+  clearTimeout(folderOpenDeadline)
+  if (resp.error || !resp.roomId || resp.roomId === rootRoom || !resp.key) {
     clearTimeout(switchNoticeTimer)
     updateFolderActiveHighlight()
     const error = folderOpenError(resp.error)
     if (online) showHint(error)
-    else message(tr('无法打开笔记', 'Can’t open note'), error)
+    else pause(error)
     return
   }
-  if (!resp.roomId || !resp.key) return
+  const sameNote = resp.relPath === activeRelPath && resp.roomId === room
+  if (!sameNote && pending.size) {
+    // An edit may have arrived while another note was opening.
+    if (resp.relPath !== activeRelPath) return openFolderNote(resp.relPath)
+    return pause(tr('此路径已对应另一篇笔记。', 'This path now points to a different note.'), true)
+  }
   closeNoteSocket()
-  pending.clear()
-  seq = 0
   room = resp.roomId
   key = resp.key
   role = resp.role === 'view' || key.startsWith('ro1.') ? 'view' : 'edit'
-  activeRelPath = resp.relPath || activeRelPath
+  activeRelPath = resp.relPath
   activeTitle = resp.title || activeRelPath
   crypt = roomCrypto(room, key, role)
 
-  doc = new Y.Doc()
-  text = doc.getText('md')
-  awareness = presence(doc, scheduleCursor)
-  attachDocListener(doc)
-  needsRebind = true
+  if (!sameNote) {
+    epoch = 0
+    doc = new Y.Doc()
+    text = doc.getText('md')
+    awareness = presence(doc, scheduleCursor)
+    attachDocListener(doc)
+    needsRebind = true
+  }
 
   updateFolderActiveHighlight()
   updateFolderBreadcrumb()
@@ -831,14 +879,18 @@ function applyFolderManifest(cipherPayload) {
   renderFolderTree()
   const files = (next.entries || []).filter((e) => !e.isDir)
   const removed = activeRelPath && !files.some((f) => f.relPath === activeRelPath)
-  // Opening a different child replaces the local document and its pending edits.
+  if (pendingRelPath && !files.some((f) => f.relPath === pendingRelPath)) {
+    clearTimeout(folderOpenDeadline)
+    pendingRelPath = ''
+    updateFolderActiveHighlight()
+  }
+  if (switchAfterSync && !files.some((f) => f.relPath === switchAfterSync)) switchAfterSync = ''
   if (removed && pending.size) {
     return pause(tr('当前笔记已移出共享文件夹。', 'This note was removed from the shared folder.'), true)
   }
   if (files.length === 0) {
     activeRelPath = pendingRelPath = activeTitle = ''
     closeNoteSocket()
-    setEditable?.(false)
     byId('editor').hidden = true
     updateFolderBreadcrumb()
     scheduleFolderPresence()
@@ -847,6 +899,7 @@ function applyFolderManifest(cipherPayload) {
   }
   updateFolderBreadcrumb()
   if (removed) {
+    closeNoteSocket()
     showHint(
       tr(
         '当前笔记已从文件夹中移除，已切换至其他笔记',
@@ -871,8 +924,8 @@ function armFolderDeadline() {
 }
 
 function receiveFolderFrame(frame) {
-  if (frame.type === 'revoked' || frame.type === 'error') return fail(frame.error?.code)
   if (frame.roomId && frame.roomId !== rootRoom) return
+  if (frame.type === 'revoked' || frame.type === 'error') return fail(frame.error?.code)
   if (!folderOnline) {
     if (frame.type === 'hello_ack') {
       const ack = frame.helloAck
@@ -880,7 +933,7 @@ function receiveFolderFrame(frame) {
         return fail('protocol_incompatible')
       folderEpoch = ack.keyEpoch
       folderOnline = true
-      retries = 0
+      folderWritable = ack.role === 'edit'
       if (ack.encryptedManifest) {
         applyFolderManifest(ack.encryptedManifest)
       } else {
@@ -898,10 +951,10 @@ function receiveFolderFrame(frame) {
       applyFolderManifest(frame.cipherPayload)
       break
     case 'folder_ready': {
-      if (!frame.cipherPayload) break
+      if (!frame.cipherPayload || !pendingRelPath || (frame.seq && frame.seq !== folderOpenSeq)) break
       const plain = folderCrypt.open(`fready:${peerId}`, frame.cipherPayload)
       const resp = JSON.parse(decoder.decode(plain))
-      if (!pendingRelPath || (resp.relPath && resp.relPath !== pendingRelPath)) break
+      if (resp.relPath !== pendingRelPath) break
       pendingRelPath = ''
       switchToChildNote(resp)
       break
@@ -922,28 +975,16 @@ function receiveFolderFrame(frame) {
         renderPeerChips()
       }
       break
-    case 'role_changed': {
-      const nextWritable = frame.roleChanged?.role === 'edit'
-      if (writable !== nextWritable) {
-        writable = nextWritable
-        setEditable?.(writable)
-        if (writable) {
-          for (const [id, bytes] of pending) sendUpdate(id, bytes)
-        } else {
-          pending.clear()
-        }
-        showRoleChange()
-        connectedStatus()
-        scheduleCursor()
-      }
+    case 'role_changed':
+      folderWritable = frame.roleChanged?.role === 'edit'
+      updateAccess()
       break
-    }
   }
 }
 
 function connectFolder() {
   if (!launch || finished || folderSocket) return
-  clearTimeout(folderRetry)
+  clearTimeout(nextRetry)
   message(tr('连接中…', 'Connecting…'), tr('正在连接共享文件夹…', 'Connecting to the shared folder…'))
   const ws = (folderSocket = new WebSocket(wsURL))
   armFolderDeadline()
@@ -1150,7 +1191,6 @@ function start() {
     if (!finished) {
       pause(tr('协同已暂停。', 'Sharing is paused.'))
       clearTimeout(nextRetry)
-      clearTimeout(folderRetry)
     }
   })
   window.addEventListener('beforeunload', (e) => {

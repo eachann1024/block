@@ -48,6 +48,7 @@ type guest struct {
 	lastSummaries           string
 	actions                 []string
 	pastes                  []string
+	pendingCut              func()
 	scroll                  []ui.InputEvent
 	previews                map[int]chan []js.Value
 	serial                  int
@@ -84,9 +85,14 @@ func main() {
 		s.SetInlineTitleEnabled(true)
 		s.OnOpenLocalLink = func(src string) { g.page.Call("attachment", blockview.AssetKey(src)) }
 		s.SetRemoteViews(g.fetch, g.bitmap)
-		s.OnCopySelection = func(token, plain, md, fragment string, assets []editor.ClipboardAsset, cutting bool) bool {
+		s.OnCopySelection = func(token, plain, md, fragment string, assets []editor.ClipboardAsset, cut func()) bool {
+			g.pendingCut = nil
 			items, err := json.Marshal(assets)
-			return err == nil && g.page.Call("copySelection", token, plain, md, fragment, string(items), cutting).Bool()
+			if err != nil || !g.page.Call("copySelection", token, plain, md, fragment, string(items), cut != nil).Bool() {
+				return false
+			}
+			g.pendingCut = cut
+			return true
 		}
 		s.SetCollabReadOnly(true)
 		s.SetOutlineForceNarrow(true)
@@ -114,7 +120,7 @@ func (g *guest) receive(_ js.Value, args []js.Value) any {
 		g.writable = args[1].Bool()
 		g.target = "" // Refresh the selected image after a reconnect.
 		if !g.writable {
-			g.actions, g.pastes = nil, nil
+			g.actions, g.pastes, g.pendingCut = nil, nil, nil
 		}
 	case "peers":
 		var peers []editor.CollabPeerOverlay
@@ -157,6 +163,12 @@ func (g *guest) receive(_ js.Value, args []js.Value) any {
 		// Send it synchronously while the clipboard event is writable.
 		s := g.kit.Editor()
 		return s.IsLightboxOpen() && s.CopySelection(ui.Services{})
+	case "cutResult":
+		cut := g.pendingCut
+		g.pendingCut = nil
+		if cut != nil && args[1].Bool() && g.writable && g.next == nil && !g.resetPreviews {
+			cut()
+		}
 	case "pasteSelection":
 		if g.writable {
 			g.pastes = append(g.pastes, args[1].String())

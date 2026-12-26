@@ -44,6 +44,9 @@ type externalSyncState struct {
 	focusEpoch    uint64
 	appFocused    bool
 
+	// A reopened tab may already have the new disk fingerprint while the room still needs the merge.
+	failedCollabMerges sync.Map // clean note path -> failed disk fingerprint, nil while reconciling a reopened note
+
 	trackerMu   sync.Mutex
 	trackedPath string // canonical path at bind time, accounting for symlink aliases
 
@@ -1122,7 +1125,9 @@ func (w *Workspace) reconcileOpenSessions(stop <-chan struct{}, folder string, a
 			continue
 		}
 		if note.surface == nil && fp == note.original {
-			continue
+			if _, pending := w.externalSync.failedCollabMerges.Load(note.path); !pending {
+				continue
+			}
 		}
 		if wait := externalDiskSettleDelay(note.path, text); wait > 0 {
 			// A writer (another editor, git, iCloud) may still be mid-way
@@ -1295,6 +1300,10 @@ func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) exte
 		return externalApplyResult{}
 	}
 
+	failedFP, pending := w.externalSync.failedCollabMerges.Load(path)
+	if note.diskFP == note.original && (!pending || source) {
+		return externalApplyResult{}
+	}
 	res := externalApplyResult{applied: true}
 	diskEditor := w.codec.Serialize(note.doc)
 	var beforeText string
@@ -1340,16 +1349,46 @@ func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) exte
 	} else if w.HasActiveCollab(path) {
 		beforeText = sess.Markdown()
 		recordHistory = beforeText != note.diskText
+		n := w.collab.notes[filepath.Clean(path)]
 		mergedMD, mErr := w.ForkAndMergeCollabDisk(path, diskEditor)
-		doc := note.doc
-		if mErr == nil && mergedMD != "" {
-			if mergedMD != diskEditor {
-				res.merged = true
+		if mErr != nil {
+			// Retry once per disk version. Later watcher/focus events can still reconcile it.
+			if pending && failedFP == note.diskFP {
+				return externalApplyResult{}
 			}
+			files.LogWarnf("collab disk merge failed: path=%s err=%v", path, mErr)
+			w.externalSync.failedCollabMerges.Store(path, note.diskFP)
+			if n != nil {
+				w.collab.offerMergeCopy(path, n)
+			}
+			w.ScheduleExternalReconcile("collab-merge", time.Second)
+			return externalApplyResult{}
+		}
+		if pending {
+			w.externalSync.failedCollabMerges.Delete(path)
+			if n != nil && w.pluginUI != nil {
+				id := n.mergeCopyActionID()
+				w.pluginUI.dismissHostToastIf(func(t pluginToast) bool { return t.Action != nil && t.Action.ID == id })
+			}
+		}
+		// Local typing may not have reached the room before the merge or during a retry.
+		if n != nil && n.session == sess && sess.DocRev() != n.lastPushedRev && beforeText != n.lastDiskMD {
+			m := textmerge.Merge3(n.lastDiskMD, beforeText, mergedMD, w.externalMergeOptions())
+			if m.Text != mergedMD && n.client.Markdown() == mergedMD {
+				n.client.PushLocalMarkdown(m.Text)
+			}
+			mergedMD, res.conflicts = m.Text, m.Conflicts
+		}
+		res.merged = mergedMD != diskEditor
+		doc := note.doc
+		if res.merged {
 			doc = w.codec.Parse(mergedMD)
 		}
 		sess.SetDiskFingerprint(note.diskFP)
 		sess.ApplyCollabRemoteDoc(doc, diskEditor)
+		if n != nil && n.session == sess && n.client.Markdown() == mergedMD {
+			n.lastDiskMD, n.lastPushedRev = mergedMD, sess.DocRev()
+		}
 	} else {
 		base := externalMergeBase(lastDisk, hasLastDisk, note.original, sess.SavedMarkdown(), false)
 		local := sess.Markdown()

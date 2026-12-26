@@ -150,11 +150,10 @@ func (st *BlockState) applyOutlineExtAction(c *ui.Context, act *outlineAction, a
 		st.computeOutlineRange(activeRoot)
 	case outlineActRangeCopy, outlineActRangeCut:
 		tops := st.outlineRangeTops(activeRoot)
-		if text := serializeNodesForClipboard(tops); text != "" {
-			c.Services().WriteClipboard(text)
-		}
 		if act.kind == outlineActRangeCut && !cb.ReadOnly {
-			st.outlineRangeDelete(activeRoot, tops, cb)
+			st.cutNodes(c, tops, activeRoot, cb)
+		} else {
+			copyNodesToClipboard(c, tops, cb)
 		}
 	case outlineActRangeDelete:
 		st.outlineRangeDelete(activeRoot, st.outlineRangeTops(activeRoot), cb)

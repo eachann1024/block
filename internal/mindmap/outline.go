@@ -1649,6 +1649,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		st.pushUndo()
 		st.OutlineUndoNodeID = 0
 		cp := node.Clone()
+		rekeyDuplicateMarkers([]*Node{node}, []*Node{cp}, "")
 		cp.HasPos = false // a copied central topic finds its own free spot
 		st.NextID = cp.AssignIDs(st.NextID)
 		cp.Parent = node.Parent
