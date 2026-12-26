@@ -92,7 +92,7 @@ type feedbackLoadLog struct {
 func (l *feedbackLoadLog) record(err error) {
 	if err == nil {
 		if l.repeats > 0 {
-			files.LogWarnf("feedback conversation load recovered (previous repeats=%d)", l.repeats)
+			files.LogInfof("feedback conversation load recovered (previous repeats=%d)", l.repeats)
 		}
 		*l = feedbackLoadLog{}
 		return
@@ -105,7 +105,7 @@ func (l *feedbackLoadLog) record(err error) {
 		if now.Sub(l.lastWarn) < 10*time.Minute {
 			return
 		}
-		files.LogWarnf("feedback conversation load failed (repeats=%d)", l.repeats)
+		files.LogWarnf("feedback conversation load failed (repeats=%d): %v", l.repeats, err)
 	} else if l.repeats > 0 {
 		files.LogWarnf("feedback conversation load failed (previous repeats=%d): %v", l.repeats, err)
 	} else {
