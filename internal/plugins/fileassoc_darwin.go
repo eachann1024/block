@@ -1428,9 +1428,11 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 	scopeAssocDir := filepath.Join(assocDir, scopeKey)
 	helperApp := macHelperBundlePath(appDataDir, scopeKey)
 	// Recover any interrupted staging transaction (restoring Block.previous.app
-	// if needed and pruning leftover .Block.staging-* directories) before
+	// if needed and pruning empty staging directories) before
 	// checking current state.
-	recoverMacHelperStaging(scopeAssocDir, helperApp, true)
+	if err := recoverMacHelperStaging(scopeAssocDir, helperApp, true); err != nil {
+		return err
+	}
 	prev, hasPrev := loadFileAssocState(appDataDir)
 	currentTarget := mainAppPath
 	if currentTarget == "" {
@@ -1542,11 +1544,26 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 	}
 	_ = os.WriteFile(filepath.Join(assocDir, ".metadata_never_index"), nil, 0o644)
 
-	stagingDir, err := os.MkdirTemp(scopeAssocDir, ".Block.staging-*")
+	_, statErr := os.Lstat(helperApp)
+	if statErr != nil && !os.IsNotExist(statErr) {
+		return fmt.Errorf("inspect existing helper bundle: %w", statErr)
+	}
+	hadExisting := statErr == nil
+	pattern := ".Block.staging-*"
+	if hadExisting {
+		// After a swap, even Block.app in this directory can be the only original.
+		pattern = ".Block.rollback-*"
+	}
+	stagingDir, err := os.MkdirTemp(scopeAssocDir, pattern)
 	if err != nil {
 		return fmt.Errorf("create helper staging dir: %w", err)
 	}
-	defer os.RemoveAll(stagingDir)
+	keepBackup := false
+	defer func() {
+		if !keepBackup {
+			_ = os.RemoveAll(stagingDir)
+		}
+	}()
 
 	stagedApp := filepath.Join(stagingDir, "Block.app")
 	if err := os.MkdirAll(filepath.Join(stagedApp, "Contents", "MacOS"), 0o755); err != nil {
@@ -1588,10 +1605,9 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 	}
 
 	backupApp := filepath.Join(stagingDir, "Block.previous.app")
-	hadExisting := false
 	usedAtomicSwap := false
-	if _, err := os.Stat(helperApp); err == nil {
-		hadExisting = true
+	restoreFailed := func(cause, restoreErr error) error {
+		return fmt.Errorf("%w; restore helper failed (backup at %s): %w", cause, backupApp, restoreErr)
 	}
 
 	if hadExisting {
@@ -1600,13 +1616,20 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 			// new signed bundle and stagedApp holds the previous bundle, with zero
 			// window where helperApp is absent on disk.
 			usedAtomicSwap = true
+			backupApp = stagedApp
+			keepBackup = true
 		} else if swapErr == unix.ENOTSUP || swapErr == unix.EINVAL || swapErr == unix.ENOSYS {
 			if err := os.Rename(helperApp, backupApp); err != nil {
 				return fmt.Errorf("move previous helper aside: %w", err)
 			}
+			keepBackup = true
 			if err := os.Rename(stagedApp, helperApp); err != nil {
-				_ = os.Rename(backupApp, helperApp)
-				return fmt.Errorf("publish helper bundle: %w", err)
+				cause := fmt.Errorf("publish helper bundle: %w", err)
+				if restoreErr := os.Rename(backupApp, helperApp); restoreErr != nil {
+					return restoreFailed(cause, restoreErr)
+				}
+				keepBackup = false
+				return cause
 			}
 		} else {
 			return fmt.Errorf("atomic swap helper bundle: %w", swapErr)
@@ -1617,31 +1640,32 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 		}
 	}
 
-	rollbackPublished := func() {
-		if usedAtomicSwap {
-			if unix.RenamexNp(stagedApp, helperApp, unix.RENAME_SWAP) == nil {
-				_ = runCommandTimeout(5*time.Second, macLSRegisterPath, "-f", helperApp)
-				return
+	rollbackPublished := func(cause error) error {
+		if !hadExisting {
+			_ = runCommandTimeout(5*time.Second, macLSRegisterPath, "-u", helperApp)
+			if err := os.RemoveAll(helperApp); err != nil {
+				return fmt.Errorf("%w; remove new helper: %w", cause, err)
+			}
+			return cause
+		}
+		if !usedAtomicSwap || unix.RenamexNp(backupApp, helperApp, unix.RENAME_SWAP) != nil {
+			_ = runCommandTimeout(5*time.Second, macLSRegisterPath, "-u", helperApp)
+			if err := os.Rename(helperApp, filepath.Join(stagingDir, "Block.failed.app")); err != nil && !os.IsNotExist(err) {
+				return restoreFailed(cause, err)
+			}
+			if err := os.Rename(backupApp, helperApp); err != nil {
+				return restoreFailed(cause, err)
 			}
 		}
-		_ = runCommandTimeout(5*time.Second, macLSRegisterPath, "-u", helperApp)
-		_ = os.RemoveAll(helperApp)
-		if hadExisting {
-			restoreSrc := backupApp
-			if usedAtomicSwap {
-				restoreSrc = stagedApp
-			}
-			if os.Rename(restoreSrc, helperApp) == nil {
-				_ = runCommandTimeout(5*time.Second, macLSRegisterPath, "-f", helperApp)
-			}
-		} else {
-			_ = os.Remove(scopeAssocDir)
+		keepBackup = false
+		if err := runCommandTimeout(5*time.Second, macLSRegisterPath, "-f", helperApp); err != nil {
+			return fmt.Errorf("%w; re-register restored helper %s: %w", cause, helperApp, err)
 		}
+		return cause
 	}
 
 	if err := runCommandTimeout(10*time.Second, macLSRegisterPath, "-f", helperApp); err != nil {
-		rollbackPublished()
-		return fmt.Errorf("lsregister helper bundle: %w", err)
+		return rollbackPublished(fmt.Errorf("lsregister helper bundle: %w", err))
 	}
 
 	if firstRun {
@@ -1658,36 +1682,56 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 		ExecutableMtime: exeInfo.ModTime().UnixNano(),
 		Extensions:      bareExts,
 	}); err != nil {
-		rollbackPublished()
-		return fmt.Errorf("persist file association state: %w", err)
+		return rollbackPublished(fmt.Errorf("persist file association state: %w", err))
 	}
+	keepBackup = false
 	installMacAssocWatchAgent(appDataDir, scopeKey, helperExecPath, currentTarget)
 	return nil
 }
 
-// recoverMacHelperStaging repairs or cleans leftover .Block.staging-* dirs left
-// behind if a previous helper bundle publish was killed mid-flight. Caller must
-// already hold the cross-process file-association lock.
-func recoverMacHelperStaging(scopeAssocDir, helperApp string, restoreIfMissing bool) {
+// recoverMacHelperStaging runs under the file-association lock. Never sweep a
+// replacement directory unless its previous bundle was positively restored.
+func recoverMacHelperStaging(scopeAssocDir, helperApp string, restoreIfMissing bool) error {
 	entries, err := os.ReadDir(scopeAssocDir)
-	if err != nil {
-		return
+	if os.IsNotExist(err) {
+		return nil
 	}
-	_, helperErr := os.Stat(helperApp)
+	if err != nil {
+		return fmt.Errorf("inspect helper staging: %w", err)
+	}
+	_, helperErr := os.Lstat(helperApp)
 	helperMissing := os.IsNotExist(helperErr)
+	if helperErr != nil && !helperMissing {
+		return fmt.Errorf("inspect helper before recovery: %w", helperErr)
+	}
 	for _, ent := range entries {
-		if !ent.IsDir() || !strings.HasPrefix(ent.Name(), ".Block.staging-") {
+		replacement := strings.HasPrefix(ent.Name(), ".Block.rollback-")
+		if !ent.IsDir() || (!replacement && !strings.HasPrefix(ent.Name(), ".Block.staging-")) {
 			continue
 		}
 		stagePath := filepath.Join(scopeAssocDir, ent.Name())
-		if restoreIfMissing && helperMissing {
-			prevApp := filepath.Join(stagePath, "Block.previous.app")
-			if st, err := os.Stat(prevApp); err == nil && st.IsDir() {
-				if os.Rename(prevApp, helperApp) == nil {
-					_ = runCommandTimeout(5*time.Second, macLSRegisterPath, "-f", helperApp)
-					helperMissing = false
-				}
+		prevApp := filepath.Join(stagePath, "Block.previous.app")
+		if st, err := os.Lstat(prevApp); err == nil {
+			if !restoreIfMissing || !helperMissing {
+				continue
 			}
+			if !st.IsDir() {
+				return fmt.Errorf("invalid helper backup at %s", prevApp)
+			}
+			if err := os.Rename(prevApp, helperApp); err != nil {
+				return fmt.Errorf("restore helper from %s: %w", prevApp, err)
+			}
+			helperMissing = false
+			if err := runCommandTimeout(5*time.Second, macLSRegisterPath, "-f", helperApp); err != nil {
+				return fmt.Errorf("register restored helper %s: %w", helperApp, err)
+			}
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("inspect helper backup: %w", err)
+		} else {
+			// Older versions also swapped into .Block.staging-*/Block.app.
+			// Without an explicit previous bundle, only remove empty directories.
+			_ = os.Remove(stagePath)
+			continue
 		}
 		if subEnts, err := os.ReadDir(stagePath); err == nil {
 			for _, sub := range subEnts {
@@ -1698,6 +1742,7 @@ func recoverMacHelperStaging(scopeAssocDir, helperApp string, restoreIfMissing b
 		}
 		_ = os.RemoveAll(stagePath)
 	}
+	return nil
 }
 
 func normalizedMacBundleVersion(version string) string {

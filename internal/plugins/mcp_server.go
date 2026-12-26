@@ -1266,12 +1266,12 @@ func (s *Supervisor) toolInstallDevPlugin(rawArgs json.RawMessage, opts PluginTo
 		}), true
 	}
 
-	installedList, _ := s.store.ListInstalled()
+	installedList, scanErr := s.store.ListInstalled()
 	s.mu.Lock()
 	prevReplacing := s.replacingID
 	s.installingID = ""
 	s.replacingID = ""
-	langSnap := s.applyInstalledLocked(inst, installedList)
+	langSnap := s.applyInstalledLocked(inst, "", installedList, scanErr)
 	var reloadTargets []viewKey
 	if prevReplacing != "" && (inst == nil || prevReplacing != inst.Manifest.ID) {
 		reloadTargets = s.recoverViewsAfterReplaceLocked(prevReplacing)
@@ -1455,12 +1455,12 @@ func (s *Supervisor) toolReloadPlugin(rawArgs json.RawMessage, opts PluginToolCa
 						approved = staged.Previous.Permissions
 					}
 					if inst, commitErr := s.store.CommitStagedPlugin(staged, approved); commitErr == nil {
-						installedList, _ := s.store.ListInstalled()
+						installedList, scanErr := s.store.ListInstalled()
 						s.mu.Lock()
 						prevReplacing := s.replacingID
 						s.installingID = ""
 						s.replacingID = ""
-						langSnap := s.applyInstalledLocked(inst, installedList)
+						langSnap := s.applyInstalledLocked(inst, "", installedList, scanErr)
 						var reloadTargets []viewKey
 						if prevReplacing != "" && (inst == nil || prevReplacing != inst.Manifest.ID) {
 							reloadTargets = s.recoverViewsAfterReplaceLocked(prevReplacing)

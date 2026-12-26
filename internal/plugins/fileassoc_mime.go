@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"os"
@@ -2933,6 +2934,11 @@ func InstallLinuxDesktopEntry(opts LinuxDesktopInstallOptions) error {
 	}
 
 	desktopDir := filepath.Join(targetDataClean, "applications")
+	desktopPath := filepath.Join(desktopDir, desktopID)
+	prevDesktopBytes, hadPrevDesktop, err := readFileIfExists(desktopPath)
+	if err != nil {
+		return fmt.Errorf("snapshot main launcher: %w", err)
+	}
 	var otherPins map[string]string
 	var pinHolders map[string]map[string]struct{}
 	if !opts.SystemMode {
@@ -3019,39 +3025,32 @@ func InstallLinuxDesktopEntry(opts LinuxDesktopInstallOptions) error {
 	}
 
 	mimeList := unionSortedStrings(safeDirect, verifiedPinned)
-	desktopPath := filepath.Join(desktopDir, desktopID)
-	prevDesktopBytes, hadPrevDesktop := readFileIfExists(desktopPath)
 
 	updateDB := opts.UpdateDesktopDB
 	if updateDB == nil {
 		updateDB = runLinuxDesktopDBUpdate
 	}
 
-	rollbackAll := func() {
-		if hadPrevDesktop {
-			_ = files.WriteFileAtomic(desktopPath, prevDesktopBytes, 0o644)
-		} else {
-			_ = os.Remove(desktopPath)
+	desktopPublished := false
+	rollbackAll := func(cause error) error {
+		if desktopPublished {
+			if err := restoreLinuxDesktop(desktopPath, prevDesktopBytes, hadPrevDesktop); err != nil {
+				return fmt.Errorf("%w; restore %s: %w", cause, desktopPath, err)
+			}
+			if err := updateDB(desktopDir); err != nil {
+				return fmt.Errorf("%w; refresh restored desktop database: %w", cause, err)
+			}
 		}
-		_ = updateDB(desktopDir)
-		prevCombined := unionStringMaps(otherPins, activePinned)
-		restoreCombined := mergeLinuxPinsPreservingOthers(otherPins, prevMainPins)
-		_ = saveMainPinJournal(activePinned, prevMainPins, true)
-		if rolled, err := reconcileLinuxPinnedDefaults(opts.TargetConfigDir, prevCombined, restoreCombined); err == nil {
-			_ = saveMainPinJournal(subsetLinuxPins(rolled, prevMainPins), nil, false)
-		} else {
-			_ = saveMainPinJournal(activePinned, nil, false)
-		}
+		return rollbackLinuxPins(cause, opts.TargetConfigDir, otherPins, activePinned, prevMainPins, saveMainPinJournal)
 	}
 
 	content := buildMainLinuxDesktopContent(opts.ExecPath, mimeList)
 	if err := files.WriteFileAtomic(desktopPath, []byte(content), 0o644); err != nil {
-		rollbackAll()
-		return fmt.Errorf("write %s: %w", desktopPath, err)
+		return rollbackAll(fmt.Errorf("write %s: %w", desktopPath, err))
 	}
+	desktopPublished = true
 	if err := updateDB(desktopDir); err != nil {
-		rollbackAll()
-		return err
+		return rollbackAll(err)
 	}
 
 	// Post-write verification against the host OS resolver (gio / xdg-mime).
@@ -3066,12 +3065,10 @@ func InstallLinuxDesktopEntry(opts LinuxDesktopInstallOptions) error {
 		// .desktop entry still claims those MIME types.
 		content = buildMainLinuxDesktopContent(opts.ExecPath, mimeList)
 		if err := files.WriteFileAtomic(desktopPath, []byte(content), 0o644); err != nil {
-			rollbackAll()
-			return fmt.Errorf("rewrite verified %s: %w", desktopPath, err)
+			return rollbackAll(fmt.Errorf("rewrite verified %s: %w", desktopPath, err))
 		}
 		if err := updateDB(desktopDir); err != nil {
-			rollbackAll()
-			return err
+			return rollbackAll(err)
 		}
 	}
 
@@ -3081,7 +3078,7 @@ func InstallLinuxDesktopEntry(opts LinuxDesktopInstallOptions) error {
 		prevCombined := unionStringMaps(otherPins, activePinned)
 		finalCombined := mergeLinuxPinsPreservingOthers(otherPins, desiredFinalPins)
 		if err := saveMainPinJournal(activePinned, desiredFinalPins, true); err != nil {
-			return fmt.Errorf("persist file association cleanup journal: %w", err)
+			return rollbackAll(fmt.Errorf("persist file association cleanup journal: %w", err))
 		}
 		if rolled, rollErr := reconcileLinuxPinnedDefaults(opts.TargetConfigDir, prevCombined, finalCombined); rollErr == nil {
 			activePinned = subsetLinuxPins(rolled, desiredFinalPins)
@@ -3089,8 +3086,7 @@ func InstallLinuxDesktopEntry(opts LinuxDesktopInstallOptions) error {
 	}
 
 	if err := saveMainPinJournal(activePinned, nil, false); err != nil {
-		rollbackAll()
-		return fmt.Errorf("persist file association state: %w", err)
+		return rollbackAll(fmt.Errorf("persist file association state: %w", err))
 	}
 
 	// If upgrading a legacy user-level install that previously wrote
@@ -3231,10 +3227,39 @@ func CleanupSystemLinuxDesktop() error {
 	})
 }
 
-func readFileIfExists(path string) ([]byte, bool) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, false
+func restoreLinuxDesktop(path string, previous []byte, existed bool) error {
+	if existed {
+		return files.WriteFileAtomic(path, previous, 0o644)
 	}
-	return b, true
+	if err := os.Remove(path); !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// Keep active pins in place until both the launcher and its database are restored.
+func rollbackLinuxPins(cause error, configDir string, other, active, previous map[string]string,
+	journal func(map[string]string, map[string]string, bool) error) error {
+	if err := journal(active, previous, true); err != nil {
+		cause = fmt.Errorf("%w; journal pin rollback: %w", cause, err)
+	}
+	rolled, err := reconcileLinuxPinnedDefaults(configDir, unionStringMaps(other, active), mergeLinuxPinsPreservingOthers(other, previous))
+	if err != nil {
+		return errors.Join(cause, fmt.Errorf("restore default pins: %w", err), journal(active, nil, false))
+	}
+	if err := journal(subsetLinuxPins(rolled, previous), nil, false); err != nil {
+		return fmt.Errorf("%w; persist restored pins: %w", cause, err)
+	}
+	return cause
+}
+
+func readFileIfExists(path string) ([]byte, bool, error) {
+	// A dangling symlink also yields ENOENT on read, but is an existing launcher.
+	if _, err := os.Lstat(path); os.IsNotExist(err) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, err
+	}
+	b, err := os.ReadFile(path)
+	return b, true, err
 }

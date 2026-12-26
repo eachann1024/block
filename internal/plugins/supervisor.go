@@ -376,7 +376,7 @@ func (s *Supervisor) PrepareFileIcons() {
 		s.contrib.loadFromDisk(s.cfg.AppDataDir)
 		prefs := readDisplayPreferences(s.cfg.AppDataDir)
 		s.discovery = &startupDiscovery{installed, err, prefs}
-		if !s.cfg.DeferredInit || err != nil {
+		if !s.cfg.DeferredInit || len(installed) == 0 {
 			return
 		}
 		var providers []InstalledApp
@@ -426,6 +426,8 @@ func (s *Supervisor) Hydrate() {
 		if listErr == nil {
 			installed = sm.preinstallShell(installed)
 			installed = sm.preinstallCollaboration(installed)
+		} else {
+			files.LogWarnf("list installed plugins at startup: %v", listErr)
 		}
 		wasmEng, err := wasmrt.NewEngine(filepath.Join(sm.CacheRoot, "wasm-cache"))
 		if err != nil {
@@ -445,10 +447,16 @@ func (s *Supervisor) Hydrate() {
 		hadStartupIcons := len(s.startupIcons) > 0
 		// Bundled upgrades above mark their package as being replaced. Release it
 		// here, or that plugin stays in the starting state until the next launch.
-		for i := range installed {
-			s.clearReplacingLocked(installed[i].Manifest.ID)
+		if listErr == nil {
+			for i := range installed {
+				s.clearReplacingLocked(installed[i].Manifest.ID)
+			}
+			s.installed = installed
+		} else if len(s.installed) == 0 && len(installed) > 0 {
+			s.installed = installed
+		} else {
+			installed = slices.Clone(s.installed)
 		}
-		s.installed = installed
 		s.startupIcons = nil
 		s.wasmEngine = wasmEng
 		s.catalog = catalog
@@ -489,9 +497,9 @@ func (s *Supervisor) Hydrate() {
 		s.hydrated.Store(true)
 		s.mu.Unlock()
 
-		SyncActiveLanguagesSeq(s.managedFormats(installed), NextLanguageSyncSeq())
 		skinChanged := false
 		if listErr == nil {
+			SyncActiveLanguagesSeq(s.managedFormats(installed), NextLanguageSyncSeq())
 			skinChanged = s.syncTheme()
 		}
 		if wasmEng != nil && hasJSPlugin(installed) {
@@ -1833,7 +1841,8 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 			}
 
 			s.clearReplacingLocked(entry.ID, inst.Manifest.ID)
-			ignoredDirsChanged, affectsFormats := s.applyUpdatedPluginLocked(*inst)
+			affectsDirs, affectsFormats := s.applyUpdatedPluginLocked(*inst)
+			ignoredDirsChanged := affectsDirs && s.refreshIgnoredDirsLocked()
 			updated++
 			if s.stopping {
 				s.mu.Unlock()
@@ -2069,7 +2078,7 @@ func (s *Supervisor) invalidateInstalledPluginLocked(id string) {
 
 // Publish each committed plugin before its hot-install callbacks. Other plugins
 // keep their current switches, views and runtimes until their own update.
-func (s *Supervisor) applyUpdatedPluginLocked(app InstalledApp) (ignoredDirsChanged, affectsFormats bool) {
+func (s *Supervisor) applyUpdatedPluginLocked(app InstalledApp) (affectsDirs, affectsFormats bool) {
 	id := app.Manifest.ID
 	if app.nativeCollaboration {
 		app.Manifest.Name = collaborationEntry.Name
@@ -2078,7 +2087,7 @@ func (s *Supervisor) applyUpdatedPluginLocked(app InstalledApp) (ignoredDirsChan
 		return c != nil && (len(c.Languages) > 0 || len(c.FileViewers) > 0)
 	}
 	affectsFormats = providesFormats(app.Manifest.Contributes)
-	affectsDirs := len(s.runtimeIgnoredDirs[id]) > 0 ||
+	affectsDirs = len(s.runtimeIgnoredDirs[id]) > 0 ||
 		(app.Manifest.Contributes != nil && len(app.Manifest.Contributes.IgnoredDirs) > 0)
 	i := 0
 	for i < len(s.installed) && s.installed[i].Manifest.ID != id {
@@ -2094,28 +2103,19 @@ func (s *Supervisor) applyUpdatedPluginLocked(app InstalledApp) (ignoredDirsChan
 	}
 	s.store.refreshEnabled(s.installed[i : i+1])
 	s.invalidateInstalledPluginLocked(id)
-	return affectsDirs && s.refreshIgnoredDirsLocked(), affectsFormats
+	return affectsDirs, affectsFormats
 }
 
 // Keep the batch exclusive through the final disk scan. ListInstalled takes
 // installMu, so it must run outside s.mu (beforeReplace takes them in reverse).
 func (s *Supervisor) reconcileBatchUpdates() {
 	installed, err := s.store.ListInstalled()
-	if err != nil {
-		files.LogWarnf("list installed plugins after batch update: %v", err)
-	}
 	s.mu.Lock()
 	if s.stopping {
 		s.mu.Unlock()
 		return
 	}
-	var langSnap []InstalledApp
-	if err == nil {
-		langSnap = s.applyInstalledLocked(nil, installed)
-	} else {
-		// On scan failure the incrementally published entries are still valid.
-		langSnap = slices.Clone(s.installed)
-	}
+	langSnap := s.applyInstalledLocked(nil, "", installed, err)
 	langSeq := NextLanguageSyncSeq()
 	ignoredDirsChanged := s.refreshIgnoredDirsLocked()
 	s.mu.Unlock()
@@ -2123,11 +2123,23 @@ func (s *Supervisor) reconcileBatchUpdates() {
 	s.syncActiveLanguagesAndViewers(langSnap, langSeq)
 }
 
-func (s *Supervisor) applyInstalledLocked(inst *InstalledApp, installedList []InstalledApp) []InstalledApp {
-	s.store.refreshEnabled(installedList)
-	s.installed = installedList
-	if inst != nil {
-		s.invalidateInstalledPluginLocked(inst.Manifest.ID)
+func (s *Supervisor) applyInstalledLocked(inst *InstalledApp, removedID string, installedList []InstalledApp, scanErr error) []InstalledApp {
+	if scanErr == nil {
+		s.store.refreshEnabled(installedList)
+		s.installed = installedList
+		if inst != nil {
+			s.invalidateInstalledPluginLocked(inst.Manifest.ID)
+		}
+	} else {
+		// Preserve unrelated plugins. Batch updates already published each commit.
+		files.LogWarnf("list installed plugins after change: %v", scanErr)
+		if inst != nil {
+			s.applyUpdatedPluginLocked(*inst)
+		} else if removedID != "" {
+			s.installed = slices.DeleteFunc(s.installed, func(app InstalledApp) bool {
+				return app.Manifest.ID == removedID
+			})
+		}
 	}
 	return slices.Clone(s.installed)
 }
@@ -2140,7 +2152,7 @@ func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp
 			inst.Enabled = true
 		}
 	}
-	installedList, _ := s.store.ListInstalled()
+	installedList, scanErr := s.store.ListInstalled()
 	var localCounts map[string]int
 	if err == nil && inst != nil {
 		localCounts = s.store.StoreInstallCounts()
@@ -2192,7 +2204,7 @@ func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp
 		s.notifyChanged()
 		return
 	}
-	langSnap := s.applyInstalledLocked(inst, installedList)
+	langSnap := s.applyInstalledLocked(inst, "", installedList, scanErr)
 	if len(localCounts) > 0 {
 		s.catalog = applyBundledInstallFloor(s.catalog, localCounts)
 	}
@@ -2290,7 +2302,7 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 		if err == nil {
 			s.ClearWebViewErrors(pluginID)
 		}
-		installedList, _ := s.store.ListInstalled()
+		installedList, scanErr := s.store.ListInstalled()
 
 		s.mu.Lock()
 		s.installingID = ""
@@ -2324,7 +2336,7 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 		s.storeErr = ""
 		delete(s.uninstallErrors, pluginID)
 		s.deleteViewsForPluginLocked(pluginID)
-		langSnap := s.applyInstalledLocked(nil, installedList)
+		langSnap := s.applyInstalledLocked(nil, pluginID, installedList, scanErr)
 		langSeq := NextLanguageSyncSeq()
 		ignoredDirsChanged := s.refreshIgnoredDirsLocked()
 		s.mu.Unlock()

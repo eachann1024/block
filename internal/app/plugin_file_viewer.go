@@ -83,13 +83,15 @@ const pluginFileViewerPreloadScript = `(() => {
       try { window.__blockSetTheme(mode, t); } catch (_) {}
     }
   };
+  // MyGo decodes calls concurrently, so stamp edits before sending their payloads.
+  let editRev = 0;
   window.blockView = Object.freeze({
     getFileInfo: () => window.mygo.call("blockFileViewer.GetFileInfo"),
     readText: () => window.mygo.call("blockFileViewer.ReadText"),
     readBase64: () => window.mygo.call("blockFileViewer.ReadBase64"),
     getFileUrl: () => window.mygo.call("blockFileViewer.GetFileURL"),
-    markDirty: (dirty) => window.mygo.call("blockFileViewer.MarkDirty", !!dirty),
-    save: (content) => window.mygo.call("blockFileViewer.Save", content),
+    markDirty: (dirty) => window.mygo.call("blockFileViewer.MarkDirty", !!dirty, ++editRev),
+    save: (content) => window.mygo.call("blockFileViewer.Save", content, ++editRev),
     openWithDefaultApp: () => window.mygo.call("blockFileViewer.OpenWithDefaultApp"),
     revealInFolder: () => window.mygo.call("blockFileViewer.RevealInFolder"),
     reportError: (detail) => window.mygo.call("blockFileViewer.ReportError", String(detail ?? "")),
@@ -378,7 +380,10 @@ func (s *pluginFileViewerBridge) GetFileInfo(ctx context.Context) (map[string]an
 	if st, statErr := os.Lstat(b.filePath); statErr == nil && st.Mode().IsRegular() {
 		size = st.Size()
 	} else if surf != nil {
+		c := b.workspace.pluginViewerCtrl
+		c.mu.Lock()
 		size = surf.FileSize
+		c.mu.Unlock()
 	}
 	pal := theme.Ocean()
 	tp := pluginViewerThemeFromPalette(pal)
@@ -435,13 +440,16 @@ func (s *pluginFileViewerBridge) ReadBase64(ctx context.Context) (string, error)
 }
 
 func (s *pluginFileViewerBridge) GetFileURL(ctx context.Context) (string, error) {
-	_, surf, _, err := resolveBridgeFileViewer(ctx)
+	b, surf, _, err := resolveBridgeFileViewer(ctx)
 	if err != nil {
 		return "", err
 	}
 	var rev uint64
 	if surf != nil {
+		c := b.workspace.pluginViewerCtrl
+		c.mu.Lock()
 		rev = surf.HTMLPreviewRev
+		c.mu.Unlock()
 	}
 	return fmt.Sprintf("%s?v=%d", pluginFileViewerFilePath, rev), nil
 }
@@ -535,7 +543,28 @@ func (s *pluginFileViewerBridge) ReportError(ctx context.Context, detail string)
 	return nil
 }
 
-func (s *pluginFileViewerBridge) MarkDirty(ctx context.Context, dirty bool) (map[string]any, error) {
+func (c *pluginFileViewerController) boundEntryLocked(b pluginFileViewerPageBinding, surf *TabSurface) *pluginFileViewerEntry {
+	entry := c.entries[b.filePath]
+	if entry == nil || &entry.surf != b.surf || surf == nil || entry.surf.Load() != surf {
+		return nil
+	}
+	return entry
+}
+
+// MyGo replaces the page context on navigation. A fresh preload restarts its
+// sequence, while calls without a stamp follow the order accepted here.
+func (e *pluginFileViewerEntry) editRevLocked(ctx context.Context, seq []uint64) uint64 {
+	if e.pageDone != ctx.Done() {
+		e.pageDone = ctx.Done()
+		e.dirtyRev, e.saveRev = 0, 0
+	}
+	if len(seq) != 0 && seq[0] != 0 {
+		return seq[0]
+	}
+	return e.dirtyRev + 1
+}
+
+func (s *pluginFileViewerBridge) MarkDirty(ctx context.Context, dirty bool, seq ...uint64) (map[string]any, error) {
 	b, surf, info, err := resolveBridgeFileViewer(ctx)
 	if err != nil {
 		return nil, err
@@ -543,20 +572,74 @@ func (s *pluginFileViewerBridge) MarkDirty(ctx context.Context, dirty bool) (map
 	if !info.Editable || !info.CanWrite {
 		return nil, errors.New("file viewer does not have write permission")
 	}
-	if surf != nil {
-		surf.PluginViewerDirty.Store(dirty)
+	c := b.workspace.pluginViewerCtrl
+	c.mu.Lock()
+	entry := c.boundEntryLocked(b, surf)
+	if entry == nil || ctx.Err() != nil {
+		c.mu.Unlock()
+		return nil, errors.New("file viewer page is no longer current")
 	}
+	if rev := entry.editRevLocked(ctx, seq); rev > entry.dirtyRev {
+		entry.dirtyRev = rev
+		entry.dirtyAfterSave = dirty
+		surf.PluginViewerDirty.Store(dirty || c.saves[b.filePath] != nil)
+	}
+	c.mu.Unlock()
 	b.workspace.RequestRedraw()
 	return map[string]any{"ok": true, "dirty": dirty}, nil
 }
 
-func (s *pluginFileViewerBridge) Save(ctx context.Context, content any) (map[string]any, error) {
+func (s *pluginFileViewerBridge) Save(ctx context.Context, content any, seq ...uint64) (map[string]any, error) {
 	b, surf, info, err := resolveBridgeFileViewer(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !info.Editable || !info.CanWrite {
 		return nil, errors.New("file viewer does not have write permission")
+	}
+
+	c := b.workspace.pluginViewerCtrl
+	c.mu.Lock()
+	entry := c.boundEntryLocked(b, surf)
+	if entry == nil || ctx.Err() != nil {
+		c.mu.Unlock()
+		return nil, errors.New("file viewer page is no longer current")
+	}
+	rev := entry.editRevLocked(ctx, seq)
+	if rev <= entry.saveRev {
+		c.mu.Unlock()
+		return nil, errors.New("file viewer save superseded by a newer save")
+	}
+	entry.saveRev = rev
+	if rev > entry.dirtyRev {
+		entry.dirtyRev = rev
+		entry.dirtyAfterSave = true
+	}
+	// Pin before waiting. Only saves of the same path wait for each other,
+	// and the controller lock never spans I/O or callbacks.
+	prev, done := c.saves[b.filePath], make(chan struct{})
+	c.saves[b.filePath] = done
+	surf.PluginViewerDirty.Store(true)
+	c.mu.Unlock()
+
+	saved := false
+	defer func() {
+		c.mu.Lock()
+		if c.saves[b.filePath] == done {
+			delete(c.saves, b.filePath)
+			if c.boundEntryLocked(b, surf) == entry {
+				if saved && entry.pageDone == ctx.Done() && entry.dirtyRev == rev {
+					entry.dirtyAfterSave = false
+				}
+				surf.PluginViewerDirty.Store(entry.dirtyAfterSave)
+			}
+		}
+		c.mu.Unlock()
+		close(done)
+		b.workspace.RequestRedraw()
+	}()
+	if prev != nil {
+		<-prev
 	}
 
 	var data []byte
@@ -581,7 +664,7 @@ func (s *pluginFileViewerBridge) Save(ctx context.Context, content any) (map[str
 	if cleanPath == "" {
 		return nil, errors.New("bound file path unavailable")
 	}
-	if surf != nil && surf.GetBinding != nil {
+	if surf.GetBinding != nil {
 		target, boundOK := surf.GetBinding()
 		if !boundOK || filepath.Clean(target.AbsPath) != cleanPath {
 			return nil, errors.New("bound file target mismatch")
@@ -600,28 +683,39 @@ func (s *pluginFileViewerBridge) Save(ctx context.Context, content any) (map[str
 	if perm == 0 {
 		perm = 0o644
 	}
+	c.mu.Lock()
+	current := c.boundEntryLocked(b, surf) == entry && ctx.Err() == nil
+	c.mu.Unlock()
+	if !current {
+		return nil, errors.New("file viewer page is no longer current")
+	}
+	if info, ok := plugins.ResolvePluginFileViewer(b.pluginID, b.viewerID); !ok || !info.Editable || !info.CanWrite {
+		return nil, errors.New("file viewer does not have write permission")
+	}
 	if err := files.WriteFileAtomic(cleanPath, data, perm); err != nil {
 		return nil, err
 	}
 
 	if newInfo, err := os.Lstat(cleanPath); err == nil && newInfo.Mode().IsRegular() {
-		if surf != nil {
-			surf.FileSize = newInfo.Size()
-			surf.PluginViewerDirty.Store(false)
-			surf.BumpHTMLPreviewRev()
-			if surf.OnSavedIdentity != nil {
-				var newID string
-				if f, openErr := os.Open(cleanPath); openErr == nil {
-					newID = files.FileIdentityToken(newInfo, f)
-					_ = f.Close()
-				}
-				surf.OnSavedIdentity(newInfo, newID)
+		var newID string
+		if surf.OnSavedIdentity != nil {
+			if f, openErr := os.Open(cleanPath); openErr == nil {
+				newID = files.FileIdentityToken(newInfo, f)
+				_ = f.Close()
 			}
 		}
-	} else if surf != nil {
-		surf.PluginViewerDirty.Store(false)
+		c.mu.Lock()
+		current = c.boundEntryLocked(b, surf) == entry
+		if current {
+			surf.FileSize = newInfo.Size()
+			surf.BumpHTMLPreviewRev()
+		}
+		c.mu.Unlock()
+		if current && surf.OnSavedIdentity != nil {
+			surf.OnSavedIdentity(newInfo, newID)
+		}
 	}
-	b.workspace.RequestRedraw()
+	saved = true
 	return map[string]any{"ok": true, "size": len(data)}, nil
 }
 
@@ -641,6 +735,12 @@ type pluginFileViewerEntry struct {
 	pageZoom   float64
 	lastDark   bool
 	lastLocale string
+
+	// Edit ordering is guarded by controller.mu.
+	pageDone       <-chan struct{}
+	dirtyRev       uint64
+	saveRev        uint64
+	dirtyAfterSave bool
 }
 
 func (e *pluginFileViewerEntry) destroy() {
@@ -664,6 +764,7 @@ type pluginFileViewerController struct {
 
 	mu        sync.Mutex
 	entries   map[string]*pluginFileViewerEntry
+	saves     map[string]chan struct{} // pending saves by path, retained across ClosePath
 	useClock  uint64
 	failedWin *mygo.Window
 	failedErr map[string]string
@@ -673,6 +774,7 @@ func newPluginFileViewerController(w *Workspace) *pluginFileViewerController {
 	return &pluginFileViewerController{
 		w:         w,
 		entries:   make(map[string]*pluginFileViewerEntry),
+		saves:     make(map[string]chan struct{}),
 		failedErr: make(map[string]string),
 	}
 }
@@ -687,6 +789,26 @@ func (c *pluginFileViewerController) recordFailure(win *mygo.Window, cleanPath, 
 	c.mu.Unlock()
 }
 
+func (e *pluginFileViewerEntry) dirty() bool {
+	surf := e.surf.Load()
+	return surf != nil && surf.PluginViewerDirty.Load()
+}
+
+// Choose again after WebView creation, since a page may have become dirty.
+func (c *pluginFileViewerController) oldestCleanLocked() *pluginFileViewerEntry {
+	var oldest *pluginFileViewerEntry
+	for _, e := range c.entries {
+		if !e.dirty() && (oldest == nil || e.lastUsed < oldest.lastUsed) {
+			oldest = e
+		}
+	}
+	return oldest
+}
+
+func viewerCacheFullMessage() string {
+	return theme.Tr("所有查看器都有未保存的修改，请先保存其中一个文件。", "All viewers have unsaved changes. Save a file to open another viewer.")
+}
+
 func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Palette, surf *TabSurface) (*pluginFileViewerEntry, string, bool) {
 	if c == nil || surf == nil || strings.TrimSpace(surf.Path) == "" {
 		return nil, "", false
@@ -695,13 +817,6 @@ func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Pal
 	info, ok := plugins.ResolvePluginFileViewer(surf.PluginViewerPluginID, surf.PluginViewerID)
 	if !ok {
 		info, ok = plugins.ResolvePluginFileViewerForPath(cleanPath)
-		if !ok {
-			c.ClosePath(cleanPath)
-			return nil, theme.Tr("负责打开此文件格式的插件已停用或卸载。", "The plugin viewer for this file format is disabled or uninstalled."), false
-		}
-		surf.PluginViewerPluginID = info.PluginID
-		surf.PluginViewerID = info.ViewerID
-		surf.PluginViewerEditable = info.Editable
 	}
 	curGen := plugins.FileViewerGeneration()
 	locale := string(theme.Language())
@@ -712,10 +827,29 @@ func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Pal
 		c.mu.Unlock()
 		return nil, "", false
 	}
-	if existing, found := c.entries[cleanPath]; found {
+	previous := c.entries[cleanPath]
+	if previous == nil && c.saves[cleanPath] != nil {
+		// A forced close detached the writer. Reopen after its final redraw.
+		c.mu.Unlock()
+		return nil, "", true
+	}
+	if !ok {
+		if previous != nil && !previous.dirty() {
+			delete(c.entries, cleanPath)
+		} else {
+			previous = nil
+		}
+		delete(c.failedErr, cleanPath)
+		c.mu.Unlock()
+		previous.destroy()
+		return nil, theme.Tr("负责打开此文件格式的插件已停用或卸载。", "The plugin viewer for this file format is disabled or uninstalled."), false
+	}
+	if existing := previous; existing != nil {
+		dirty := existing.dirty()
 		if existing.wv != nil && !existing.wv.IsDestroyed() && existing.win == win &&
 			existing.pluginID == info.PluginID && existing.viewerID == info.ViewerID &&
-			existing.entryPath == info.Entry && existing.viewerGen == curGen {
+			existing.entryPath == info.Entry && (existing.viewerGen == curGen || dirty) &&
+			(!dirty || existing.surf.Load() == surf) {
 			c.useClock++
 			existing.lastUsed = c.useClock
 			existing.surf.Store(surf)
@@ -730,10 +864,13 @@ func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Pal
 			}
 			return existing, "", false
 		}
-		delete(c.entries, cleanPath)
+		if dirty {
+			c.mu.Unlock()
+			return nil, theme.Tr("原查看器有未保存的修改，请恢复原查看器后保存。", "Restore the original viewer to save your changes."), false
+		}
+	} else if len(c.entries) >= pluginFileViewerMaxCached && c.oldestCleanLocked() == nil {
 		c.mu.Unlock()
-		existing.destroy()
-		c.mu.Lock()
+		return nil, viewerCacheFullMessage(), false
 	}
 
 	if c.failedWin == win {
@@ -799,7 +936,6 @@ func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Pal
 		win:        win,
 		wv:         wv,
 		page:       page,
-		lastRev:    surf.HTMLPreviewRev,
 		pageZoom:   1.0,
 		lastDark:   dark,
 		lastLocale: locale,
@@ -831,57 +967,49 @@ func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Pal
 		}
 	})
 
-	var evicted []*pluginFileViewerEntry
+	relEntry := strings.TrimPrefix(info.Entry, "web/")
+	targetURL := pluginStageScheme + "://" + info.PluginID + "/" + strings.TrimPrefix(relEntry, "/")
+	if err := page.LoadURL(targetURL); err != nil {
+		entry.destroy()
+		files.LogWarnf("load plugin file viewer URL %s failed: %v", targetURL, err)
+		c.recordFailure(win, cleanPath, err.Error())
+		return nil, err.Error(), false
+	}
+
 	c.mu.Lock()
 	if win.IsDestroyed() {
 		c.mu.Unlock()
 		entry.destroy()
 		return nil, "", false
 	}
-	if existing, found := c.entries[cleanPath]; found && existing.wv != nil && !existing.wv.IsDestroyed() &&
-		existing.win == win && existing.pluginID == info.PluginID && existing.viewerID == info.ViewerID &&
-		existing.entryPath == info.Entry && existing.viewerGen == curGen {
-		c.useClock++
-		existing.lastUsed = c.useClock
-		existing.surf.Store(surf)
+	if c.entries[cleanPath] != previous || c.saves[cleanPath] != nil || (previous != nil && previous.dirty()) {
 		c.mu.Unlock()
 		entry.destroy()
-		return existing, "", false
+		if onReady != nil {
+			onReady()
+		}
+		return nil, "", true
+	}
+	evicted := previous
+	if evicted == nil && len(c.entries) >= pluginFileViewerMaxCached {
+		evicted = c.oldestCleanLocked()
+		if evicted == nil {
+			c.mu.Unlock()
+			entry.destroy()
+			return nil, viewerCacheFullMessage(), false
+		}
+		delete(c.entries, evicted.path)
 	}
 	c.useClock++
 	entry.lastUsed = c.useClock
+	entry.lastRev = surf.HTMLPreviewRev
+	surf.PluginViewerPluginID = info.PluginID
+	surf.PluginViewerID = info.ViewerID
+	surf.PluginViewerEditable = info.Editable
 	c.entries[cleanPath] = entry
 	delete(c.failedErr, cleanPath)
-
-	for len(c.entries) > pluginFileViewerMaxCached {
-		var oldestKey string
-		var oldest *pluginFileViewerEntry
-		for k, v := range c.entries {
-			if k == cleanPath {
-				continue
-			}
-			if oldest == nil || v.lastUsed < oldest.lastUsed {
-				oldestKey = k
-				oldest = v
-			}
-		}
-		if oldest == nil {
-			break
-		}
-		delete(c.entries, oldestKey)
-		evicted = append(evicted, oldest)
-	}
 	c.mu.Unlock()
-
-	for _, old := range evicted {
-		old.destroy()
-	}
-
-	relEntry := strings.TrimPrefix(info.Entry, "web/")
-	targetURL := pluginStageScheme + "://" + info.PluginID + "/" + strings.TrimPrefix(relEntry, "/")
-	if err := page.LoadURL(targetURL); err != nil {
-		files.LogWarnf("load plugin file viewer URL %s failed: %v", targetURL, err)
-	}
+	evicted.destroy()
 	return entry, "", false
 }
 

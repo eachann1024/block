@@ -383,7 +383,11 @@ type devAutoCandidate struct {
 }
 
 func (s *Supervisor) runDevSyncOnce(autoInstall bool) bool {
-	installedList, _ := s.store.ListInstalled()
+	installedList, err := s.store.ListInstalled()
+	if err != nil {
+		// A failed discovery cannot tell us which dev plugins are new.
+		return autoInstall
+	}
 	installedByID := make(map[string]InstalledApp, len(installedList))
 	for _, app := range installedList {
 		installedByID[app.Manifest.ID] = app
@@ -493,12 +497,12 @@ func (s *Supervisor) autoInstallDevPlugin(dir, id, dirHash string) (error, bool)
 		return commitErr, false
 	}
 
-	installedList, _ := s.store.ListInstalled()
+	installedList, scanErr := s.store.ListInstalled()
 	s.mu.Lock()
 	prevReplacing := s.replacingID
 	s.installingID = ""
 	s.replacingID = ""
-	langSnap := s.applyInstalledLocked(inst, installedList)
+	langSnap := s.applyInstalledLocked(inst, "", installedList, scanErr)
 	var reloadTargets []viewKey
 	if prevReplacing != "" && (inst == nil || prevReplacing != inst.Manifest.ID) {
 		reloadTargets = s.recoverViewsAfterReplaceLocked(prevReplacing)
@@ -544,20 +548,25 @@ func (s *Supervisor) clearAutoDevInstallLock(failedID string) {
 }
 
 func isDevInstalled(dir, id string) bool {
+	dev, _ := readDevInstalled(dir, id)
+	return dev
+}
+
+func readDevInstalled(dir, id string) (bool, error) {
 	if dir == "" || id == "" {
-		return false
+		return false, nil
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer root.Close()
 	want := installSourceRecord(devSourcePrefix + id)
 	raw, err := readPluginFile(root, installSourceFile, int64(len(want)+16))
 	if err != nil {
-		return false
+		return false, err
 	}
-	return strings.TrimSpace(string(raw)) == want
+	return strings.TrimSpace(string(raw)) == want, nil
 }
 
 func isDevSkippedEntry(name string, isDir bool) bool {
@@ -885,10 +894,12 @@ func (s *StoreManager) createDevPluginScaffold() (string, error) {
 	}
 
 	taken := make(map[string]bool)
-	if installed, err := s.ListInstalled(); err == nil {
-		for _, app := range installed {
-			taken[app.Manifest.ID] = true
-		}
+	installed, err := s.ListInstalled()
+	if err != nil {
+		return "", err
+	}
+	for _, app := range installed {
+		taken[app.Manifest.ID] = true
 	}
 	if cat := s.LoadCachedOrSeedCatalog(); cat != nil {
 		for _, app := range cat.Apps {

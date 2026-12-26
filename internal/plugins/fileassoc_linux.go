@@ -445,6 +445,10 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 	desktopDir := filepath.Join(dataHome, "applications")
 	helperDesktopName := linuxHelperDesktopIDForExec(execPath)
 	helperDesktop := filepath.Join(desktopDir, helperDesktopName)
+	prevHelperBytes, hadPrevHelper, err := readFileIfExists(helperDesktop)
+	if err != nil {
+		return fmt.Errorf("snapshot helper launcher: %w", err)
+	}
 	merged, localState, hasLocal, sharedState, hasShared := loadLinuxXDGMergedState(appDataDir, configHome)
 	hasPrev := hasLocal || hasShared
 	hadPendingTx := merged.PendingLinuxMainPinTx || len(merged.PendingPinnedLinuxMainDefaults) > 0
@@ -615,33 +619,50 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 
 	mimeList := unionSortedStrings(safeDirect, verifiedPinned)
 
-	if len(mimeList) == 0 {
-		if _, err := os.Stat(helperDesktop); err == nil {
-			if rmErr := os.Remove(helperDesktop); rmErr != nil && !os.IsNotExist(rmErr) {
-				return rmErr
+	helperChanged := false
+	rollbackFailure := func(cause error) error {
+		if helperChanged {
+			if err := restoreLinuxDesktop(helperDesktop, prevHelperBytes, hadPrevHelper); err != nil {
+				return fmt.Errorf("%w; restore %s: %w", cause, helperDesktop, err)
 			}
+			if err := runLinuxToolIfPresent("update-desktop-database", desktopDir); err != nil {
+				return fmt.Errorf("%w; refresh restored desktop database: %w", cause, err)
+			}
+		}
+		return rollbackLinuxPins(cause, configHome, otherPins, activePinned, prevHelperPins, journalPins)
+	}
+
+	if len(mimeList) == 0 {
+		if hadPrevHelper {
+			rmErr := os.Remove(helperDesktop)
+			if rmErr != nil && !os.IsNotExist(rmErr) {
+				return rollbackFailure(rmErr)
+			}
+			helperChanged = rmErr == nil
 			if dbErr := runLinuxToolIfPresent("update-desktop-database", desktopDir); dbErr != nil {
-				return dbErr
+				return rollbackFailure(dbErr)
 			}
 		}
 		if len(activePinned) > 0 {
 			prevCombined := unionStringMaps(otherPins, activePinned)
 			if err := journalPins(activePinned, nil, true); err != nil {
-				return fmt.Errorf("persist file association cleanup journal: %w", err)
+				return rollbackFailure(fmt.Errorf("persist file association cleanup journal: %w", err))
 			}
 			if _, rmErr := reconcileLinuxPinnedDefaults(configHome, prevCombined, otherPins); rmErr != nil {
-				return rmErr
+				return rollbackFailure(rmErr)
 			}
 			activePinned = nil
 		}
 		if hasScopePrev || len(prevHelperPins) > 0 || hadPendingTx {
-			return persistScope(linuxAssocScopeState{
+			if err := persistScope(linuxAssocScopeState{
 				DesktopID:           helperDesktopName,
 				DataHome:            filepath.Clean(dataHome),
 				ExecutablePath:      execPath,
 				Extensions:          []string{},
 				PinnedLinuxDefaults: nil,
-			})
+			}); err != nil {
+				return rollbackFailure(err)
+			}
 		}
 		return nil
 	}
@@ -662,32 +683,13 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 
 	ensureLinuxAppImageIcon(dataHome)
 
-	prevHelperBytes, hadPrevHelper := readFileIfExists(helperDesktop)
-	rollbackFailure := func() {
-		if hadPrevHelper {
-			_ = files.WriteFileAtomic(helperDesktop, prevHelperBytes, 0o644)
-		} else {
-			_ = os.Remove(helperDesktop)
-		}
-		_ = runLinuxToolIfPresent("update-desktop-database", desktopDir)
-		prevCombined := unionStringMaps(otherPins, activePinned)
-		restoreCombined := mergeLinuxPinsPreservingOthers(otherPins, prevHelperPins)
-		_ = journalPins(activePinned, prevHelperPins, true)
-		if rolled, rollErr := reconcileLinuxPinnedDefaults(configHome, prevCombined, restoreCombined); rollErr == nil {
-			_ = journalPins(subsetLinuxPins(rolled, prevHelperPins), nil, false)
-		} else {
-			_ = journalPins(activePinned, nil, false)
-		}
-	}
-
 	desktopContent := buildLinuxHelperDesktopContent(execPath, mimeList)
 	if err := files.WriteFileAtomic(helperDesktop, []byte(desktopContent), 0o644); err != nil {
-		rollbackFailure()
-		return fmt.Errorf("write %s: %w", helperDesktopName, err)
+		return rollbackFailure(fmt.Errorf("write %s: %w", helperDesktopName, err))
 	}
+	helperChanged = true
 	if err := runLinuxToolIfPresent("update-desktop-database", desktopDir); err != nil {
-		rollbackFailure()
-		return fmt.Errorf("update-desktop-database: %w", err)
+		return rollbackFailure(fmt.Errorf("update-desktop-database: %w", err))
 	}
 
 	// Post-write verification against the host OS resolver (gio / xdg-mime).
@@ -702,18 +704,15 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 		}
 		if len(mimeList) == 0 {
 			if rmErr := os.Remove(helperDesktop); rmErr != nil && !os.IsNotExist(rmErr) {
-				rollbackFailure()
-				return fmt.Errorf("remove unverified %s: %w", helperDesktopName, rmErr)
+				return rollbackFailure(fmt.Errorf("remove unverified %s: %w", helperDesktopName, rmErr))
 			}
 		} else {
 			if err := files.WriteFileAtomic(helperDesktop, []byte(buildLinuxHelperDesktopContent(execPath, mimeList)), 0o644); err != nil {
-				rollbackFailure()
-				return fmt.Errorf("rewrite verified %s: %w", helperDesktopName, err)
+				return rollbackFailure(fmt.Errorf("rewrite verified %s: %w", helperDesktopName, err))
 			}
 		}
 		if err := runLinuxToolIfPresent("update-desktop-database", desktopDir); err != nil {
-			rollbackFailure()
-			return fmt.Errorf("update-desktop-database: %w", err)
+			return rollbackFailure(fmt.Errorf("update-desktop-database: %w", err))
 		}
 	}
 
@@ -723,7 +722,7 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 		prevCombined := unionStringMaps(otherPins, activePinned)
 		finalCombined := mergeLinuxPinsPreservingOthers(otherPins, desiredFinalPins)
 		if err := journalPins(activePinned, desiredFinalPins, true); err != nil {
-			return fmt.Errorf("persist file association cleanup journal: %w", err)
+			return rollbackFailure(fmt.Errorf("persist file association cleanup journal: %w", err))
 		}
 		if rolled, rollErr := reconcileLinuxPinnedDefaults(configHome, prevCombined, finalCombined); rollErr == nil {
 			activePinned = subsetLinuxPins(rolled, desiredFinalPins)
@@ -737,8 +736,7 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 		Extensions:          mimeList,
 		PinnedLinuxDefaults: activePinned,
 	}); err != nil {
-		rollbackFailure()
-		return fmt.Errorf("persist file association state: %w", err)
+		return rollbackFailure(fmt.Errorf("persist file association state: %w", err))
 	}
 	return nil
 }

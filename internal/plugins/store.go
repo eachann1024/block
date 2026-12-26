@@ -913,17 +913,15 @@ func mergeStoreIndexes(primary, fallback *StoreIndex) *StoreIndex {
 	}
 }
 
+// ListInstalled returns readable plugins even on error. Only a nil error
+// permits replacing an existing snapshot or inferring that a plugin is absent.
 func (s *StoreManager) ListInstalled() ([]InstalledApp, error) {
 	s.installMu.Lock()
 	defer s.installMu.Unlock()
-	if err := s.EnsureDirs(); err != nil {
-		return nil, err
-	}
+	scanErr := s.EnsureDirs()
 	// Restore any update interrupted between the two directory renames.
 	cached, err := os.ReadDir(s.CacheRoot)
-	if err != nil {
-		return nil, err
-	}
+	scanErr = errors.Join(scanErr, err)
 	for _, e := range cached {
 		id, ok := strings.CutSuffix(e.Name(), ".previous")
 		if !ok || !pluginIDRe.MatchString(id) || !e.IsDir() {
@@ -931,16 +929,14 @@ func (s *StoreManager) ListInstalled() ([]InstalledApp, error) {
 		}
 		dst := filepath.Join(s.AppsRoot, id)
 		if _, err := os.Lstat(dst); errors.Is(err, os.ErrNotExist) {
-			if err := os.Rename(filepath.Join(s.CacheRoot, e.Name()), dst); err != nil {
-				return nil, err
-			}
+			scanErr = errors.Join(scanErr, os.Rename(filepath.Join(s.CacheRoot, e.Name()), dst))
+		} else if err != nil {
+			scanErr = errors.Join(scanErr, err)
 		}
 	}
 	s.sweepStaleStagesLocked()
 	entries, err := os.ReadDir(s.AppsRoot)
-	if err != nil {
-		return nil, err
-	}
+	scanErr = errors.Join(scanErr, err)
 	var out []InstalledApp
 	seenID := make(map[string]int, len(entries))
 	for _, e := range entries {
@@ -952,30 +948,26 @@ func (s *StoreManager) ListInstalled() ([]InstalledApp, error) {
 			m           *Manifest
 			needsUpdate bool
 			err         error
-			dev         bool
 		)
 		if pluginIDRe.MatchString(e.Name()) {
 			m, needsUpdate, err = loadInstalledManifest(dir)
-			if err == nil {
-				dev = isDevInstalled(dir, m.ID)
-				if m.ID != e.Name() && !dev {
-					m = nil
-				}
-			} else {
-				m = nil
-			}
 		}
-		if m == nil {
-			// A dev-installed folder whose name differs from manifest.id (or uses
-			// non-canonical characters) cannot be detected from its basename alone;
-			// retry lenient loading only when its provenance proves dev:<id>.
-			cand, candNeedsUpdate, candErr := loadInstalledManifestWithOptions(dir, true)
-			if candErr != nil || !isDevInstalled(dir, cand.ID) {
-				continue
-			}
-			m = cand
-			needsUpdate = candNeedsUpdate
-			dev = true
+		// Only proven dev installs may use lenient validation or a different folder name.
+		lenient := m == nil || err != nil
+		if lenient {
+			m, needsUpdate, err = loadInstalledManifestWithOptions(dir, true)
+		}
+		dev := false
+		if err == nil {
+			dev, err = readDevInstalled(dir, m.ID)
+		}
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) && !errors.Is(err, os.ErrNotExist) {
+			scanErr = errors.Join(scanErr, fmt.Errorf("scan installed plugin %s: %w", e.Name(), err))
+			continue
+		}
+		if m == nil || (!dev && (lenient || m.ID != e.Name())) {
+			continue
 		}
 		dataDir := filepath.Join(s.DataRoot, m.ID)
 		app := InstalledApp{
@@ -1004,7 +996,7 @@ func (s *StoreManager) ListInstalled() ([]InstalledApp, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Manifest.ID < out[j].Manifest.ID })
 	s.refreshEnabled(out)
-	return out, nil
+	return out, scanErr
 }
 
 // PermissionEscalationError is returned when installing or updating a plugin
