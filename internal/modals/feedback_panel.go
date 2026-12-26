@@ -2,9 +2,11 @@ package modals
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"math"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -57,6 +59,7 @@ func (m *Manager) pokeFeedbackSync() {
 func (m *Manager) feedbackSyncLoop(wake chan struct{}) {
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
+	var loadLog feedbackLoadLog
 	for {
 		select {
 		case <-timer.C:
@@ -67,6 +70,7 @@ func (m *Manager) feedbackSyncLoop(wake chan struct{}) {
 			conv, err := feedback.LoadConversation(ctx)
 			cancel()
 			m.postFeedback(func() { m.applyFeedbackConversation(conv, err) })
+			loadLog.record(err)
 		}
 		next := time.Minute
 		if m.fb.panelOpen.Load() {
@@ -76,13 +80,46 @@ func (m *Manager) feedbackSyncLoop(wake chan struct{}) {
 	}
 }
 
+// Only the sync loop owns this state. Keep a digest instead of retaining
+// potentially sensitive error text between polls.
+type feedbackLoadLog struct {
+	errType  reflect.Type
+	textHash [sha256.Size]byte
+	lastWarn time.Time
+	repeats  int
+}
+
+func (l *feedbackLoadLog) record(err error) {
+	if err == nil {
+		if l.repeats > 0 {
+			files.LogInfof("feedback conversation load recovered (previous repeats=%d)", l.repeats)
+		}
+		*l = feedbackLoadLog{}
+		return
+	}
+
+	now := time.Now()
+	kind, hash := reflect.TypeOf(err), sha256.Sum256([]byte(err.Error()))
+	if kind == l.errType && hash == l.textHash {
+		l.repeats++
+		if now.Sub(l.lastWarn) < 10*time.Minute {
+			return
+		}
+		files.LogWarnf("feedback conversation load failed (repeats=%d): %v", l.repeats, err)
+	} else if l.repeats > 0 {
+		files.LogWarnf("feedback conversation load failed (previous repeats=%d): %v", l.repeats, err)
+	} else {
+		files.LogWarnf("feedback conversation load failed: %v", err)
+	}
+	*l = feedbackLoadLog{errType: kind, textHash: hash, lastWarn: now}
+}
+
 func (m *Manager) applyFeedbackConversation(conv feedback.Conversation, err error) {
 	fb := &m.fb
 	if err != nil {
 		if !fb.convLoaded {
 			fb.convFailed = true
 		}
-		files.LogWarnf("feedback conversation load failed: %v", err)
 		return
 	}
 	// An ongoing thread already gave the author a log, so replies start
