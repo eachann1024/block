@@ -6390,9 +6390,13 @@ type findRewriter struct {
 	pos, skip int
 }
 
+func (w *findRewriter) overlaps(end int) bool {
+	return w.pos < w.skip || (len(w.matches) > 0 && w.matches[0].StartRune < end)
+}
+
 func (w *findRewriter) rewrite(text string) string {
 	end := w.pos + utf8.RuneCountInString(text)
-	if w.pos >= w.skip && (len(w.matches) == 0 || w.matches[0].StartRune >= end) {
+	if !w.overlaps(end) {
 		w.pos = end
 		return text
 	}
@@ -6416,7 +6420,7 @@ func (w *findRewriter) rewrite(text string) string {
 	return out.String()
 }
 
-// Keep the individual replacement path for image boundaries, malformed
+// Keep the individual replacement path for matches touching images, malformed
 // input, or overlapping highlights from a read-only search preview.
 func rewriteFindBlock(b *model.Block, matches []findMatch, repl string) (model.Block, bool) {
 	prev := 0
@@ -6439,12 +6443,22 @@ func rewriteFindBlock(b *model.Block, matches []findMatch, repl string) (model.B
 	default:
 		for i := range b.Spans {
 			sp := &b.Spans[i]
-			if sp.ImageSrc != "" || sp.ImageTitle != "" || sp.ImageAltEmpty || !utf8.ValidString(sp.Text) {
+			if !utf8.ValidString(sp.Text) || (sp.ImageSrc == "" && (sp.ImageTitle != "" || sp.ImageAltEmpty)) {
 				return model.Block{}, false
 			}
 		}
 		out := make([]model.Span, 0, len(b.Spans))
 		for _, sp := range b.Spans {
+			if sp.ImageSrc != "" {
+				// Alt text occupies search offsets but is never editable.
+				end := w.pos + utf8.RuneCountInString(sp.Text)
+				if sp.Text == "" || w.overlaps(end) {
+					return model.Block{}, false
+				}
+				w.pos = end
+				out = append(out, sp)
+				continue
+			}
 			sp.Text = w.rewrite(sp.Text)
 			if sp.Text != "" {
 				out = append(out, sp)
