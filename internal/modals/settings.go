@@ -1781,10 +1781,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 							PaddingX: theme.Space10,
 						})
 						if btn.Clicked() {
-							m.OpenUpdater()
-							if m.Updater != nil {
-								m.Updater.CheckAsync(true)
-							}
+							m.OpenUpdaterAndCheck()
 						}
 					}
 				})

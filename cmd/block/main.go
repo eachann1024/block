@@ -349,10 +349,7 @@ func main() {
 		OnCheckUpdates: func() {
 			dismissSearch()
 			revealMainWindow()
-			ws.Modals().OpenUpdater()
-			if ws.Updater() != nil {
-				ws.Updater().CheckAsync(true)
-			}
+			ws.Modals().OpenUpdaterAndCheck()
 		},
 		OnPerformance: func() {
 			dismissSearch()
