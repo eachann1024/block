@@ -408,6 +408,7 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 								TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 							stayBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 								ID:          "updater-stay-nightly",
+								Disabled:    snap.Status == updater.StatusInstalling,
 								Label:       updaterTr(showEn, "留在长青版", "Stay on Evergreen"),
 								Style:       bui.ButtonSecondary,
 								Height:      theme.HeightCompact,

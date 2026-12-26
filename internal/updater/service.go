@@ -238,6 +238,7 @@ type Service struct {
 	downloadDone          chan struct{}
 	installRunning        bool
 	autoStarted           bool
+	restoreDone           chan struct{}
 	stopCh                chan struct{}
 }
 
@@ -480,15 +481,23 @@ func (s *Service) readyAllowedForChannelLocked(rec *VerifiedRecord) bool {
 
 func (s *Service) dropReadyLocked() {
 	prev := s.readyRecord
+	if prev == nil {
+		return
+	}
 	s.readyRecord = nil
+	s.downloadPath = ""
 	if s.status == StatusReady {
 		s.status = StatusIdle
 	}
-	if s.cfg.DataDir != "" {
-		_ = os.Remove(readyRecordPath(s.cfg.DataDir))
-		discardPreparedStage(s.cfg.DataDir)
+	discardReady(s.cfg.DataDir, prev)
+}
+
+func discardReady(dataDir string, rec *VerifiedRecord) {
+	if dataDir != "" {
+		_ = os.Remove(readyRecordPath(dataDir))
+		discardPreparedStage(dataDir)
 	}
-	cleanupDeltaBundleStage(prev)
+	cleanupDeltaBundleStage(rec)
 }
 
 func (s *Service) currentReleaseChannel() ReleaseChannel {
@@ -512,7 +521,7 @@ func (s *Service) reapplyActiveChannelReleasesLocked() {
 		} else {
 			s.latestEntry = nil
 			s.targetAsset = nil
-			s.readyRecord = nil
+			s.dropReadyLocked()
 			s.status = StatusUpToDate
 		}
 		return
@@ -554,7 +563,7 @@ func (s *Service) reapplyActiveChannelReleasesLocked() {
 		(asset == nil || CompareVersion(s.readyRecord.Version, picked.Version) > 0) {
 		s.status = StatusReady
 	} else {
-		s.readyRecord = nil
+		s.dropReadyLocked()
 		s.status = StatusAvailable
 		if asset != nil {
 			s.totalBytes = asset.Size
@@ -685,7 +694,8 @@ func (s *Service) SetReleaseChannel(ch ReleaseChannel) {
 	norm := NormalizeReleaseChannel(string(ch))
 	s.mu.Lock()
 	s.ensureFeedsLoadedLocked()
-	if s.releaseChannel == norm {
+	// InstallReady owns the staged files through the handoff to the installer.
+	if s.installRunning || s.releaseChannel == norm {
 		s.mu.Unlock()
 		return
 	}
@@ -1019,6 +1029,52 @@ func (s *Service) CancelDownload() {
 	s.notify()
 }
 
+// restoreStartupReady owns the staging files until restoreDone closes. A download
+// requested in the meantime takes precedence, even if it has since been cancelled.
+func (s *Service) restoreStartupReady(dataDir, cur string, ch ReleaseChannel) bool {
+	defer close(s.restoreDone)
+	cleanStartupCache(dataDir, cur)
+	rec, ok := RestoreReadyForChannel(dataDir, cur, ch)
+	if !ok {
+		return false
+	}
+
+	current := func() bool {
+		return s.downloadGen == 0 && s.releaseChannel == ch && s.readyAllowedForChannelLocked(rec) &&
+			(s.latestEntry == nil || CompareVersion(s.latestEntry.Version, rec.Version) <= 0)
+	}
+	s.mu.Lock()
+	prepare := current()
+	s.mu.Unlock()
+	if !prepare {
+		discardReady(dataDir, rec)
+		return false
+	}
+	stageErr := prepareInstallStage(dataDir, rec)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !current() || errors.Is(stageErr, errStagedIntegrity) {
+		discardReady(dataDir, rec)
+		return false
+	}
+	if stageErr == nil {
+		_ = armPreparedInstall(dataDir, rec)
+	}
+	s.readyRecord = rec
+	s.status = StatusReady
+	s.inPlace = rec.InPlace
+	s.downloadPath = rec.ArchivePath
+	s.totalBytes = rec.Size
+	s.downloadedBytes = rec.Size
+	s.percent = 100
+	s.activeChannel = rec.Channel
+	if CompareVersion(s.notes.ToVersion, rec.Version) < 0 {
+		s.notes.ToVersion = rec.Version
+		s.notes.HasNewer = true
+	}
+	return true
+}
+
 // StartAutomatic restores any previously staged update on disk, schedules an initial check
 // 12s after launch, and repeats every 4 hours while running.
 func (s *Service) StartAutomatic() {
@@ -1029,48 +1085,29 @@ func (s *Service) StartAutomatic() {
 	}
 	s.autoStarted = true
 	dataDir := s.cfg.DataDir
+	// A deferred startup can run after the first manual download. Always
+	// acknowledge the installer, but never prune an already active cache.
+	restore := dataDir != "" && s.downloadGen == 0
+	if restore {
+		s.restoreDone = make(chan struct{})
+	}
 	s.mu.Unlock()
 
 	go func() {
 		s.mu.Lock()
 		s.ensureFeedsLoadedLocked()
+		lastUpdatedFrom := s.lastUpdatedFrom
+		relCh := s.releaseChannel
 		s.mu.Unlock()
 		cur := CurrentVersion()
 		if dataDir != "" {
-			s.mu.Lock()
-			lastUpdatedFrom := s.lastUpdatedFrom
-			relCh := s.releaseChannel
-			s.mu.Unlock()
-			acknowledgeStartupAndClean(dataDir, cur, lastUpdatedFrom)
-			if rec, ok := RestoreReadyForChannel(dataDir, cur, relCh); ok {
-				_ = PrepareInstall(dataDir, rec, true)
-				s.mu.Lock()
-				if s.releaseChannel != relCh || !s.readyAllowedForChannelLocked(rec) {
-					// 恢复期间用户切换了通道：丢弃切换前的结果。
-					s.readyRecord = rec
-					s.dropReadyLocked()
-					s.mu.Unlock()
-					goto scheduled
-				}
-				s.readyRecord = rec
-				s.status = StatusReady
-				s.inPlace = rec.InPlace
-				s.downloadPath = rec.ArchivePath
-				s.totalBytes = rec.Size
-				s.downloadedBytes = rec.Size
-				s.percent = 100
-				s.activeChannel = rec.Channel
-				if CompareVersion(s.notes.ToVersion, rec.Version) < 0 {
-					s.notes.ToVersion = rec.Version
-					s.notes.HasNewer = true
-				}
-				s.mu.Unlock()
+			acknowledgeStartup(dataDir, cur, lastUpdatedFrom)
+			if restore && s.restoreStartupReady(dataDir, cur, relCh) {
 				s.notify()
 				s.CheckAsync(false)
 			}
 		}
 
-	scheduled:
 		select {
 		case <-time.After(12 * time.Second):
 			s.runScheduledCycle()
@@ -1250,7 +1287,7 @@ func (s *Service) checkAsyncInternal(manual bool, onDone func(), retestGen uint6
 					probeOtherChannel = ChannelMirror
 				}
 			}
-			if !wasReady {
+			if !wasReady && s.readyRecord == nil {
 				if len(s.releases) > 0 && !manual {
 					s.status = StatusIdle
 				} else {
@@ -1390,6 +1427,7 @@ func (s *Service) StartDownload() bool {
 	s.downloadGen++
 	dlGen := s.downloadGen
 	previous := s.downloadDone
+	restoreDone := s.restoreDone
 	done := make(chan struct{})
 	s.downloadDone = done
 	s.downloadRunning = true
@@ -1414,6 +1452,13 @@ func (s *Service) StartDownload() bool {
 		// changes never have to wait for this on the UI thread.
 		if previous != nil {
 			<-previous
+		}
+		if restoreDone != nil {
+			select {
+			case <-restoreDone:
+			case <-ctx.Done():
+				return
+			}
 		}
 		if ctx.Err() != nil {
 			return
@@ -1463,10 +1508,22 @@ func (s *Service) StartDownload() bool {
 			}
 			return commit()
 		})
-		if err == nil && ctx.Err() == nil && inPlace && rec != nil {
-			// Build the swap stage now (status still shows preparing) so restart is instant later.
-			// Delta records were just verified and materialized in downloadAndApplyDelta.
-			_ = PrepareInstall(dataDir, rec, rec.ApplyMode != ApplyModeFull)
+		stageReady := false
+		if err == nil && inPlace && rec != nil {
+			// A checksum from an unsigned mirror alone cannot authorize an exit watcher.
+			if err = ctx.Err(); err == nil && !rec.deltaVerified {
+				err = validateReadyFromOfficialSource(dataDir, CurrentVersion(), rec)
+				if err != nil {
+					logWarn("prepare.verification_failed", "version", rec.Version, "err", err)
+				}
+			}
+			if err == nil {
+				stageErr := prepareInstallStage(dataDir, rec)
+				stageReady = stageErr == nil
+				if errors.Is(stageErr, errStagedIntegrity) {
+					err = stageErr
+				}
+			}
 		}
 
 		var probeOtherChannel string
@@ -1475,7 +1532,7 @@ func (s *Service) StartDownload() bool {
 			// A switch can land between persisting ready.json and arming
 			// the exit watcher. Do not leave the cancelled update armed.
 			if rec != nil && rec.InPlace && s.readyRecord == nil {
-				s.dropReadyLocked()
+				discardReady(dataDir, rec)
 			}
 			s.mu.Unlock()
 			return
@@ -1488,6 +1545,9 @@ func (s *Service) StartDownload() bool {
 		s.downloadCancel = nil
 		s.preparing = false
 		s.speedMBps = 0
+		if errors.Is(err, errStagedIntegrity) && rec != nil {
+			discardReady(dataDir, rec)
+		}
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				s.status = StatusAvailable
@@ -1524,6 +1584,9 @@ func (s *Service) StartDownload() bool {
 			s.totalBytes = rec.Size
 		}
 		if inPlace {
+			if stageReady {
+				_ = armPreparedInstall(dataDir, rec)
+			}
 			s.readyRecord = rec
 			s.status = StatusReady
 		} else {
@@ -1573,34 +1636,20 @@ func (s *Service) InstallNow() {
 		}, s.cfg.QuitApp)
 
 		if err != nil {
-			rearm := false
 			s.mu.Lock()
 			s.installRunning = false
-			if errors.Is(err, errStagedIntegrity) {
-				_ = os.Remove(readyRecordPath(dataDir))
-				discardPreparedStage(dataDir)
-				cleanupDeltaBundleStage(&rec)
-				s.readyRecord = nil
-				s.status = StatusError
-			} else if _, ok := os.Stat(rec.ArchivePath); ok == nil {
+			if _, statErr := os.Stat(rec.ArchivePath); !errors.Is(err, errStagedIntegrity) && statErr == nil {
+				// A temporary verification failure leaves the download available
+				// for a manual retry. Only a verified stage may arm an exit watcher.
 				s.status = StatusReady
-				rearm = rec.InPlace
 			} else {
-				_ = os.Remove(readyRecordPath(dataDir))
-				discardPreparedStage(dataDir)
-				cleanupDeltaBundleStage(&rec)
-				s.readyRecord = nil
+				s.dropReadyLocked()
 				s.status = StatusError
 			}
 			s.errorMsg = err.Error()
 			s.lastErrorSanitized = sanitizeDiagString(err.Error(), dataDir)
 			s.mu.Unlock()
 			s.notify()
-			if rearm {
-				go func(dir string, r VerifiedRecord) {
-					_ = PrepareInstall(dir, &r, true)
-				}(dataDir, rec)
-			}
 		}
 	}()
 }

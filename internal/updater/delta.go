@@ -355,60 +355,15 @@ func selectDeltasForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVers
 	return selected, ""
 }
 
-func verifyDeltaDigestAgainstOfficialGitHub(ctx context.Context, entry ReleaseEntry, delta DeltaAsset) error {
-	lookupTags := []string{entry.Tag}
-	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(entry.Tag)), "v") {
-		lookupTags = append(lookupTags, "v"+entry.Version)
-	}
-	relCh := ReleaseStable
-	if entry.IsNightly() {
-		relCh = ReleaseNightly
-	}
-	expectedSHA := delta.EffectiveSHA256()
-	for _, tag := range lookupTags {
-		verifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		rel, rawAssets, err := fetchOfficialReleaseRawByTagForChannel(verifyCtx, tag, relCh)
-		cancel()
-		if err != nil {
-			if errors.Is(err, errReleaseNotFound) {
-				continue
-			}
-			if errors.Is(err, errReleaseRejected) {
-				logError("download.official_release_rejected", "version", entry.Version, "tag", tag, "err", err.Error())
-				return fmt.Errorf("%w: release is not published on this update channel", errStagedIntegrity)
-			}
-			// Network-level failure reaching GitHub API: allow mirror fallback so users
-			// without direct GitHub connectivity can still apply verified updates.
-			logWarn("download.official_digest_check_unreachable", "version", entry.Version, "tag", tag, "asset", delta.Name, "err", SanitizeNetworkError(err))
-			return nil
-		}
-		if rel == nil {
-			continue
-		}
-		for _, a := range rawAssets {
-			if a.Name == delta.Name {
-				if a.DownloadURL != delta.DownloadURL || !strings.EqualFold(a.EffectiveSHA256(), expectedSHA) {
-					logError("download.official_digest_mismatch", "version", entry.Version, "asset", delta.Name)
-					return fmt.Errorf("%w: delta digest does not match official GitHub release", errStagedIntegrity)
-				}
-				return nil
-			}
-		}
-		logError("download.official_asset_missing", "version", entry.Version, "asset", delta.Name)
-		return fmt.Errorf("%w: delta asset not listed in official GitHub release", errStagedIntegrity)
-	}
-	return nil
-}
-
 func downloadDeltaPatch(
 	ctx context.Context, entry ReleaseEntry, asset ReleaseAsset, sel *deltaSelection, patchPartPath string,
 	route downloadRoute, onProgress DownloadProgressCallback,
-) (int64, string, error) {
+) (int64, string, bool, error) {
 	delta := sel.Delta
 	expectedPatchSHA := delta.EffectiveSHA256()
 	cands := route.candidates(delta.DownloadURL)
 	if len(cands) == 0 {
-		return 0, "", errors.New("untrusted delta download URL")
+		return 0, "", false, errors.New("untrusted delta download URL")
 	}
 
 	logInfo("download.delta_start",
@@ -427,7 +382,7 @@ func downloadDeltaPatch(
 	for idx, cand := range cands {
 		if ctx.Err() != nil {
 			_ = os.Remove(patchPartPath)
-			return 0, "", ctx.Err()
+			return 0, "", false, ctx.Err()
 		}
 		_ = os.Remove(patchPartPath)
 		started := time.Now()
@@ -436,7 +391,7 @@ func downloadDeltaPatch(
 		if delta.Format == bpatch.FormatChunks {
 			transferSize, err = downloadChunkPatch(ctx, cand, patchPartPath, sel, asset.Size, onProgress)
 			if errors.Is(err, errChunksUnavailable) {
-				return 0, "", err
+				return 0, "", false, err
 			}
 		} else {
 			err = downloadOneSource(ctx, cand, patchPartPath, delta.Size, expectedPatchSHA, onProgress)
@@ -445,28 +400,33 @@ func downloadDeltaPatch(
 		if err == nil {
 			usedChannel = cand.Channel
 			lastErr = nil
-			logInfo("download.delta_verified", "version", entry.Version, "asset", delta.Name, "channel", cand.Channel, "host", cand.Host, "downloaded_bytes", transferSize, "elapsed_ms", elapsedMs)
+			logInfo("download.delta_checksum_matched", "version", entry.Version, "asset", delta.Name, "channel", cand.Channel, "host", cand.Host, "downloaded_bytes", transferSize, "elapsed_ms", elapsedMs)
 			break
 		}
 		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 			_ = os.Remove(patchPartPath)
-			return 0, "", ctx.Err()
+			return 0, "", false, ctx.Err()
 		}
 		kind, sanErr := classifyNetworkError(err, 0)
 		logWarn("download.delta_source_failed", "version", entry.Version, "attempt", idx+1, "asset", delta.Name, "channel", cand.Channel, "host", cand.Host, "elapsed_ms", elapsedMs, "err_kind", kind, "err", sanErr)
 		lastErr = err
 	}
 	if lastErr != nil {
-		return 0, "", lastErr
+		return 0, "", false, lastErr
 	}
 
-	if usedChannel == ChannelMirror && !entry.signedMirror {
-		if verifyErr := verifyDeltaDigestAgainstOfficialGitHub(ctx, entry, delta); verifyErr != nil {
-			return 0, "", verifyErr
+	verified := entry.signedMirror || usedChannel == ChannelGitHub
+	if !verified {
+		patch := ReleaseAsset{Name: delta.Name, DownloadURL: delta.DownloadURL, SHA256: expectedPatchSHA}
+		if matched, verifyErr := verifyAssetDigestAgainstOfficialGitHub(ctx, entry, patch); verifyErr != nil {
+			return 0, "", false, verifyErr
+		} else if matched {
+			verified = true
+			logInfo("download.official_digest_matched", "version", entry.Version, "asset", delta.Name)
 		}
 	}
 
-	return transferSize, usedChannel, nil
+	return transferSize, usedChannel, verified, nil
 }
 
 func downloadAndApplyDelta(
@@ -517,21 +477,24 @@ func downloadAndApplyDelta(
 			"transfer_bytes", total, "full_bytes", asset.Size)
 	}
 	var offset int64
+	prefixVerified := true
 	for i, d := range sel.Prefix {
 		_, _, _, to, _ := parseDeltaAssetName(d.Name)
 		intermediate := ReleaseEntry{Tag: "v" + to, Version: to, Channel: entry.Channel, Prerelease: entry.Prerelease}
 		path := filepath.Join(tempDir, d.Name)
-		if _, _, err := downloadDeltaPatch(ctx, intermediate, asset, &deltaSelection{Delta: d}, path,
-			route, progress(offset)); err != nil {
+		_, _, verified, err := downloadDeltaPatch(ctx, intermediate, asset, &deltaSelection{Delta: d}, path,
+			route, progress(offset))
+		if err != nil {
 			return nil, err
 		}
+		prefixVerified = prefixVerified && verified
 		applyBase, err = applyIntermediate(ctx, tempDir, applyBase, path, i, sel.ExpectedHdr.Kind)
 		if err != nil {
 			return nil, err
 		}
 		offset += d.Size
 	}
-	transferSize, usedChannel, err := downloadDeltaPatch(ctx, entry, asset, sel, patchPartPath,
+	transferSize, usedChannel, verified, err := downloadDeltaPatch(ctx, entry, asset, sel, patchPartPath,
 		route, progress(offset))
 	if err != nil {
 		return nil, err
@@ -611,6 +574,7 @@ func downloadAndApplyDelta(
 			DeltaAssetName: delta.Name,
 			DeltaSHA256:    expectedPatchSHA,
 			TargetSHA256:   delta.ToSHA256,
+			deltaVerified:  prefixVerified && verified,
 		}
 		if err := runCommit(func() error {
 			if ctx.Err() != nil {
@@ -675,6 +639,7 @@ func downloadAndApplyDelta(
 			DeltaAssetName: delta.Name,
 			DeltaSHA256:    expectedPatchSHA,
 			TargetSHA256:   delta.ToSHA256,
+			deltaVerified:  prefixVerified && verified,
 		}
 		if err := runCommit(func() error {
 			if ctx.Err() != nil {
@@ -1000,7 +965,7 @@ func cleanupDeltaBundleStage(rec *VerifiedRecord) {
 		return
 	}
 	stage := filepath.Dir(cleanArchive)
-	if !stageDirPattern.MatchString(filepath.Base(stage)) {
+	if !stageDirPattern.MatchString(filepath.Base(stage)) || macInstallerOwnsStage(stage) {
 		return
 	}
 	_ = os.RemoveAll(stage)

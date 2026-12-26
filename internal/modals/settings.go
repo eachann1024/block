@@ -1789,10 +1789,11 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 
 			chModes := []updater.ReleaseChannel{updater.ReleaseStable, updater.ReleaseNightly}
 			chIdx := max(slices.Index(chModes, relCh), 0)
+			installing := snap.Status == updater.StatusInstalling
 			bui.SettingsRow(c, theme.Tr("更新通道", "Update channel"), func() {
 				if bui.SettingsSegmented(c, "settings-update-channel-seg", &chIdx, []bui.SegmentOption{
-					{ID: "settings-upd-ch-stable", Label: theme.Tr("稳定版", "Stable")},
-					{ID: "settings-upd-ch-nightly", Label: theme.Tr("长青版", "Evergreen")},
+					{ID: "settings-upd-ch-stable", Label: theme.Tr("稳定版", "Stable"), Disabled: installing},
+					{ID: "settings-upd-ch-nightly", Label: theme.Tr("长青版", "Evergreen"), Disabled: installing},
 				}) {
 					picked := chModes[chIdx]
 					if m.Updater != nil {
@@ -1835,6 +1836,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 					if showStayNightly {
 						stayBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 							ID:          "settings-stay-nightly",
+							Disabled:    installing,
 							Label:       theme.Tr("留在长青版", "Stay on Evergreen"),
 							Style:       bui.ButtonSecondary,
 							Height:      theme.HeightChrome,

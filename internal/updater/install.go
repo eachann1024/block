@@ -61,6 +61,7 @@ type VerifiedRecord struct {
 	DeltaAssetName string         `json:"delta_asset_name,omitempty"`
 	DeltaSHA256    string         `json:"delta_sha256,omitempty"`
 	TargetSHA256   string         `json:"target_sha256,omitempty"`
+	deltaVerified  bool           // Fresh download only. A persisted stage always requires revalidation.
 }
 
 // EffectiveReleaseChannel returns the normalized release channel associated with this staged record.
@@ -155,9 +156,23 @@ func disarmPreparedStage(p preparedStageRecord) {
 	}
 }
 
-// discardPreparedStage disarms any active exit-watcher and removes the prepared stage directory and record.
+// Once a relaunch has been requested or the old bundle moved, only the
+// installer may remove this stage. It still needs started and the backup
+// even after the new process has consumed the ready and prepared records.
+func macInstallerOwnsStage(stage string) bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	for _, name := range []string{"relaunch", "previous.bundle"} {
+		if _, err := os.Lstat(filepath.Join(stage, name)); !os.IsNotExist(err) {
+			return true
+		}
+	}
+	return false
+}
+
 func discardPreparedStage(dataDir string) {
-	if p, ok := readPreparedStage(dataDir); ok {
+	if p, ok := readPreparedStage(dataDir); ok && !macInstallerOwnsStage(p.Path) {
 		disarmPreparedStage(p)
 		_ = os.RemoveAll(p.Path)
 	}
@@ -177,7 +192,7 @@ func usablePreparedStage(dataDir string, rec *VerifiedRecord) (preparedStageReco
 	switch runtime.GOOS {
 	case "darwin":
 		bundle, err := installedMacBundle()
-		if err != nil || bundle != p.Bundle || filepath.Dir(p.Path) != filepath.Dir(bundle) {
+		if err != nil || bundle != p.Bundle || filepath.Dir(p.Path) != filepath.Dir(bundle) || macInstallerOwnsStage(p.Path) {
 			return p, false
 		}
 		if st, err := os.Lstat(filepath.Join(p.Path, "next.bundle")); err != nil || !st.IsDir() {
@@ -282,31 +297,23 @@ func PrepareInstall(dataDir string, rec *VerifiedRecord, alreadyVerified bool) e
 	if rec == nil || !rec.InPlace {
 		return nil
 	}
-	if p, ok := usablePreparedStage(dataDir, rec); ok {
-		if isPreparedWatcherActive(p) {
-			return nil
-		}
-		switch runtime.GOOS {
-		case "darwin", "linux":
-			_, _ = armUnixStageWatcher(dataDir, p)
-			return nil
-		case "windows":
-			// Re-arm below with the same error handling as a new download.
-			// The stored PID of this inactive watcher may already be recycled.
-			_ = os.Remove(preparedRecordPath(dataDir))
-		default:
-			return nil
-		}
-	}
-
-	start := time.Now()
 	if !alreadyVerified {
 		if err := validateReadyFromOfficialSource(dataDir, CurrentVersion(), rec); err != nil {
-			logWarn("prepare.verification_failed", "version", rec.Version, "err", err)
 			return err
 		}
 	}
+	if err := prepareInstallStage(dataDir, rec); err != nil {
+		return err
+	}
+	return armPreparedInstall(dataDir, rec)
+}
 
+// Keep slow unpacking separate so the service can recheck ownership before arming.
+func prepareInstallStage(dataDir string, rec *VerifiedRecord) error {
+	if _, ok := usablePreparedStage(dataDir, rec); ok {
+		return nil
+	}
+	start := time.Now()
 	switch runtime.GOOS {
 	case "darwin":
 		var bundle, stage string
@@ -330,7 +337,6 @@ func PrepareInstall(dataDir string, rec *VerifiedRecord, alreadyVerified bool) e
 			}
 			return err
 		}
-		_, _ = armUnixStageWatcher(dataDir, p)
 		logInfo("prepare.ok", "version", rec.Version, "stage", stage, "apply_mode", rec.ApplyMode, "elapsed_ms", time.Since(start).Milliseconds())
 		return nil
 
@@ -356,11 +362,28 @@ func PrepareInstall(dataDir string, rec *VerifiedRecord, alreadyVerified bool) e
 			_ = os.RemoveAll(stage)
 			return err
 		}
-		_, _ = armUnixStageWatcher(dataDir, p)
 		logInfo("prepare.ok", "version", rec.Version, "stage", stage, "elapsed_ms", time.Since(start).Milliseconds())
 		return nil
+	}
+	return nil
+}
 
+func armPreparedInstall(dataDir string, rec *VerifiedRecord) error {
+	p, ok := usablePreparedStage(dataDir, rec)
+	if ok && isPreparedWatcherActive(p) {
+		return nil
+	}
+	switch runtime.GOOS {
+	case "darwin", "linux":
+		if ok {
+			_, err := armUnixStageWatcher(dataDir, p)
+			return err
+		}
 	case "windows":
+		if ok {
+			// The stored PID of this inactive watcher may already be recycled.
+			_ = os.Remove(preparedRecordPath(dataDir))
+		}
 		if os.Getenv("BLOCK_MOCK_UPDATE") == "1" || os.Getenv("MYGO_AUTOMATION") != "" {
 			return nil
 		}
@@ -522,7 +545,9 @@ func DownloadAndStageRouted(
 	return rec, err
 }
 
-func verifyAssetDigestAgainstOfficialGitHub(ctx context.Context, entry ReleaseEntry, asset ReleaseAsset) error {
+// Only a matching attachment confirms the official digest. A transient outage
+// leaves the feed checksum as the fallback, unlike a definitive 404 on every tag.
+func verifyAssetDigestAgainstOfficialGitHub(ctx context.Context, entry ReleaseEntry, asset ReleaseAsset) (bool, error) {
 	lookupTags := []string{entry.Tag}
 	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(entry.Tag)), "v") {
 		lookupTags = append(lookupTags, "v"+entry.Version)
@@ -534,7 +559,7 @@ func verifyAssetDigestAgainstOfficialGitHub(ctx context.Context, entry ReleaseEn
 	expectedSHA := asset.EffectiveSHA256()
 	for _, tag := range lookupTags {
 		verifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		rel, err := FetchReleaseByTagForChannel(verifyCtx, tag, relCh)
+		rel, rawAssets, err := fetchOfficialReleaseRawByTagForChannel(verifyCtx, tag, relCh)
 		cancel()
 		if err != nil {
 			if errors.Is(err, errReleaseNotFound) {
@@ -542,29 +567,35 @@ func verifyAssetDigestAgainstOfficialGitHub(ctx context.Context, entry ReleaseEn
 			}
 			if errors.Is(err, errReleaseRejected) {
 				logError("download.official_release_rejected", "version", entry.Version, "tag", tag, "err", err.Error())
-				return fmt.Errorf("%w: release is not published on this update channel", errStagedIntegrity)
+				return false, fmt.Errorf("%w: release is not published on this update channel", errStagedIntegrity)
 			}
-			// Network-level failure reaching GitHub API: log and allow mirror fallback so
-			// users without direct GitHub connectivity are not hard-blocked.
-			logWarn("download.official_digest_check_unreachable", "version", entry.Version, "tag", tag, "err", SanitizeNetworkError(err))
-			return nil
+			if ctx.Err() != nil {
+				return false, ctx.Err()
+			}
+			logWarn("download.official_digest_check_unreachable", "version", entry.Version, "tag", tag, "asset", asset.Name, "err", SanitizeNetworkError(err))
+			return false, nil
 		}
 		if rel == nil {
 			continue
 		}
-		for _, a := range rel.Assets {
+		assets := rel.Assets
+		if isDeltaAssetName(asset.Name) {
+			assets = rawAssets
+		}
+		for _, a := range assets {
 			if a.Name == asset.Name {
 				if a.DownloadURL != asset.DownloadURL || !strings.EqualFold(a.EffectiveSHA256(), expectedSHA) {
 					logError("download.official_digest_mismatch", "version", entry.Version, "asset", asset.Name)
-					return fmt.Errorf("%w: installer digest does not match official GitHub release", errStagedIntegrity)
+					return false, fmt.Errorf("%w: asset digest does not match official GitHub release", errStagedIntegrity)
 				}
-				return nil
+				return true, nil
 			}
 		}
 		logError("download.official_asset_missing", "version", entry.Version, "asset", asset.Name)
-		return fmt.Errorf("%w: installer asset not listed in official GitHub release", errStagedIntegrity)
+		return false, fmt.Errorf("%w: asset not listed in official GitHub release", errStagedIntegrity)
 	}
-	return nil
+	logError("download.official_release_missing", "version", entry.Version, "asset", asset.Name)
+	return false, fmt.Errorf("%w: %w for %s", errStagedIntegrity, errReleaseNotFound, entry.Tag)
 }
 
 func downloadAndStageInternal(
@@ -655,7 +686,7 @@ func downloadAndStageInternal(
 		if err == nil {
 			usedChannel = cand.Channel
 			lastErr = nil
-			logInfo("download.verified", "version", entry.Version, "asset", asset.Name, "channel", cand.Channel, "host", cand.Host, "elapsed_ms", elapsedMs)
+			logInfo("download.checksum_matched", "version", entry.Version, "asset", asset.Name, "channel", cand.Channel, "host", cand.Host, "elapsed_ms", elapsedMs)
 			break
 		}
 		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
@@ -686,9 +717,11 @@ func downloadAndStageInternal(
 	// A freshly verified signed manifest already binds this installer to the
 	// GitHub release digest. Unsigned feeds still need independent corroboration.
 	if !entry.signedMirror && (usedChannel == ChannelMirror || !inPlace) {
-		if verifyErr := verifyAssetDigestAgainstOfficialGitHub(ctx, entry, asset); verifyErr != nil {
+		if matched, verifyErr := verifyAssetDigestAgainstOfficialGitHub(ctx, entry, asset); verifyErr != nil {
 			_ = os.Remove(partPath)
 			return nil, attempts, verifyErr
+		} else if matched {
+			logInfo("download.official_digest_matched", "version", entry.Version, "asset", asset.Name)
 		}
 	}
 
@@ -1066,10 +1099,11 @@ func refreshMacDocumentIconCacheOnce(updatesDir, bundle string) {
 // launched cleanly, logs rollback anomalies if an older version booted after an attempted swap,
 // cleans sibling stage directories, and prunes outdated cached downloads.
 func AcknowledgeStartupAndClean(dataDir, runningVersion string) {
-	acknowledgeStartupAndClean(dataDir, runningVersion, "")
+	acknowledgeStartup(dataDir, runningVersion, "")
+	cleanStartupCache(dataDir, runningVersion)
 }
 
-func acknowledgeStartupAndClean(dataDir, runningVersion, lastUpdatedFrom string) {
+func acknowledgeStartup(dataDir, runningVersion, lastUpdatedFrom string) {
 	root := updatesRoot(dataDir)
 	_ = os.MkdirAll(root, 0o700)
 	markMacNeverIndex(root)
@@ -1113,7 +1147,10 @@ func acknowledgeStartupAndClean(dataDir, runningVersion, lastUpdatedFrom string)
 			refreshMacDocumentIconCacheOnce(root, bundle)
 		}
 	}
+}
 
+func cleanStartupCache(dataDir, runningVersion string) {
+	root := updatesRoot(dataDir)
 	// The updater owns .new and .old through its relaunch check. Removing
 	// either here races the swap and can destroy the only rollback copy.
 	failedSwap := windowsDeltaFailed(dataDir, runningVersion)
@@ -1445,7 +1482,7 @@ if [ "$opened" -ne 1 ]; then
 fi
 
 count=0
-while [ ! -f "$stage/started" ]; do
+while [ ! -f "$stage/started" ] || [ ! -s "$stage/started" ]; do
   count=$((count + 1))
   if [ "$count" -gt 60 ]; then
     if ! /usr/bin/pgrep -f "$target/Contents/MacOS/block" >/dev/null 2>&1; then
@@ -1590,7 +1627,7 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 	logInfo("install.begin", "from_version", fromVer, "to_version", rec.Version, "archive", rec.ArchivePath)
 
 	prepared, fastPath := usablePreparedStage(dataDir, rec)
-	if !fastPath {
+	if !fastPath || !isPreparedWatcherActive(prepared) {
 		if err := validateReadyFromOfficialSource(dataDir, fromVer, rec); err != nil {
 			logError("install.verification_failed", "version", rec.Version, "archive", rec.ArchivePath, "err", err)
 			return err
@@ -1905,7 +1942,7 @@ func reuseMacDeltaStage(rec *VerifiedRecord) (bundle, stage string, err error) {
 		return "", "", fmt.Errorf("%w: invalid macOS delta stage path", errStagedIntegrity)
 	}
 	stageInfo, err := os.Lstat(stage)
-	if err != nil || !stageInfo.IsDir() || stageInfo.Mode()&os.ModeSymlink != 0 {
+	if err != nil || !stageInfo.IsDir() || stageInfo.Mode()&os.ModeSymlink != 0 || macInstallerOwnsStage(stage) {
 		return "", "", fmt.Errorf("%w: invalid macOS delta stage directory", errStagedIntegrity)
 	}
 	st, err := os.Lstat(cleanArchive)
