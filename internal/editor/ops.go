@@ -944,6 +944,17 @@ func (s *Session) pasteLargeSource(raw string) bool {
 	return host.PasteLargeSource(s, md, lo, hi, raw)
 }
 
+func (s *Session) pushInlinePasteUndo(idx int) {
+	// A one-block document already costs less to clone. During collaboration,
+	// keep full snapshots to avoid rebuilding them on the next remote edit.
+	if len(s.doc.Blocks) == 1 || s.collabLocalClientID() != "" || len(s.collabPeersSnapshot()) != 0 {
+		s.pushUndo()
+		return
+	}
+	// If collaboration starts later, rebase with the original block order.
+	s.pushUndoSnapshot(s.captureLineUndo(idx, tableCellKey{}))
+}
+
 func (s *Session) PasteText(raw string) {
 	if s.readOnly || s.doc == nil || len(s.doc.Blocks) == 0 {
 		return
@@ -1008,11 +1019,11 @@ func (s *Session) PasteText(raw string) {
 			return
 		}
 	}
-	s.pushUndo()
 	s.firstLineDeleteArmed = false
 
 	// Table block pastes TSV grid across rows/cols or inline spans into active cell.
 	if b.Kind == model.BlockTable && b.Table != nil {
+		s.pushUndo()
 		s.pasteIntoTableBlock(idx, norm)
 		return
 	}
@@ -1020,6 +1031,7 @@ func (s *Session) PasteText(raw string) {
 	// Empty paragraph receiving TSV text converts directly into a table block.
 	if b.Kind == model.BlockParagraph && b.PlainText() == "" && strings.Contains(norm, "\t") {
 		if tbl := s.buildTableFromTSV(norm); tbl != nil {
+			s.pushUndo()
 			b.Kind = model.BlockTable
 			b.Table = tbl
 			b.Spans = nil
@@ -1036,6 +1048,7 @@ func (s *Session) PasteText(raw string) {
 
 	// Single-line text without block markers inserts inline at selection (preserving leading/trailing spaces).
 	if !strings.Contains(norm, "\n") && !looksLikeMarkdownBlock(norm) && b.Kind != model.BlockDivider && b.Kind != model.BlockImage {
+		s.pushInlinePasteUndo(idx)
 		if !looksLikeInlineMarkdown(norm) {
 			s.replaceCurrentSelectionInBlock(idx, norm)
 		} else {
@@ -1044,6 +1057,7 @@ func (s *Session) PasteText(raw string) {
 		return
 	}
 
+	s.pushUndo()
 	var parsed *model.Doc
 	if s.codec != nil {
 		parsed = s.codec.Parse(norm)
@@ -2752,14 +2766,15 @@ func (s *Session) PastePlainText(raw string) {
 			return
 		}
 	}
-	s.pushUndo()
 	s.firstLineDeleteArmed = false
 
 	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
+		s.pushUndo()
 		s.replaceCurrentSelectionInBlock(idx, clean)
 		return
 	}
 	if b.Kind == model.BlockTable && b.Table != nil {
+		s.pushUndo()
 		if !strings.ContainsAny(clean, "\t\n") {
 			s.spliceSpansIntoActiveTableCell(idx, []model.Span{{Text: clean}})
 			return
@@ -2768,10 +2783,12 @@ func (s *Session) PastePlainText(raw string) {
 		return
 	}
 	if acceptsParagraphPaste(b.Kind) || (!strings.Contains(clean, "\n") && b.Kind != model.BlockDivider && b.Kind != model.BlockImage) {
+		s.pushInlinePasteUndo(idx)
 		s.replaceSelectionWithSpansInBlock(idx, []model.Span{{Text: clean}})
 		return
 	}
 
+	s.pushUndo()
 	var plainBlocks []model.Block
 	for _, line := range strings.Split(clean, "\n") {
 		plainBlocks = append(plainBlocks, model.Block{
