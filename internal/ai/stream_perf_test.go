@@ -59,9 +59,9 @@ func TestConvRunStatePartialSnapshots(t *testing.T) {
 	}
 }
 
-func claudeTestStream() (*convRunState, func(map[string]any)) {
+func claudeTestStream(host model.WorkspaceHost) (*convRunState, func(map[string]any)) {
 	st := &convRunState{streaming: true, serial: 7}
-	c := &Controller{runs: map[uint64]*convRunState{1: st}, currentID: 1}
+	c := &Controller{host: host, runs: map[uint64]*convRunState{1: st}, currentID: 1}
 	return st, func(frame map[string]any) { c.handleCLIStreamFrame(1, 7, frame) }
 }
 
@@ -80,7 +80,7 @@ func claudeSummary(content ...any) map[string]any {
 }
 
 func TestClaudeStreamEventDeduplication(t *testing.T) {
-	st, send := claudeTestStream()
+	st, send := claudeTestStream(nil)
 	send(claudeDelta("thinking", "先看结构"))
 	send(claudeDelta("text", "你好，"))
 	send(claudeDelta("text", "世界！"))
@@ -107,7 +107,7 @@ func TestClaudeStreamEventDeduplication(t *testing.T) {
 }
 
 func TestClaudeSplitAssistantFramesAndToolInterleave(t *testing.T) {
-	st, send := claudeTestStream()
+	st, send := claudeTestStream(nil)
 	send(claudeDelta("thinking", "先检索再总结"))
 	send(claudeDelta("text", "第一段结论。"))
 	send(claudeSummary(map[string]any{
@@ -155,19 +155,20 @@ func (h *stubRedrawHost) RequestRedraw() {
 func TestScheduleStreamRedrawCoalescesWithinInterval(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		host := &stubRedrawHost{}
-		c := &Controller{host: host}
-		c.mu.Lock()
-		first := c.scheduleStreamRedrawLocked()
-		second := c.scheduleStreamRedrawLocked()
-		third := c.scheduleStreamRedrawLocked()
-		c.mu.Unlock()
-		if !first || second || third {
-			t.Fatalf("only the first redraw should be immediate, got %v, %v, %v", first, second, third)
+		_, send := claudeTestStream(host)
+		send(claudeDelta("text", "先"))
+		if got := host.redraws.Load(); got != 1 {
+			t.Fatalf("first delta should redraw immediately, got %d redraws", got)
+		}
+		send(claudeDelta("text", "思"))
+		send(claudeDelta("text", "考"))
+		if got := host.redraws.Load(); got != 1 {
+			t.Fatalf("extra redraws before the interval elapsed: %d", got-1)
 		}
 		time.Sleep(streamRedrawInterval)
 		synctest.Wait()
-		if got := host.redraws.Load(); got != 1 {
-			t.Fatalf("trailing redraw count = %d, want 1", got)
+		if got := host.redraws.Load(); got != 2 {
+			t.Fatalf("want one immediate and one trailing redraw, got %d", got)
 		}
 	})
 }
