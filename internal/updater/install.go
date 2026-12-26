@@ -585,6 +585,7 @@ func downloadAndStageInternal(
 		return nil, nil, errors.New("release asset metadata is invalid")
 	}
 
+	route := resolveDownloadRoute(ctx, mode, mirrorHint, githubHint)
 	// A failed direct patch can still be recovered from the chunk index.
 	if inPlace && windowsDeltaFailed(dataDir, CurrentVersion()) {
 		logInfo("download.delta_skipped", "version", entry.Version, "reason", "previous_swap_failed")
@@ -595,7 +596,7 @@ func downloadAndStageInternal(
 		selections, skipReason := selectDeltasForDownload(entry, asset, CurrentVersion())
 		for i := range selections {
 			sel := &selections[i]
-			rec, deltaErr := downloadAndApplyDelta(ctx, dataDir, entry, asset, sel, mode, mirrorHint, githubHint, onProgress, commitGuard...)
+			rec, deltaErr := downloadAndApplyDelta(ctx, dataDir, entry, asset, sel, route, onProgress, commitGuard...)
 			if deltaErr == nil {
 				return rec, nil, nil
 			}
@@ -614,7 +615,7 @@ func downloadAndStageInternal(
 		}
 	}
 
-	cands := downloadCandidates(asset.DownloadURL, asset.COSPath, mode, mirrorHint, githubHint)
+	cands := route.candidates(asset.DownloadURL)
 	if len(cands) == 0 {
 		logError("download.untrusted_url", "version", entry.Version, "url", asset.DownloadURL)
 		return nil, nil, errors.New("untrusted release download URL")
@@ -648,12 +649,13 @@ func downloadAndStageInternal(
 		}
 		_ = os.Remove(partPath)
 		started := time.Now()
+		logInfo("download.attempt", "version", entry.Version, "asset", asset.Name, "attempt", idx+1, "host", cand.Host)
 		err := downloadOneSource(ctx, cand, partPath, asset.Size, expectedSHA, onProgress)
 		elapsedMs := time.Since(started).Milliseconds()
 		if err == nil {
 			usedChannel = cand.Channel
 			lastErr = nil
-			logInfo("download.verified", "version", entry.Version, "channel", cand.Channel, "url", cand.URL, "elapsed_ms", elapsedMs, "dest", finalPath)
+			logInfo("download.verified", "version", entry.Version, "asset", asset.Name, "channel", cand.Channel, "host", cand.Host, "elapsed_ms", elapsedMs)
 			break
 		}
 		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
@@ -672,7 +674,7 @@ func downloadAndStageInternal(
 			Error:     sanErr,
 			ProbedAt:  time.Now(),
 		})
-		logWarn("download.source_failover", "attempt", idx+1, "channel", cand.Channel, "url", cand.URL, "elapsed_ms", elapsedMs, "err", sanErr)
+		logWarn("download.source_failed", "version", entry.Version, "asset", asset.Name, "attempt", idx+1, "channel", cand.Channel, "host", cand.Host, "elapsed_ms", elapsedMs, "err_kind", errKind, "err", sanErr)
 		lastErr = err
 	}
 	if lastErr != nil {
@@ -750,7 +752,7 @@ func downloadOneSource(
 	expectedSHA string,
 	onProgress DownloadProgressCallback,
 ) error {
-	body, contentLen, err := openDownloadStream(ctx, cand.URL, expectedSHA)
+	body, contentLen, err := openDownloadBytes(ctx, cand.URL, 0, 0, 0)
 	if err != nil {
 		return err
 	}

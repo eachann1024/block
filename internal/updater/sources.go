@@ -281,34 +281,9 @@ func CandidateAssetURLs(canonicalURL string, mode SourceMode) []LabeledURL {
 	return CandidateAssetURLsRouted(canonicalURL, mode, ChannelProbe{}, ChannelProbe{})
 }
 
-// CandidateAssetURLsRouted expands an official GitHub Release asset URL using live channel probes
-// so SourceAuto prioritizes the fastest reachable route and SourceMirror/SourceGitHub strictly honor mode.
+// CandidateAssetURLsRouted is the offline ordering used without a live route hint.
 func CandidateAssetURLsRouted(canonicalURL string, mode SourceMode, mirrorHint, githubHint ChannelProbe) []LabeledURL {
-	if !strings.HasPrefix(canonicalURL, "https://github.com/"+PublicRepo+"/releases/download/") {
-		return nil
-	}
-	mirrors := []LabeledURL{{URL: edgeAssetURL(canonicalURL), Host: edgeHost, Channel: ChannelMirror, Kind: "asset"}}
-	gh := LabeledURL{URL: canonicalURL, Host: "github.com", Channel: ChannelGitHub, Kind: "asset"}
-
-	switch mode {
-	case SourceMirror:
-		return mirrors
-	case SourceGitHub:
-		return []LabeledURL{gh}
-	default:
-		preferGitHub := githubHint.Status == ProbeOK &&
-			(mirrorHint.Status != ProbeOK || (mirrorHint.LatencyMs > 0 && githubHint.LatencyMs > 0 && githubHint.LatencyMs < mirrorHint.LatencyMs))
-		if preferGitHub {
-			out := make([]LabeledURL, 0, 1+len(mirrors))
-			out = append(out, gh)
-			out = append(out, mirrors...)
-			return out
-		}
-		out := make([]LabeledURL, 0, len(mirrors)+1)
-		out = append(out, mirrors...)
-		out = append(out, gh)
-		return out
-	}
+	return defaultDownloadRoute(mode, mirrorHint, githubHint).candidates(canonicalURL)
 }
 
 const maxCachedMetadataBytes = 1 << 20
@@ -352,11 +327,17 @@ func classifyNetworkError(err error, httpStatus int) (kind, sanitized string) {
 		return "dns", sanitized
 	case strings.Contains(lower, "x509:") || strings.Contains(lower, "tls:") || strings.Contains(lower, "certificate"):
 		return "tls", sanitized
-	case strings.Contains(lower, "untrusted release metadata redirect"):
+	case strings.Contains(lower, "untrusted release metadata redirect"), strings.Contains(lower, "untrusted release download redirect"):
 		return "redirect", sanitized
+	case strings.Contains(lower, "checksum mismatch"), strings.Contains(lower, "manifest size"), strings.Contains(lower, "differs from manifest"):
+		return "integrity", sanitized
+	case strings.Contains(lower, "stream stalled"):
+		return "timeout", sanitized
+	case strings.Contains(lower, "invalid update range"):
+		return "range", sanitized
 	case httpStatus == http.StatusForbidden || httpStatus == http.StatusTooManyRequests:
 		return "rate_limit", sanitized
-	case httpStatus >= 400:
+	case httpStatus >= 400 || strings.HasPrefix(lower, "http "):
 		return "http", sanitized
 	case errors.As(err, &oe) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		strings.Contains(lower, "connection refused") || strings.Contains(lower, "connection reset"):
@@ -422,10 +403,11 @@ func isTrustedDownloadRedirect(reqURL, nextURL *url.URL) bool {
 	}
 	nextHost := strings.ToLower(nextURL.Hostname())
 	reqHost := strings.ToLower(reqURL.Hostname())
-	if nextHost == cosHost {
-		slot := reqURL.Query().Get("slot")
-		return reqHost == edgeHost && nextURL.User == nil && mirrorSlot.MatchString(slot) &&
-			nextURL.EscapedPath() == "/"+cosPrefix+slot && nextURL.Query().Get("q-signature") != ""
+	if nextURL.User != nil {
+		return false
+	}
+	if reqHost == cnbHost || reqHost == cnbAssetHost {
+		return nextHost == cnbAssetHost && strings.HasPrefix(nextURL.EscapedPath(), "/assets/")
 	}
 	if nextHost == reqHost || strings.HasSuffix(nextHost, "."+reqHost) {
 		return true
@@ -1329,13 +1311,9 @@ type stalledBody struct {
 	timer       *time.Timer
 }
 
-func openDownloadStream(ctx context.Context, rawURL, expectedSHA string) (io.ReadCloser, int64, error) {
-	return openDownloadBytes(ctx, rawURL, expectedSHA, 0, 0, 0)
-}
-
 // A nonzero size requires the exact [start,end) response. Never accept a
 // 200 and silently transfer the whole archive for each missing range.
-func openDownloadBytes(ctx context.Context, rawURL, expectedSHA string, start, end, size int64) (*stalledBody, int64, error) {
+func openDownloadBytes(ctx context.Context, rawURL string, start, end, size int64) (*stalledBody, int64, error) {
 	if size != 0 && (start < 0 || start >= end || end > size || size > maxUpdateBytes) {
 		return nil, 0, errors.New("invalid update byte range")
 	}
@@ -1369,6 +1347,13 @@ func openDownloadBytes(ctx context.Context, rawURL, expectedSHA string, start, e
 		cancel()
 		return nil, 0, err
 	}
+	if u.Hostname() == edgeHost && (size == 0 || end == size) {
+		via := resp.Header.Get("X-Block-Download-Via")
+		if via != "github-edge" {
+			via = "redirect"
+		}
+		logInfo("download.edge", "host", resp.Request.URL.Hostname(), "kind", via, "http_status", resp.StatusCode)
+	}
 	if size != 0 {
 		expected := fmt.Sprintf("bytes %d-%d/%d", start, end-1, size)
 		if resp.StatusCode != http.StatusPartialContent || resp.Header.Get("Content-Range") != expected ||
@@ -1381,11 +1366,6 @@ func openDownloadBytes(ctx context.Context, rawURL, expectedSHA string, start, e
 		resp.Body.Close()
 		cancel()
 		return nil, 0, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	if resp.Request.URL.Hostname() == cosHost && !strings.EqualFold(resp.Header.Get("X-Cos-Meta-Sha256"), expectedSHA) {
-		resp.Body.Close()
-		cancel()
-		return nil, 0, errors.New("mirror slot no longer matches this release")
 	}
 	sb := &stalledBody{
 		body:        resp.Body,

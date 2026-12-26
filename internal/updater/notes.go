@@ -49,7 +49,6 @@ func (n TaggedLocalizedNotes) IsEmpty() bool {
 
 // ReleaseAsset describes one downloadable installer attached to a release.
 type ReleaseAsset struct {
-	COSPath     string `json:"cos_path,omitempty"`
 	Name        string `json:"name"`
 	DownloadURL string `json:"browser_download_url"`
 	Size        int64  `json:"size,omitempty"`
@@ -82,7 +81,6 @@ func (a ReleaseAsset) EffectiveSHA256() string {
 
 // DeltaAsset describes one incremental binary patch attached to a release.
 type DeltaAsset struct {
-	COSPath     string `json:"cos_path,omitempty"`
 	Asset       string `json:"asset"`
 	FromVersion string `json:"from_version"`
 	FromSHA256  string `json:"from_sha256"`

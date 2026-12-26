@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
@@ -139,22 +138,85 @@ func signedMirrorRelease(ctx context.Context, ch ReleaseChannel, tag string) *Re
 	return &entries[0]
 }
 
-var mirrorSlot = regexp.MustCompile(`^(stable|nightly)/[ab]/(delta-([0-9]|[1-3][0-9])\.bpatch|block-[a-zA-Z0-9.-]+)$`)
+const (
+	cnbHost      = "cnb.cool"
+	cnbAssetHost = "asset.cnb.cool"
+)
 
-func downloadCandidates(canonical, slot string, mode SourceMode, mirrorHint, githubHint ChannelProbe) []LabeledURL {
-	candidates := CandidateAssetURLsRouted(canonical, mode, mirrorHint, githubHint)
-	if mode == SourceGitHub || len(candidates) == 0 || !mirrorSlot.MatchString(slot) {
-		return candidates
-	}
-	// The Worker checks the current inventory, then reserves the whole file
-	// before issuing a short-lived URL. Keep the plain edge URL as a retry.
-	cos := LabeledURL{Host: edgeHost, URL: edgeAssetURL(canonical) + "?slot=" + slot, Channel: ChannelMirror, Kind: "asset"}
-	if candidates[0].Channel == ChannelGitHub && mirrorHint.BestHost != cosHost {
-		return slices.Insert(candidates, 1, cos)
-	}
-	return slices.Insert(candidates, 0, cos)
+var cnbProject = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}/[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
+
+// Resolve once per update, including intermediate patches and full-package
+// recovery. The router may suggest a public project, never an asset URL or a
+// digest. Those still come from the verified release.
+type downloadRoute struct {
+	mode        SourceMode
+	project     string
+	githubFirst bool
 }
 
-func edgeAssetURL(canonical string) string {
-	return edgeRoot + strings.TrimPrefix(canonical, "https://github.com/"+PublicRepo+"/releases/download/")
+func resolveDownloadRoute(ctx context.Context, mode SourceMode, mirror, github ChannelProbe) downloadRoute {
+	route := defaultDownloadRoute(mode, mirror, github)
+	if mode == SourceGitHub {
+		return route
+	}
+	ctx, cancel := context.WithTimeout(ctx, 1800*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+edgeHost+"/download/meta?route=1", nil)
+	if err != nil {
+		return route
+	}
+	client := *sharedHTTPClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := client.Do(req)
+	if err != nil {
+		kind, detail := classifyNetworkError(err, 0)
+		logWarn("download.route_failed", "host", edgeHost, "err_kind", kind, "err", detail)
+		route.githubFirst = true
+		return route
+	}
+	defer res.Body.Close()
+	var hint struct {
+		Country string `json:"country"`
+		Project string `json:"cnb_repo"`
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 1025))
+	if res.StatusCode != http.StatusOK || err != nil || len(raw) > 1024 || json.Unmarshal(raw, &hint) != nil ||
+		(hint.Project != "" && !cnbProject.MatchString(hint.Project)) {
+		logWarn("download.route_failed", "host", edgeHost, "http_status", res.StatusCode, "reason", "invalid_route")
+		return route
+	}
+	route.project = hint.Project
+	if hint.Country != "" && hint.Country != "XX" {
+		route.githubFirst = hint.Country != "CN"
+	}
+	return route
+}
+
+func defaultDownloadRoute(mode SourceMode, mirror, github ChannelProbe) downloadRoute {
+	return downloadRoute{mode: mode, githubFirst: github.Status == ProbeOK &&
+		(mirror.Status != ProbeOK || (mirror.LatencyMs > 0 && github.LatencyMs > 0 && github.LatencyMs < mirror.LatencyMs))}
+}
+
+func (r downloadRoute) candidates(canonical string) []LabeledURL {
+	suffix, ok := strings.CutPrefix(canonical, "https://github.com/"+PublicRepo+"/releases/download/")
+	if !ok {
+		return nil
+	}
+	gh := LabeledURL{URL: canonical, Host: "github.com", Channel: ChannelGitHub, Kind: "asset"}
+	if r.mode == SourceGitHub {
+		return []LabeledURL{gh}
+	}
+	// One mirror only. Old slot URLs and plain URLs now point at the same endpoint.
+	mirror := LabeledURL{URL: edgeRoot + suffix, Host: edgeHost, Channel: ChannelMirror, Kind: "asset"}
+	if r.project != "" {
+		mirror.Host = cnbHost
+		mirror.URL = "https://" + cnbHost + "/" + r.project + "/-/releases/download/" + suffix
+	}
+	if r.mode == SourceMirror {
+		return []LabeledURL{mirror}
+	}
+	if r.githubFirst {
+		return []LabeledURL{gh, mirror}
+	}
+	return []LabeledURL{mirror, gh}
 }

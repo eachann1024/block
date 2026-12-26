@@ -189,7 +189,7 @@ func officialDeltaHeader(ctx context.Context, tag string, a ReleaseAsset) (Delta
 		a.Size < bpatch.HeaderSize || a.Size > maxUpdateBytes {
 		return DeltaAsset{}, errors.New("invalid official delta metadata")
 	}
-	body, _, err := openDownloadBytes(ctx, a.DownloadURL, a.EffectiveSHA256(), 0, bpatch.HeaderSize, a.Size)
+	body, _, err := openDownloadBytes(ctx, a.DownloadURL, 0, bpatch.HeaderSize, a.Size)
 	if err != nil {
 		return DeltaAsset{}, err
 	}
@@ -402,11 +402,11 @@ func verifyDeltaDigestAgainstOfficialGitHub(ctx context.Context, entry ReleaseEn
 
 func downloadDeltaPatch(
 	ctx context.Context, entry ReleaseEntry, asset ReleaseAsset, sel *deltaSelection, patchPartPath string,
-	mode SourceMode, mirrorHint, githubHint ChannelProbe, onProgress DownloadProgressCallback,
+	route downloadRoute, onProgress DownloadProgressCallback,
 ) (int64, string, error) {
 	delta := sel.Delta
 	expectedPatchSHA := delta.EffectiveSHA256()
-	cands := downloadCandidates(delta.DownloadURL, delta.COSPath, mode, mirrorHint, githubHint)
+	cands := route.candidates(delta.DownloadURL)
 	if len(cands) == 0 {
 		return 0, "", errors.New("untrusted delta download URL")
 	}
@@ -417,7 +417,7 @@ func downloadDeltaPatch(
 		"format", delta.Format,
 		"delta_bytes", delta.Size,
 		"full_bytes", asset.Size,
-		"mode", mode,
+		"mode", route.mode,
 		"candidates", len(cands),
 	)
 
@@ -431,6 +431,7 @@ func downloadDeltaPatch(
 		}
 		_ = os.Remove(patchPartPath)
 		started := time.Now()
+		logInfo("download.attempt", "version", entry.Version, "asset", delta.Name, "attempt", idx+1, "host", cand.Host)
 		var err error
 		if delta.Format == bpatch.FormatChunks {
 			transferSize, err = downloadChunkPatch(ctx, cand, patchPartPath, sel, asset.Size, onProgress)
@@ -444,15 +445,15 @@ func downloadDeltaPatch(
 		if err == nil {
 			usedChannel = cand.Channel
 			lastErr = nil
-			logInfo("download.delta_verified", "version", entry.Version, "asset", delta.Name, "channel", cand.Channel, "downloaded_bytes", transferSize, "elapsed_ms", elapsedMs)
+			logInfo("download.delta_verified", "version", entry.Version, "asset", delta.Name, "channel", cand.Channel, "host", cand.Host, "downloaded_bytes", transferSize, "elapsed_ms", elapsedMs)
 			break
 		}
 		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 			_ = os.Remove(patchPartPath)
 			return 0, "", ctx.Err()
 		}
-		_, sanErr := classifyNetworkError(err, 0)
-		logWarn("download.delta_source_failover", "attempt", idx+1, "asset", delta.Name, "channel", cand.Channel, "elapsed_ms", elapsedMs, "err", sanErr)
+		kind, sanErr := classifyNetworkError(err, 0)
+		logWarn("download.delta_source_failed", "version", entry.Version, "attempt", idx+1, "asset", delta.Name, "channel", cand.Channel, "host", cand.Host, "elapsed_ms", elapsedMs, "err_kind", kind, "err", sanErr)
 		lastErr = err
 	}
 	if lastErr != nil {
@@ -474,8 +475,7 @@ func downloadAndApplyDelta(
 	entry ReleaseEntry,
 	asset ReleaseAsset,
 	sel *deltaSelection,
-	mode SourceMode,
-	mirrorHint, githubHint ChannelProbe,
+	route downloadRoute,
 	onProgress DownloadProgressCallback,
 	commitGuard ...func(commit func() error) error,
 ) (*VerifiedRecord, error) {
@@ -522,7 +522,7 @@ func downloadAndApplyDelta(
 		intermediate := ReleaseEntry{Tag: "v" + to, Version: to, Channel: entry.Channel, Prerelease: entry.Prerelease}
 		path := filepath.Join(tempDir, d.Name)
 		if _, _, err := downloadDeltaPatch(ctx, intermediate, asset, &deltaSelection{Delta: d}, path,
-			mode, mirrorHint, githubHint, progress(offset)); err != nil {
+			route, progress(offset)); err != nil {
 			return nil, err
 		}
 		applyBase, err = applyIntermediate(ctx, tempDir, applyBase, path, i, sel.ExpectedHdr.Kind)
@@ -532,7 +532,7 @@ func downloadAndApplyDelta(
 		offset += d.Size
 	}
 	transferSize, usedChannel, err := downloadDeltaPatch(ctx, entry, asset, sel, patchPartPath,
-		mode, mirrorHint, githubHint, progress(offset))
+		route, progress(offset))
 	if err != nil {
 		return nil, err
 	}

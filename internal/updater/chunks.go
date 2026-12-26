@@ -35,10 +35,9 @@ func downloadChunkPatch(ctx context.Context, cand LabeledURL, dest string, sel *
 		return 0, errChunksUnavailable
 	}
 	// Fetch the index once and reuse the validated redirect for this asset.
-	// The mirror issues one short-lived download ticket per reservation.
 	source := cand.URL
 	readTail := func(start int64, buf []byte) error {
-		stream, _, err := openDownloadBytes(ctx, source, digest, start, start+int64(len(buf)), size)
+		stream, _, err := openDownloadBytes(ctx, source, start, start+int64(len(buf)), size)
 		if err != nil {
 			return err
 		}
@@ -117,7 +116,7 @@ func downloadChunkPatch(ctx context.Context, cand LabeledURL, dest string, sel *
 				if ctx.Err() != nil {
 					return
 				}
-				if err := fetchChunkRange(ctx, source, digest, size, gap, f, buf, advance); err != nil {
+				if err := fetchChunkRange(ctx, source, size, gap, f, buf, advance); err != nil {
 					failed.Do(func() { failure = err; cancel() })
 					return
 				}
@@ -137,8 +136,8 @@ func downloadChunkPatch(ctx context.Context, cand LabeledURL, dest string, sel *
 	return total, nil
 }
 
-func fetchChunkRange(ctx context.Context, source, digest string, size int64, gap bpatch.ByteRange, f *os.File, buf []byte, advance func(int)) error {
-	stream, _, err := openDownloadBytes(ctx, source, digest, gap.Start, gap.End, size)
+func fetchChunkRange(ctx context.Context, source string, size int64, gap bpatch.ByteRange, f *os.File, buf []byte, advance func(int)) error {
+	stream, _, err := openDownloadBytes(ctx, source, gap.Start, gap.End, size)
 	if err != nil {
 		return err
 	}
