@@ -829,6 +829,28 @@ type streamToolCall struct {
 	Arguments string
 }
 
+// Key by call position so growing the calls slice never copies a live builder.
+type toolArgumentBuffers map[int]*strings.Builder
+
+func (buffers toolArgumentBuffers) append(index int, call *streamToolCall, fragment string) {
+	if fragment == "" {
+		return
+	}
+	if call.Arguments == "" {
+		call.Arguments = fragment
+		return
+	}
+	b := buffers[index]
+	if b == nil {
+		b = new(strings.Builder)
+		b.Grow(len(call.Arguments) + len(fragment))
+		b.WriteString(call.Arguments)
+		buffers[index] = b
+	}
+	b.WriteString(fragment)
+	call.Arguments = b.String()
+}
+
 type sseEvent struct {
 	thinking     string
 	delta        string
@@ -1174,6 +1196,7 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 	}
 
 	var calls []streamToolCall
+	args := make(toolArgumentBuffers)
 	scanner := newLineReader(resp.Body)
 	completed := false
 	gotAny := false
@@ -1256,9 +1279,7 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 			if tc.Function.Name != "" {
 				calls[idx].Name += tc.Function.Name
 			}
-			if tc.Function.Arguments != "" {
-				calls[idx].Arguments += tc.Function.Arguments
-			}
+			args.append(idx, &calls[idx], tc.Function.Arguments)
 			gotAny = true
 		}
 		if ch.Delta.Content != "" {
@@ -1370,6 +1391,7 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 		initInput string
 	}
 	var calls []anthropicCall
+	args := make(toolArgumentBuffers)
 	scanner := newLineReader(resp.Body)
 	completed := false
 	stopReason := ""
@@ -1455,7 +1477,7 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 			case "input_json_delta":
 				for i := range calls {
 					if calls[i].blockIdx == ev.Index {
-						calls[i].call.Arguments += ev.Delta.PartialJSON
+						args.append(i, &calls[i].call, ev.Delta.PartialJSON)
 						break
 					}
 				}
