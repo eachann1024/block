@@ -1,22 +1,23 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-26T11:47:35.199Z",
-  "latest_version": "1.0.1611",
-  "latest_tag": "v1.0.1611",
+  "updated_at": "2026-12-26T12:35:54.899Z",
+  "latest_version": "1.0.1612",
+  "latest_tag": "v1.0.1612",
   "releases": [
     {
-      "version": "1.0.1611",
-      "tag": "v1.0.1611",
-      "published_at": "2026-12-26T11:47:34Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1611",
+      "version": "1.0.1612",
+      "tag": "v1.0.1612",
+      "published_at": "2026-12-26T12:35:53Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1612",
       "prerelease": true,
       "channel": "nightly",
       "zh": {
         "highlights": "",
         "new": [],
         "improvements": [
-          "AI 对话：AI 助手在接收分片传来的长工具参数时，减少了重复复制和内存分配。"
+          "笔记本：恢复导航历史和已关闭标签时，减少对同一文件的重复检查。",
+          "插件商店：刷新列表时，遇到错误响应可直接尝试备用来源，无需等待读完错误页面。"
         ],
         "fixes": [],
         "other": []
@@ -25,7 +26,8 @@
         "highlights": "",
         "new": [],
         "improvements": [
-          "AI Chat: The AI assistant now allocates less memory and avoids repeated copying when it receives long tool arguments in many streamed fragments."
+          "Notebooks: Reduce repeated file checks when restoring navigation history and closed tabs.",
+          "Plugin store: Catalog refreshes can try a fallback source without waiting for an error page to load."
         ],
         "fixes": [],
         "other": []
@@ -33,434 +35,479 @@
       "assets": [
         {
           "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-arm64.dmg",
-          "size": 32332900,
-          "sha256": "221177179790bca58ed2e3b9caeb700301c38e557891486e46297a2eb2d07e29"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-arm64.dmg",
+          "size": 32333552,
+          "sha256": "f6f52674b4668cedd9161235b2b1a57b22f52f8b2d2ff632176159cccc7ad442"
         },
         {
           "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-x64.dmg",
-          "size": 35529952,
-          "sha256": "92abe278011a861b33d3e1b5e8f4b182790ef6f2262e7b69956098f6d5f519e5"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-x64.dmg",
+          "size": 35529528,
+          "sha256": "ed3f9e4ff783cbd22cc1579ba22a97c4cf6d3a92d353616fa53ede1b90469d82"
         },
         {
           "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-windows-x64-setup.exe",
-          "size": 31495763,
-          "sha256": "751a72a9888887b82776866fd1d3a7bc730cf59a84d2d97b019300e55952a62b"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-windows-x64-setup.exe",
+          "size": 31497208,
+          "sha256": "a0f2feff109ff9500d3d695bba391f0de779443d53e825fd2e89b169f9bc3cc6"
         },
         {
           "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-linux-x64.deb",
-          "size": 32250876,
-          "sha256": "aa9061f472be211d3d592e1e52998ebeba6840a93479e03f8af49c2d05d46d38"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-linux-x64.deb",
+          "size": 32257004,
+          "sha256": "9d57a2e8644e54e8286c0330f82694d23cb97f67baac51c3101738d9ef9c5f45"
         },
         {
           "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-linux-x64.AppImage",
-          "size": 47651320,
-          "sha256": "8976915692d775acdebb46e2f02e02f44dde2555996b13353cbe98e7bd29a40f"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-linux-x64.AppImage",
+          "size": 47663608,
+          "sha256": "2f8a8620c06ff7e7f66d7c613b0f12bfb332b8c85535ee7787c245903a05f717"
         }
       ],
       "deltas": [
         {
           "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1611",
+          "from_sha256": "8976915692d775acdebb46e2f02e02f44dde2555996b13353cbe98e7bd29a40f",
+          "to_sha256": "2f8a8620c06ff7e7f66d7c613b0f12bfb332b8c85535ee7787c245903a05f717",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1611-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-linux-x64-delta-1.0.1611-to-1.0.1612.bpatch",
+          "size": 20646129,
+          "sha256": "2c9c3514b584e38f0a63e1bc7c50d1ef4a622f41410d1ed830596656e4be4c89"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
           "from_version": "1.0.1610",
           "from_sha256": "0dee38c3d495642c50fa8da2d498901e91950691a3c1a3f5d37114224b1e4429",
-          "to_sha256": "8976915692d775acdebb46e2f02e02f44dde2555996b13353cbe98e7bd29a40f",
+          "to_sha256": "2f8a8620c06ff7e7f66d7c613b0f12bfb332b8c85535ee7787c245903a05f717",
           "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1610-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-linux-x64-delta-1.0.1610-to-1.0.1611.bpatch",
-          "size": 18789373,
-          "sha256": "5b4e29575774d4b7db48075ddb5ec5beff53846f422f3019e6b056ff6d3aaef7"
+          "name": "block-linux-x64-delta-1.0.1610-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-linux-x64-delta-1.0.1610-to-1.0.1612.bpatch",
+          "size": 20648529,
+          "sha256": "b94af8a27ddb7857a4d8b98f5f2eefb6bb2dea9eb567f25d8697457f9f575bbf"
         },
         {
           "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1609",
-          "from_sha256": "c0997eb2930de5c9d8cfa4b44f730997556a6d5ee3532205610b2a37fd2e56d9",
-          "to_sha256": "8976915692d775acdebb46e2f02e02f44dde2555996b13353cbe98e7bd29a40f",
+          "from_version": "1.0.1606",
+          "from_sha256": "5d14be332b7e2d88b34b17382306f13631836e35508920266d31374fe653ff71",
+          "to_sha256": "2f8a8620c06ff7e7f66d7c613b0f12bfb332b8c85535ee7787c245903a05f717",
           "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1609-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-linux-x64-delta-1.0.1609-to-1.0.1611.bpatch",
-          "size": 30368161,
-          "sha256": "635b380e3e100d805c7af038ed8b84a29b94553343a06853d9738773491992eb"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1605",
-          "from_sha256": "aeef96c4826d1ed7d651956b074686251fbdb677fc52d52cb5e0f7e0e382d2cb",
-          "to_sha256": "8976915692d775acdebb46e2f02e02f44dde2555996b13353cbe98e7bd29a40f",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1605-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-linux-x64-delta-1.0.1605-to-1.0.1611.bpatch",
-          "size": 30932293,
-          "sha256": "a2ee8a2eb94ddc0f79b62cbd332b45c503c0f13ee4d6b64732b0304adbfcb1dc"
+          "name": "block-linux-x64-delta-1.0.1606-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-linux-x64-delta-1.0.1606-to-1.0.1612.bpatch",
+          "size": 31026329,
+          "sha256": "6045d3c67b10a204e8de54c8ad8ae5ab3d63808cd839b91a1d5731fef7f624d6"
         },
         {
           "asset": "block-linux-x64.AppImage",
           "from_version": "1.0.1599",
           "from_sha256": "8757fb555dfbe3c4afc80ddad7da1442017b88dcff9433f60e04822ea7403f25",
-          "to_sha256": "8976915692d775acdebb46e2f02e02f44dde2555996b13353cbe98e7bd29a40f",
+          "to_sha256": "2f8a8620c06ff7e7f66d7c613b0f12bfb332b8c85535ee7787c245903a05f717",
           "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1599-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-linux-x64-delta-1.0.1599-to-1.0.1611.bpatch",
-          "size": 31051197,
-          "sha256": "b5218fb24751568d5f49b40739e6799864b014cc3f81317da316491d70ad1b95"
+          "name": "block-linux-x64-delta-1.0.1599-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-linux-x64-delta-1.0.1599-to-1.0.1612.bpatch",
+          "size": 31090477,
+          "sha256": "4dcf45394ec5cb0570a30dcdc82ce1e8457393bbd43188f6801825bcdb374e5a"
         },
         {
           "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1586",
-          "from_sha256": "4cbd8ae326dae3cde82973b3b1823fbbf4db4150aed946c0a2995981efc3bfa0",
-          "to_sha256": "8976915692d775acdebb46e2f02e02f44dde2555996b13353cbe98e7bd29a40f",
+          "from_version": "1.0.1588",
+          "from_sha256": "2b3385ed30a39e8f6e7de093258e216c8d03ad6ea89d898a9f7419952887248f",
+          "to_sha256": "2f8a8620c06ff7e7f66d7c613b0f12bfb332b8c85535ee7787c245903a05f717",
           "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1586-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-linux-x64-delta-1.0.1586-to-1.0.1611.bpatch",
-          "size": 31307177,
-          "sha256": "3d330a309a95faaa1c14aaf6f6dc5fe67f3f399e1fa145712e726093eb4d8f9c"
+          "name": "block-linux-x64-delta-1.0.1588-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-linux-x64-delta-1.0.1588-to-1.0.1612.bpatch",
+          "size": 31338977,
+          "sha256": "701dafe53f01ecc694f30f4891f39f91a307bda7216bb8d0442468a4ebabde86"
         },
         {
           "asset": "block-linux-x64.AppImage",
           "from_version": "1.0.1153",
           "from_sha256": "022b92cf829eb4047fe34b977ece59b8bc3fc2b29df6af931b5ddae9436009ae",
-          "to_sha256": "8976915692d775acdebb46e2f02e02f44dde2555996b13353cbe98e7bd29a40f",
+          "to_sha256": "2f8a8620c06ff7e7f66d7c613b0f12bfb332b8c85535ee7787c245903a05f717",
           "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1153-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-linux-x64-delta-1.0.1153-to-1.0.1611.bpatch",
-          "size": 31959553,
-          "sha256": "6cac1a96752b2778fa36211338f1b6742254dd3aba30939a2183c26b4eb79724"
+          "name": "block-linux-x64-delta-1.0.1153-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-linux-x64-delta-1.0.1153-to-1.0.1612.bpatch",
+          "size": 31976161,
+          "sha256": "421112064b88911b772d402d741c19cbb622409e079d379be960ef058a9ead1a"
         },
         {
           "asset": "block-linux-x64.AppImage",
           "from_version": "1.0.1088",
           "from_sha256": "d240fa4758d096c8feeef5deaa43f64373f0041dd289828712e9c3b6b8b97ed3",
-          "to_sha256": "8976915692d775acdebb46e2f02e02f44dde2555996b13353cbe98e7bd29a40f",
+          "to_sha256": "2f8a8620c06ff7e7f66d7c613b0f12bfb332b8c85535ee7787c245903a05f717",
           "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1088-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-linux-x64-delta-1.0.1088-to-1.0.1611.bpatch",
-          "size": 32793201,
-          "sha256": "4feba33f25857597f3032022fcfa9d5ebee387c03dfc7a4409b51cd069d1f663"
+          "name": "block-linux-x64-delta-1.0.1088-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-linux-x64-delta-1.0.1088-to-1.0.1612.bpatch",
+          "size": 32805981,
+          "sha256": "264de6578e6dc868c7c425c03f150381f5af5f90d4f68d365ff3994ddbd292ad"
         },
         {
           "asset": "block-linux-x64.AppImage",
           "from_version": "1.0.1085",
           "from_sha256": "c814bf9fd0ce381ed462805a1add58b24ed1f2c002c090b06527f754b8907d19",
-          "to_sha256": "8976915692d775acdebb46e2f02e02f44dde2555996b13353cbe98e7bd29a40f",
+          "to_sha256": "2f8a8620c06ff7e7f66d7c613b0f12bfb332b8c85535ee7787c245903a05f717",
           "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1085-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-linux-x64-delta-1.0.1085-to-1.0.1611.bpatch",
-          "size": 32782869,
-          "sha256": "4114e9bd831bb971add46d2da5f5d4c7e25f6da60655c1f01c9f6c67896134e8"
+          "name": "block-linux-x64-delta-1.0.1085-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-linux-x64-delta-1.0.1085-to-1.0.1612.bpatch",
+          "size": 32794309,
+          "sha256": "191cc946ae0c05b2b0e4a1a25a59ff81449c1693d2ff6b9385ef1fec3c1f16a8"
         },
         {
           "asset": "block-linux-x64.AppImage",
           "from_version": "1.0.1072",
           "from_sha256": "5a69fb1566f003fbb9af5b484e6c28d9e79f70fecaec7ea4341b6d398fd55005",
-          "to_sha256": "8976915692d775acdebb46e2f02e02f44dde2555996b13353cbe98e7bd29a40f",
+          "to_sha256": "2f8a8620c06ff7e7f66d7c613b0f12bfb332b8c85535ee7787c245903a05f717",
           "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1072-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-linux-x64-delta-1.0.1072-to-1.0.1611.bpatch",
-          "size": 34667673,
-          "sha256": "b1698f013208bf998ff456bed8586ebcefbb83de654be94f3630d96b412feb72"
+          "name": "block-linux-x64-delta-1.0.1072-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-linux-x64-delta-1.0.1072-to-1.0.1612.bpatch",
+          "size": 34679949,
+          "sha256": "9ee5ad727fcb7f2656445d7f3fb662aebe2a762442072e434555c6f89289ef58"
         },
         {
           "asset": "block-linux-x64.AppImage",
           "from_version": "0.0.0",
-          "from_sha256": "c5d1927c8a99dfbf47ab14123a18619e634ab238f16a9db0f2bdf5472a9658e2",
-          "to_sha256": "8976915692d775acdebb46e2f02e02f44dde2555996b13353cbe98e7bd29a40f",
+          "from_sha256": "153418839f7e63fe2ccb4cb0a40f50893f82994f69d7892ee3b880c1384a5cbf",
+          "to_sha256": "2f8a8620c06ff7e7f66d7c613b0f12bfb332b8c85535ee7787c245903a05f717",
           "format": "bpatch-chunks-v1",
-          "name": "block-linux-x64-delta-0.0.0-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-linux-x64-delta-0.0.0-to-1.0.1611.bpatch",
-          "size": 47330536,
-          "sha256": "c289862cb3057019ba800400e21c7706c52ee2bbfd1e73207905090fa8fbc5c1"
+          "name": "block-linux-x64-delta-0.0.0-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-linux-x64-delta-0.0.0-to-1.0.1612.bpatch",
+          "size": 47341689,
+          "sha256": "eaffa37380a462b3761f91b73944826aab2e7086dbb9818ba325f3a8f3d9db3f"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1611",
+          "from_sha256": "d869e94490bf9bcef89fed6a2dd570552a28f442e6f29f6b3f17345b2c2cff30",
+          "to_sha256": "707608781021ee16b0d6851ca706b543864b0ab14618944403e4c5d1f54af8a4",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1611-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-arm64-delta-1.0.1611-to-1.0.1612.bpatch",
+          "size": 942121,
+          "sha256": "aec3b3a5f41d9249204cff11b8680fb89a0d2f92636d791a9d35cf6f11fafcc7"
         },
         {
           "asset": "block-macos-arm64.dmg",
           "from_version": "1.0.1610",
           "from_sha256": "c252da808c0a9b2965832adab6bad1ab24c08edfea599fd613589a29ebe07dcc",
-          "to_sha256": "50f066dbdafd5c9713566349eba4918db4224df99f8cb2d140b97f8479cb321f",
+          "to_sha256": "707608781021ee16b0d6851ca706b543864b0ab14618944403e4c5d1f54af8a4",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1610-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-arm64-delta-1.0.1610-to-1.0.1611.bpatch",
-          "size": 1029585,
-          "sha256": "568522b0970b43d5eb3df5f7f8a1c405fbb6c1c509a1d199fd70c686ee6b2179"
+          "name": "block-macos-arm64-delta-1.0.1610-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-arm64-delta-1.0.1610-to-1.0.1612.bpatch",
+          "size": 1108833,
+          "sha256": "dcfa5b84154924b825c8e529107822e8410a5c50b741966f2d9d2e2bc4a18c40"
         },
         {
           "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1609",
-          "from_sha256": "6436db6570849d3a7a6fc2bcae38654441d71c84780b50990acb5d584bf268db",
-          "to_sha256": "50f066dbdafd5c9713566349eba4918db4224df99f8cb2d140b97f8479cb321f",
+          "from_version": "1.0.1606",
+          "from_sha256": "6503825be66b427b87b17904dbc4e0efdfe5c6b16a220a28b313fb3150e52488",
+          "to_sha256": "707608781021ee16b0d6851ca706b543864b0ab14618944403e4c5d1f54af8a4",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1609-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-arm64-delta-1.0.1609-to-1.0.1611.bpatch",
-          "size": 1456309,
-          "sha256": "b200d9fc8d59bbe0960ba6d6a11fbaa7346349c20e32f4e63cd605a60735349a"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1605",
-          "from_sha256": "5d4c07b97111ca8d29c9c9fdff75f14414d3228b8ecead1dba64ebe5dd45e338",
-          "to_sha256": "50f066dbdafd5c9713566349eba4918db4224df99f8cb2d140b97f8479cb321f",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1605-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-arm64-delta-1.0.1605-to-1.0.1611.bpatch",
-          "size": 1632681,
-          "sha256": "0eb80c3ae3855a401c0081975862fcc4622a588fb98fac1e2d4a1f5ec88b892c"
+          "name": "block-macos-arm64-delta-1.0.1606-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-arm64-delta-1.0.1606-to-1.0.1612.bpatch",
+          "size": 1675873,
+          "sha256": "298f94e99a3c27b92b374938fddd41f85d71c0cd23bea896e290a54180fe4072"
         },
         {
           "asset": "block-macos-arm64.dmg",
           "from_version": "1.0.1599",
           "from_sha256": "829c11fab7880b826e913f850566fa2d820b19ac25ff9f6e6bd70fb4fbebfde9",
-          "to_sha256": "50f066dbdafd5c9713566349eba4918db4224df99f8cb2d140b97f8479cb321f",
+          "to_sha256": "707608781021ee16b0d6851ca706b543864b0ab14618944403e4c5d1f54af8a4",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1599-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-arm64-delta-1.0.1599-to-1.0.1611.bpatch",
-          "size": 1940933,
-          "sha256": "8bd1e4fb785f1c745a20965aee52364d9e193aaad7e4a6bc7b481acc42331e7c"
+          "name": "block-macos-arm64-delta-1.0.1599-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-arm64-delta-1.0.1599-to-1.0.1612.bpatch",
+          "size": 1980585,
+          "sha256": "416af710aa72e71c69bf8f1b0074cebdb8636f20aaba0612032e3db6a7a82eb6"
         },
         {
           "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1586",
-          "from_sha256": "b07662affea6bbd7a5e6b0ab825470074f1d9dd5fc4ad5c34bd874e9088ba57b",
-          "to_sha256": "50f066dbdafd5c9713566349eba4918db4224df99f8cb2d140b97f8479cb321f",
+          "from_version": "1.0.1588",
+          "from_sha256": "8c7e5e24d1ee1775dd9090d059521ecfd0787478ed8d887876ac92b3fbf9e0a6",
+          "to_sha256": "707608781021ee16b0d6851ca706b543864b0ab14618944403e4c5d1f54af8a4",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1586-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-arm64-delta-1.0.1586-to-1.0.1611.bpatch",
-          "size": 3055813,
-          "sha256": "95a3e479c06bd557337d63f9c2946e9cc13e9d00120c5cd61ac96864efae693c"
+          "name": "block-macos-arm64-delta-1.0.1588-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-arm64-delta-1.0.1588-to-1.0.1612.bpatch",
+          "size": 3004077,
+          "sha256": "7944bcc496fcfa4515fd2050ff9f3149171c8c211dee255c21b23e5db12ba3e4"
         },
         {
           "asset": "block-macos-arm64.dmg",
           "from_version": "1.0.1153",
           "from_sha256": "11decc2ddf944cec99c9db085d29f4cc2eb5b9beb41c169857fe053d9ed4c04e",
-          "to_sha256": "50f066dbdafd5c9713566349eba4918db4224df99f8cb2d140b97f8479cb321f",
+          "to_sha256": "707608781021ee16b0d6851ca706b543864b0ab14618944403e4c5d1f54af8a4",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1153-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-arm64-delta-1.0.1153-to-1.0.1611.bpatch",
-          "size": 17624125,
-          "sha256": "069bbb05d330b47270c4f146685d6af39487c8f82ba217df0aa69928922e29f3"
+          "name": "block-macos-arm64-delta-1.0.1153-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-arm64-delta-1.0.1153-to-1.0.1612.bpatch",
+          "size": 17630153,
+          "sha256": "b375c5143afdbb9a2a681c54377c1e42b84f4a2f2846b711dc9e20939bdad66e"
         },
         {
           "asset": "block-macos-arm64.dmg",
           "from_version": "1.0.1088",
           "from_sha256": "16467b56a7b16e0a6b808dc23b8fe48f0c13880ceff145721789ddd2c5bb4327",
-          "to_sha256": "50f066dbdafd5c9713566349eba4918db4224df99f8cb2d140b97f8479cb321f",
+          "to_sha256": "707608781021ee16b0d6851ca706b543864b0ab14618944403e4c5d1f54af8a4",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1088-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-arm64-delta-1.0.1088-to-1.0.1611.bpatch",
-          "size": 20319285,
-          "sha256": "a42efa83cae742309f1bd4a1a7d2d99719d7b29164e49ef66415505cc60d4eea"
+          "name": "block-macos-arm64-delta-1.0.1088-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-arm64-delta-1.0.1088-to-1.0.1612.bpatch",
+          "size": 20314705,
+          "sha256": "cdfa5c28be3264faf5f2b239f4fdd671e94cf7e5959f7f223123e02b03c4ef7f"
         },
         {
           "asset": "block-macos-arm64.dmg",
           "from_version": "1.0.1085",
           "from_sha256": "1d04958f05c67a95831f03e721dcf7b03aebab7b43076ae566797a6f24a7eae8",
-          "to_sha256": "50f066dbdafd5c9713566349eba4918db4224df99f8cb2d140b97f8479cb321f",
+          "to_sha256": "707608781021ee16b0d6851ca706b543864b0ab14618944403e4c5d1f54af8a4",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1085-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-arm64-delta-1.0.1085-to-1.0.1611.bpatch",
-          "size": 20404393,
-          "sha256": "1227023943ab37ba666fd7e66d968b102e9475006aeaa50cfa28e6d452706091"
+          "name": "block-macos-arm64-delta-1.0.1085-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-arm64-delta-1.0.1085-to-1.0.1612.bpatch",
+          "size": 20400549,
+          "sha256": "05a270ef5e0997b5827bba73933726505018835d3a1c8de025e3a2ccbc1d569f"
         },
         {
           "asset": "block-macos-arm64.dmg",
           "from_version": "1.0.1072",
           "from_sha256": "477705bfcb28355859625ea4449e0cb64a9cd2b19b183f6344778b9f0e50c30b",
-          "to_sha256": "50f066dbdafd5c9713566349eba4918db4224df99f8cb2d140b97f8479cb321f",
+          "to_sha256": "707608781021ee16b0d6851ca706b543864b0ab14618944403e4c5d1f54af8a4",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1072-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-arm64-delta-1.0.1072-to-1.0.1611.bpatch",
-          "size": 24549363,
-          "sha256": "b7a2006038d19305e80b77f0f0f99c8d44b65c59d73edd58a3be1667f6639f1a"
+          "name": "block-macos-arm64-delta-1.0.1072-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-arm64-delta-1.0.1072-to-1.0.1612.bpatch",
+          "size": 24570227,
+          "sha256": "9fbe639b4b0dbcf10a161eea8ef44af0e87b7c9e323a760fb098e91959abed49"
         },
         {
           "asset": "block-macos-arm64.dmg",
           "from_version": "0.0.0",
-          "from_sha256": "4b05c4c277cc126654f4e8e280e9166887fd7fcf70f15cfd5cbb2b5a4e275e19",
-          "to_sha256": "50f066dbdafd5c9713566349eba4918db4224df99f8cb2d140b97f8479cb321f",
+          "from_sha256": "4e440b4d10753cf41774fe243352a404d5a252b401f82c4253a35db63f3551bf",
+          "to_sha256": "707608781021ee16b0d6851ca706b543864b0ab14618944403e4c5d1f54af8a4",
           "format": "bpatch-chunks-v1",
-          "name": "block-macos-arm64-delta-0.0.0-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-arm64-delta-0.0.0-to-1.0.1611.bpatch",
-          "size": 35098633,
-          "sha256": "174c58760c99014ae1e9373a4e3a8aff98e59d525acd67fc9cc82de322c7de90"
+          "name": "block-macos-arm64-delta-0.0.0-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-arm64-delta-0.0.0-to-1.0.1612.bpatch",
+          "size": 35105545,
+          "sha256": "669eb84e99d109519db569acefec927d851334fccea97902423b6c58e869cc3c"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1611",
+          "from_sha256": "0ed56fa78ecc514b175a328eb6e263d025210881c64bb5c55d03ed50d26976e8",
+          "to_sha256": "d489bea8ead594dee8bef2c701420e0ebf93bea3797b2ea176c1360b0cb8e423",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1611-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-x64-delta-1.0.1611-to-1.0.1612.bpatch",
+          "size": 1471849,
+          "sha256": "1ab8b923a2e717f41217080cc53edb95aae02c48692e1f1c85712e3a86e09a49"
         },
         {
           "asset": "block-macos-x64.dmg",
           "from_version": "1.0.1610",
           "from_sha256": "15d8c02a3c05f26b5e318deeb67ac2c1ef496d60698d678af8f8b1258e2db493",
-          "to_sha256": "3543eb9512c781a128c6f530edd5494b23c8dea3d81365d7e7339316a6d1c813",
+          "to_sha256": "d489bea8ead594dee8bef2c701420e0ebf93bea3797b2ea176c1360b0cb8e423",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1610-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-x64-delta-1.0.1610-to-1.0.1611.bpatch",
-          "size": 1666305,
-          "sha256": "797d5a227f59c6b0e9ae865fb9025de2bedfd79c0be0ec8c6cff9d696199c427"
+          "name": "block-macos-x64-delta-1.0.1610-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-x64-delta-1.0.1610-to-1.0.1612.bpatch",
+          "size": 1750065,
+          "sha256": "69595ed19af9db8e547972d689345557c030dfc68c18ab6debad06ebada49226"
         },
         {
           "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1609",
-          "from_sha256": "0a2a986943d2059c04ee9b8b999eca21771c5d9efbe35ba67245e8fdc6c795dd",
-          "to_sha256": "3543eb9512c781a128c6f530edd5494b23c8dea3d81365d7e7339316a6d1c813",
+          "from_version": "1.0.1606",
+          "from_sha256": "9779d3f986b6f366c6f52d2b641bdab45199a665ba855960713346811a8997e1",
+          "to_sha256": "d489bea8ead594dee8bef2c701420e0ebf93bea3797b2ea176c1360b0cb8e423",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1609-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-x64-delta-1.0.1609-to-1.0.1611.bpatch",
-          "size": 1925689,
-          "sha256": "6b42c702ba2d5c2834e73b0e454ffaf53fd521ff5dafcc2326a0b1e1f707a62c"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1605",
-          "from_sha256": "13b14ce2e95faf0f8ca7b24e5219a135aa4dd80fad1e825e4fa81189426b9359",
-          "to_sha256": "3543eb9512c781a128c6f530edd5494b23c8dea3d81365d7e7339316a6d1c813",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1605-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-x64-delta-1.0.1605-to-1.0.1611.bpatch",
-          "size": 2252737,
-          "sha256": "d19f53db177d715567be9b77586dedf98414693cdc63cb1ec2bb54c08ef63b0c"
+          "name": "block-macos-x64-delta-1.0.1606-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-x64-delta-1.0.1606-to-1.0.1612.bpatch",
+          "size": 2246693,
+          "sha256": "82a8782debcb8df759d11a97fa70680fb3b8f993adfe21da65e642fae1d7a909"
         },
         {
           "asset": "block-macos-x64.dmg",
           "from_version": "1.0.1599",
           "from_sha256": "e3af77db8ce37cfb88feb570ae6ef40fae1d0510998f1f0cb57176d07a3f9bf6",
-          "to_sha256": "3543eb9512c781a128c6f530edd5494b23c8dea3d81365d7e7339316a6d1c813",
+          "to_sha256": "d489bea8ead594dee8bef2c701420e0ebf93bea3797b2ea176c1360b0cb8e423",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1599-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-x64-delta-1.0.1599-to-1.0.1611.bpatch",
-          "size": 2539665,
-          "sha256": "e8b3f5ba3d331ed9ef92a350cab45e0764aba0035cc1f44ac4b08ef2b3355755"
+          "name": "block-macos-x64-delta-1.0.1599-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-x64-delta-1.0.1599-to-1.0.1612.bpatch",
+          "size": 2545837,
+          "sha256": "a4df78b094829e91262c015bf8fd9d091e7edb53c32a388882ee3054b4239c79"
         },
         {
           "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1586",
-          "from_sha256": "b228008d2501082189bf94cefdaf9a0821260f94dffc3e211299675d7cc69054",
-          "to_sha256": "3543eb9512c781a128c6f530edd5494b23c8dea3d81365d7e7339316a6d1c813",
+          "from_version": "1.0.1588",
+          "from_sha256": "9bba64e996efeeb2fae1d7d6b3fc915b1e58a3c4a49ec433a7beb8963f4fd681",
+          "to_sha256": "d489bea8ead594dee8bef2c701420e0ebf93bea3797b2ea176c1360b0cb8e423",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1586-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-x64-delta-1.0.1586-to-1.0.1611.bpatch",
-          "size": 3651589,
-          "sha256": "d3d8660da6d9501508f05121b306175123fe227ffe7e716fbee54713a968b21a"
+          "name": "block-macos-x64-delta-1.0.1588-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-x64-delta-1.0.1588-to-1.0.1612.bpatch",
+          "size": 3635229,
+          "sha256": "6b077076cf80a643ed2cabc86a69c074a9120a928cff2f2b21f570886ff67266"
         },
         {
           "asset": "block-macos-x64.dmg",
           "from_version": "1.0.1153",
           "from_sha256": "0cc576f0887c21cca5b0a6136d89070f514c80378520d490b322f9732c2480d2",
-          "to_sha256": "3543eb9512c781a128c6f530edd5494b23c8dea3d81365d7e7339316a6d1c813",
+          "to_sha256": "d489bea8ead594dee8bef2c701420e0ebf93bea3797b2ea176c1360b0cb8e423",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1153-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-x64-delta-1.0.1153-to-1.0.1611.bpatch",
-          "size": 19082881,
-          "sha256": "87fbf3a7ae6be97d9cabde03067c36f6bdf4c39a8d0bc24f5ab6c3e9b5870f16"
+          "name": "block-macos-x64-delta-1.0.1153-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-x64-delta-1.0.1153-to-1.0.1612.bpatch",
+          "size": 19056425,
+          "sha256": "07230c646807f1f9c5a6536f6749568af1201dfdf48b047865fde740abbe997a"
         },
         {
           "asset": "block-macos-x64.dmg",
           "from_version": "1.0.1088",
           "from_sha256": "b5cf3a694d264e1710afe759e49792e337b09c703394df4befe3749e37619a99",
-          "to_sha256": "3543eb9512c781a128c6f530edd5494b23c8dea3d81365d7e7339316a6d1c813",
+          "to_sha256": "d489bea8ead594dee8bef2c701420e0ebf93bea3797b2ea176c1360b0cb8e423",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1088-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-x64-delta-1.0.1088-to-1.0.1611.bpatch",
-          "size": 22125013,
-          "sha256": "1f73fe89d445f64e5a7f4019eadcd4d07eeaf9b9bb2fe350d2c63186979c27f7"
+          "name": "block-macos-x64-delta-1.0.1088-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-x64-delta-1.0.1088-to-1.0.1612.bpatch",
+          "size": 22125561,
+          "sha256": "57b80173b5d93a5be80bc22c396487670dc15833e48f7379362fc23deeac0a16"
         },
         {
           "asset": "block-macos-x64.dmg",
           "from_version": "1.0.1085",
           "from_sha256": "79a54a8247086f441ffa6db95caf11fbe87ad7025fc9888d6520442cd5c863c3",
-          "to_sha256": "3543eb9512c781a128c6f530edd5494b23c8dea3d81365d7e7339316a6d1c813",
+          "to_sha256": "d489bea8ead594dee8bef2c701420e0ebf93bea3797b2ea176c1360b0cb8e423",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1085-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-x64-delta-1.0.1085-to-1.0.1611.bpatch",
-          "size": 22297265,
-          "sha256": "7b7477cfedeaa50b81707c7ab50ecfc675042b4d84e01fa3a346e6571203e879"
+          "name": "block-macos-x64-delta-1.0.1085-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-x64-delta-1.0.1085-to-1.0.1612.bpatch",
+          "size": 22328921,
+          "sha256": "b793e4e59dc5720b99bde14cdbd1ef684bd57a0ec966e4cd467cd088091b8b0c"
         },
         {
           "asset": "block-macos-x64.dmg",
           "from_version": "1.0.1072",
           "from_sha256": "d7ba8c99bf282ddc99293fa2721496e3cfe6169ac5dd6fc15b9e594f80dbd568",
-          "to_sha256": "3543eb9512c781a128c6f530edd5494b23c8dea3d81365d7e7339316a6d1c813",
+          "to_sha256": "d489bea8ead594dee8bef2c701420e0ebf93bea3797b2ea176c1360b0cb8e423",
           "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1072-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-x64-delta-1.0.1072-to-1.0.1611.bpatch",
-          "size": 26549351,
-          "sha256": "5d2d6f40867753156ff5d1fcc9b1581853b4ed875b0fce05c48337eb1f16a4e8"
+          "name": "block-macos-x64-delta-1.0.1072-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-x64-delta-1.0.1072-to-1.0.1612.bpatch",
+          "size": 26559883,
+          "sha256": "0929618d7f19bf0ea3c3a5011262734da9ec88cb19bc1880041e885f0f523b5c"
         },
         {
           "asset": "block-macos-x64.dmg",
           "from_version": "0.0.0",
-          "from_sha256": "7303c621367a53ed961da15e4a4e971b5e99f6e00ccc1abae2a5ae6f13998034",
-          "to_sha256": "3543eb9512c781a128c6f530edd5494b23c8dea3d81365d7e7339316a6d1c813",
+          "from_sha256": "e885683496714a4027bead3a17a143bd59194be68ba144c463b2c80a04ba0235",
+          "to_sha256": "d489bea8ead594dee8bef2c701420e0ebf93bea3797b2ea176c1360b0cb8e423",
           "format": "bpatch-chunks-v1",
-          "name": "block-macos-x64-delta-0.0.0-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-macos-x64-delta-0.0.0-to-1.0.1611.bpatch",
-          "size": 37677597,
-          "sha256": "22b112ce062c5704895305909cfa4e703f8752c6e07e25175c2473a4999dbf64"
+          "name": "block-macos-x64-delta-0.0.0-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-macos-x64-delta-0.0.0-to-1.0.1612.bpatch",
+          "size": 37683125,
+          "sha256": "34483143bf920f0cf8f9d47a8448a9c815829cbefe9d9affda887a6432b10387"
+        },
+        {
+          "asset": "block-windows-x64-setup.exe",
+          "from_version": "1.0.1611",
+          "from_sha256": "d461beb39f0ca719870c1ac0f99efcf7b2d663c2d9b10326149bda4eb1ae1d49",
+          "to_sha256": "fbf03ea08c1d8a5ede5e59f6d55d238c8923103c2f5f3b27b99371185e205415",
+          "format": "bpatch-xz-v1",
+          "name": "block-windows-x64-delta-1.0.1611-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-windows-x64-delta-1.0.1611-to-1.0.1612.bpatch",
+          "size": 984421,
+          "sha256": "8017e8df878c441988b15e4811ba93f6f718091c5487c261f9a29c82fb69c037"
         },
         {
           "asset": "block-windows-x64-setup.exe",
           "from_version": "1.0.1610",
           "from_sha256": "0036e20bac771d55a9a6ebb23cc10d73c3192cd1124d0001b7837fb2d929fb81",
-          "to_sha256": "d461beb39f0ca719870c1ac0f99efcf7b2d663c2d9b10326149bda4eb1ae1d49",
+          "to_sha256": "fbf03ea08c1d8a5ede5e59f6d55d238c8923103c2f5f3b27b99371185e205415",
           "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1610-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-windows-x64-delta-1.0.1610-to-1.0.1611.bpatch",
-          "size": 813149,
-          "sha256": "eb9fb4647e62acec7194a26e77d492e7201423363b0f0e7313b0c1476a7d8ce0"
+          "name": "block-windows-x64-delta-1.0.1610-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-windows-x64-delta-1.0.1610-to-1.0.1612.bpatch",
+          "size": 1076285,
+          "sha256": "b29a7fb9504435b0a5c688903dbf0a69f7423e7d9051d881ff83a623f5b83c13"
         },
         {
           "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1609",
-          "from_sha256": "66b7679ce79e1e508cb461be0428f99987aaf235e43b7057ce54e56762d9d217",
-          "to_sha256": "d461beb39f0ca719870c1ac0f99efcf7b2d663c2d9b10326149bda4eb1ae1d49",
+          "from_version": "1.0.1606",
+          "from_sha256": "cbaa437d95b1662413ecc1a35924de226e246dcb17ca5a9146e67455bda1e667",
+          "to_sha256": "fbf03ea08c1d8a5ede5e59f6d55d238c8923103c2f5f3b27b99371185e205415",
           "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1609-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-windows-x64-delta-1.0.1609-to-1.0.1611.bpatch",
-          "size": 1397357,
-          "sha256": "fcfc6873a243d21557947fa08a3c2cc831c37a7e7f15cec903a22147539dde31"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1605",
-          "from_sha256": "efa5b2c58bc0d7c4f4a5d30955b7f371bb52512611ca158ac61142c3def0557d",
-          "to_sha256": "d461beb39f0ca719870c1ac0f99efcf7b2d663c2d9b10326149bda4eb1ae1d49",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1605-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-windows-x64-delta-1.0.1605-to-1.0.1611.bpatch",
-          "size": 1678981,
-          "sha256": "85be1a49c4d2594de6da5defc29ff14fa810aa083e548619134b32e63527eb55"
+          "name": "block-windows-x64-delta-1.0.1606-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-windows-x64-delta-1.0.1606-to-1.0.1612.bpatch",
+          "size": 1653333,
+          "sha256": "8da34d52eac6e7d33e2b8182df4b6e82232eceabe290c453dd7f3f9683302dee"
         },
         {
           "asset": "block-windows-x64-setup.exe",
           "from_version": "1.0.1599",
           "from_sha256": "96a3b2660f9edea746ba4cb240107ed9165b920c013043e6a6cf3975859b985f",
-          "to_sha256": "d461beb39f0ca719870c1ac0f99efcf7b2d663c2d9b10326149bda4eb1ae1d49",
+          "to_sha256": "fbf03ea08c1d8a5ede5e59f6d55d238c8923103c2f5f3b27b99371185e205415",
           "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1599-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-windows-x64-delta-1.0.1599-to-1.0.1611.bpatch",
-          "size": 1939269,
-          "sha256": "cb74715c669d831578a8107f521b3548699e6eff299fb0643b25af2ce1f6dfcd"
+          "name": "block-windows-x64-delta-1.0.1599-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-windows-x64-delta-1.0.1599-to-1.0.1612.bpatch",
+          "size": 1906421,
+          "sha256": "8947407ca7c8371ce36b2404cb9db715d0d80a117b6989f4bed22f44c79922b1"
         },
         {
           "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1586",
-          "from_sha256": "7145577c25e7a07a9de47aaaccdc422a728183a8a323bf8958a9d1a70f173c09",
-          "to_sha256": "d461beb39f0ca719870c1ac0f99efcf7b2d663c2d9b10326149bda4eb1ae1d49",
+          "from_version": "1.0.1588",
+          "from_sha256": "b127a06ea262f2a0f8fe2fe5bf15ec713df6bc7e70b9ed5210107da9a06b6047",
+          "to_sha256": "fbf03ea08c1d8a5ede5e59f6d55d238c8923103c2f5f3b27b99371185e205415",
           "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1586-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-windows-x64-delta-1.0.1586-to-1.0.1611.bpatch",
-          "size": 2970165,
-          "sha256": "be2bb24c9ca7ceeebb1b3a60c1feb3e4d6849ae0d48a80abf9036bf9608729f5"
+          "name": "block-windows-x64-delta-1.0.1588-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-windows-x64-delta-1.0.1588-to-1.0.1612.bpatch",
+          "size": 3004253,
+          "sha256": "f431f765d1600883c8a6f3fc0c8baf8a51759fcb07ed09e06c0cc72d9336a7cd"
         },
         {
           "asset": "block-windows-x64-setup.exe",
           "from_version": "0.0.0",
-          "from_sha256": "e1e55b91dacd786ca58672d0367ea3c45335b4b7660c7493337e66d94bfe2555",
-          "to_sha256": "d461beb39f0ca719870c1ac0f99efcf7b2d663c2d9b10326149bda4eb1ae1d49",
+          "from_sha256": "2ba5448963b49b59939440fe30333d9c395e7f2304ce55335d975bd2b9f2302a",
+          "to_sha256": "fbf03ea08c1d8a5ede5e59f6d55d238c8923103c2f5f3b27b99371185e205415",
           "format": "bpatch-chunks-v1",
-          "name": "block-windows-x64-delta-0.0.0-to-1.0.1611.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1611/block-windows-x64-delta-0.0.0-to-1.0.1611.bpatch",
-          "size": 35050595,
-          "sha256": "ba6fb2777868c8e01586db195d18bbc1c1f3e80e9837509b798a4ee70d9b6b50"
+          "name": "block-windows-x64-delta-0.0.0-to-1.0.1612.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1612/block-windows-x64-delta-0.0.0-to-1.0.1612.bpatch",
+          "size": 35055788,
+          "sha256": "bd09be7c02f76d5cf7c502427d7c88c94b832c9f0d4a65f1b4d6a7103273ce87"
         }
       ],
       "delta_history": [
+        {
+          "name": "block-macos-arm64-delta-1.0.1586-to-1.0.1611.bpatch",
+          "size": 3055813,
+          "sha256": "95a3e479c06bd557337d63f9c2946e9cc13e9d00120c5cd61ac96864efae693c"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1605-to-1.0.1606.bpatch",
+          "size": 365817,
+          "sha256": "0468a60d7a6c2f378f7e79ed49f3888589d1b2da59de7289d17fb743374dd46e"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1609-to-1.0.1610.bpatch",
+          "size": 1189753,
+          "sha256": "d47a3f2b2ce3bd372e065e22dd45464fee9c56f3d7f0bf2c59d6e1ec1a87c044"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1586-to-1.0.1611.bpatch",
+          "size": 3651589,
+          "sha256": "d3d8660da6d9501508f05121b306175123fe227ffe7e716fbee54713a968b21a"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1605-to-1.0.1606.bpatch",
+          "size": 867809,
+          "sha256": "24cb04c414ac0b41f573b0b4967511a2549f49b6108f75a7ea03e7b6fbaaa91d"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1609-to-1.0.1611.bpatch",
+          "size": 1925689,
+          "sha256": "6b42c702ba2d5c2834e73b0e454ffaf53fd521ff5dafcc2326a0b1e1f707a62c"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1586-to-1.0.1611.bpatch",
+          "size": 2970165,
+          "sha256": "be2bb24c9ca7ceeebb1b3a60c1feb3e4d6849ae0d48a80abf9036bf9608729f5"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1605-to-1.0.1606.bpatch",
+          "size": 400521,
+          "sha256": "7699f8a8fecbf906a36f907227cccb19ebed12b26af4bd009f45c979afff5e51"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1609-to-1.0.1610.bpatch",
+          "size": 1286029,
+          "sha256": "2939644229e6dafeec6fe7a90ac65b9a7a8aaf4d11e9e56d838cb2375d5aed5d"
+        },
         {
           "name": "block-macos-arm64-delta-1.0.1585-to-1.0.1610.bpatch",
           "size": 3013629,
@@ -472,24 +519,24 @@
           "sha256": "f2b24d934006fce580fecce777b60030f918166a6ac9bf9e596a7b70da41ecd5"
         },
         {
-          "name": "block-macos-arm64-delta-1.0.1608-to-1.0.1609.bpatch",
-          "size": 436193,
-          "sha256": "8983bfc74f42df919676bb351bb201c52298c5c689b0caf807c8882532b253e5"
+          "name": "block-macos-arm64-delta-1.0.1608-to-1.0.1610.bpatch",
+          "size": 1215757,
+          "sha256": "5938f55f0e5a671cd059aca4666960b9fa2d618663ab6c13856ee033cc4c07ae"
         },
         {
-          "name": "block-macos-x64-delta-1.0.1585-to-1.0.1586.bpatch",
-          "size": 1639457,
-          "sha256": "ebd322d9785c60ef36271d59396a0f70c77d3aa42bca3be84d8ee04e88d30b6b"
+          "name": "block-macos-x64-delta-1.0.1585-to-1.0.1610.bpatch",
+          "size": 3663357,
+          "sha256": "3bb01ed4dbad6033eb4919ab95c0dfd036566e73abdb6e48f485bebcc3d71a82"
         },
         {
-          "name": "block-macos-x64-delta-1.0.1603-to-1.0.1605.bpatch",
-          "size": 1734757,
-          "sha256": "d3ec8f23b05ad5b0d5758df3efc237c2edf548dd4df147c43ee80be448c56ad1"
+          "name": "block-macos-x64-delta-1.0.1603-to-1.0.1606.bpatch",
+          "size": 1744993,
+          "sha256": "7ad7481f105f4a47a18669868d32d816d3cdea972c4492e901f88ec8b5523d23"
         },
         {
-          "name": "block-macos-x64-delta-1.0.1608-to-1.0.1609.bpatch",
-          "size": 957765,
-          "sha256": "8a284a2d1e790539feab265034e552fc36b31c7ff7116b3618a415466d56e9f3"
+          "name": "block-macos-x64-delta-1.0.1608-to-1.0.1610.bpatch",
+          "size": 1823609,
+          "sha256": "39cc64533d14e615130fd9b78513f5bc4c2ec87055c60ddb9af03c7d555fc581"
         },
         {
           "name": "block-windows-x64-delta-1.0.1585-to-1.0.1610.bpatch",
@@ -502,14 +549,9 @@
           "sha256": "7402d99d4ccd3b50d3bf7bc80bfd64e4786e6de96d20ef2e0805ea2981b22536"
         },
         {
-          "name": "block-windows-x64-delta-1.0.1608-to-1.0.1609.bpatch",
-          "size": 504977,
-          "sha256": "7a7f558343dd24694054cb431d3158626fec0fe3190947a913aa897dcaf9409d"
-        },
-        {
-          "name": "block-linux-x64-delta-1.0.1608-to-1.0.1609.bpatch",
-          "size": 15470989,
-          "sha256": "feecefab6e9a9be7544361c670d311037bd5757b54ce01be6dbf782b02aad89a"
+          "name": "block-windows-x64-delta-1.0.1608-to-1.0.1610.bpatch",
+          "size": 1292761,
+          "sha256": "8fed6df74850ec7c697951df04da6ccc59388ee4a6ce558ff4340c711ebf2a71"
         },
         {
           "name": "block-macos-arm64-delta-1.0.1584-to-1.0.1609.bpatch",
@@ -517,14 +559,9 @@
           "sha256": "a65ccebe4c5be9cca42cf1582c5e3233149e61222183f7a991e1bf607c2e9eb8"
         },
         {
-          "name": "block-macos-arm64-delta-1.0.1602-to-1.0.1605.bpatch",
-          "size": 1277533,
-          "sha256": "691d5373f1096f2a3c03c5c06714de16ad8e3e93dde917980aa5f23e846abaa4"
-        },
-        {
-          "name": "block-macos-arm64-delta-1.0.1606-to-1.0.1609.bpatch",
-          "size": 1321013,
-          "sha256": "5dc2e0daa48bdc9647c489eab6eabab8091f7de6086eff9d9a5e216e9e3b0d54"
+          "name": "block-macos-arm64-delta-1.0.1602-to-1.0.1603.bpatch",
+          "size": 462633,
+          "sha256": "892f3929b42093a445634841d2a538f5a2baa388398c4eec5ee6b7edc840681e"
         },
         {
           "name": "block-macos-x64-delta-1.0.1584-to-1.0.1609.bpatch",
@@ -532,14 +569,9 @@
           "sha256": "64053ab62f9bdb4c2980384ccc234fdb67054e08d8bcb1f5554caccd8ff8bc4b"
         },
         {
-          "name": "block-macos-x64-delta-1.0.1602-to-1.0.1605.bpatch",
-          "size": 1739177,
-          "sha256": "b4eaa626315b10a10b9a97371630ce3b19d69498433fd63bf8e29e0dd43b710d"
-        },
-        {
-          "name": "block-macos-x64-delta-1.0.1606-to-1.0.1609.bpatch",
-          "size": 1964345,
-          "sha256": "96f35428be89888d3a9636f3f478fe6a1104afb6f20ab68f7fdfcf6ef30f9286"
+          "name": "block-macos-x64-delta-1.0.1602-to-1.0.1603.bpatch",
+          "size": 307993,
+          "sha256": "2e46171523370b8602cb3b87c88478adb2288ec974098f634010dbf766bdaa0b"
         },
         {
           "name": "block-windows-x64-delta-1.0.1584-to-1.0.1609.bpatch",
@@ -552,19 +584,14 @@
           "sha256": "f8ac39fe498aa198b2dc49861b22710967fd22478668a1aa90050c6c07a1fea5"
         },
         {
-          "name": "block-windows-x64-delta-1.0.1606-to-1.0.1609.bpatch",
-          "size": 1473645,
-          "sha256": "7773de4ed7cd53f69649ca813911ca0e41e52377d244201f536785e6bf87eaf8"
-        },
-        {
           "name": "block-macos-arm64-delta-1.0.1583-to-1.0.1608.bpatch",
           "size": 3095177,
           "sha256": "f32fe5af1089f5c6f2fcf35e5f3279b7990a6ed92b1e04e0094edf65ab71072f"
         },
         {
-          "name": "block-macos-arm64-delta-1.0.1601-to-1.0.1608.bpatch",
-          "size": 1763629,
-          "sha256": "6b42aa1e2a560c5581da2a3b2dab296d08cb6e237edd0f338c00dcd714f3d929"
+          "name": "block-macos-arm64-delta-1.0.1601-to-1.0.1603.bpatch",
+          "size": 1112749,
+          "sha256": "2e8a1c5d2e9ae6c4fe5f4829d0d4a32190feb7ea2a7e7a7017f3beabf7275f3e"
         },
         {
           "name": "block-macos-x64-delta-1.0.1583-to-1.0.1608.bpatch",
@@ -572,9 +599,9 @@
           "sha256": "980629793898c1c14521c12ed8e36a30c29cb076a961903e0e5a85f3df7da47b"
         },
         {
-          "name": "block-macos-x64-delta-1.0.1601-to-1.0.1608.bpatch",
-          "size": 2367881,
-          "sha256": "080aa94db0018960c12e5556b36ca772b7432bbb31636bff78a814a4568aeff6"
+          "name": "block-macos-x64-delta-1.0.1601-to-1.0.1603.bpatch",
+          "size": 1667961,
+          "sha256": "36123286cdfeb0e8011da1dbca81f85147db27e506bb47c97022c1f3fd028a80"
         },
         {
           "name": "block-windows-x64-delta-1.0.1583-to-1.0.1608.bpatch",
@@ -587,14 +614,19 @@
           "sha256": "826bf4eceee567bd83e7b18bf42a09ccab0624b2658cf082e3e52626cfdf8330"
         },
         {
-          "name": "block-macos-arm64-delta-1.0.1582-to-1.0.1583.bpatch",
-          "size": 490053,
-          "sha256": "0e7b0e1bd2ca70ca1a98327e75c6441a7f6bcf9014916bdd0921265d4db3ae82"
+          "name": "block-linux-x64-delta-1.0.1605-to-1.0.1606.bpatch",
+          "size": 5041273,
+          "sha256": "85bbf98572a362943dc5e63b0da49ad6f57bdc59f7e2b8b89ca078508070c195"
         },
         {
-          "name": "block-macos-arm64-delta-1.0.1600-to-1.0.1602.bpatch",
-          "size": 1088493,
-          "sha256": "b9b490da5213789352857de03992d82761cf49475340e7931ce4bdba27a19ed5"
+          "name": "block-macos-arm64-delta-1.0.1582-to-1.0.1606.bpatch",
+          "size": 3074837,
+          "sha256": "d7ffe3ee9057a41de5f71b3d56fec307b242b238af180a51e1aa21237daf31a7"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1600-to-1.0.1606.bpatch",
+          "size": 1523569,
+          "sha256": "b461f3ba5dda25d9501c39335117b5c1eeaf5eb570c7e8a0186034b143af70ae"
         },
         {
           "name": "block-macos-x64-delta-1.0.1582-to-1.0.1606.bpatch",
@@ -602,19 +634,19 @@
           "sha256": "e4426e52b19921290d24d1109949023d1338ad582b6bfa6501e09eed25b8a9c7"
         },
         {
-          "name": "block-macos-x64-delta-1.0.1600-to-1.0.1602.bpatch",
-          "size": 1731165,
-          "sha256": "4e363c3dc95d428f1cfc85c9207e1038b8661d8d67bf115ef70deee834edc388"
+          "name": "block-macos-x64-delta-1.0.1600-to-1.0.1606.bpatch",
+          "size": 2179957,
+          "sha256": "c31bd022575e5d7122b4616aa9791482f345153180e8bc24b9448aeaa517bd8c"
         },
         {
-          "name": "block-windows-x64-delta-1.0.1582-to-1.0.1583.bpatch",
-          "size": 752513,
-          "sha256": "dc2fa8058e8536e7508e5fc2ae8d06f0041941f66e814ed06b3540d0e628dbcc"
+          "name": "block-windows-x64-delta-1.0.1582-to-1.0.1606.bpatch",
+          "size": 3054413,
+          "sha256": "5319832fe8c30771b06f08ffad8b3de86af0b85c3e71bc79f1d619060bf6a9d1"
         },
         {
-          "name": "block-windows-x64-delta-1.0.1600-to-1.0.1602.bpatch",
-          "size": 1185585,
-          "sha256": "967862c1989a7ee1dbb3838efbc33355a2060f980d6f3c8900e10de6f59ed95f"
+          "name": "block-windows-x64-delta-1.0.1600-to-1.0.1606.bpatch",
+          "size": 1441341,
+          "sha256": "dade9388c0a649a0a947824917e1a0356f14836b5cf4961774927a6b072dc20b"
         },
         {
           "name": "block-macos-arm64-delta-1.0.1581-to-1.0.1605.bpatch",
@@ -622,9 +654,9 @@
           "sha256": "a40b72ddb761fdf27b482700851330d39021343b0247d6cad0d4f2822cb7e4bb"
         },
         {
-          "name": "block-macos-arm64-delta-1.0.1598-to-1.0.1605.bpatch",
-          "size": 2687285,
-          "sha256": "0c2e17ec0ebc1bf62233a9b318ccbe7027e9989eb5e63cee66229f75fcbe9892"
+          "name": "block-macos-arm64-delta-1.0.1598-to-1.0.1599.bpatch",
+          "size": 2508285,
+          "sha256": "00760064fd8c0b01e214af4ab8ebba03c75abb836b38b814f0532ba2c9cdaf43"
         },
         {
           "name": "block-macos-x64-delta-1.0.1581-to-1.0.1605.bpatch",
@@ -632,9 +664,9 @@
           "sha256": "9a5a64db19c0645e71077128ce95fe5bf3beeffcb56e0ddc03526d2cf5f07e2d"
         },
         {
-          "name": "block-macos-x64-delta-1.0.1598-to-1.0.1605.bpatch",
-          "size": 3119005,
-          "sha256": "9889d1b212ef5993089395c246d588534a4491f9105b05e8bb6a753085d96ed6"
+          "name": "block-macos-x64-delta-1.0.1598-to-1.0.1599.bpatch",
+          "size": 2996561,
+          "sha256": "4f7f50dc301e5e7ea9a113324961363b7bff5e906e226e902b6dbc3a9a3115c0"
         },
         {
           "name": "block-windows-x64-delta-1.0.1581-to-1.0.1605.bpatch",
@@ -642,9 +674,9 @@
           "sha256": "d026bf654d1d5e156445876996944bf65939e5de71d521f8cf991ccc10292f4f"
         },
         {
-          "name": "block-windows-x64-delta-1.0.1598-to-1.0.1605.bpatch",
-          "size": 2604549,
-          "sha256": "4af15df28cbcff00c01222884c2b83db364f045b57a2f9c3c10cc2b1443474f3"
+          "name": "block-windows-x64-delta-1.0.1598-to-1.0.1599.bpatch",
+          "size": 2429393,
+          "sha256": "816c2b083af5586296f627062696739c2df17244681c84658c0efe807f30e116"
         },
         {
           "name": "block-macos-arm64-delta-1.0.1580-to-1.0.1581.bpatch",
@@ -657,9 +689,9 @@
           "sha256": "a99d8ee8312c54494a729729e76eeca9bcf6964f6684590d9966968dfe757b23"
         },
         {
-          "name": "block-macos-x64-delta-1.0.1580-to-1.0.1581.bpatch",
-          "size": 1333273,
-          "sha256": "78ec35fb42553474bab5d98dee58cbce2dc21fb55a8b10b2afeae1c53d27b6d6"
+          "name": "block-macos-x64-delta-1.0.1580-to-1.0.1603.bpatch",
+          "size": 3767193,
+          "sha256": "dfa9edbab5a3b939b7bcb34caed030a5b01b5557a7fd2ef0c4595b506b1c4f80"
         },
         {
           "name": "block-macos-x64-delta-1.0.1597-to-1.0.1599.bpatch",
@@ -682,9 +714,9 @@
           "sha256": "2553aebec2cc5442dc146b0e3537c14a73bd813e589f81cf9eda977eec71d7b8"
         },
         {
-          "name": "block-macos-arm64-delta-1.0.1596-to-1.0.1602.bpatch",
-          "size": 2667765,
-          "sha256": "a0cb4f7062ea8353d750f467440f12f3eec296991dfbd95cf8d1008ba776237e"
+          "name": "block-macos-arm64-delta-1.0.1596-to-1.0.1597.bpatch",
+          "size": 1123445,
+          "sha256": "3c802075c4e339a9e15bf3b6b908ab88fd745505a9e2a08c2b659fca549101e4"
         },
         {
           "name": "block-macos-x64-delta-1.0.1579-to-1.0.1602.bpatch",
@@ -787,29 +819,14 @@
           "sha256": "6fc307afd15962c410281485207498ecbfb79c3452e9c2382474ff3049e43941"
         },
         {
-          "name": "block-macos-arm64-delta-1.0.1588-to-1.0.1591.bpatch",
-          "size": 1866025,
-          "sha256": "53c2b0a7c0bbe1457e27bc8dd1bbe97dfdb76c684f06c39b73301f55541de502"
-        },
-        {
           "name": "block-macos-x64-delta-1.0.1576-to-1.0.1577.bpatch",
           "size": 937625,
           "sha256": "5db65a988e28e7fd7324bd03d99a83bc05270f3eb5bc52d313ce536925428718"
         },
         {
-          "name": "block-macos-x64-delta-1.0.1588-to-1.0.1598.bpatch",
-          "size": 2868797,
-          "sha256": "e6d7298c8f792da0ab206b1cc301cf1f78bc715bc5817762e4579538fed87726"
-        },
-        {
           "name": "block-windows-x64-delta-1.0.1576-to-1.0.1577.bpatch",
           "size": 391637,
           "sha256": "c60b2b6a35606ac6d8fb5cd36bbc8d095a3a7e922797e4d5d48a14907d112013"
-        },
-        {
-          "name": "block-windows-x64-delta-1.0.1588-to-1.0.1591.bpatch",
-          "size": 1810685,
-          "sha256": "1c113c16957575aa64a6a660f0a06a78b12f41a640c3846fa7e5d4220313a02f"
         },
         {
           "name": "block-macos-arm64-delta-1.0.1575-to-1.0.1577.bpatch",
@@ -887,9 +904,9 @@
           "sha256": "979ec5c19bd392a7d4678566d280fd0b97c2aecec59b1e04ae2b709054323fcb"
         },
         {
-          "name": "block-macos-arm64-delta-1.0.1356-to-1.0.1586.bpatch",
-          "size": 7373585,
-          "sha256": "8055dc87d7bf444b74e717ef2f1a5cef8174c35622514c80c4f42f90e857515f"
+          "name": "block-macos-arm64-delta-1.0.1356-to-1.0.1588.bpatch",
+          "size": 7383817,
+          "sha256": "c5a12e6fcc5239f5e0344a4db230d3fa79969db3a11a47927af2dee37824ede3"
         },
         {
           "name": "block-macos-arm64-delta-1.0.1490-to-1.0.1580.bpatch",
@@ -902,9 +919,9 @@
           "sha256": "68dba772ce85bc265878d042d0d63176998c4a4d281f9f4612e47e16d5d0eb7a"
         },
         {
-          "name": "block-macos-x64-delta-1.0.1356-to-1.0.1586.bpatch",
-          "size": 8526849,
-          "sha256": "e1a2d5f3e63a8ff7afd1870f889f8464159fa08309ac560dda704076acd80c56"
+          "name": "block-macos-x64-delta-1.0.1356-to-1.0.1588.bpatch",
+          "size": 8526845,
+          "sha256": "57100453c157e56f1dc6b2391904045ef74ac274e1ff96e7f2119c3267e1f3d0"
         },
         {
           "name": "block-macos-x64-delta-1.0.1490-to-1.0.1580.bpatch",
@@ -927,19 +944,19 @@
           "sha256": "e999eb6048adeee8b7892d53b4ef46119b809e11fc589b79cb456412b0847439"
         },
         {
-          "name": "block-macos-arm64-delta-1.0.1535-to-1.0.1576.bpatch",
-          "size": 3938957,
-          "sha256": "9da631cce85859d410c77e26442b55161ffc260299d200c517ce406542957fff"
+          "name": "block-macos-arm64-delta-1.0.1535-to-1.0.1588.bpatch",
+          "size": 3980005,
+          "sha256": "60ec486146567ae95959e805863e90e2c3d9a89112379aabd5175d02ce9ebe8f"
         },
         {
-          "name": "block-macos-x64-delta-1.0.1535-to-1.0.1576.bpatch",
-          "size": 4665725,
-          "sha256": "f98352fb5398facdbf4aa56a2e5f545534a47db74f9545378e18ae979da54dfc"
+          "name": "block-macos-x64-delta-1.0.1535-to-1.0.1588.bpatch",
+          "size": 4770469,
+          "sha256": "513454fd463b2e6b98e02e79397be1099184d8ed0cc68521a2c88c1b72d04ebd"
         },
         {
-          "name": "block-windows-x64-delta-1.0.1535-to-1.0.1576.bpatch",
-          "size": 4049445,
-          "sha256": "be39a8e05039b737ea2218e6022da5bb743cef7e40882a9e2956a637a82dd70f"
+          "name": "block-windows-x64-delta-1.0.1535-to-1.0.1588.bpatch",
+          "size": 4110109,
+          "sha256": "901d31a7d8afb269b08cca7f2259cdb39e75c243f5c10623b8daaf7a147f2a5a"
         },
         {
           "name": "block-macos-arm64-delta-1.0.1531-to-1.0.1586.bpatch",
@@ -1707,6 +1724,33 @@
           "sha256": "cf185004008bb069e25815a541097b6b6d740c537ec03fae0d562d7a7b5220a8"
         }
       ]
+    },
+    {
+      "version": "1.0.1611",
+      "tag": "v1.0.1611",
+      "published_at": "2026-12-26T11:47:34Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1611",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "AI 对话：AI 助手在接收分片传来的长工具参数时，减少了重复复制和内存分配。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "AI Chat: The AI assistant now allocates less memory and avoids repeated copying when it receives long tool arguments in many streamed fragments."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": []
     },
     {
       "version": "1.0.1610",
@@ -3469,33 +3513,6 @@
         "fixes": [
           "Appearance: Restore missing Vellum on upgrade, list Glass and Vellum first, and stop installing Ocean automatically while keeping existing choices.",
           "Tables: Clear the previous selection on press and show the caret immediately when switching cells."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1474",
-      "tag": "v1.0.1474",
-      "published_at": "2026-12-18T15:49:32Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1474",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "外观：Windows 和 Linux 重启后与 macOS 一致，默认使用玻璃，保留已选的留白或其他主题。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Appearance: Windows and Linux now default to Glass like macOS after restart and keep your selected Vellum or other theme."
         ],
         "other": []
       },
