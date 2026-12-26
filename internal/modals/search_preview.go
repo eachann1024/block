@@ -175,37 +175,47 @@ func previewCacheKey(hit model.SearchHit, query string, modNano, size int64) str
 	return hit.Path + "\x00" + strings.TrimSpace(query) + "\x00" + strconv.Itoa(hit.Line) + "\x00" + strconv.FormatInt(modNano, 10) + ":" + strconv.FormatInt(size, 10)
 }
 
-// statPreviewMeta fetches cached RAM bytes (when indexed) or lightweight disk stat
-// metadata without ever reading large files from disk on the UI thread.
-func statPreviewMeta(path string) (raw []byte, modNano, size int64, fromCache bool, ok bool) {
-	if data, mt, sz, hit := files.ReadCachedNoteBytes(path); hit {
-		return data, mt, sz, true, true
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, 0, 0, false, false
-	}
-	return nil, info.ModTime().UnixNano(), info.Size(), false, true
+type previewSource struct {
+	key      string
+	size     int64
+	raw      []byte
+	readPath string
 }
 
-func readPreviewRawBytes(path string) (raw []byte, modNano, size int64, fromCache bool, ok bool) {
-	if data, mt, sz, hit := files.ReadCachedNoteBytes(path); hit {
-		return data, mt, sz, true, true
+// Check the LRU before decoding indexed bytes or asking the caller to read disk.
+func (c *searchPreviewLRU) lookup(hit model.SearchHit, query string) (previewSource, *searchPreview, bool) {
+	if note, ok := files.LookupCachedNote(hit.Path); ok {
+		src := previewSource{key: previewCacheKey(hit, query, note.ModTimeNano, note.Size), size: note.Size}
+		if cached, ok := c.Get(src.key); ok {
+			return src, cached, true
+		}
+		if raw, ok := note.Bytes(); ok {
+			src.raw = raw
+			// A concurrent preview may have finished during decompression.
+			cached, _ := c.Get(src.key)
+			return src, cached, true
+		}
 	}
-	info, err := os.Stat(path)
+	// A failed decode must fall back to the disk file's own metadata and key.
+	info, err := os.Stat(hit.Path)
 	if err != nil {
-		return nil, 0, 0, false, false
+		return previewSource{}, nil, false
 	}
-	modNano = info.ModTime().UnixNano()
-	size = info.Size()
-	if size > searchPreviewMaxBytes {
-		return nil, modNano, size, false, true
+	src := previewSource{key: previewCacheKey(hit, query, info.ModTime().UnixNano(), info.Size()), size: info.Size()}
+	cached, _ := c.Get(src.key)
+	if cached == nil && src.size <= searchPreviewMaxBytes {
+		src.readPath = hit.Path
 	}
-	b, err := os.ReadFile(path)
+	return src, cached, true
+}
+
+func (s *previewSource) readDisk() bool {
+	b, err := os.ReadFile(s.readPath)
 	if err != nil || !utf8.Valid(b) {
-		return nil, modNano, size, false, false
+		return false
 	}
-	return b, modNano, size, false, true
+	s.raw = b
+	return true
 }
 
 func (st *searchPaletteState) previewFor(hit model.SearchHit, query string, hits []model.SearchHit, selected int, onReady func()) *searchPreview {
@@ -223,11 +233,15 @@ func (st *searchPaletteState) previewFor(hit model.SearchHit, query string, hits
 	}
 
 	cache := st.ensurePreviewCache()
-	raw, modNano, size, fromCache, hasMeta := statPreviewMeta(hit.Path)
-	key := previewCacheKey(hit, normQ, modNano, size)
+	src, cached, hasMeta := cache.lookup(hit, normQ)
+	if !hasMeta {
+		src.key = previewCacheKey(hit, normQ, 0, 0)
+		cached, _ = cache.Get(src.key)
+	}
+	key, size := src.key, src.size
 
 	// Always check if the full preview is now available in the LRU cache (e.g. prefetched or just finished async build).
-	if cached, ok := cache.Get(key); ok {
+	if cached != nil {
 		if st.preview.key != key || st.preview.partial {
 			if st.preview.partial && st.preview.doc != nil && st.preview.doc != cached.doc {
 				st.preview.doc.ClosePreview()
@@ -251,12 +265,10 @@ func (st *searchPaletteState) previewFor(hit model.SearchHit, query string, hits
 	// Synchronous path for tests/probes or small notes (<= 24 KB parses in < 0.5 ms).
 	syncBuild := testing.Testing() || bui.IsProbeEnabled() || !hasMeta || size <= searchPreviewSyncBytes
 	if syncBuild {
-		if !fromCache && hasMeta && size <= searchPreviewMaxBytes {
-			if b, err := os.ReadFile(hit.Path); err == nil && utf8.Valid(b) {
-				raw = b
-			}
+		if src.readPath != "" {
+			src.readDisk()
 		}
-		pv := buildFullSearchPreview(hit, normQ, raw, size)
+		pv := buildFullSearchPreview(hit, normQ, src.raw, size)
 		pv.key = key
 		pv.docKey = key + ":f"
 		pv.path = hit.Path
@@ -272,7 +284,7 @@ func (st *searchPaletteState) previewFor(hit model.SearchHit, query string, hits
 	// Large note (> 24 KB) cache miss: never read or parse the full file on the UI thread.
 	// If bytes are in RAM index, show a fence-aware focused window (< 0.5 ms); otherwise show
 	// the hit's instant snippet (< 0.05 ms) while a background goroutine loads & builds full preview.
-	instant := buildInstantWindowPreview(hit, normQ, raw, size)
+	instant := buildInstantWindowPreview(hit, normQ, src.raw, size)
 	instant.key = key
 	instant.docKey = key + ":w"
 	instant.path = hit.Path
@@ -282,7 +294,7 @@ func (st *searchPaletteState) previewFor(hit model.SearchHit, query string, hits
 	instant.partial = true
 	st.preview = instant
 
-	st.scheduleAsyncPreviewUpgrade(key, hit, normQ, raw, size, idxVer, hits, selected, onReady)
+	st.scheduleAsyncPreviewUpgrade(key, hit, normQ, src.raw, size, idxVer, hits, selected, onReady)
 	return &st.preview
 }
 
@@ -374,18 +386,27 @@ func (st *searchPaletteState) schedulePreviewPrefetch(hits []model.SearchHit, se
 			if ctx.Err() != nil {
 				return
 			}
-			raw, modNano, size, _, ok := readPreviewRawBytes(h.Path)
-			if !ok {
+			src, cached, ok := cache.lookup(h, query)
+			if !ok || cached != nil {
 				continue
 			}
-			key := previewCacheKey(h, query, modNano, size)
-			if _, exists := cache.Get(key); exists {
-				continue
+			if src.readPath != "" {
+				if ctx.Err() != nil {
+					return
+				}
+				if !src.readDisk() {
+					continue
+				}
+				// Keep an active preview that finished while the file was being read.
+				if _, exists := cache.Get(src.key); exists {
+					continue
+				}
 			}
 			if ctx.Err() != nil {
 				return
 			}
-			pv := buildFullSearchPreview(h, query, raw, size)
+			key := src.key
+			pv := buildFullSearchPreview(h, query, src.raw, src.size)
 			pv.key = key
 			pv.docKey = key + ":f"
 			pv.path = h.Path
