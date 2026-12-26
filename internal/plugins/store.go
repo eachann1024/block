@@ -763,7 +763,11 @@ func (s *StoreManager) fetchCatalogOne(ctx context.Context, rawURL string, timeo
 		return catalogFetchResult{rawURL: rawURL, err: sanitizeHTTPError(err, indexURL)}
 	}
 	const maxIndexBytes = 8 * 1024 * 1024
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxIndexBytes+1))
+	var body []byte
+	var readErr error
+	if resp.StatusCode == http.StatusOK {
+		body, readErr = io.ReadAll(io.LimitReader(resp.Body, maxIndexBytes+1))
+	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || readErr != nil || len(body) > maxIndexBytes {
 		return catalogFetchResult{rawURL: rawURL, err: fmt.Errorf("fetch %s: status %d", rawURL, resp.StatusCode)}
