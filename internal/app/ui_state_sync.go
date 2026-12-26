@@ -490,11 +490,25 @@ func (w *Workspace) restoreNotebookUIState(folder string) {
 			validMoves = append(validMoves, cd)
 		}
 	}
+
+	// Share confirmed files across both histories, but retry failed lookups.
+	regularFiles := make(map[string]bool, len(nb.NavEntries)+len(nb.ClosedTabs))
+	isRegularFile := func(path string) bool {
+		if regularFiles[path] {
+			return true
+		}
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+		regularFiles[path] = true
+		return true
+	}
 	var validNav []string
 	navCursor := nb.NavCursor
 	for i, p := range nb.NavEntries {
 		cp := filepath.Clean(p)
-		if info, err := os.Stat(cp); err == nil && info.Mode().IsRegular() {
+		if isRegularFile(cp) {
 			validNav = append(validNav, cp)
 		} else if i <= navCursor {
 			navCursor--
@@ -503,7 +517,7 @@ func (w *Workspace) restoreNotebookUIState(folder string) {
 	var validClosed []ClosedTabEntry
 	for _, ct := range nb.ClosedTabs {
 		cp := filepath.Clean(ct.Path)
-		if info, err := os.Stat(cp); err == nil && info.Mode().IsRegular() {
+		if isRegularFile(cp) {
 			validClosed = append(validClosed, ClosedTabEntry{Path: cp, Index: ct.Index})
 		}
 	}
