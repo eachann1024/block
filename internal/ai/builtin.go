@@ -1194,7 +1194,7 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 		}
 		if bytes.Equal(data, sseDoneToken) {
 			completed = true
-			continue
+			break
 		}
 		var chunk struct {
 			Error *struct {
@@ -1374,7 +1374,7 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 	completed := false
 	stopReason := ""
 
-	for scanner.Scan() {
+	for !completed && scanner.Scan() {
 		if ctx.Err() != nil {
 			files.LogWarnf("ai request canceled: provider=%s model=%s elapsed=%s err=%v", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond), ctx.Err())
 			return
