@@ -1456,15 +1456,17 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 			}
 		}
 	case bui.TreeKeyOpenNewTab:
-		targets := p.State.EffectiveTargets(rows, p.ActiveNote)
-		var filePaths []string
-		for _, tp := range targets {
-			if e := findFileEntryByPath(p.Entries, tp); e != nil && !e.IsDir {
-				filePaths = append(filePaths, e.Path)
+		if p.State.HasMultiSelection() {
+			if paths := p.State.visibleSelectedFiles(rows); len(paths) > 0 {
+				sidebarOpenNotesInNewTabs(p, paths)
+				break
 			}
 		}
-		if len(filePaths) > 0 {
-			sidebarOpenNotesInNewTabs(p, filePaths)
+		// A selection with no visible rows still falls back to the cursor or active note.
+		if targets := p.State.EffectiveTargets(rows, p.ActiveNote); len(targets) == 1 {
+			if e := findFileEntryByPath(p.Entries, targets[0]); e != nil && !e.IsDir {
+				sidebarOpenNotesInNewTabs(p, []string{e.Path})
+			}
 		}
 	case bui.TreeKeyCopy:
 		targets := p.State.EffectiveRootTargets(rows, p.ActiveNote)
