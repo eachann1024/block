@@ -787,24 +787,36 @@ func refreshSearchIndexAsync(roots []string, opts ScanOptions, skipRecent bool, 
 	}()
 }
 
-// ReadCachedNoteBytes returns the cached UTF-8 bytes of path from the in-memory
-// search index when available and still matching disk size/mtime (or fresh).
-func ReadCachedNoteBytes(path string) ([]byte, int64, int64, bool) {
+// CachedNote keeps metadata and body from the same immutable index entry.
+type CachedNote struct {
+	ModTimeNano int64
+	Size        int64
+	data        []byte
+	compressed  bool
+}
+
+// LookupCachedNote captures the indexed note without decompressing its body.
+func LookupCachedNote(path string) (CachedNote, bool) {
 	if path == "" {
-		return nil, 0, 0, false
+		return CachedNote{}, false
 	}
 	clean := filepath.Clean(path)
 	defaultSearchIdx.mu.RLock()
 	f := defaultSearchIdx.byPath[clean]
 	defaultSearchIdx.mu.RUnlock()
 	if f == nil || !f.hasData {
-		return nil, 0, 0, false
+		return CachedNote{}, false
 	}
-	if f.compressed {
-		data, err := s2.Decode(nil, f.data)
-		return data, f.modTimeNano, f.size, err == nil
+	return CachedNote{ModTimeNano: f.modTimeNano, Size: f.size, data: f.data, compressed: f.compressed}, true
+}
+
+// Bytes returns the read-only UTF-8 body, or false if decoding failed.
+func (n CachedNote) Bytes() ([]byte, bool) {
+	if n.compressed {
+		data, err := s2.Decode(nil, n.data)
+		return data, err == nil
 	}
-	return f.data, f.modTimeNano, f.size, true
+	return n.data, true
 }
 
 // NotifySearchIndexFileChanged updates an existing indexed note in place (or
