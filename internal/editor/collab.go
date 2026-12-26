@@ -1274,17 +1274,6 @@ func (s *Session) JumpToCollabPeer(clientID string) bool {
 			if idx >= len(s.doc.Blocks) {
 				return false
 			}
-			// Expand any ancestor folded heading concealing this block.
-			if s.isBlockHiddenByFold(idx) {
-				for h := idx - 1; h >= 0; h-- {
-					if s.doc.Blocks[h].Kind.IsHeading() && s.folded[s.doc.Blocks[h].ID] {
-						delete(s.folded, s.doc.Blocks[h].ID)
-						if !s.isBlockHiddenByFold(idx) {
-							break
-						}
-					}
-				}
-			}
 			s.JumpToBlock(idx)
 			// If jumping to a mindmap block where the peer has a node/sheet target, switch sheet and center that node too.
 			if s.isMindMapBlock(idx) {
