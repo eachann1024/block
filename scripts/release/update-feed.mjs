@@ -220,7 +220,6 @@ export async function fetchRemoteBpatchHeader(asset, { repo = REPO, attempts = 3
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       let targetUrl = String(asset?.browser_download_url || "").trim();
-      let useAuth = false;
 
       if (token && asset?.id) {
         const apiUrl = `https://api.github.com/repos/${repo}/releases/assets/${asset.id}`;
@@ -236,7 +235,6 @@ export async function fetchRemoteBpatchHeader(asset, { repo = REPO, attempts = 3
         if (redirectRes.status >= 300 && redirectRes.status < 400 && redirectRes.headers.get("location")) {
           targetUrl = redirectRes.headers.get("location");
           await redirectRes.body?.cancel?.().catch(() => {});
-          useAuth = false;
         } else if (redirectRes.ok) {
           const headBuf = await readFirstBytes(redirectRes, BPATCH_HEADER_SIZE);
           return parseBpatchHeader(headBuf);
@@ -251,22 +249,16 @@ export async function fetchRemoteBpatchHeader(asset, { repo = REPO, attempts = 3
 
       // 手动跟随重定向，确保跨主机跳转时不转发 GitHub Authorization 头。
       let currentUrl = targetUrl;
-      let currentAuth = useAuth;
       let response = null;
       for (let hops = 0; hops < 6; hops += 1) {
         const headers = {
           Range: `bytes=0-${BPATCH_HEADER_SIZE - 1}`,
           "User-Agent": "block-release-feed",
         };
-        if (currentAuth && token) {
-          headers.Authorization = `Bearer ${token}`;
-        }
         const res = await fetch(currentUrl, { headers, redirect: "manual" });
         if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
           const nextUrl = new URL(res.headers.get("location"), currentUrl).toString();
           await res.body?.cancel?.().catch(() => {});
-          const sameOrigin = new URL(nextUrl).origin === new URL(currentUrl).origin;
-          currentAuth = currentAuth && sameOrigin;
           currentUrl = nextUrl;
           continue;
         }

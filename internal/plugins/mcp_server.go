@@ -951,10 +951,6 @@ func formatPluginSettingsPath(locale, displayName string, hasSettingsPage bool) 
 	return "设置 → 应用商店 → " + displayName
 }
 
-func mcpReplyInstruction(locale string) string {
-	return mcpReplyInstructionWithOptions(locale, false)
-}
-
 // mcpReplyInstructionWithOptions is the single source of the final-reply length
 // rule for plugin installs; system prompts point here instead of repeating it.
 func mcpReplyInstructionWithOptions(locale string, suppressOpenSettings bool) string {

@@ -121,20 +121,6 @@ func findAttachmentTokenRanges(text string, atts []model.Attachment) []attachmen
 		seen[tok] = true
 		cands = append(cands, candidate{att: a, token: tok})
 	}
-	if len(cands) == 0 {
-		return nil
-	}
-	// Prefer longer tokens first when two tokens start at the exact same offset.
-	slices.SortFunc(cands, func(a, b candidate) int {
-		if len(a.token) != len(b.token) {
-			if len(a.token) > len(b.token) {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.token, b.token)
-	})
-
 	var spans []attachmentTokenSpan
 	pos := 0
 	runePos := 0
@@ -251,18 +237,13 @@ func removeInlineAttachmentToken(text string, tok string, caretRune int) (string
 		starts = append(starts, from+rel)
 		from += rel + len(tok)
 	}
-	if len(starts) == 0 {
-		return text, min(max(caretRune, 0), utf8.RuneCountInString(text)), false
-	}
 
 	result := text
 	nextCaret := min(max(caretRune, 0), utf8.RuneCountInString(text))
 	for i := len(starts) - 1; i >= 0; i-- {
 		bStart := starts[i]
 		bEnd := bStart + len(tok)
-		if bStart > 0 && result[bStart-1] == ' ' && bEnd < len(result) && result[bEnd] == ' ' {
-			bEnd++
-		} else if bEnd < len(result) && result[bEnd] == ' ' {
+		if bEnd < len(result) && result[bEnd] == ' ' {
 			bEnd++
 		} else if bStart > 0 && result[bStart-1] == ' ' {
 			bStart--

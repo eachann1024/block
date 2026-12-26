@@ -2965,10 +2965,6 @@ func parseBlocksWithDefs(src string, defs map[string]refDef, usedLabels map[stri
 	return parseBlocksWithDefsAndUsedAt(src, defs, usedLabels, nil, 1, 0)
 }
 
-func parseBlocksWithDefsAt(src string, defs map[string]refDef, usedLabels map[string]bool, startLine, depth int) []model.Block {
-	return parseBlocksWithDefsAndUsedAt(src, defs, usedLabels, nil, startLine, depth)
-}
-
 func parseBlocksWithDefsAndUsedAt(src string, defs map[string]refDef, usedLabels map[string]bool, usedOut map[string]bool, startLine, depth int) []model.Block {
 	return parseBlocksWithLinesAt(splitLinesInclusive(src), defs, usedLabels, usedOut, nil, startLine, depth, nil, false)
 }

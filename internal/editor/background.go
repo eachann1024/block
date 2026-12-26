@@ -265,19 +265,15 @@ func subtractBackdropRects(area ui.Rect, excludes ...ui.Rect) []ui.Rect {
 				next = append(next, r)
 				continue
 			}
-			// Top strip
 			if iy0 > r.Y {
 				next = append(next, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: iy0 - r.Y})
 			}
-			// Bottom strip
 			if iy1 < rB {
 				next = append(next, ui.Rect{X: r.X, Y: iy1, W: r.W, H: rB - iy1})
 			}
-			// Left strip between iy0 and iy1
 			if ix0 > r.X {
 				next = append(next, ui.Rect{X: r.X, Y: iy0, W: ix0 - r.X, H: iy1 - iy0})
 			}
-			// Right strip between iy0 and iy1
 			if ix1 < rR {
 				next = append(next, ui.Rect{X: ix1, Y: iy0, W: rR - ix1, H: iy1 - iy0})
 			}

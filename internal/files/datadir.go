@@ -35,16 +35,6 @@ func SetDataDirOverride(dir string) {
 	logger.reset()
 }
 
-func hasDataDirOverride() bool {
-	dataDirMu.RLock()
-	has := dataDirOverride != ""
-	dataDirMu.RUnlock()
-	if has {
-		return true
-	}
-	return strings.TrimSpace(os.Getenv("BLOCK_DATA_DIR")) != ""
-}
-
 // AppDataDir returns the per-user application data directory for Block.
 // Priority: SetDataDirOverride > BLOCK_DATA_DIR > platform default
 // (~/Library/Application Support/Block on macOS, %APPDATA%\Block on Windows,

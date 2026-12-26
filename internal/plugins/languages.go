@@ -147,11 +147,6 @@ func validateLanguageGrammarPath(raw string) (string, error) {
 	return clean, nil
 }
 
-func validateLanguageContrib(l LanguageContrib) error {
-	_, err := validateLanguageContribWithOptions(l, ValidateOptions{})
-	return err
-}
-
 func validateLanguageContribWithOptions(l LanguageContrib, opts ValidateOptions) ([]string, error) {
 	var warnings []string
 	if w, err := validateContribTextWithOptions("contributes.languages.name", l.Name, opts); err != nil {

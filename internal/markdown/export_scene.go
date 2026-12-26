@@ -12,8 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// ---- PNG & PDF Visual Layout (12 Differentiated Paper Themes via mygo/ui) ----
-
 type metaScene struct {
 	present    bool
 	x, y, w, h float32

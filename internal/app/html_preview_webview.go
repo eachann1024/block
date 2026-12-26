@@ -1104,9 +1104,9 @@ func (c *htmlPreviewController) currentTheme() previewThemeColors {
 	return tc
 }
 
-func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette, surf *TabSurface, rev uint64) (*htmlPreviewEntry, string, bool) {
+func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette, surf *TabSurface, rev uint64) (*htmlPreviewEntry, string) {
 	if c == nil || surf == nil || strings.TrimSpace(surf.Path) == "" {
-		return nil, "", false
+		return nil, ""
 	}
 	cleanPath := filepath.Clean(surf.Path)
 	kind := classifyPreviewShellKind(surf)
@@ -1116,7 +1116,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	c.lastTheme = tc
 	if win == nil || win.IsDestroyed() {
 		c.mu.Unlock()
-		return nil, "", false
+		return nil, ""
 	}
 	if existing, ok := c.entries[cleanPath]; ok {
 		if existing.wv != nil && !existing.wv.IsDestroyed() && existing.win == win && existing.kind == kind {
@@ -1141,7 +1141,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 					files.LogWarnf("reload html preview URL %s failed: %v", targetURL, err)
 				}
 			}
-			return existing, "", false
+			return existing, ""
 		}
 		delete(c.entries, cleanPath)
 		c.mu.Unlock()
@@ -1152,7 +1152,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	if c.failedWin == win {
 		if errMsg, ok := c.failedErr[cleanPath]; ok && errMsg != "" {
 			c.mu.Unlock()
-			return nil, errMsg, false
+			return nil, errMsg
 		}
 	} else {
 		c.failedWin = win
@@ -1163,13 +1163,13 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	if err := RegisterHTMLPreviewRuntime(); err != nil {
 		files.LogErrorf("register html preview runtime failed: %v", err)
 		c.recordFailure(win, cleanPath, err.Error())
-		return nil, err.Error(), false
+		return nil, err.Error()
 	}
 
 	token, err := newHTMLPreviewToken()
 	if err != nil {
 		c.recordFailure(win, cleanPath, err.Error())
-		return nil, err.Error(), false
+		return nil, err.Error()
 	}
 
 	pageOpts := mygo.PageOptions{
@@ -1188,7 +1188,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	})
 	if err != nil {
 		c.recordFailure(win, cleanPath, err.Error())
-		return nil, err.Error(), false
+		return nil, err.Error()
 	}
 
 	page := wv.Page()
@@ -1196,7 +1196,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		wv.Destroy()
 		errMsg := "html preview webview page unavailable"
 		c.recordFailure(win, cleanPath, errMsg)
-		return nil, errMsg, false
+		return nil, errMsg
 	}
 
 	entryName := filepath.Base(cleanPath)
@@ -1319,7 +1319,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	if win.IsDestroyed() {
 		c.mu.Unlock()
 		entry.destroy()
-		return nil, "", false
+		return nil, ""
 	}
 	if existing, ok := c.entries[cleanPath]; ok && existing.wv != nil && !existing.wv.IsDestroyed() && existing.win == win && existing.kind == kind {
 		c.useClock++
@@ -1327,7 +1327,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		existing.surf.Store(surf)
 		c.mu.Unlock()
 		entry.destroy()
-		return existing, "", false
+		return existing, ""
 	}
 	c.useClock++
 	entry.lastUsed = c.useClock
@@ -1362,7 +1362,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	if err := page.LoadURL(targetURL); err != nil {
 		files.LogWarnf("load html preview URL %s failed: %v", targetURL, err)
 	}
-	return entry, "", false
+	return entry, ""
 }
 
 func (c *htmlPreviewController) liveEntry(p string) *htmlPreviewEntry {
@@ -1576,12 +1576,7 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 		return
 	}
 
-	entry, errMsg, loading := c.ensureEntry(win, pal, surf, rev)
-	if loading {
-		wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0).Background(pal.Paper)
-		bui.Probe(wrap, "html-preview-stage")
-		return
-	}
+	entry, errMsg := c.ensureEntry(win, pal, surf, rev)
 	if entry == nil || entry.wv == nil || entry.wv.IsDestroyed() {
 		c.renderPlaceholder(uiCtx, pal, surf, errMsg, onOpenInBrowser, onSwitchToSource)
 		return

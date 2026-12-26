@@ -510,9 +510,6 @@ func renderTreeEntries(c *ui.Context, p SidebarProps, allRows []flatTreeRow, ent
 		var drawerH, drawerTopMargin, slideY float32
 		if animating {
 			visCount := countVisibleDescendants(e.Children, p.State.ExpandedDirs)
-			if visCount <= 0 {
-				continue
-			}
 			totalH := float32(visCount) * theme.TreeRowPitch * progress
 			drawerH = max(totalH-rowGap, 0)
 			if totalH < rowGap {
@@ -1520,9 +1517,6 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 
 func renderSidebarSelectionBar(c *ui.Context, p SidebarProps, rows []flatTreeRow, pal theme.Palette, glassShell bool) {
 	count := p.State.SelectedCount()
-	if count < 2 {
-		return
-	}
 	padX := theme.TreeOuterPadX
 	if glassShell {
 		padX = theme.GlassShellPad

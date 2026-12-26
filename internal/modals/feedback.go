@@ -28,10 +28,7 @@ import (
 // service keeps for this device, the report being sent as a pending bubble,
 // and a composer that takes text, pasted or picked files and the masked log.
 
-const (
-	feedbackLogLines         = 300
-	feedbackTileSize float32 = 32
-)
+const feedbackLogLines = 300
 
 type feedbackView uint8
 
@@ -263,9 +260,6 @@ func mergeUpdaterFeedbackMessage(existingDraft, freshDiagnostics string) string 
 		return combined
 	}
 	budget := maxTotalRunes - utf8.RuneCountInString(userPrefix) - 5
-	if budget < 200 {
-		return userPrefix + "\n\n" + updaterDiagMarker
-	}
 	runes := []rune(diagBody)
 	if len(runes) > budget {
 		diagBody = string(runes[:budget]) + "..."
@@ -768,33 +762,11 @@ func feedbackRetryable(e *feedback.SendError) bool {
 	return e != nil && (e.Kind == feedback.ErrOffline || e.Kind == feedback.ErrServer || e.Kind == feedback.ErrRateLimited)
 }
 
-func feedbackProgressPair(sent, total int64) string {
-	const mb = 1 << 20
-	if total >= mb {
-		return fmt.Sprintf("%.1f / %.1f MB", float64(sent)/mb, float64(total)/mb)
-	}
-	totalKB := max((total+512)/1024, 1)
-	sentKB := (sent + 512) / 1024
-	if sent >= total && total > 0 {
-		sentKB = totalKB
-	} else if sentKB > totalKB {
-		sentKB = totalKB
-	}
-	return fmt.Sprintf("%d / %d KB", sentKB, totalKB)
-}
-
 // --- Rendering helpers ---
 
 func feedbackMeta(c *ui.Context, text string, color ui.Color) ui.Element {
 	return ui.Text(c, text).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 		FontFeatures(append(theme.UIFontFeatures(), "tnum")...).TextColor(color).SingleLine().Shrink(0)
-}
-
-func feedbackTile(c *ui.Context, glyph icons.Icon, fg, bg ui.Color) {
-	ui.Box(c).Size(feedbackTileSize, feedbackTileSize).Shrink(0).Radius(theme.RadiusSM).Background(bg).Center().
-		Children(func() {
-			icons.Draw(c, glyph, 16, theme.Ocean().DuoIconColors(fg))
-		})
 }
 
 func feedbackAttachmentIcon(k feedback.Kind, name string) icons.Icon {

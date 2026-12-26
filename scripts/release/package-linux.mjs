@@ -5,6 +5,7 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installerFor } from "./allowed-assets.mjs";
 import { canReuseReleaseBinary, goRelease, releaseBinaryPath } from "./go-release.mjs";
+import { linuxDesktopEntry } from "./linux-desktop-entry.mjs";
 import { applyReleasePlanVersion, readPackageVersion, ROOT } from "./select-release.mjs";
 
 const ARCH = process.env.BLOCK_ARCH || (process.arch === "arm64" ? "arm64" : "x64");
@@ -121,29 +122,7 @@ function writeAppDir(binary, appDir) {
   // Omit static MimeType= from the AppImage desktop payload so integrators
   // (e.g. AppImageLauncher) never displace existing default editors without
   // target-machine protection; Block registers protected associations on launch.
-  writeFileSync(join(appDir, "block.desktop"), [
-    "[Desktop Entry]",
-    "Type=Application",
-    "Name=Block",
-    "Comment=Notes editor",
-    "Comment[zh_CN]=笔记编辑器",
-    "Comment[zh_TW]=筆記編輯器",
-    "Comment[zh_HK]=筆記編輯器",
-    "Comment[ja]=ノートエディター",
-    "Comment[ko]=노트 편집기",
-    "Comment[fr]=Éditeur de notes",
-    "Comment[de]=Notizeditor",
-    "Comment[es]=Editor de notas",
-    "Comment[pt]=Editor de notas",
-    "Comment[ru]=Редактор заметок",
-    "Comment[it]=Editor di note",
-    "Exec=block %F",
-    "Icon=block",
-    "Categories=Office;TextEditor;Utility;",
-    "Terminal=false",
-    "StartupWMClass=block",
-    "",
-  ].join("\n"));
+  writeFileSync(join(appDir, "block.desktop"), linuxDesktopEntry);
   writeFileSync(join(appDir, "AppRun"), [
     "#!/bin/sh",
     'HERE=$(dirname "$(readlink -f "$0")")',

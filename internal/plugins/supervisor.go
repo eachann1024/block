@@ -2436,18 +2436,6 @@ func (s *Supervisor) rawNotebooks() []string {
 	return s.cfg.GetNotebooks()
 }
 
-func stringSlicesEqual(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func viewMatchesCachedSnap(vs *PluginViewState) bool {
 	if !vs.cachedSnapValid || vs.cachedSnap == nil {
 		return false
@@ -2538,7 +2526,7 @@ func (s *Supervisor) ensureSurfaceView(pluginID string, surface Surface) PluginV
 		epoch == vs.cachedEpoch &&
 		now.Sub(vs.cachedSnapAt) < ensureViewReuseWindow &&
 		vs.cachedRawActive == rawActive &&
-		stringSlicesEqual(vs.cachedRawNBs, rawNBs) &&
+		slices.Equal(vs.cachedRawNBs, rawNBs) &&
 		viewMatchesCachedSnap(vs) {
 		snap := *vs.cachedSnap
 		s.mu.Unlock()
@@ -2967,10 +2955,6 @@ func (s *Supervisor) loadAndRenderSurfaceOnce(pluginID, nbRoot string, surface S
 	if rerun {
 		go s.loadAndRenderSurfaceOnce(pluginID, nbRoot, surface, nextRetried)
 	}
-}
-
-func mergePageValues(view *PluginViewState, page *UIPage, returned map[string]any) {
-	mergePageValuesUpToSeq(view, page, returned, 0, false)
 }
 
 func mergePageValuesUpToSeq(view *PluginViewState, page *UIPage, returned map[string]any, maxSeq uint64, checkSeq bool) {
@@ -3724,7 +3708,6 @@ func (s *Supervisor) triggerSurfaceActionAsync(pluginID string, surface Surface,
 					values[pk] = pv
 				}
 				actionSeq = vs.editSeq
-				wasHeader := vs.Page.HasHeaderAction(actionID)
 				s.activeActionKey[pluginID] = key
 				s.activeActionRT[pluginID] = rt
 				s.mu.Unlock()
@@ -3737,7 +3720,6 @@ func (s *Supervisor) triggerSurfaceActionAsync(pluginID string, surface Surface,
 					delete(s.activeActionRT, pluginID)
 				}
 				s.mu.Unlock()
-				_ = wasHeader
 			}
 		}
 
@@ -5335,22 +5317,15 @@ func parsePluginURI(rawURL string) (string, URIRequest, error) {
 		return "", URIRequest{}, fmt.Errorf("invalid uri query: %w", err)
 	}
 	query := make(map[string]string, len(qValues))
-	queryAll := make(map[string][]string, len(qValues))
-	for k, vals := range qValues {
-		copied := append([]string(nil), vals...)
-		queryAll[k] = copied
-		if len(copied) > 0 {
-			query[k] = copied[0]
-		} else {
-			query[k] = ""
-		}
+	for k := range qValues {
+		query[k] = qValues.Get(k)
 	}
 	return pluginID, URIRequest{
 		Action:    action,
 		RawURL:    rawURL,
 		Path:      subPath,
 		Query:     query,
-		QueryAll:  queryAll,
+		QueryAll:  qValues,
 		Fragment:  u.Fragment,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}, nil

@@ -352,7 +352,6 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 			}
 
 			card.Children(func() {
-				// 1. Minimal header: title on left, close button on right (no redundant subtitle).
 				hdr := ui.Row(c.Key("mm-tut-hdr-" + id)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween)
 				btnRadius := theme.RadiusSM
 				if glassShell {
@@ -404,7 +403,6 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 						})
 					}
 
-					// Minimal pause badge when paused.
 					if !playing {
 						ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
 							badge := ui.Box(c).Size(theme.HeightLarge+theme.Space8, theme.HeightLarge+theme.Space8)
@@ -447,7 +445,6 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 					c.Invalidate()
 				}
 
-				// 3. Flat bottom bar: 5 chapter pills on left, playback + primary dismiss on right.
 				foot := ui.Row(c.Key("mm-tut-foot-" + id)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
 				if glassShell {
 					foot.PaddingX(theme.Space4).Wrap()
@@ -613,7 +610,6 @@ func drawTutorialFallbackFrame(p *ui.Painter, r ui.Rect, pal theme.Palette, t fl
 	cx := r.X + r.W*0.5
 	cy := r.Y + r.H*0.5 - 12*scale
 
-	// Subtle Ocean Paper dot grid
 	step := float32(36) * scale
 	if step >= 8 {
 		dotCol := pal.Hairline.Over(pal.Paper).Alpha(0.8)
@@ -642,7 +638,6 @@ func drawTutorialFallbackFrame(p *ui.Painter, r ui.Rect, pal theme.Palette, t fl
 		theme.Tr("发布", "Ship"),
 	}
 
-	// Bezier connectors
 	for i, by := range ys {
 		var path ui.Path
 		x1 := rx + rootW*0.5

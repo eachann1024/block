@@ -214,11 +214,6 @@ func GlassSlabSurface(el ui.Element, vibrancy bool) ui.Element {
 	return applyThemeShadows(el, g.SlabShadows)
 }
 
-// GlassDrawerSurface is the compatibility wrapper for floating drawers.
-func GlassDrawerSurface(el ui.Element) ui.Element {
-	return FloatingSurface(el, FloatingDrawer)
-}
-
 // GlassFloatingPanelSurface styles a floating side panel (such as the AI panel
 // floating above a fullscreen MindMap canvas) as a frosted translucent glass
 // slab with real backdrop blur, hairline specular border, top highlight, and
@@ -433,16 +428,6 @@ func GlassBareControlSurface(el ui.Element, hovered, pressed, active, ghost bool
 	glassSurfaceFill(el.Radius(theme.RadiusPill), nil, bg, solidBG.Over(pal.Sidebar))
 	glassControlFocus(el, pal, bg)
 	return el
-}
-
-// GlassModalSurface is the compatibility wrapper for floating modal dialogs.
-func GlassModalSurface(el ui.Element) ui.Element {
-	return FloatingSurface(el, FloatingModal)
-}
-
-// GlassMenuSurface is the compatibility wrapper for floating menus and popovers.
-func GlassMenuSurface(el ui.Element) ui.Element {
-	return FloatingSurface(el, FloatingMenu)
 }
 
 // GlassAIInputSurface styles the AI composer box as a Scheme C 18px glass card.
@@ -676,13 +661,6 @@ func Card(c *ui.Context, children func()) ui.Element {
 // PopoverSurface styles el as a floating popover (link card, image menu,
 // comment composer): frosted glass menu in Liquid Glass mode, solid card in solid mode.
 func PopoverSurface(el ui.Element) ui.Element {
-	el.Transition(PopupTransition())
-	ApplyUIFontFeatures(el)
-	return FloatingSurface(el, FloatingPopover)
-}
-
-// FocusedPopoverSurface styles el as a focused floating input popover.
-func FocusedPopoverSurface(el ui.Element) ui.Element {
 	el.Transition(PopupTransition())
 	ApplyUIFontFeatures(el)
 	return FloatingSurface(el, FloatingPopover)

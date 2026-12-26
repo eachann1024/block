@@ -158,10 +158,6 @@ func (s *Supervisor) DetectMCPClients() []MCPClientStatus {
 	return out
 }
 
-func isMCPClientConnected(cfgPath string, info MCPServerInfo) bool {
-	return isMCPClientConnectedWithKey(cfgPath, "mcpServers", info)
-}
-
 func isMCPClientConnectedWithKey(cfgPath, serversKey string, info MCPServerInfo) bool {
 	raw, err := os.ReadFile(cfgPath)
 	if err != nil || len(strings.TrimSpace(string(raw))) == 0 {
@@ -269,13 +265,9 @@ func (s *Supervisor) AutoConnectMCPClients() MCPConnectResult {
 	}
 }
 
-// upsertBlockMCPConfig safely reads an existing MCP client JSON config (if any),
-// deep-merges mcpServers.block while preserving all other top-level keys and
+// upsertBlockMCPConfigWithSpec safely reads an existing MCP client JSON config (if any),
+// deep-merges the Block server entry while preserving all other top-level keys and
 // other MCP servers, and writes atomically via temp file + rename.
-func upsertBlockMCPConfig(cfgPath string, info MCPServerInfo) error {
-	return upsertBlockMCPConfigWithSpec(cfgPath, "mcpServers", "", info)
-}
-
 func upsertBlockMCPConfigWithSpec(cfgPath, serversKey, entryType string, info MCPServerInfo) error {
 	if serversKey == "" {
 		serversKey = "mcpServers"

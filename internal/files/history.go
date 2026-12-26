@@ -1157,34 +1157,11 @@ func myersDiffLines(a, b []string) []diffOp {
 		found := false
 		for k := -d; k <= d; k += 2 {
 			kIdx := k + offset
-			if kIdx < 0 || kIdx >= slots {
-				return replaceAllOps(n, m)
-			}
-			var fromBelow bool
-			if k == -d {
-				fromBelow = true
-			} else if k == d {
-				fromBelow = false
-			} else {
-				leftIdx, downIdx := k-1+offset, k+1+offset
-				if leftIdx < 0 || downIdx >= slots {
-					return replaceAllOps(n, m)
-				}
-				fromBelow = v[leftIdx] < v[downIdx]
-			}
 			var x int
-			if fromBelow {
-				downIdx := k + 1 + offset
-				if downIdx < 0 || downIdx >= slots {
-					return replaceAllOps(n, m)
-				}
-				x = v[downIdx]
+			if k == -d || (k != d && v[kIdx-1] < v[kIdx+1]) {
+				x = v[kIdx+1]
 			} else {
-				leftIdx := k - 1 + offset
-				if leftIdx < 0 || leftIdx >= slots {
-					return replaceAllOps(n, m)
-				}
-				x = v[leftIdx] + 1
+				x = v[kIdx-1] + 1
 			}
 			if x > n {
 				return replaceAllOps(n, m)

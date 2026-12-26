@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"block/internal/model"
-	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -71,62 +70,6 @@ func ResolveBrandMotion(deco model.BrandDeco) BrandMotion {
 	default:
 		return BrandMotion{Density: BrandDensityCalm}
 	}
-}
-
-// BrandSceneSpec describes metadata for settings cards and scene selection.
-type BrandSceneSpec struct {
-	ID     BrandSceneID
-	Dark   bool
-	Hours  string
-	nameZh string
-	nameEn string
-}
-
-// Label returns the localized display name of the scene.
-func (s BrandSceneSpec) Label() string {
-	return theme.Tr(s.nameZh, s.nameEn)
-}
-
-var allBrandScenes = []BrandSceneSpec{
-	{ID: SceneDawn, Dark: false, Hours: "05–10", nameZh: "晨雾", nameEn: "Morning Mist"},
-	{ID: SceneMeadow, Dark: false, Hours: "10–15", nameZh: "草原", nameEn: "Meadow"},
-	{ID: SceneBreeze, Dark: false, Hours: "15–18", nameZh: "微风", nameEn: "Breeze"},
-	{ID: SceneDusk, Dark: false, Hours: "18–05", nameZh: "晚霞", nameEn: "Dusk"},
-	{ID: SceneDaybreak, Dark: true, Hours: "04–07", nameZh: "破晓", nameEn: "Daybreak"},
-	{ID: SceneFirefly, Dark: true, Hours: "07–20", nameZh: "萤火", nameEn: "Fireflies"},
-	{ID: SceneNight, Dark: true, Hours: "20–01", nameZh: "星空", nameEn: "Starry Night"},
-	{ID: SceneMoon, Dark: true, Hours: "01–04", nameZh: "新月", nameEn: "Crescent Moon"},
-}
-
-// AllBrandScenes returns all 8 brand scenes in canonical display order (4 light, 4 dark).
-func AllBrandScenes() []BrandSceneSpec {
-	out := make([]BrandSceneSpec, len(allBrandScenes))
-	copy(out, allBrandScenes)
-	return out
-}
-
-// LightBrandScenes returns the 4 light-theme brand scenes.
-func LightBrandScenes() []BrandSceneSpec {
-	out := make([]BrandSceneSpec, 4)
-	copy(out, allBrandScenes[:4])
-	return out
-}
-
-// DarkBrandScenes returns the 4 dark-theme brand scenes.
-func DarkBrandScenes() []BrandSceneSpec {
-	out := make([]BrandSceneSpec, 4)
-	copy(out, allBrandScenes[4:])
-	return out
-}
-
-// IsValidBrandScene reports whether id names one of the 8 scenes (optionally restricted to dark/light).
-func IsValidBrandScene(id string, dark bool) bool {
-	for _, sc := range allBrandScenes {
-		if string(sc.ID) == id && sc.Dark == dark {
-			return true
-		}
-	}
-	return false
 }
 
 // LightSceneByHour picks the light scene for local hour h (0..23).

@@ -1693,10 +1693,6 @@ func convertToolsToAnthropic(tools []any) []map[string]any {
 	return out
 }
 
-func builtinToolDefinitions() []any {
-	return builtinToolDefinitionsFor(true, false, nil)
-}
-
 func builtinToolDefinitionsFor(webEnabled, pluginMode bool, bridge PluginToolBridge) []any {
 	fn := func(name, desc string, params map[string]any) map[string]any {
 		return map[string]any{
@@ -2497,11 +2493,6 @@ func processStepForTool(name string, args map[string]any) model.ProcessStep {
 			Done:     true,
 		}
 	}
-}
-
-func (c *Controller) executeTool(ctx context.Context, scope notebookScope, name, rawArgs string) (string, []model.SourceNote) {
-	res, sources, _ := c.executeTurnTool(ctx, scope, false, name, parseToolArguments(rawArgs))
-	return res, sources
 }
 
 func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, pluginMode bool, name string, input toolArguments) (string, []model.SourceNote, *model.PluginInstallCard) {

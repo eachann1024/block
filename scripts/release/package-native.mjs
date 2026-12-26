@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installerFor } from "./allowed-assets.mjs";
 import { canReuseReleaseBinary, goRelease, releaseBinaryPath, run } from "./go-release.mjs";
+import { linuxDesktopEntry } from "./linux-desktop-entry.mjs";
 import { applyReleasePlanVersion, readPackageVersion, ROOT } from "./select-release.mjs";
 
 const RELEASE_DIR = resolve(ROOT, "dist/release");
@@ -60,29 +61,7 @@ function stagePayload(root, binary) {
   // text/plain -> text/x-go); per-user Open-With associations are synchronized
   // in each user's own session with full default-application protection (both
   // during postinst for the installing user and via XDG autostart on login).
-  writeFileSync(join(appDir, "block.desktop"), [
-    "[Desktop Entry]",
-    "Type=Application",
-    "Name=Block",
-    "Comment=Notes editor",
-    "Comment[zh_CN]=笔记编辑器",
-    "Comment[zh_TW]=筆記編輯器",
-    "Comment[zh_HK]=筆記編輯器",
-    "Comment[ja]=ノートエディター",
-    "Comment[ko]=노트 편집기",
-    "Comment[fr]=Éditeur de notes",
-    "Comment[de]=Notizeditor",
-    "Comment[es]=Editor de notas",
-    "Comment[pt]=Editor de notas",
-    "Comment[ru]=Редактор заметок",
-    "Comment[it]=Editor di note",
-    "Exec=block %F",
-    "Icon=block",
-    "Categories=Office;TextEditor;Utility;",
-    "Terminal=false",
-    "StartupWMClass=block",
-    "",
-  ].join("\n"));
+  writeFileSync(join(appDir, "block.desktop"), linuxDesktopEntry);
   writeFileSync(join(autostartDir, "block-fileassoc.desktop"), [
     "[Desktop Entry]",
     "Type=Application",

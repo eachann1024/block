@@ -404,9 +404,7 @@ export async function goBuild({
     ldflags.push("-H=windowsgui", `-X block/internal/updater.BuildInstallerSHA256=${windowsInstallerFingerprint(root)}`);
   }
   const args = ["build", "-trimpath"];
-  if (ldflags.length) {
-    args.push(`-ldflags=${ldflags.join(" ")}`);
-  }
+  args.push(`-ldflags=${ldflags.join(" ")}`);
   args.push("-o", outFile, "./cmd/block");
   const redactText = (text) => {
     let out = String(text || "");

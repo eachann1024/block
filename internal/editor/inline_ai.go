@@ -25,7 +25,6 @@ const (
 	inlineAIChipH       float32 = theme.HeightMicro
 	inlineAIChipGap     float32 = 5
 	inlineAIMaxChipRows int     = 3
-	inlineAIChipAreaH   float32 = inlineAIChipH*float32(inlineAIMaxChipRows) + inlineAIChipGap*float32(inlineAIMaxChipRows-1)
 	inlineAIPanelInnerW float32 = inlineAIPanelWidth - 16
 	inlineAIChipChromeW float32 = 40
 )
@@ -1228,7 +1227,7 @@ func (s *Session) ReplaceAIMarkdown(source string) bool {
 			cut := clampInt(a.Offset, 0, total)
 			if cut > 0 {
 				pb := firstBlk.Clone()
-				clearTableRange(pb.Table, cut, total, "")
+				clearTableRangeAt(pb.Table, cut, total, "")
 				pb.Dirty = true
 				pb.CleanSource = ""
 				inserted = append(inserted, pb)
@@ -1265,7 +1264,7 @@ func (s *Session) ReplaceAIMarkdown(source string) bool {
 			if cut < total {
 				sb := lastBlk.Clone()
 				sb.ID = model.NewBlockID()
-				clearTableRange(sb.Table, 0, cut, "")
+				clearTableRangeAt(sb.Table, 0, cut, "")
 				sb.Dirty = true
 				sb.CleanSource = ""
 				inserted = append(inserted, sb)
@@ -1350,20 +1349,6 @@ func cleanInlineAIMarkdown(raw string) string {
 		}
 	}
 	return strings.TrimSpace(raw)
-}
-
-func lastNonEmptyLine(s string) string {
-	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		t := strings.TrimSpace(strings.TrimLeft(lines[i], "#>-* "))
-		if t != "" {
-			if len([]rune(t)) > 24 {
-				return string([]rune(t)[:24])
-			}
-			return t
-		}
-	}
-	return ""
 }
 
 // --- Paper Live Preview Rendering ---

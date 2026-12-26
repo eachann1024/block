@@ -623,7 +623,7 @@ func renderItem(
 				ui.Text(c, item.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 					FontWeight(theme.WeightRegular).TextColor(pal.Text).SingleLine().Shrink(0)
 				ui.Row(c).Grow(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-					if bui.SettingsSegmented(c, "plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts) {
+					if bui.SegmentedControl(c, "plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts) {
 						commitSeg()
 					}
 				})
@@ -631,7 +631,7 @@ func renderItem(
 			return
 		}
 		bui.SettingsRow(c, item.Label, func() {
-			if bui.SettingsSegmented(c, "plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts) {
+			if bui.SegmentedControl(c, "plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts) {
 				commitSeg()
 			}
 		})
@@ -1388,7 +1388,6 @@ func renderLogTimeline(
 			}
 
 			ui.Row(c.Key(rowKey)).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Stretch).Children(func() {
-				// 1. Left time column
 				timePadTop := float32(10)
 				if isSpan {
 					timePadTop = 16
@@ -1439,7 +1438,6 @@ func renderLogTimeline(
 					}
 				})
 
-				// 3. Right content column
 				if isSpan {
 					hasDetails := len(e.Details) > 0
 					spanStateKey := fmt.Sprintf("__log_span__:%s:%s:%s:%s", item.ID, e.Time, e.Span, e.Badge)
@@ -1913,19 +1911,8 @@ func renderLogEntries(
 							TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
 					})
 				})
-				if clickable && row.Clicked() {
-					if canCopy {
-						c.Services().WriteClipboard(copyText)
-						if copyState != nil {
-							copyState.RowIndex = idx
-							copyState.Key = copyKey
-							copyState.CopiedUntil = c.Now().Add(1500 * time.Millisecond)
-							c.After(1505 * time.Millisecond)
-						}
-						c.Invalidate()
-					} else if !rowDisabled && onAction != nil {
-						onAction(actID, cloneValues(values))
-					}
+				if clickable && row.Clicked() && !rowDisabled {
+					onAction(actID, cloneValues(values))
 				}
 				continue
 			}
@@ -2099,7 +2086,6 @@ func renderPreviewItem(c *ui.Context, pluginID string, pv *plugins.UIPreview) {
 	bui.Probe(frame, "plugin-preview-"+pluginID)
 
 	frame.Children(func() {
-		// Meta header bar: Title + Badge + resolved Subtitle (e.g. target path in ~/Downloads)
 		ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
 			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				bui.FadeText(c, pv.Title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
@@ -2862,7 +2848,6 @@ func renderChecklistItem(
 			})
 		}
 
-		// Unified single card with hairline dividers between rows.
 		chkWrap := ui.Column(c.Key("plugin-chk-card-" + pluginID + "-" + item.ID)).FillWidth().MinWidth(0)
 		rowPadX := theme.Space16
 		dividerColor := pal.Hairline

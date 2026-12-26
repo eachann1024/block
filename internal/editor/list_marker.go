@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 
 	"block/internal/model"
 	"block/internal/theme"
@@ -457,7 +458,7 @@ func (s *Session) renderListMarker(c *ui.Context, idx int, b *model.Block, ctx l
 		}
 		cell := ui.Row(c.Key("num-cell")).Height(lineH).Padding(0, 8*z, 0, 0).AlignItems(ui.Center)
 		cell.Children(func() {
-			txt := ui.Text(c, formatMenuTitle(max(ctx.Number, 1))).Font(resolvedCodeFont()).
+			txt := ui.Text(c, strconv.Itoa(max(ctx.Number, 1))).Font(resolvedCodeFont()).
 				FontSize(size * 0.84).FontWeight(theme.WeightMono).TextColor(col).SingleLine()
 			if bui.IsProbeEnabled() {
 				bui.Probe(txt, fmt.Sprintf("list-number-%d", b.ID))

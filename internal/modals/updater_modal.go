@@ -761,16 +761,7 @@ func (m *Manager) renderUpdaterFooter(
 					if fbBtn.Clicked() {
 						m.openUpdaterDiagnosticsFeedback(snap, showEn)
 					}
-					retryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-						ID:       "updater-submit",
-						Label:    updaterTr(showEn, "重试", "Retry"),
-						Style:    bui.ButtonPrimary,
-						Height:   theme.HeightLarge,
-						PaddingX: theme.Space12,
-					})
-					if retryBtn.Clicked() && m.Updater != nil {
-						m.Updater.CheckAsync(true)
-					}
+					renderUpdaterRetryButton(c, m, showEn)
 					return
 				}
 				if snap.LogPath != "" && (mygo.App.IsReady() || m.updaterPreview != nil) {
@@ -799,16 +790,7 @@ func (m *Manager) renderUpdaterFooter(
 						c.OpenURL(snap.ReleaseURL)
 					}
 				}
-				retryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-					ID:       "updater-submit",
-					Label:    updaterTr(showEn, "重试", "Retry"),
-					Style:    bui.ButtonPrimary,
-					Height:   theme.HeightLarge,
-					PaddingX: theme.Space12,
-				})
-				if retryBtn.Clicked() && m.Updater != nil {
-					m.Updater.CheckAsync(true)
-				}
+				renderUpdaterRetryButton(c, m, showEn)
 			})
 		})
 
@@ -827,16 +809,7 @@ func (m *Manager) renderUpdaterFooter(
 					if fbBtn.Clicked() {
 						m.openUpdaterDiagnosticsFeedback(snap, showEn)
 					}
-					retryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-						ID:       "updater-submit",
-						Label:    updaterTr(showEn, "重试", "Retry"),
-						Style:    bui.ButtonPrimary,
-						Height:   theme.HeightLarge,
-						PaddingX: theme.Space12,
-					})
-					if retryBtn.Clicked() && m.Updater != nil {
-						m.Updater.CheckAsync(true)
-					}
+					renderUpdaterRetryButton(c, m, showEn)
 				})
 				return
 			}
@@ -864,6 +837,19 @@ func (m *Manager) renderUpdaterFooter(
 				m.Updater.CheckAsync(true)
 			}
 		})
+	}
+}
+
+func renderUpdaterRetryButton(c *ui.Context, m *Manager, showEn bool) {
+	retryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+		ID:       "updater-submit",
+		Label:    updaterTr(showEn, "重试", "Retry"),
+		Style:    bui.ButtonPrimary,
+		Height:   theme.HeightLarge,
+		PaddingX: theme.Space12,
+	})
+	if retryBtn.Clicked() && m.Updater != nil {
+		m.Updater.CheckAsync(true)
 	}
 }
 
@@ -1244,7 +1230,6 @@ func (m *Manager) renderUpdaterSourcePopover(
 				pickedMode = &mode
 			}
 
-			// 3. Divider.
 			bui.Divider(c)
 
 			// 4. Physical route rows: CN Mirror & GitHub.

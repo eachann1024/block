@@ -474,24 +474,8 @@ func (s *Supervisor) FileIconSnapshot(notebookRoot string) (*ResolvedFileIconPac
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	src := sources[0]
-	picker := spec.Picker
-	syncTabs := spec.SyncTabs
-	contextMenu := true
-	if spec.ContextMenu != nil {
-		contextMenu = *spec.ContextMenu
-	}
+	picker, syncTabs, contextMenu := s.resolveFileIconPrefsLocked(*primary)
 	var recent []string
-	if pref, ok := r.fileIconPrefs[src.plugin]; ok {
-		if pref.Picker != nil {
-			picker = *pref.Picker
-		}
-		if pref.SyncTabs != nil {
-			syncTabs = *pref.SyncTabs
-		}
-		if pref.ContextMenu != nil {
-			contextMenu = *pref.ContextMenu
-		}
-	}
 	if rec := r.fileIconRecents[src.plugin]; len(rec) > 0 {
 		recent = make([]string, 0, len(rec))
 		for _, id := range rec {

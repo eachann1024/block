@@ -3,6 +3,7 @@ package editor
 import (
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -1724,18 +1725,6 @@ func replaceSpanRuneRange(spans []model.Span, total, start, end int, replacement
 	return normalizeSpans(merged)
 }
 
-func runesEqual(a, b []rune) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func applySmartTypographyOnSpans(spans []model.Span, r []rune, caretRune, insStart, insLen int) ([]model.Span, int, bool) {
 	if insLen <= 0 {
 		return spans, caretRune, false
@@ -1777,7 +1766,7 @@ func applySmartTypographyOnSpans(spans []model.Span, r []rune, caretRune, insSta
 	if insLen == 1 {
 		for _, rule := range smartTypoRules {
 			fl := len(rule.from)
-			if curCaret >= fl && runesEqual(r[curCaret-fl:curCaret], rule.from) {
+			if curCaret >= fl && slices.Equal(r[curCaret-fl:curCaret], rule.from) {
 				lineStart := curCaret
 				for lineStart > 0 && r[lineStart-1] != '\n' {
 					lineStart--
@@ -1816,7 +1805,7 @@ func applySmartTypographyOnSpans(spans []model.Span, r []rune, caretRune, insSta
 			matchedRule := false
 			for _, rule := range smartTypoRules {
 				fl := len(rule.from)
-				if pos+fl <= curCaret && runesEqual(r[pos:pos+fl], rule.from) && !isEscapedAt(r, pos) {
+				if pos+fl <= curCaret && slices.Equal(r[pos:pos+fl], rule.from) && !isEscapedAt(r, pos) {
 					blocked := false
 					for k := pos; k < pos+fl; k++ {
 						if prot[k] {
@@ -1855,7 +1844,7 @@ func applySmartTypographyOnSpans(spans []model.Span, r []rune, caretRune, insSta
 		matchedRule := false
 		for _, rule := range smartTypoRules {
 			fl := len(rule.from)
-			if pos+fl <= curCaret && runesEqual(r[pos:pos+fl], rule.from) && !isEscapedAt(r, pos) {
+			if pos+fl <= curCaret && slices.Equal(r[pos:pos+fl], rule.from) && !isEscapedAt(r, pos) {
 				blocked := false
 				for k := pos; k < pos+fl; k++ {
 					if prot[k] {

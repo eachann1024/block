@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"block/internal/codepreview"
 	"block/internal/icons"
@@ -98,17 +97,13 @@ func clampOverlayExtent(v, vpExtent, margin float32) float32 {
 	return v
 }
 
-func editorMenuRowHeight() float32 {
-	return bui.MenuRowHeight()
-}
-
 func estimateEditorMenuHeight(itemCount, sepCount int) float32 {
 	totalRows := itemCount + sepCount
 	if totalRows == 0 {
 		return bui.MenuPx(theme.MenuPadding) * 2
 	}
 	separatorH := 1 + 2*bui.MenuPx(theme.MenuSeparatorMarginY)
-	h := bui.MenuPx(theme.MenuPadding)*2 + float32(itemCount)*editorMenuRowHeight() + float32(sepCount)*separatorH
+	h := bui.MenuPx(theme.MenuPadding)*2 + float32(itemCount)*bui.MenuRowHeight() + float32(sepCount)*separatorH
 	if totalRows > 1 {
 		h += float32(totalRows-1) * bui.MenuPx(theme.MenuGap)
 	}
@@ -731,22 +726,6 @@ func (s *Session) runToolbarItem(kind toolbarItemKind, fromMore bool) {
 	}
 }
 
-func runeOffsetToUTF16(text string, runeOff int) int {
-	if runeOff <= 0 || text == "" {
-		return 0
-	}
-	units := 0
-	i := 0
-	for _, r := range text {
-		if i >= runeOff {
-			break
-		}
-		units += utf16.RuneLen(r)
-		i++
-	}
-	return units
-}
-
 func (s *Session) selectionAnchorRect(vp ui.Rect) (rect ui.Rect, isWholeTable bool, visible bool) {
 	return s.selectionSpanRects(vp, false)
 }
@@ -914,8 +893,8 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 				layout = s.cachedShapeBlock(blk.ID, plain, blk.Spans, idx, resolvedEditorFont(), fontSize, weight, lh, tr.W, true)
 			}
 			if layout != nil {
-				u0 := runeOffsetToUTF16(plain, lo)
-				u1 := runeOffsetToUTF16(plain, hi)
+				u0 := utf8RuneToUTF16(plain, lo)
+				u1 := utf8RuneToUTF16(plain, hi)
 				if mergeText(tr, layout.SelectionRects(ui.TextInputRange{Start: u0, End: u1})) {
 					continue
 				}
@@ -1384,7 +1363,7 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect) {
 	rawH := menuPad*2 + 2 +
 		2*(lineSmall+space4*2) +
 		(1 + space4*2) +
-		float32(totalChoices)*editorMenuRowHeight() +
+		float32(totalChoices)*bui.MenuRowHeight() +
 		float32(totalChoices+2)*menuGap
 	_, measH := s.measuredOrEstSize("palette-panel", menuW, rawH)
 
@@ -1432,7 +1411,7 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect) {
 				ui.Column(c.Key("palette-list")).FillWidth().Gap(menuGap).Children(func() {
 					ui.Text(c, theme.Tr("文字颜色", "Text color")).FontSize(fontSmall).FontWeight(theme.WeightControl).
 						TextColor(pal.MenuMuted).Padding(space4, space10)
-					rowH := editorMenuRowHeight()
+					rowH := bui.MenuRowHeight()
 					rowRadius := bui.MenuPx(theme.RadiusMD)
 					hoverBG := pal.MenuHover
 					if glassShell {
@@ -1459,7 +1438,6 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect) {
 						}
 						slide := glassShell && curFG == name && bui.SlidesSelection(c)
 						if glassShell {
-							// A sliding capsule, drawn as the row's first child, is the selection surface.
 							bui.GlassListRowSurface(row, !slide && (curFG == name || rowPressed), curFG != name && (highlighted || rowHovered))
 						} else {
 							bui.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
@@ -1508,7 +1486,6 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect) {
 						}
 						slide := glassShell && curBG == bgName && bui.SlidesSelection(c)
 						if glassShell {
-							// A sliding capsule, drawn as the row's first child, is the selection surface.
 							bui.GlassListRowSurface(row, !slide && (curBG == bgName || rowPressed), curBG != bgName && (highlighted || rowHovered))
 						} else {
 							bui.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
@@ -1837,8 +1814,6 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect) {
 
 // Callout 5-state semantic style & dropdown menu (aligned with src/ui/callout_controls.rs)
 
-type calloutStyle = theme.CalloutColors
-
 var allCalloutKinds = []model.CalloutKind{
 	model.CalloutNote,
 	model.CalloutTip,
@@ -1987,7 +1962,6 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 							}
 							slide := glassShell && checked && bui.SlidesSelection(c)
 							if glassShell {
-								// A sliding capsule, drawn as the row's first child, is the selection surface.
 								bui.GlassListRowSurface(row, !slide && (checked || rowPressed), !checked && (highlighted || rowHovered))
 							} else {
 								bui.AnimateSurfaceColors(row, rowBG, rowBD, true)
@@ -2039,7 +2013,7 @@ func (m *blockMenuState) alignSlashScroll(c *ui.Context, entries []blockMenuItem
 			}
 		}
 		top := float32(row) * pitch
-		y = min(top, max(y, top+editorMenuRowHeight()-height))
+		y = min(top, max(y, top+bui.MenuRowHeight()-height))
 	} else {
 		now := c.Now()
 		if y != m.lastScrollY {
@@ -2115,13 +2089,13 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 	estH := min(estimateEditorMenuHeight(itemCount, sepCount), maxH)
 	innerH := bui.MenuInnerMaxHeight(maxH)
 	gap := bui.MenuPx(theme.MenuGap)
-	pitch := editorMenuRowHeight() + gap
+	pitch := bui.MenuRowHeight() + gap
 	// In long slash menus dividers share the inter-row gap so both ends
 	// of the viewport can land on whole commands at any menu scale.
-	snapRows := menu.Mode == menuSlash && estH+2 > maxH && innerH >= editorMenuRowHeight()
+	snapRows := menu.Mode == menuSlash && estH+2 > maxH && innerH >= bui.MenuRowHeight()
 	if snapRows {
 		visible := min(itemCount, int((innerH+gap)/pitch))
-		innerH = bui.MenuListHeight(visible, editorMenuRowHeight())
+		innerH = bui.MenuListHeight(visible, bui.MenuRowHeight())
 		estH = innerH + 2*bui.MenuPx(theme.MenuPadding) + 2
 	}
 	autoFocus := false
@@ -2414,10 +2388,6 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 			}
 		})
 	})
-}
-
-func (s *Session) renderTableMenuOverlay(c *ui.Context) {
-	s.renderTableBorderMenuOverlay(c)
 }
 
 // --- 6. Right-side annotations & block-foot fallback ---
@@ -3020,7 +2990,6 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 				Cursor(ui.CursorPointer).Label(label)
 			slide := theme.GlassShellEnabled() && isActive && bui.SlidesSelection(c)
 			if theme.GlassShellEnabled() {
-				// A sliding capsule, drawn as the row's first child, is the selection surface.
 				bui.GlassListRowSurface(btn, isActive && !slide, !isActive && btn.Hovered())
 			} else if btn.Hovered() {
 				btn.Background(pal.Hover)

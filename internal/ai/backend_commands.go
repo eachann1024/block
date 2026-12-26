@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,38 +61,6 @@ func (c *Controller) backendCommandEntryLocked(kind model.BackendKind) *backendC
 		c.backendCommands.entries[kind] = ent
 	}
 	return ent
-}
-
-// SetBackendCommandsForTest injects discovered backend commands directly (for tests and previews).
-func (c *Controller) SetBackendCommandsForTest(kind model.BackendKind, cmds []BackendCommand) {
-	c.mu.Lock()
-	ent := c.backendCommandEntryLocked(kind)
-	ent.workDir = c.activeRootLocked()
-	ent.commands = normalizeBackendCommands(cmds)
-	ent.loading = false
-	ent.refreshedAt = time.Now()
-	ent.lastErr = ""
-	c.pickerCache.valid = false
-	c.mu.Unlock()
-}
-
-// RefreshBackendCommandsAsync triggers an asynchronous command discovery refresh for kind.
-func (c *Controller) RefreshBackendCommandsAsync(kind model.BackendKind, force bool) {
-	c.ensureBackendCommandsAsync(kind, force)
-}
-
-// InvalidateBackendCommands clears the freshness timestamp for kind (or all backends when kind == "").
-func (c *Controller) InvalidateBackendCommands(kind model.BackendKind) {
-	c.mu.Lock()
-	if kind == "" {
-		for _, ent := range c.backendCommands.entries {
-			ent.refreshedAt = time.Time{}
-		}
-	} else if ent := c.backendCommands.entries[kind]; ent != nil {
-		ent.refreshedAt = time.Time{}
-	}
-	c.pickerCache.valid = false
-	c.mu.Unlock()
 }
 
 func (c *Controller) backendCommandsLocked(kind model.BackendKind) []BackendCommand {
@@ -489,7 +458,7 @@ func backendCommandsEqual(a, b []BackendCommand) bool {
 		if a[i].Name != b[i].Name || a[i].Description != b[i].Description || a[i].InputHint != b[i].InputHint || a[i].Source != b[i].Source {
 			return false
 		}
-		if !slicesEqual(a[i].Aliases, b[i].Aliases) {
+		if !slices.Equal(a[i].Aliases, b[i].Aliases) {
 			return false
 		}
 	}

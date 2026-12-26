@@ -2527,24 +2527,6 @@ func (rt *Runtime) readStorageMap() (map[string]json.RawMessage, error) {
 	return out, nil
 }
 
-func readPluginStorageMap(root *os.Root) (map[string]any, error) {
-	b, err := readPluginFile(root, "state.json", maxPluginStorage)
-	if errors.Is(err, os.ErrNotExist) {
-		return map[string]any{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]any{}
-	if err := json.Unmarshal(b, &out); err != nil {
-		return nil, err
-	}
-	if out == nil {
-		return map[string]any{}, nil
-	}
-	return out, nil
-}
-
 func (rt *Runtime) setStorageKey(key string, val json.RawMessage) error {
 	return rt.setStorageValues(map[string]json.RawMessage{key: val})
 }
@@ -3052,21 +3034,6 @@ func pluginLogField(s string) string {
 		s = s[:cut] + "…"
 	}
 	return s
-}
-
-// pluginFileRevision hashes a regular notebook file without size limits so
-// attachments can be verified before they are trashed.
-func pluginFileRevision(root *os.Root, name string) (string, error) {
-	file, _, err := openPluginFile(root, name)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, file); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
 func (rt *Runtime) notebookNotePath(requestedRoot, rel string) (string, string, error) {

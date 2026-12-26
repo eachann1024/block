@@ -6,8 +6,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-
-	"block/internal/theme"
 )
 
 var (
@@ -161,11 +159,4 @@ func dirSuffixAtDepth(absPath, home string, depth int) string {
 		cur = parent
 	}
 	return strings.Join(parts, "/")
-}
-
-func openDirInShellLabel() string {
-	if theme.IsMacOS() {
-		return theme.Tr("在访达中打开", "Open in Finder")
-	}
-	return theme.Tr("在文件管理器中打开", "Open in File Manager")
 }

@@ -24,12 +24,8 @@ func (s *Supervisor) UpdateSurfaceControlValue(pluginID string, surface Surface,
 	s.updateSurfaceControlValue(pluginID, s.NotebookRoot(), surface, controlID, val, immediate)
 }
 
-// surfaceViewOpened reports whether the surface has been shown in the current
+// surfaceViewOpenedForNotebook reports whether the surface has been shown in the given
 // notebook, so plugin-initiated refreshes never build pages nobody opened.
-func (s *Supervisor) surfaceViewOpened(pluginID string, surface Surface) bool {
-	return s.surfaceViewOpenedForNotebook(pluginID, s.NotebookRoot(), surface)
-}
-
 func (s *Supervisor) surfaceViewOpenedForNotebook(pluginID, nbRoot string, surface Surface) bool {
 	key := viewKey{pluginID: pluginID, notebookRoot: nbRoot, surface: surface}
 	s.mu.RLock()

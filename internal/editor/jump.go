@@ -133,9 +133,6 @@ func (s *Session) JumpToSourcePos(line, col int) {
 	}
 	source := markdown.MapSource(s.doc)
 	srcLines := strings.Split(source.Text, "\n")
-	if len(srcLines) == 0 {
-		return
-	}
 	clampedLine := min(line, len(srcLines))
 	byteCol := -1
 	if col > 0 {
@@ -376,7 +373,9 @@ func (s *Session) jumpTopClearance() float32 {
 	return top
 }
 
-func (s *Session) baseCanvasTopPad() float32 {
+// canvasTopPad stays fixed while the find bar is open: the bar floats over the
+// page, so opening it must not push the document down.
+func (s *Session) canvasTopPad() float32 {
 	if s.embedded {
 		return 0
 	}
@@ -400,23 +399,6 @@ func (s *Session) baseCanvasTopPad() float32 {
 // that draw their own chrome above the editor; 0 restores the default.
 func (s *Session) SetCanvasTopPad(px float32) {
 	s.topPadOverride = max(px, 0)
-}
-
-// canvasTopPad stays fixed while the find bar is open: the bar floats over the
-// page, so opening it must not push the document down.
-func (s *Session) canvasTopPad() float32 {
-	return s.baseCanvasTopPad()
-}
-
-func (s *Session) shiftScrollY(delta float32) {
-	if delta == 0 || s.bodyScroll.Y <= 0 {
-		return
-	}
-	nextY := max(s.bodyScroll.Y+delta, 0)
-	s.bodyScroll.Y = nextY
-	if s.bodyScroll.Scrolling() {
-		s.bodyScroll.ScrollTo(s.bodyScroll.X, nextY, ui.Animation{})
-	}
 }
 
 func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32) float32 {
@@ -455,8 +437,8 @@ func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32
 	if layout == nil {
 		return 0
 	}
-	u0 := runeOffsetToUTF16(plain, s.jump.startRune)
-	u1 := runeOffsetToUTF16(plain, s.jump.endRune)
+	u0 := utf8RuneToUTF16(plain, s.jump.startRune)
+	u1 := utf8RuneToUTF16(plain, s.jump.endRune)
 	if rects := layout.SelectionRects(ui.TextInputRange{Start: u0, End: u1}); len(rects) > 0 {
 		return padTop + max(rects[0].Y, 0)
 	}

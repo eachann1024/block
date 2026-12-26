@@ -680,11 +680,6 @@ func (p *UIPage) CollectActionIDs() []string {
 	return ids
 }
 
-func validateItem(prefix string, item UIItem, seenControls, seenActions map[string]bool) error {
-	var ignored []string
-	return validateItemWithLenient(prefix, &item, seenControls, seenActions, false, &ignored)
-}
-
 func checkTextWithLenient(field, val string, required, lenient bool, warnings *[]string) error {
 	if required && strings.TrimSpace(val) == "" {
 		return fmt.Errorf("%s is required", field)
@@ -1149,38 +1144,11 @@ func validateProgressChannel(field, channel string) error {
 	return nil
 }
 
-func registerControl(prefix, id, label string, seen map[string]bool) error {
-	if strings.TrimSpace(id) == "" {
-		return fmt.Errorf("%s.id is required", prefix)
-	}
-	if seen[id] {
-		return fmt.Errorf("%s.id %q is duplicated on the page", prefix, id)
-	}
-	seen[id] = true
-	return checkText(prefix+".label", label, true)
-}
-
-func registerControlOptionalLabel(prefix, id, label string, seen map[string]bool) error {
-	if strings.TrimSpace(id) == "" {
-		return fmt.Errorf("%s.id is required", prefix)
-	}
-	if seen[id] {
-		return fmt.Errorf("%s.id %q is duplicated on the page", prefix, id)
-	}
-	seen[id] = true
-	return checkText(prefix+".label", label, false)
-}
-
 func validateActionID(field, id string) error {
 	if strings.TrimSpace(id) == "" {
 		return fmt.Errorf("%s is required", field)
 	}
 	return nil
-}
-
-func validateButton(prefix string, b UIButton, seen map[string]bool) error {
-	var ignored []string
-	return validateButtonWithLenient(prefix, b, seen, false, &ignored)
 }
 
 func validateButtonWithLenient(prefix string, b UIButton, seen map[string]bool, lenient bool, warnings *[]string) error {

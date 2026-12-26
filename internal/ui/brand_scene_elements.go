@@ -261,7 +261,6 @@ func (rc *sceneRenderCtx) paintStarField(stars []sceneStar, groupOp, dx, maxX fl
 }
 
 func irregularTwinkle(ph float32) float32 {
-	// Keyframes: 0:0.35, 0.17:1, 0.31:0.5, 0.48:0.9, 0.63:0.25, 0.82:0.8, 1:0.35
 	ks := [7][2]float32{
 		{0.00, 0.35}, {0.17, 1.00}, {0.31, 0.50}, {0.48, 0.90},
 		{0.63, 0.25}, {0.82, 0.80}, {1.00, 0.35},

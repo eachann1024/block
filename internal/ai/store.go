@@ -1135,15 +1135,6 @@ func (c *Controller) requestRedraw() {
 	svc.Invalidate()
 }
 
-func (c *Controller) requestStreamRedraw() {
-	c.mu.Lock()
-	immediate := c.scheduleStreamRedrawLocked()
-	c.mu.Unlock()
-	if immediate {
-		c.requestRedraw()
-	}
-}
-
 // scheduleStreamRedrawLocked throttles streaming redraws while the caller
 // already holds c.mu, avoiding a double lock/unlock per delta. Returns true
 // when the caller should invoke c.requestRedraw() immediately after unlocking.
@@ -2791,8 +2782,8 @@ func (c *Controller) SendPrompt(text string) {
 	retryMatch := c.retryDraft != nil &&
 		c.canRetryDraftLocked(c.retryDraft) &&
 		c.retryDraft.Text == original &&
-		slicesEqual(c.retryDraft.Refs, refs) &&
-		slicesEqual(c.retryDraft.Skills, skills) &&
+		slices.Equal(c.retryDraft.Refs, refs) &&
+		slices.Equal(c.retryDraft.Skills, skills) &&
 		slices.Equal(c.retryDraft.Attachments, atts) &&
 		sel == nil
 
@@ -3632,7 +3623,7 @@ func (c *Controller) refreshPickerIfNeeded() {
 		sort.Strings(folders)
 		sort.Strings(pages)
 
-		listsChanged := !prevHasData || !slicesEqual(prevFolders, folders) || !slicesEqual(prevPages, pages)
+		listsChanged := !prevHasData || !slices.Equal(prevFolders, folders) || !slices.Equal(prevPages, pages)
 		rootMtimeUnchanged := rootStatErr == nil && !prevRootMtime.IsZero() && rootInfo.ModTime().Equal(prevRootMtime)
 		changed := listsChanged || skillsChanged || !rootMtimeUnchanged
 
@@ -3915,18 +3906,6 @@ func truncateRunes(s string, maxRunes int) string {
 		return s
 	}
 	return string(runes[:maxRunes])
-}
-
-func slicesEqual(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func cloneProviderConfig(cfg model.AIProviderConfig) model.AIProviderConfig {

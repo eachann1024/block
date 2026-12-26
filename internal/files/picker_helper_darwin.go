@@ -29,10 +29,7 @@ const (
 	darwinPickerLinePrefix = "BLOCK_PICKER:"
 )
 
-var (
-	errDarwinHelperUnavailable = errors.New("macOS file picker helper unavailable")
-	errDarwinHelperStale       = errors.New("macOS file picker helper bundle replaced")
-)
+var errDarwinHelperUnavailable = errors.New("macOS file picker helper unavailable")
 
 type darwinPanelResponse struct {
 	Ready bool     `json:"ready,omitempty"`

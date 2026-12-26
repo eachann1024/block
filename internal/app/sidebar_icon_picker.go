@@ -295,7 +295,6 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 		panel.Label(theme.Tr("选择图标", "Choose icon"))
 		bodyH := max(min(popH, layout.MaxHeight)-headerH-iconPickerFooterH-2, 80)
 		panel.Children(func() {
-			// 1. Header: category quick-jump rail.
 			if showRail {
 				ui.Row(c.Key("icon-picker-header")).FillWidth().Height(headerH).Shrink(0).
 					Padding(0, iconPickerPadX, 0, iconPickerPadX).
@@ -363,7 +362,6 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 				bui.MenuDivider(c, pal.MenuSeparator, 0)
 			}
 
-			// 2. Scrollable icon grid
 			scrollBox := bui.Scroll(c.Key("icon-picker-scroll"), &p.State.IconPickerScroll).
 				FillWidth().Height(bodyH).Shrink(0)
 			scrollRect := scrollBox.Bounds()
@@ -420,7 +418,6 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 				p.State.IconPickerActiveCat = observedCat
 			}
 
-			// 3. Footer: 7 solid tint swatches + icon-only Reset (matches the design).
 			bui.MenuDivider(c, pal.MenuSeparator, 0)
 			ui.Row(c.Key("icon-picker-footer")).FillWidth().Height(iconPickerFooterH).Shrink(0).
 				Padding(0, iconPickerPadX, 0, iconPickerPadX).Gap(theme.Space4).AlignItems(ui.Center).
@@ -434,7 +431,6 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 							Cursor(ui.CursorPointer).FocusRing(false).
 							Label(theme.IconTintLabel(t))
 						hov := sw.Hovered()
-						// Keep the button surface clear; the selected state is drawn by the ring only.
 						bui.AnimateSurfaceColors(sw, ui.Transparent, ui.Transparent, false)
 						dotSize := iconPickerSwatch
 						if hov && !selected {

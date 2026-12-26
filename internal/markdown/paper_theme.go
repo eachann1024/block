@@ -97,10 +97,6 @@ func rgbHex(v uint32) ui.Color {
 	return ui.RGB(uint8(v>>16), uint8(v>>8), uint8(v))
 }
 
-func rgbaBytes(r, g, b, a uint8) ui.Color {
-	return ui.Color{R: r, G: g, B: b, A: a}
-}
-
 // rgbaHex is rgbHex at opacity a (0–1).
 func rgbaHex(v uint32, a float32) ui.Color {
 	c := rgbHex(v)

@@ -157,7 +157,6 @@ type Manager struct {
 	PluginHost            PluginSettingsHost
 	SidebarWidth          *float32
 	OnSidebarWidthChanged func(float32)
-	OnForgetNotebook      func(string)
 	SearchFn              func(query string, allNotebooks bool) ([]model.SearchHit, error)
 	// SearchShortcutFn 执行搜索框开着时按下的 App 快捷键（搜索框已先收起）。
 	SearchShortcutFn func(action string)
@@ -568,9 +567,6 @@ func (m *Manager) resolveSettingsTabTitle(tab string) string {
 }
 
 func settingsTabTitle(tab string) string {
-	if tab == "about" {
-		return theme.Tr("关于与隐私", "About & privacy")
-	}
 	for _, spec := range settingsTabs {
 		if spec.id == tab {
 			return theme.Tr(spec.zh, spec.en)
@@ -1418,7 +1414,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 				if theme.Language() == model.LangEn {
 					active = 1
 				}
-				if bui.SettingsSegmented(c, "settings-lang-seg", &active, []bui.SegmentOption{
+				if bui.SegmentedControl(c, "settings-lang-seg", &active, []bui.SegmentOption{
 					{ID: "settings-lang-zh", Label: "简体中文"},
 					{ID: "settings-lang-en", Label: "English"},
 				}) {
@@ -1601,7 +1597,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 					lhIdx = 2
 				}
 				bui.SettingsRow(c, theme.Tr("行高", "Line height"), func() {
-					if bui.SettingsSegmented(c, "settings-lh-seg", &lhIdx, []bui.SegmentOption{
+					if bui.SegmentedControl(c, "settings-lh-seg", &lhIdx, []bui.SegmentOption{
 						{ID: "settings-lh-tight", Label: theme.Tr("紧凑", "Compact")},
 						{ID: "settings-lh-normal", Label: theme.Tr("标准", "Standard")},
 						{ID: "settings-lh-loose", Label: theme.Tr("宽松", "Relaxed")},
@@ -1791,7 +1787,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 			chIdx := max(slices.Index(chModes, relCh), 0)
 			installing := snap.Status == updater.StatusInstalling
 			bui.SettingsRow(c, theme.Tr("更新通道", "Update channel"), func() {
-				if bui.SettingsSegmented(c, "settings-update-channel-seg", &chIdx, []bui.SegmentOption{
+				if bui.SegmentedControl(c, "settings-update-channel-seg", &chIdx, []bui.SegmentOption{
 					{ID: "settings-upd-ch-stable", Label: theme.Tr("稳定版", "Stable"), Disabled: installing},
 					{ID: "settings-upd-ch-nightly", Label: theme.Tr("长青版", "Evergreen"), Disabled: installing},
 				}) {
@@ -1881,7 +1877,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 			srcModes := []updater.SourceMode{updater.SourceAuto, updater.SourceMirror, updater.SourceGitHub}
 			srcIdx := max(slices.Index(srcModes, srcMode), 0)
 			bui.SettingsRow(c.Key("settings-about-update-source"), theme.Tr("更新源", "Update source"), func() {
-				if bui.SettingsSegmented(c, "settings-update-source-seg", &srcIdx, []bui.SegmentOption{
+				if bui.SegmentedControl(c, "settings-update-source-seg", &srcIdx, []bui.SegmentOption{
 					{ID: "settings-upd-src-auto", Label: theme.Tr("自动", "Auto")},
 					{ID: "settings-upd-src-mirror", Label: theme.Tr("国内加速", "Mirror")},
 					{ID: "settings-upd-src-github", Label: "GitHub"},
@@ -1993,10 +1989,6 @@ func defaultFontSuffix() (text string, gap float32) {
 		return "(Default)", 4
 	}
 	return "（默认）", 0
-}
-
-func defaultBodyFontLabel(families []ui.FontFamily) string {
-	return defaultBodyFontPrimary(families)
 }
 
 func defaultBodyFontName() string {
@@ -2118,7 +2110,7 @@ func (m *Manager) openFontPicker(role string) {
 				}
 			}
 			for _, ent := range entries {
-				if ent.IsDir() || isManagedWebFontFile(ent.Name()) {
+				if ent.IsDir() || files.IsManagedWebFontFile(ent.Name()) {
 					continue
 				}
 				ext := strings.ToLower(filepath.Ext(ent.Name()))
@@ -2166,10 +2158,6 @@ func filterEditorFontFamilies(families []ui.FontFamily, keep ...string) []ui.Fon
 	return out
 }
 
-func isManagedWebFontFile(name string) bool {
-	return files.IsManagedWebFontFile(name)
-}
-
 func isMonospaceFontName(name string) bool {
 	lower := strings.ToLower(name)
 	if strings.Contains(lower, "mono") ||
@@ -2190,9 +2178,6 @@ func isFontNameDelimiter(r rune) bool {
 func tokenizeFontName(name string) (words []string, subwords []string) {
 	rawWords := strings.FieldsFunc(name, isFontNameDelimiter)
 	for _, rw := range rawWords {
-		if rw == "" {
-			continue
-		}
 		words = append(words, strings.ToLower(rw))
 		runes := []rune(rw)
 		start := 0
@@ -2256,9 +2241,6 @@ func scoreFontCandidate(item fontCandidateItem, q string, qTokens []string) (tie
 			}
 		}
 		if allMatched {
-			if firstPos < 0 {
-				firstPos = 0
-			}
 			return 3, firstPos, true
 		}
 	}
@@ -2585,7 +2567,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 				RevealCursor: &m.fontScrollToCursor,
 				EmptyText:    theme.Tr("没有匹配的字体", "No matching fonts"),
 				Row: func(rowIdx int) {
-					name, label, rowID := "", defaultBodyFontLabel(m.fontFamilies), "font-row-default"
+					name, label, rowID := "", defaultBodyFontPrimary(m.fontFamilies), "font-row-default"
 					var marks [][2]int
 					if rowIdx >= rowOffset {
 						name = fonts[rowIdx-rowOffset].Name
@@ -3050,40 +3032,6 @@ func (m *Manager) activeNotebookPath(st model.AppState) string {
 	return strings.TrimSpace(st.Folder)
 }
 
-func (m *Manager) forgetNotebook(folder string) {
-	if m.OnForgetNotebook != nil {
-		m.OnForgetNotebook(folder)
-		return
-	}
-	clean := filepath.Clean(folder)
-	m.mutateState(func(s *model.AppState) {
-		var keep []string
-		for _, nb := range s.Notebooks {
-			if filepath.Clean(nb) != clean {
-				keep = append(keep, nb)
-			}
-		}
-		s.Notebooks = keep
-		var keepIgnored []string
-		for _, nb := range s.IgnoredSearchFolders {
-			if !pathWithin(filepath.Clean(nb), clean) {
-				keepIgnored = append(keepIgnored, nb)
-			}
-		}
-		s.IgnoredSearchFolders = keepIgnored
-		theme.SetIgnoredSearchFolders(keepIgnored)
-		if s.Folder != "" && filepath.Clean(s.Folder) == clean {
-			s.OpenTabs = nil
-			s.ActiveTab = ""
-			if len(keep) > 0 {
-				s.Folder = keep[0]
-			} else {
-				s.Folder = ""
-			}
-		}
-	})
-}
-
 func (m *Manager) knownNotebooks(st model.AppState) []string {
 	var out []string
 	seen := make(map[string]bool)
@@ -3206,7 +3154,7 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 	ui.Column(c.Key("settings-shortcuts-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
 		if hasPlugins {
 			ui.Row(c.Key("settings-shortcuts-toolbar")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12).Children(func() {
-				bui.SettingsSegmented(c, "settings-shortcuts-scope", &m.shortcutScope, []bui.SegmentOption{
+				bui.SegmentedControl(c, "settings-shortcuts-scope", &m.shortcutScope, []bui.SegmentOption{
 					{Label: theme.Tr("全部", "All")},
 					{Label: theme.Tr("内置", "Built-in")},
 					{Label: theme.Tr("插件", "Plugins")},

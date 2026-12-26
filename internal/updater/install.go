@@ -405,10 +405,6 @@ func armPreparedInstall(dataDir string, rec *VerifiedRecord) error {
 	return nil
 }
 
-func feedCachePath(dataDir string) string {
-	return feedCachePathForChannel(dataDir, ReleaseStable)
-}
-
 func feedCachePathForChannel(dataDir string, ch ReleaseChannel) string {
 	if NormalizeReleaseChannel(string(ch)) == ReleaseNightly {
 		return filepath.Join(updatesRoot(dataDir), "feed-cache-nightly.json")
@@ -964,7 +960,7 @@ func livesInUpdateStage(bundle string) bool {
 	return false
 }
 
-func shouldPruneMacRegistrations(dataDir, runningVersion, lastUpdatedFrom, resolvedExe, canonicalBundle string, acknowledgedUpdate bool) bool {
+func shouldPruneMacRegistrations(dataDir, runningVersion, resolvedExe, canonicalBundle string, acknowledgedUpdate bool) bool {
 	if acknowledgedUpdate {
 		return true
 	}
@@ -983,9 +979,6 @@ func shouldPruneMacRegistrations(dataDir, runningVersion, lastUpdatedFrom, resol
 		return true
 	}
 	if runningVersion != "" && marker.Version != runningVersion {
-		return true
-	}
-	if lastUpdatedFrom != "" && runningVersion != "" && CompareVersion(runningVersion, lastUpdatedFrom) > 0 && marker.Version == "" {
 		return true
 	}
 	return false
@@ -1099,11 +1092,11 @@ func refreshMacDocumentIconCacheOnce(updatesDir, bundle string) {
 // launched cleanly, logs rollback anomalies if an older version booted after an attempted swap,
 // cleans sibling stage directories, and prunes outdated cached downloads.
 func AcknowledgeStartupAndClean(dataDir, runningVersion string) {
-	acknowledgeStartup(dataDir, runningVersion, "")
+	acknowledgeStartup(dataDir, runningVersion)
 	cleanStartupCache(dataDir, runningVersion)
 }
 
-func acknowledgeStartup(dataDir, runningVersion, lastUpdatedFrom string) {
+func acknowledgeStartup(dataDir, runningVersion string) {
 	root := updatesRoot(dataDir)
 	_ = os.MkdirAll(root, 0o700)
 	markMacNeverIndex(root)
@@ -1136,7 +1129,7 @@ func acknowledgeStartup(dataDir, runningVersion, lastUpdatedFrom string) {
 			if realBundle, bErr := filepath.EvalSymlinks(canonicalBundle); bErr == nil {
 				canonicalBundle = realBundle
 			}
-			if shouldPruneMacRegistrations(dataDir, runningVersion, lastUpdatedFrom, resolvedExe, canonicalBundle, acknowledgedUpdate) {
+			if shouldPruneMacRegistrations(dataDir, runningVersion, resolvedExe, canonicalBundle, acknowledgedUpdate) {
 				pruneDuplicateMacRegistrations(bundle)
 				writeLSRegisterPruneMarker(dataDir, lsregisterPruneMarker{
 					Executable: resolvedExe,

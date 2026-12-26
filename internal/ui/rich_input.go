@@ -633,25 +633,6 @@ func (s *RichInputState) virtualString() string {
 	return replaceRuneRange(s.text, n, a, z, s.compose)
 }
 
-func (s *RichInputState) virtualUTF16ToBaseRune(u16 int) int {
-	if s.compose == "" {
-		return utf16ToRuneOff(s.text, u16)
-	}
-	rs := []rune(s.text)
-	a, z := s.composeBaseBounds(len(rs))
-	prefix := string(rs[:a])
-	prefU := ui.UTF16Len(prefix)
-	compU := ui.UTF16Len(s.compose)
-	if u16 <= prefU {
-		return utf16ToRuneOff(prefix, u16)
-	}
-	if u16 <= prefU+compU {
-		return a
-	}
-	suffix := string(rs[z:])
-	return z + utf16ToRuneOff(suffix, u16-prefU-compU)
-}
-
 func (s *RichInputState) virtualUTF16RangeToBaseRunes(u0, u1 int) (int, int) {
 	if u0 > u1 {
 		u0, u1 = u1, u0

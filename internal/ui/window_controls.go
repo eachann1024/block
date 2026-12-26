@@ -151,9 +151,7 @@ func currentWindowControlHooks() *WindowControlHooks {
 }
 
 // WindowControlsDrawn reports whether the drawn window controls are on screen.
-func WindowControlsDrawn() bool { return windowControlsShown() }
-
-func windowControlsShown() bool {
+func WindowControlsDrawn() bool {
 	return CustomWindowControls() && currentWindowControlHooks() != nil && !isWindowFullscreen()
 }
 
@@ -246,7 +244,7 @@ func TitleBar(c *ui.Context) ui.TitleBar {
 		}
 		return tb
 	}
-	if tb.Right > 0 || !windowControlsShown() {
+	if tb.Right > 0 || !WindowControlsDrawn() {
 		return tb
 	}
 	tb.Right = windowControlsInset()
@@ -259,7 +257,7 @@ func TitleBar(c *ui.Context) ui.TitleBar {
 // RenderWindowControls draws the window controls at the top-right corner,
 // above every other layer, as the system's buttons sit.
 func RenderWindowControls(c *ui.Context) {
-	if !windowControlsShown() {
+	if !WindowControlsDrawn() {
 		return
 	}
 	h := currentWindowControlHooks()

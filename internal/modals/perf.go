@@ -524,7 +524,7 @@ func scanPerformanceDisk(overrideRoot string, nbRoots []string, dataDir string, 
 				nbPrefix = filepath.Base(filepath.Clean(nb))
 			}
 			scanTree(nb, cancel, shouldSkipPerfNotebookDir, seen, &errs, func(path string) int {
-				if isMarkdownPath(path) {
+				if files.IsMarkdown(path) {
 					return 0 // notes
 				}
 				return 1 // assets
@@ -647,24 +647,6 @@ func scanTree(
 				addFileBytes(full, st, seen, classify, describe, acc)
 				continue
 			}
-			if typ == 0 {
-				st, stErr := os.Lstat(full)
-				if stErr != nil {
-					*errs = append(*errs, stErr.Error())
-					continue
-				}
-				if st.Mode()&os.ModeSymlink != 0 {
-					continue
-				}
-				if st.IsDir() {
-					if skipDir != nil && skipDir(name) {
-						continue
-					}
-					stack = append(stack, full)
-				} else if st.Mode().IsRegular() {
-					addFileBytes(full, st, seen, classify, describe, acc)
-				}
-			}
 		}
 	}
 }
@@ -727,7 +709,7 @@ func classifyOverridePath(root, path string) int {
 	if strings.HasSuffix(base, ".log") {
 		return 5
 	}
-	if isMarkdownPath(base) {
+	if files.IsMarkdown(base) {
 		return 0
 	}
 	return 1
@@ -761,10 +743,6 @@ func classifyDataDirPath(root, path string) int {
 		return 5
 	}
 	return 6
-}
-
-func isMarkdownPath(path string) bool {
-	return files.IsMarkdown(path)
 }
 
 const (

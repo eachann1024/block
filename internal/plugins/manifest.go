@@ -789,7 +789,7 @@ func loadInstalledManifestWithOptions(pluginDir string, localDev bool) (*Manifes
 		return nil, false, err
 	}
 	if (localDev || isLocalDevPluginDir(pluginDir)) && !isPluginCheckCLI() {
-		m, _, lerr := parseManifestLenientCore(raw, true)
+		m, _, lerr := parseManifestLenientCore(raw)
 		retired := errors.Is(lerr, errRetiredPluginEntry) && m != nil && m.Entry.IsEmpty()
 		if lerr != nil && !retired {
 			return nil, false, lerr
@@ -842,7 +842,7 @@ func DecodeManifestStrict(raw []byte) (*Manifest, error) {
 // unknown fields and emoji downgraded to warnings). Public store checks and
 // block-plugin-check continue to use DecodeManifestStrict.
 func ParseManifestLenient(raw []byte) (*Manifest, []string, error) {
-	m, warnings, err := parseManifestLenientCore(raw, false)
+	m, warnings, err := parseManifestLenientCore(raw)
 	if err != nil {
 		return nil, warnings, err
 	}
@@ -854,7 +854,7 @@ func ParseManifestLenient(raw []byte) (*Manifest, []string, error) {
 	return m, warnings, nil
 }
 
-func parseManifestLenientCore(raw []byte, allowRetired bool) (*Manifest, []string, error) {
+func parseManifestLenientCore(raw []byte) (*Manifest, []string, error) {
 	var warnings []string
 	if dupErr := checkNoDuplicateJSONKeys(raw); dupErr != nil {
 		warnings = append(warnings, "manifest.json: "+dupErr.Error())
@@ -876,9 +876,6 @@ func parseManifestLenientCore(raw []byte, allowRetired bool) (*Manifest, []strin
 	}
 	decoded.Manifest.Entry = decoded.Entry.EntrySpec
 	if decoded.Entry.RetiredCommand != nil {
-		if allowRetired {
-			return &decoded.Manifest, warnings, errRetiredPluginEntry
-		}
 		return &decoded.Manifest, warnings, errRetiredPluginEntry
 	}
 	return &decoded.Manifest, warnings, nil
@@ -1281,11 +1278,6 @@ func (m *Manifest) Validate() error {
 // returning non-fatal warnings collected when LocalDev is true.
 func (m *Manifest) ValidateWithOptions(opts ValidateOptions) ([]string, error) {
 	return m.validateWithOptions(false, opts)
-}
-
-func (m *Manifest) validate(retiredEntry bool) error {
-	_, err := m.validateWithOptions(retiredEntry, ValidateOptions{})
-	return err
 }
 
 func truncateUTF8Runes(s string, maxRunes int) string {

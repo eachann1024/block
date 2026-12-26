@@ -1,6 +1,7 @@
 package textmerge
 
 import (
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -152,9 +153,9 @@ func (m *merger) mergeLines(base, local, disk []string) []string {
 		}
 		oc, ac, bc := o[c.o0:c.o1], a[c.a0:c.a1], b[c.b0:c.b1]
 		switch {
-		case equalInts(ac, oc) || equalInts(ac, bc):
+		case slices.Equal(ac, oc) || slices.Equal(ac, bc):
 			out = append(out, disk[c.b0:c.b1]...)
-		case equalInts(bc, oc):
+		case slices.Equal(bc, oc):
 			out = append(out, local[c.a0:c.a1]...)
 		case len(oc) == 0:
 			// Both sides added lines here: keep both.
@@ -199,9 +200,9 @@ func (m *merger) refine(base, local, disk []string) ([]string, bool) {
 		}
 		oc, ac, bc := o[c.o0:c.o1], a[c.a0:c.a1], b[c.b0:c.b1]
 		switch {
-		case equalInts(ac, oc) || equalInts(ac, bc):
+		case slices.Equal(ac, oc) || slices.Equal(ac, bc):
 			writeAll(&sb, dt[c.b0:c.b1])
-		case equalInts(bc, oc):
+		case slices.Equal(bc, oc):
 			writeAll(&sb, lt[c.a0:c.a1])
 		case len(oc) == 0:
 			writeAll(&sb, lt[c.a0:c.a1])

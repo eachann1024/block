@@ -221,9 +221,6 @@ func ValidateBilingualDocs(pluginDir string) error {
 	if !containsASCIILetter(enVisible) {
 		return fmt.Errorf("README.en.md must contain visible English text")
 	}
-	if strings.TrimSpace(zhText) == strings.TrimSpace(enText) {
-		return fmt.Errorf("README.en.md must not be identical to README.md")
-	}
 	if err := validateBilingualReadmeImages(pluginDir, zhText, enText); err != nil {
 		return err
 	}

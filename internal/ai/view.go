@@ -1877,13 +1877,12 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 			c.mu.Unlock()
 		}
 		if !p.KeyOnly {
-			// Protocol
 			protoIdx := 0
 			if p.Protocol == model.ProtocolAnthropic {
 				protoIdx = 1
 			}
 			renderProtoControls := func() {
-				if bui.SettingsSegmented(cUI, "ai-prov-proto-"+p.ID, &protoIdx, []bui.SegmentOption{
+				if bui.SegmentedControl(cUI, "ai-prov-proto-"+p.ID, &protoIdx, []bui.SegmentOption{
 					{ID: "ai-prov-openai-" + p.ID, Label: theme.Tr("OpenAI 协议", "OpenAI")},
 					{ID: "ai-prov-claude-" + p.ID, Label: theme.Tr("Claude 协议", "Claude")},
 				}) {
@@ -1899,7 +1898,6 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 			}
 			renderAISettingsField(cUI, pal, theme.Tr("协议类型", "Protocol"), stackFields, renderProtoControls)
 
-			// Base URL
 			renderBaseURLInput := func() {
 				u := p.BaseURL
 				frame, in := bui.TextInput(cUI, &u, bui.TextInputOptions{
@@ -1919,7 +1917,6 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 			renderAISettingsField(cUI, pal, theme.Tr("接口地址", "Base URL"), stackFields, renderBaseURLInput)
 		}
 
-		// API Key
 		renderAPIKeyControls := func() {
 			ui.Row(cUI).Grow(1).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				k := p.APIKey
@@ -1963,7 +1960,6 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 		}
 		renderAISettingsField(cUI, pal, theme.Tr("API 密钥", "API key"), stackFields, renderAPIKeyControls)
 
-		// Delete Provider & Test Connection
 		actions := ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space2, 0, 0, 0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 		if glassShell {
 			actions.Wrap()
@@ -2241,7 +2237,6 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 		Centered:  true,
 	}, func() {
 		ui.Column(cUI).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(theme.Space12).Children(func() {
-			// Header
 			ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
 				ui.Text(cUI, title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine()
 				closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
@@ -2298,7 +2293,6 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 				}
 			})
 
-			// Stacked full-width fields
 			selManaged := managedProviderPreset(selPreset) != nil
 			ui.Column(cUI).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
 				if !selManaged {
@@ -2378,7 +2372,6 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 				})
 			}
 
-			// Footer actions
 			ui.Row(cUI.Key("ai-add-provider-footer")).FillWidth().MinWidth(0).Wrap().Padding(theme.Space4, 0, 0, 0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				tLbl := theme.Tr("连接测试", "Test")
 				tIcon := icons.Zap
@@ -3128,11 +3121,8 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 		footerH = 0
 	}
 	listViewportNoSearch := max(popH-footerH, 64)
-	showSearch := true // keeps the refresh button reachable even for short lists
-	scrollH := listViewportNoSearch
-	if showSearch {
-		scrollH = max(listViewportNoSearch-searchH, 64)
-	}
+	// Keep the refresh button reachable even for short lists.
+	scrollH := max(listViewportNoSearch-searchH, 64)
 
 	pick := func(value string) {
 		c.mu.Lock()
@@ -3213,71 +3203,68 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 					*annotCursor = len(filteredAnnot) - 1
 				}
 				annotCol.Children(func() {
-
-					if showSearch {
-						ui.Row(cUI).FillWidth().MinWidth(0).Height(searchH).PaddingX(theme.Space10).Gap(theme.Space8).
-							AlignItems(ui.Center).BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
-							icons.Draw(cUI, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-							in := ui.TextInputBase(cUI.Key("annotation-model-search"), &c.annotMenuSearch).
-								Grow(1).MinWidth(0).Height(28).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-								CaretColor(pal.Accent).CaretWidth(2).
-								Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).Bind(&c.annotSearchHandle).AutoFocus()
-							bui.InputEditMenu(in)
-							bui.Probe(in, "annotation-model-search")
-							if in.Changed() {
-								*annotCursor = 0
-								c.annotMenuScroll.Y = 0
-								query = strings.TrimSpace(c.annotMenuSearch)
-								filteredAnnot = filterAnnotChoices(query)
-							}
-							in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
-								switch k.Key {
-								case ui.KeyEscape:
-									c.mu.Lock()
-									c.annotMenuOpen = false
-									c.mu.Unlock()
-									return true
-								case ui.KeyDown:
-									if len(filteredAnnot) > 0 {
-										*annotCursor = (*annotCursor + 1 + len(filteredAnnot)) % len(filteredAnnot)
-									}
-									return true
-								case ui.KeyUp:
-									if len(filteredAnnot) > 0 {
-										if *annotCursor <= 0 {
-											*annotCursor = len(filteredAnnot) - 1
-										} else {
-											*annotCursor--
-										}
-									}
-									return true
-								case ui.KeyEnter:
-									if *annotCursor >= 0 && *annotCursor < len(filteredAnnot) {
-										pick(filteredAnnot[*annotCursor].opt.Value)
-										return true
+					ui.Row(cUI).FillWidth().MinWidth(0).Height(searchH).PaddingX(theme.Space10).Gap(theme.Space8).
+						AlignItems(ui.Center).BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
+						icons.Draw(cUI, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+						in := ui.TextInputBase(cUI.Key("annotation-model-search"), &c.annotMenuSearch).
+							Grow(1).MinWidth(0).Height(28).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
+							CaretColor(pal.Accent).CaretWidth(2).
+							Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).Bind(&c.annotSearchHandle).AutoFocus()
+						bui.InputEditMenu(in)
+						bui.Probe(in, "annotation-model-search")
+						if in.Changed() {
+							*annotCursor = 0
+							c.annotMenuScroll.Y = 0
+							query = strings.TrimSpace(c.annotMenuSearch)
+							filteredAnnot = filterAnnotChoices(query)
+						}
+						in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
+							switch k.Key {
+							case ui.KeyEscape:
+								c.mu.Lock()
+								c.annotMenuOpen = false
+								c.mu.Unlock()
+								return true
+							case ui.KeyDown:
+								if len(filteredAnnot) > 0 {
+									*annotCursor = (*annotCursor + 1 + len(filteredAnnot)) % len(filteredAnnot)
+								}
+								return true
+							case ui.KeyUp:
+								if len(filteredAnnot) > 0 {
+									if *annotCursor <= 0 {
+										*annotCursor = len(filteredAnnot) - 1
+									} else {
+										*annotCursor--
 									}
 								}
-								return false
-							}))
-							isAnnotLoading := status == "loading"
-							annotRefTip := theme.Tr("刷新模型列表", "Refresh models")
-							if isAnnotLoading {
-								annotRefTip = theme.Tr("正在刷新模型…", "Refreshing models…")
+								return true
+							case ui.KeyEnter:
+								if *annotCursor >= 0 && *annotCursor < len(filteredAnnot) {
+									pick(filteredAnnot[*annotCursor].opt.Value)
+									return true
+								}
 							}
-							annotRefBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
-								ID:       "annotation-model-refresh",
-								Label:    annotRefTip,
-								Tooltip:  annotRefTip,
-								Variant:  bui.IconPlain,
-								Size:     26,
-								IconSize: theme.IconInline,
-								Loading:  isAnnotLoading,
-							})
-							if annotRefBtn.Clicked() && !isAnnotLoading {
-								c.forceRefreshAnnotationModelsAsync(activeKind)
-							}
+							return false
+						}))
+						isAnnotLoading := status == "loading"
+						annotRefTip := theme.Tr("刷新模型列表", "Refresh models")
+						if isAnnotLoading {
+							annotRefTip = theme.Tr("正在刷新模型…", "Refreshing models…")
+						}
+						annotRefBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
+							ID:       "annotation-model-refresh",
+							Label:    annotRefTip,
+							Tooltip:  annotRefTip,
+							Variant:  bui.IconPlain,
+							Size:     26,
+							IconSize: theme.IconInline,
+							Loading:  isAnnotLoading,
 						})
-					}
+						if annotRefBtn.Clicked() && !isAnnotLoading {
+							c.forceRefreshAnnotationModelsAsync(activeKind)
+						}
+					})
 
 					models := bui.Scroll(cUI.Key("annotation-model-list"), &c.annotMenuScroll).
 						Grow(1).MinHeight(0).FillWidth().Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6).Gap(theme.Space2)
@@ -3495,13 +3482,6 @@ func removeString(list []string, target string) []string {
 		}
 	}
 	return out
-}
-
-func boolToBorder(v bool) float32 {
-	if v {
-		return 1
-	}
-	return 0
 }
 
 // probeSafeTransition keeps Scheme B enter/exit physics in normal app runs while

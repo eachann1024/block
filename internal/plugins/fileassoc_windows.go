@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
 	"syscall"
 
+	"block/internal/files"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -148,26 +150,6 @@ func winUserProgIDForExe(exePath string) string {
 	return ""
 }
 
-func winMachineInstallExePath() string {
-	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `Software\Microsoft\Windows\CurrentVersion\Uninstall\Block`, registry.QUERY_VALUE); err == nil {
-		loc, _, err := k.GetStringValue("InstallLocation")
-		k.Close()
-		if err == nil && strings.TrimSpace(loc) != "" {
-			return filepath.Join(strings.TrimSpace(loc), "block.exe")
-		}
-	}
-	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `Software\Classes\`+winBlockMachineProgID+`\shell\open\command`, registry.QUERY_VALUE); err == nil {
-		cmd, _, err := k.GetStringValue("")
-		k.Close()
-		if err == nil {
-			if exe := extractWinCommandExePath(cmd); exe != "" {
-				return exe
-			}
-		}
-	}
-	return ""
-}
-
 func winUserInstallExePath() string {
 	localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
 	if localAppData == "" {
@@ -260,23 +242,6 @@ func winProgIDCommandExe(progID string) string {
 		return ""
 	}
 	return extractWinCommandExePath(cmd)
-}
-
-func winIsActiveStableInstallExe(exePath string) bool {
-	norm := normalizeWinPath(exePath)
-	if norm == "" {
-		return false
-	}
-	if _, err := os.Stat(exePath); err != nil {
-		return false
-	}
-	if machineExe := winMachineInstallExePath(); machineExe != "" && normalizeWinPath(machineExe) == norm {
-		return true
-	}
-	if userExe := winUserInstallExePath(); userExe != "" && normalizeWinPath(userExe) == norm {
-		return true
-	}
-	return false
 }
 
 // winUserDefaultExtensionsForProgID returns every file extension currently
@@ -630,7 +595,7 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 			filtered = append(filtered, ext)
 		}
 	}
-	allDesired := unionSortedStrings(builtinMarkdownExtensions(), filtered)
+	allDesired := unionSortedStrings(files.MarkdownExtensions(), filtered)
 
 	progID, machineProgID := resolveWinProgID(exePath)
 
@@ -757,9 +722,9 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 		}
 		if !hasPrev || prev.Version != fileAssocStateVersion || !hasScopePrev ||
 			scopePrev.ExecutablePath != nextScope.ExecutablePath ||
-			!equalStringSlices(scopePrev.Extensions, nextScope.Extensions) ||
+			!slices.Equal(scopePrev.Extensions, nextScope.Extensions) ||
 			scopePrev.LegacyProgID != nextScope.LegacyProgID ||
-			!equalStringSlices(scopePrev.LegacyExtensions, nextScope.LegacyExtensions) {
+			!slices.Equal(scopePrev.LegacyExtensions, nextScope.LegacyExtensions) {
 			saveErr := saveWinScopeState(appDataDir, prev, progID, nextScope)
 			if firstErr != nil {
 				return firstErr
@@ -788,11 +753,11 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 		len(pendingLegacyProgIDs) == 0 &&
 		scopePrev.LegacyProgID == "" &&
 		scopePrev.ExecutablePath == exePath &&
-		equalStringSlices(scopePrev.Extensions, desired) &&
+		slices.Equal(scopePrev.Extensions, desired) &&
 		winProgIDMatches(progID, exePath) &&
 		!uriChanged &&
 		uriErr == nil &&
-		(!firstRun || (equalStringSlices(liveRegistered, desired) && winAllExtensionsRegistered(desired, progID))) {
+		(!firstRun || (slices.Equal(liveRegistered, desired) && winAllExtensionsRegistered(desired, progID))) {
 		return nil
 	}
 
@@ -1126,7 +1091,7 @@ func winCapabilitiesOwnedByCurrentScope(currentExe string) bool {
 
 func winCapabilitiesMarkdownExts() []string {
 	return unionSortedStrings(
-		builtinMarkdownExtensions(),
+		files.MarkdownExtensions(),
 		[]string{".md", ".markdown", ".mdown", ".mkd", ".mkdn", ".mdwn", ".mdx"},
 	)
 }

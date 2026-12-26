@@ -174,11 +174,6 @@ func SettingsTextAction(c *ui.Context, id, label string, leading *icons.Icon) ui
 	return btn
 }
 
-// SettingsSegmented shares the standard segmented control.
-func SettingsSegmented(c *ui.Context, id string, active *int, options []SegmentOption) bool {
-	return SegmentedControl(c, id, active, options)
-}
-
 // MonoChip renders a compact inline monospace value badge (hostnames, versions,
 // addresses): monospace FontMeta on CodeBG with RadiusXS and 2×6 padding.
 func MonoChip(c *ui.Context, text string) ui.Element {

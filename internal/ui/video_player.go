@@ -1236,12 +1236,10 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 			}
 			renderVideoScrubber(c, opts.ID+"-scrubber", pal, darkDock, target, st, pos, dur, opts.OnInteract)
 
-			// Controls row.
 			bar := ui.Row(c.Key(opts.ID + "-controls")).FillWidth().MinWidth(0).
 				Height(theme.VideoControlBarHeight).PaddingX(theme.Space10).
 				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
 			bar.Children(func() {
-				// Left cluster: Play/Pause, -5s, +5s, Time.
 				ui.Row(c).AlignItems(ui.Center).Gap(theme.Space4).Shrink(1).MinWidth(0).Children(func() {
 					playIcon := svgVidPlay
 					playTip := theme.Tr("播放", "Play")
@@ -1289,16 +1287,12 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						timeStr += " / " + FormatMediaDuration(dur)
 					}
 					timeColor := pal.TextSecondary
-					if darkDock {
-						timeColor = pal.LightboxChromeMutedFG()
-					}
 					ApplyUIFontFeatures(ui.Text(c.Key("vid-time"), timeStr).
 						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 						TextColor(timeColor).SingleLine().Shrink(0).
 						Margin(0, 0, 0, theme.Space4), "tnum")
 				})
 
-				// Right cluster: Mute + Volume slider, Speed selector, Loop, Expand/Fullscreen, Open External.
 				ui.Row(c).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0).Children(func() {
 					vol := player.Volume()
 					muted := player.Muted() || vol <= 0.001
@@ -1320,7 +1314,6 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 
 					renderVideoVolumeSlider(c, opts.ID+"-vol", pal, darkDock, target, st, vol, muted, opts.OnInteract)
 
-					// Playback speed pill (click to open compact speed picker or cycle).
 					shownRate := st.effectiveBaseRate(target)
 					if st.BoostActive {
 						shownRate = videoBoostRate
@@ -1332,16 +1325,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						Label(theme.Tr("倍速", "Speed"))
 					speedBG := ui.Transparent
 					speedFG := pal.TextSecondary
-					if darkDock {
-						speedFG = pal.LightboxChromeMutedFG()
-						if st.BoostActive || st.SpeedMenuOpen || math.Abs(shownRate-1.0) > 0.01 {
-							speedBG = pal.LightboxChromeActive()
-							speedFG = pal.LightboxChromeFG()
-						} else if speedBtn.Hovered() {
-							speedBG = pal.LightboxChromeHover()
-							speedFG = pal.LightboxChromeFG()
-						}
-					} else if st.BoostActive || st.SpeedMenuOpen || math.Abs(shownRate-1.0) > 0.01 {
+					if st.BoostActive || st.SpeedMenuOpen || math.Abs(shownRate-1.0) > 0.01 {
 						speedBG = pal.Selected
 						speedFG = pal.Accent
 					} else if speedBtn.Hovered() {
@@ -1350,14 +1334,9 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 					}
 					if glassMode {
 						if speedBtn.Pressed() {
-							speedBG = pal.LightboxChromeActive()
-							if !darkDock {
-								speedBG = pal.Glass(false).CapsuleActiveBG
-							}
+							speedBG = pal.Glass(false).CapsuleActiveBG
 						}
-						if !darkDock {
-							speedFG = pal.GlassTextColor(speedFG, speedBG)
-						}
+						speedFG = pal.GlassTextColor(speedFG, speedBG)
 						applyMediaControlColors(c, speedBtn.Radius(theme.RadiusPill), pal, speedBG, ui.Transparent, darkDock)
 					} else {
 						AnimateSurfaceColors(speedBtn, speedBG, ui.Transparent, false)
@@ -1382,21 +1361,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						st.SpeedMenuOpen = !st.SpeedMenuOpen
 					}
 
-					if opts.InLightbox && opts.OnToggleFullscreen != nil {
-						fsIcon := svgVidExpand
-						fsTip := theme.Tr("全屏", "Fullscreen")
-						if opts.IsFullscreen {
-							fsIcon = svgVidExitExpand
-							fsTip = theme.Tr("退出全屏", "Exit fullscreen")
-						}
-						fsBtn := renderVideoGlyphButton(c, opts.ID+"-fullscreen", fsIcon, fsTip, "F", opts.IsFullscreen, darkDock)
-						if fsBtn.Clicked() {
-							if opts.OnInteract != nil {
-								opts.OnInteract()
-							}
-							opts.OnToggleFullscreen()
-						}
-					} else if !opts.InLightbox && opts.OnExpand != nil {
+					if opts.OnExpand != nil {
 						expBtn := renderVideoGlyphButton(c, opts.ID+"-expand", svgVidExpand, theme.Tr("放大观看", "Expand"), "F", false, darkDock)
 						if expBtn.Clicked() {
 							st.EndBoost(target)
@@ -1407,17 +1372,13 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 					if opts.OnOpenExternal != nil {
 						tip := theme.Tr("用默认播放器打开", "Open in default player")
 						var openBtn ui.Element
-						if darkDock {
-							openBtn = renderLightboxToolbarIcon(c, opts.ID+"-open-ext", icons.LinkOpen, tip, "", theme.IconButtonBox, theme.IconInline, true, false, false, false)
-						} else {
-							openBtn = IconButton(c, icons.LinkOpen, IconButtonOptions{
-								ID:       opts.ID + "-open-ext",
-								Label:    tip,
-								Tooltip:  tip,
-								Size:     theme.IconButtonBox,
-								IconSize: theme.IconInline,
-							})
-						}
+						openBtn = IconButton(c, icons.LinkOpen, IconButtonOptions{
+							ID:       opts.ID + "-open-ext",
+							Label:    tip,
+							Tooltip:  tip,
+							Size:     theme.IconButtonBox,
+							IconSize: theme.IconInline,
+						})
 						if openBtn.Clicked() {
 							player.Pause()
 							opts.OnOpenExternal()
@@ -1426,26 +1387,17 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				})
 			})
 
-			// Inline compact speed picker tray when opened.
 			if st.SpeedMenuOpen {
 				curBase := st.effectiveBaseRate(target)
 				trayBG := pal.Shell
 				trayBorder := pal.Hairline
 				trayMuted := pal.TextSecondary
-				if darkDock {
-					trayBG = pal.LightboxChromeBG()
-					trayBorder = pal.LightboxChromeBorder()
-					trayMuted = pal.LightboxChromeMutedFG()
-				}
 				tray := ui.Row(c.Key(opts.ID+"-speed-tray")).FillWidth().
 					Padding(theme.Space6, theme.Space10, theme.Space8, theme.Space10).
 					Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.End).
 					Transition(videoSpeedTrayTransition())
 				if glassMode {
 					trayBG = pal.Glass(false).SegmentTrackBG
-					if darkDock {
-						trayBG = pal.LightboxKeycapBG()
-					}
 					applyMediaControlColors(c, tray.Radius(theme.RadiusListG), pal, trayBG, ui.Transparent, darkDock)
 				} else {
 					tray.Background(trayBG).BorderWidth(1, 0, 0, 0).BorderColor(trayBorder)
@@ -1463,16 +1415,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 							Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(lbl)
 						bg := ui.Transparent
 						fg := pal.TextSecondary
-						if darkDock {
-							fg = pal.LightboxChromeMutedFG()
-							if active {
-								bg = pal.LightboxChromeActive()
-								fg = pal.LightboxChromeFG()
-							} else if optBtn.Hovered() {
-								bg = pal.LightboxChromeHover()
-								fg = pal.LightboxChromeFG()
-							}
-						} else if active {
+						if active {
 							bg = pal.Selected
 							fg = pal.Accent
 						} else if optBtn.Hovered() {
@@ -1480,9 +1423,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 							fg = pal.Text
 						}
 						if glassMode {
-							if !darkDock {
-								fg = pal.GlassTextColor(fg, bg)
-							}
+							fg = pal.GlassTextColor(fg, bg)
 							applyMediaControlColors(c, optBtn.Radius(theme.RadiusPill), pal, bg, ui.Transparent, darkDock)
 						} else {
 							AnimateSurfaceColors(optBtn, bg, ui.Transparent, false)

@@ -27,10 +27,6 @@ func stripMediaQueryFragment(raw string) string {
 	return s
 }
 
-func loadLocalImage(dir, src string) (ui.ImageSource, error) {
-	return loadLocalImageInScope(dir, "", src)
-}
-
 func loadLocalImageInScope(dir, projectRoot, src string) (ui.ImageSource, error) {
 	f, err := openLocalImageFile(dir, projectRoot, src, media.MaxImageBytes)
 	if err != nil {

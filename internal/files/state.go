@@ -270,8 +270,8 @@ func normalizeState(st *model.AppState) {
 	}
 
 	if st.LastFormatColors != nil {
-		fg := normalizeFormatColorName(st.LastFormatColors.TextColor, false)
-		bg := normalizeFormatColorName(st.LastFormatColors.BackgroundColor, true)
+		fg := theme.NormalizeFormatColorName(st.LastFormatColors.TextColor, false)
+		bg := theme.NormalizeFormatColorName(st.LastFormatColors.BackgroundColor, true)
 		if fg == "" && bg == "" {
 			st.LastFormatColors = nil
 		} else {
@@ -317,26 +317,6 @@ func normalizeWindowBounds(bp **model.SavedWindowBounds) {
 		b.Width <= 0 || b.Height <= 0 {
 		*bp = nil
 	}
-}
-
-func normalizeFormatColorName(raw string, isBG bool) string {
-	name := strings.ToLower(strings.TrimSpace(raw))
-	if name == "" {
-		return ""
-	}
-	if name == "default" {
-		return "default"
-	}
-	if isBG {
-		if _, ok := theme.ResolveNamedBG(name, false); ok {
-			return name
-		}
-		return ""
-	}
-	if _, ok := theme.ResolveNamedFG(name, false); ok {
-		return name
-	}
-	return ""
 }
 
 func loadStateLocked(path string) (model.AppState, error) {

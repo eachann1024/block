@@ -799,7 +799,6 @@ func (s *TabSurface) renderPDFToolbarDock(
 		}
 		bui.Probe(capsule, "pdf-toolbar-capsule")
 		capsule.Children(func() {
-			// Group 1: Page navigation
 			prevBtn := bui.IconButton(c, icons.ChevronUp, bui.IconButtonOptions{
 				ID:           "pdf-prev-page",
 				Tooltip:      theme.Tr("上一页", "Previous page"),
@@ -849,7 +848,6 @@ func (s *TabSurface) renderPDFToolbarDock(
 
 			renderPDFToolbarDivider(c, pal)
 
-			// Group 2: Zoom controls
 			zoomOutBtn := bui.IconButton(c, icons.TbMinus, bui.IconButtonOptions{
 				ID:           "pdf-zoom-out",
 				Tooltip:      theme.Tr("缩小", "Zoom out"),
@@ -920,7 +918,6 @@ func (s *TabSurface) renderPDFToolbarDock(
 
 			renderPDFToolbarDivider(c, pal)
 
-			// Group 3: Local file actions
 			if onReveal != nil {
 				revBtn := bui.IconButton(c, icons.FolderReveal, bui.IconButtonOptions{
 					ID:           "pdf-reveal",

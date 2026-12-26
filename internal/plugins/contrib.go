@@ -698,11 +698,6 @@ var contribLimits = []struct {
 	{"uri_handlers", 16, func(c Contributes) int { return len(c.URIHandlers) }},
 }
 
-func (m *Manifest) validateContributes() error {
-	_, err := m.validateContributesWithOptions(ValidateOptions{})
-	return err
-}
-
 func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]string, error) {
 	var warnings []string
 	checkText := func(field string, t LocalizedText) error {

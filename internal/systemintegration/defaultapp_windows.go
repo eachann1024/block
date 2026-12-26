@@ -488,9 +488,3 @@ func ApplyDefaultMarkdownApp() (DefaultMarkdownAppOutcome, error) {
 	}
 	return outcome, err
 }
-
-// SetDefaultMarkdownApp opens the Windows 10/11 default Markdown association flow.
-func SetDefaultMarkdownApp() error {
-	_, err := ApplyDefaultMarkdownApp()
-	return err
-}

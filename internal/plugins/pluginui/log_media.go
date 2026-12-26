@@ -444,9 +444,6 @@ var logMediaClient = &http.Client{
 				}
 				lastErr = err
 			}
-			if lastErr == nil {
-				lastErr = errLogMediaBlocked
-			}
 			return nil, lastErr
 		},
 		DisableKeepAlives: true,

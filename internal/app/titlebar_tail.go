@@ -58,10 +58,6 @@ func titlebarSurfaceMode(surface TitlebarSurfaceKind, svgShowSource, htmlShowSou
 	}
 }
 
-func hasTitlebarTail(p TitlebarProps) bool {
-	return true
-}
-
 // renderTitlebarTail keeps pinned tools next to their drawer, before page actions.
 func renderTitlebarTail(c *ui.Context, p TitlebarProps, availW float32) {
 	surface := resolveTitlebarSurface(p)

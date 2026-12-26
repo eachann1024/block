@@ -1240,9 +1240,6 @@ func blockHasUnclosedCodeFence(blk *model.Block) bool {
 	}
 	norm := strings.ReplaceAll(strings.ReplaceAll(blk.CleanSource, "\r\n", "\n"), "\r", "\n")
 	lines := strings.Split(strings.TrimRight(norm, "\n"), "\n")
-	if len(lines) == 0 {
-		return false
-	}
 	first := lines[0]
 	trimmed := strings.TrimLeft(first, " ")
 	if len(first)-len(trimmed) > 3 || len(trimmed) < 3 {
@@ -1500,21 +1497,9 @@ func tablesCellsIdentical(a, b *model.TableData) bool {
 			return false
 		}
 		for c := range a.Rows[r] {
-			if !spansIdentical(normalizeSpans(a.Rows[r][c].Spans), normalizeSpans(b.Rows[r][c].Spans)) {
+			if !slices.Equal(normalizeSpans(a.Rows[r][c].Spans), normalizeSpans(b.Rows[r][c].Spans)) {
 				return false
 			}
-		}
-	}
-	return true
-}
-
-func spansIdentical(a, b []model.Span) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
 		}
 	}
 	return true
@@ -1527,7 +1512,7 @@ func (s *Session) blocksStructurallyEqual(a, b *model.Block) bool {
 	if a.Kind != b.Kind || a.Indent != b.Indent || a.QuoteDepth != b.QuoteDepth ||
 		a.Checked != b.Checked || a.Callout != b.Callout || a.Language != b.Language ||
 		a.Code != b.Code || a.ImageSrc != b.ImageSrc || a.ImageAlt != b.ImageAlt ||
-		!spansIdentical(a.Spans, b.Spans) {
+		!slices.Equal(a.Spans, b.Spans) {
 		return false
 	}
 	if s.codec == nil {
@@ -1708,7 +1693,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 			if blk.Kind == model.BlockTable && blk.Table != nil {
 				r1, c1, relOff1, ok1 := firstTableCellInRange(blk.Table, a.Offset, b.Offset)
 				beginMutation()
-				clearTableRange(blk.Table, a.Offset, b.Offset, "")
+				clearTableRangeAt(blk.Table, a.Offset, b.Offset, "")
 				blk.Dirty = true
 				blk.CleanSource = ""
 				s.focusedBlock = first
@@ -1926,7 +1911,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 			case model.BlockTable:
 				cp := firstBlk.Clone()
 				if cp.Table != nil && a.Offset < firstLen {
-					clearTableRange(cp.Table, a.Offset, firstLen, "")
+					clearTableRangeAt(cp.Table, a.Offset, firstLen, "")
 					cp.Dirty = true
 					cp.CleanSource = ""
 				}
@@ -2002,7 +1987,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 			case model.BlockTable:
 				cp := lastBlk.Clone()
 				if cp.Table != nil && b.Offset > 0 {
-					clearTableRange(cp.Table, 0, b.Offset, "")
+					clearTableRangeAt(cp.Table, 0, b.Offset, "")
 					cp.Dirty = true
 					cp.CleanSource = ""
 				}
@@ -2219,7 +2204,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 					rawRows = rawRows[:len(rawRows)-1]
 				}
 				simTbl := startBlk.Table.Clone()
-				clearTableRange(simTbl, a.Offset, b.Offset, "")
+				clearTableRangeAt(simTbl, a.Offset, b.Offset, "")
 				for dr, rLine := range rawRows {
 					cols := strings.Split(rLine, "\t")
 					for dc, cellText := range cols {
@@ -2268,7 +2253,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 				}
 				r1, c1, relOff1, ok1 := firstTableCellInRange(startBlk.Table, a.Offset, b.Offset)
 				simTbl := startBlk.Table.Clone()
-				clearTableRange(simTbl, a.Offset, b.Offset, "")
+				clearTableRangeAt(simTbl, a.Offset, b.Offset, "")
 				insPlainLen := utf8.RuneCountInString(blocks[0].PlainText())
 				if !ok1 {
 					r1, c1, relOff1, _, ok1 = tableCellAtRuneRange(simTbl, a.Offset, a.Offset)
@@ -2322,7 +2307,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 			merged = append(merged, blocks[0].Spans...)
 			merged = append(merged, sliceSpans(cell.Spans, relHi, cellLen)...)
 			normMerged := normalizeSpans(merged)
-			if replaceSelection && hadNonEmpty && spansIdentical(cell.Spans, normMerged) {
+			if replaceSelection && hadNonEmpty && slices.Equal(cell.Spans, normMerged) {
 				return false
 			}
 			beginMutation()
@@ -2385,7 +2370,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 			merged = append(merged, suffix...)
 			normMerged := normalizeSpans(merged)
 			wholeDropsComment := a.Offset == 0 && b.Offset >= lastRunes && !s.doc.Blocks[first].Dirty && strings.Contains(s.doc.Blocks[first].CleanSource, "<!--")
-			if first == last && replaceSelection && hadNonEmpty && !wholeDropsComment && spansIdentical(s.doc.Blocks[first].Spans, normMerged) {
+			if first == last && replaceSelection && hadNonEmpty && !wholeDropsComment && slices.Equal(s.doc.Blocks[first].Spans, normMerged) {
 				return false
 			}
 			updated := s.doc.Blocks[first].Clone()
@@ -2529,7 +2514,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 		case model.BlockTable:
 			cp := firstBlk.Clone()
 			if cp.Table != nil && a.Offset < firstLen {
-				clearTableRange(cp.Table, a.Offset, firstLen, "")
+				clearTableRangeAt(cp.Table, a.Offset, firstLen, "")
 				cp.Dirty = true
 				cp.CleanSource = ""
 			}
@@ -2589,7 +2574,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 			case model.BlockTable:
 				cp := lastBlk.Clone()
 				if cp.Table != nil && b.Offset > 0 {
-					clearTableRange(cp.Table, 0, b.Offset, "")
+					clearTableRangeAt(cp.Table, 0, b.Offset, "")
 					cp.Dirty = true
 					cp.CleanSource = ""
 				}
@@ -3325,7 +3310,7 @@ func (s *Session) pasteIntoTableBlock(idx int, norm string, plain, keepTrailingE
 	s.pushUndo()
 	s.firstLineDeleteArmed = false
 	if replace {
-		clearTableRange(tbl, a.Offset, end.Offset, "")
+		clearTableRangeAt(tbl, a.Offset, end.Offset, "")
 	}
 	for len(tbl.Aligns) < neededCols {
 		tbl.Aligns = append(tbl.Aligns, model.ColAlignNone)
@@ -4451,11 +4436,6 @@ func (e inlineEdit) splice(spans []model.Span, oldText, newText string, caretHin
 		merged[at] = template
 	}
 	return normalizeOwnedSpans(merged)
-}
-
-func estimateCaretAfterEdit(oldText, newText string) int {
-	start, inserted := computeEditInsertedRange(oldText, newText, -1)
-	return start + inserted
 }
 
 func isImmediateDivider(text string) bool {
@@ -6998,7 +6978,6 @@ func (s *Session) AddAnnotation(note string) *model.Annotation {
 		return nil
 	}
 	s.pushUndo()
-	s.nextAnnotSeq++
 	ann := &model.Annotation{
 		ID:            nextAnnotationID(),
 		StartBlockID:  s.doc.Blocks[a.Block].ID,
@@ -7041,7 +7020,6 @@ func (s *Session) AddReaction(emoji string) {
 	}
 
 	s.pushUndo()
-	s.nextAnnotSeq++
 	ann := &model.Annotation{
 		ID:            nextAnnotationID(),
 		StartBlockID:  startID,
@@ -8022,7 +8000,6 @@ func tokenizeCode(src, lang string) []syntaxToken {
 			i = j
 			continue
 		}
-		// Strings
 		if r[i] == '"' || r[i] == '\'' || r[i] == '`' {
 			quote := r[i]
 			j := i + 1
@@ -8044,7 +8021,6 @@ func tokenizeCode(src, lang string) []syntaxToken {
 			i = j
 			continue
 		}
-		// Numbers
 		if unicode.IsDigit(r[i]) && (i == 0 || !isIdentChar(r[i-1])) {
 			j := i + 1
 			for j < n && (unicode.IsDigit(r[j]) || r[j] == '.' || r[j] == '_' || r[j] == 'x' || (r[j] >= 'a' && r[j] <= 'f') || (r[j] >= 'A' && r[j] <= 'F')) {
@@ -8131,8 +8107,4 @@ func formatShortcutDisplay(mac, other string) string {
 		return mac
 	}
 	return other
-}
-
-func formatMenuTitle(idx int) string {
-	return strconv.Itoa(idx)
 }

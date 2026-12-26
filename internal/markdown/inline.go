@@ -342,34 +342,28 @@ func classifyDelim(s string, start, end int, ch byte) (canOpen, canClose bool) {
 	return leftFlank, rightFlank
 }
 
-func scanInlineTokens(s string, defs map[string]refDef) []*inlineTok {
-	return scanInlineTokensWithCtx(s, defs, false, nil)
-}
-
 type inlineScanState struct {
-	s                     string
-	unclosedBacktickMask  uint64
-	unclosedBacktickLarge map[int]bool
-	btRuns                map[int][]int
-	lastCloseBracket      int
-	lastCloseParen        int
-	lastGT                int
-	lastDQ                int
-	lastSQ                int
-	noCommentCloseFrom    int
-	nextAngleGT           int
-	nextAngleGTLineEnd    int
-	angleAfterGTFor       int
-	angleAfterGTClose     int
-	angleAfterGTTitle     string
-	unclosedBrackets      map[int]bool
-	matchedBrackets       map[int]int
-	unclosedParens        map[int]bool
-	tagFailWatermark      int
-	imgCloseValidFrom     int
-	imgClosePos           int
-	maxDefKeyLen          int
-	maxDefKeyComputed     bool
+	s                  string
+	btRuns             map[int][]int
+	lastCloseBracket   int
+	lastCloseParen     int
+	lastGT             int
+	lastDQ             int
+	lastSQ             int
+	noCommentCloseFrom int
+	nextAngleGT        int
+	nextAngleGTLineEnd int
+	angleAfterGTFor    int
+	angleAfterGTClose  int
+	angleAfterGTTitle  string
+	unclosedBrackets   map[int]bool
+	matchedBrackets    map[int]int
+	unclosedParens     map[int]bool
+	tagFailWatermark   int
+	imgCloseValidFrom  int
+	imgClosePos        int
+	maxDefKeyLen       int
+	maxDefKeyComputed  bool
 }
 
 func (st *inlineScanState) init(s string) {
@@ -1886,14 +1880,6 @@ func tryParseHTMLTagAt(s string, start, lastGT, lastDQ, lastSQ int, pairedUnknow
 	return raw, out, consumed, start + consumed, true, ok
 }
 
-func tryParseHTMLTag(s string, pairedUnknown map[string][2]int) (raw string, out []*inlineTok, consumed int, ok bool) {
-	name, attrs, closed, empty, consumed, ok := parseTagRaw(s)
-	if !ok {
-		return "", nil, 0, false
-	}
-	return finishParsedHTMLTag(s, name, attrs, closed, empty, consumed, pairedUnknown)
-}
-
 func finishParsedHTMLTag(s, name string, attrs [][2]string, closed, empty bool, consumed int, pairedUnknown map[string][2]int) (raw string, out []*inlineTok, outConsumed int, ok bool) {
 	raw = s[:consumed]
 	if name == "br" {
@@ -2981,10 +2967,6 @@ func stripAllActiveEscapeFor(src string, ch byte) string {
 	}
 	b.WriteString(src[pos:])
 	return b.String()
-}
-
-func simplifyInlineEscapes(src string, expected []model.Span) string {
-	return simplifyInlineEscapesWithDefs(src, expected, nil)
 }
 
 func simplifyInlineEscapesWithDefs(src string, expected []model.Span, reservedDefs map[string]refDef) string {

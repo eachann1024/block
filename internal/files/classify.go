@@ -258,7 +258,27 @@ func OpenRootRegularNonBlockNoFollow(root *os.Root, rel string) (*os.File, os.Fi
 // ReadBoundedRegular reads up to capBytes from a regular file using O_NONBLOCK
 // and descriptor-level mode verification so FIFOs/devices never block.
 func ReadBoundedRegular(path string, capBytes int64) ([]byte, bool, error) {
-	return readBounded(path, capBytes)
+	f, err := os.OpenFile(path, os.O_RDONLY|oNonBlockFlag, 0)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, false, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, false, errors.New("not a regular file")
+	}
+
+	data, err := io.ReadAll(io.LimitReader(f, capBytes+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if int64(len(data)) > capBytes {
+		return data, true, nil
+	}
+	return data, false, nil
 }
 
 // RootDirIdentityToken returns the FileInfo and stable cross-restart identity token
@@ -534,30 +554,6 @@ func readVerifiedNote(f *os.File, info os.FileInfo) (string, int64, error) {
 		return "", 0, errors.New(theme.Tr("包含二进制内容", "File contains binary data"))
 	}
 	return ownedText(data), fingerprintBytes(data), nil
-}
-
-func readBounded(path string, capBytes int64) ([]byte, bool, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|oNonBlockFlag, 0)
-	if err != nil {
-		return nil, false, err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, false, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, false, errors.New("not a regular file")
-	}
-
-	data, err := io.ReadAll(io.LimitReader(f, capBytes+1))
-	if err != nil {
-		return nil, false, err
-	}
-	if int64(len(data)) > capBytes {
-		return data, true, nil
-	}
-	return data, false, nil
 }
 
 // ClassifyBytes owns a private snapshot even if the caller reuses data.

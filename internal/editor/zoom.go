@@ -17,10 +17,6 @@ func (s *Session) zoom() float32 {
 	return z
 }
 
-func (s *Session) menuScale() float32 {
-	return s.zoom()
-}
-
 func (s *Session) scale(px float32) float32 {
 	return px * s.zoom()
 }

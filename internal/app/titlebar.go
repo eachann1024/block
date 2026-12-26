@@ -1187,7 +1187,7 @@ func glassTitlebarHasRightCapsule(p TitlebarProps) bool {
 	if p.InSettings {
 		return p.RenderSettingsTrailing != nil || !p.SidebarWide || p.updateSlot.shown > 0 || showTitlebarUpdate(p.Update.Status)
 	}
-	return !p.AIImmersive && hasTitlebarTail(p)
+	return !p.AIImmersive
 }
 
 func renderSourceStatusText(c *ui.Context, p TitlebarProps, isError bool) {
@@ -1564,7 +1564,7 @@ func renderTitlebarMenus(c *ui.Context, props TitlebarProps, availW float32) {
 			}
 
 			hasAbove := len(stats) > 0 || len(items) > 0
-			estH := estimateMenuHeight(items)
+			estH := bui.EstimateMenuHeight(items)
 			if len(stats) > 0 {
 				estH += float32(len(stats))*bui.MenuRowHeight() + 7 + float32(len(stats)+1)*theme.MenuGap
 			}
@@ -1655,7 +1655,7 @@ func renderTitlebarMenus(c *ui.Context, props TitlebarProps, availW float32) {
 				return
 			}
 			menuW := min(float32(204), max(vpW-16, 1))
-			estH := estimateMenuHeight(items)
+			estH := bui.EstimateMenuHeight(items)
 			spec := bui.PlaceAtPoint(p.MenuState.TabMenuX, p.MenuState.TabMenuY)
 			bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 				ID:        "tab-context-menu",
@@ -1741,7 +1741,7 @@ func renderExtPathMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 	}
 
 	menuW := min(float32(320), max(vpW-16, 1))
-	estH := estimateMenuHeight(items) + 44
+	estH := bui.EstimateMenuHeight(items) + 44
 	anchor := p.MenuState.ExtPathMenuAnchor
 	if anchor.W <= 0 {
 		anchor = ui.Rect{X: vpW * 0.5, Y: theme.TitleBarHeight, W: 22, H: 22}
@@ -1801,10 +1801,6 @@ func renderPageStat(c *ui.Context, st PageMenuStat) {
 		ui.Text(c, st.Value).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 			TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 	})
-}
-
-func estimateMenuHeight(items []bui.MenuItemSpec) float32 {
-	return bui.EstimateMenuHeight(items)
 }
 
 // buildPageMenuItems builds the titlebar "more" menu tailored to the active surface.

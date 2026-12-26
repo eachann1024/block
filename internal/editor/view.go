@@ -34,11 +34,6 @@ type virtBlockSpanKey struct {
 	first model.BlockID
 }
 
-type virtBlockEntry struct {
-	id model.BlockID
-	h  float32
-}
-
 // A handful of tables, code previews or large paragraphs can span many
 // screens before the regular block count threshold is reached. Keep this
 // check bounded even for densely formatted paragraphs.
@@ -79,7 +74,7 @@ func shouldVirtualizeLargeBlocks(blocks []model.Block, active bool) bool {
 
 // Render draws the block editor, its inline blocks, and all floating overlays/rails.
 func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
-	bui.WithMenuScale(s.menuScale(), func() {
+	bui.WithMenuScale(s.zoom(), func() {
 		s.render(c, viewportWidth, readOnly)
 	})
 }
@@ -619,7 +614,6 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			col := ui.Box(c.Key("embedded-input-obs")).Fill().ObserveInput(s.onScrollObserveInput)
 			col.Children(renderCanvas)
 		} else {
-			// Main scrollable document body
 			scroll := bui.Scroll(c.Key("editor-scroll"), &s.bodyScroll).Fill().
 				ObserveInput(s.onScrollObserveInput)
 			if sb := scroll.Bounds(); sb.W > 0 && sb.H > 0 {
@@ -671,7 +665,6 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			s.detachedCompose = ""
 		}
 
-		// Render floating overlays
 		s.renderTrailingAddOverlay(c, readOnly)
 		s.renderBoxSelectMarquee(c)
 		s.renderFindBar(c)
@@ -681,7 +674,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		s.renderSearchPickerOverlay(c)
 		s.renderCodeLangMenuOverlay(c)
 		s.renderCalloutMenuOverlay(c)
-		s.renderTableMenuOverlay(c)
+		s.renderTableBorderMenuOverlay(c)
 		s.renderInlineAIPanel(c)
 		s.pollAnnotationGeneration()
 		s.renderAnnotationRail(c)
@@ -711,10 +704,6 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		}
 	})
 	s.maybePersistScrollY(c.Now())
-}
-
-func (s *Session) focusOrInsertBottomParagraph() {
-	s.insertOrFocusBottomParagraph()
 }
 
 // HasAnnotationInputFocused reports whether the floating annotation composer or
@@ -975,69 +964,6 @@ func (s *Session) blockGap(prev, cur *model.Block) float32 {
 		return max(above, 2) + 12
 	}
 	return max(above, below)
-}
-
-func (s *Session) isInlineAIPreviewIndex(idx int) bool {
-	if s.inlineAI == nil {
-		return false
-	}
-	lo := min(s.inlineAI.TargetAnchor.Block, s.inlineAI.TargetHead.Block)
-	hi := max(s.inlineAI.TargetAnchor.Block, s.inlineAI.TargetHead.Block)
-	return idx >= lo-1 && idx <= hi+1
-}
-
-func (s *Session) canVirtualizeBlock(idx int, id model.BlockID) (ui.Rect, bool) {
-	if idx == 0 || idx == len(s.doc.Blocks)-1 || idx == s.focusedBlock || idx == s.hoveredBlock {
-		return ui.Rect{}, false
-	}
-	if s.dragBlockID != 0 || s.jump.block == id {
-		return ui.Rect{}, false
-	}
-	if s.isMouseDragging() && idx == s.mouseOriginBlock {
-		return ui.Rect{}, false
-	}
-	if s.hasNonEmptySelection() {
-		a, b := s.orderedSelection()
-		if (idx >= a.Block-1 && idx <= a.Block+1) || (idx >= b.Block-1 && idx <= b.Block+1) {
-			return ui.Rect{}, false
-		}
-	}
-	if s.blockMenu != nil && idx == s.blockMenu.BlockIdx {
-		return ui.Rect{}, false
-	}
-	if s.isInlineAIPreviewIndex(idx) {
-		return ui.Rect{}, false
-	}
-	if s.findOpen && s.findCurrent >= 0 && s.findCurrent < len(s.findMatches) && s.findMatches[s.findCurrent].BlockIdx == idx {
-		return ui.Rect{}, false
-	}
-	if s.calloutMenuBlock == id || s.codeLangMenuBlock == id || s.tableMenuBlock == id || s.imagePopBlock == id || s.imgResizeBlock == id || s.isTableExtendingBlock(id) {
-		return ui.Rect{}, false
-	}
-	r, ok := s.blockRect(id)
-	if !ok || r.H <= 0 {
-		return ui.Rect{}, false
-	}
-	overscan := max(s.scrollRect.H*1.5, 900)
-	if r.Y+r.H < s.scrollRect.Y-overscan || r.Y > s.scrollRect.Y+s.scrollRect.H+overscan {
-		return r, true
-	}
-	return ui.Rect{}, false
-}
-
-func (s *Session) renderBlockRow(c *ui.Context, idx int, readOnly bool) bool {
-	var prev *model.Block
-	for p := idx - 1; p >= 0; p-- {
-		if !s.isBlockHiddenByFold(p) {
-			prev = &s.doc.Blocks[p]
-			break
-		}
-	}
-	pal := theme.Ocean()
-	return s.renderBlockRowMeta(c, idx, readOnly, frameBlockMeta{
-		PrevVisible: prev,
-		List:        s.computeListCtx(idx),
-	}, &pal)
 }
 
 // The draw callbacks for all blocks in a frame share the same palette.
@@ -2899,72 +2825,6 @@ func (s *Session) buildDisplaySpans(idx int, b *model.Block, baseSize float32, b
 	return stabilizeSystemUICJKPunctBeforeFontChange(out, resolvedEditorFont())
 }
 
-func (s *Session) buildInputTextRanges(idx int, b *model.Block) []ui.TextRange {
-	pal := theme.Ocean()
-	dark := pal.Dark
-	var out []ui.TextRange
-	pos := 0
-	for _, sp := range b.Spans {
-		rlen := len([]rune(sp.Text))
-		s0, s1 := pos, pos+rlen
-		pos = s1
-		var tr ui.TextRange
-		hasStyle := false
-		if sp.Marks&model.MarkBold != 0 {
-			tr.Start, tr.End, tr.Weight = s0, s1, 600
-			hasStyle = true
-		}
-		if sp.Marks&model.MarkCode != 0 {
-			tr.Start, tr.End, tr.Color = s0, s1, pal.InlineCodeFG
-			if tr.Weight == 0 {
-				tr.Weight = theme.WeightRegular
-			}
-			hasStyle = true
-		} else if sp.Marks&model.MarkMath != 0 {
-			tr.Start, tr.End, tr.Color = s0, s1, pal.Accent
-			if tr.Weight == 0 {
-				tr.Weight = theme.WeightRegular
-			}
-			hasStyle = true
-		}
-		if col, ok := theme.ResolveNamedFG(sp.FGColor, dark); ok {
-			tr.Start, tr.End, tr.Color = s0, s1, col
-			hasStyle = true
-		} else if sp.Link != "" {
-			tr.Start, tr.End, tr.Color = s0, s1, pal.Link
-			hasStyle = true
-		}
-		if hasStyle {
-			out = append(out, tr)
-		}
-	}
-	// Find matches and selections are painted as bands behind glyphs rather than recolored.
-	return out
-}
-
-func (s *Session) rangeHasAnnotation(id model.BlockID, start, end int) bool {
-	idx := s.blockIndexByID(id)
-	for _, ann := range s.annotations {
-		aIdx := s.blockIndexByID(ann.StartBlockID)
-		bIdx := s.blockIndexByID(ann.EndBlockID)
-		if aIdx < 0 || bIdx < 0 || idx < aIdx || idx > bIdx {
-			continue
-		}
-		aOff := 0
-		if idx == aIdx {
-			aOff = ann.StartOffset
-		}
-		bOff := 1 << 30
-		if idx == bIdx {
-			bOff = ann.EndOffset
-		}
-		if end > aOff && start < bOff {
-			return true
-		}
-	}
-	return false
-}
-
 // 把落在这一格里的查找命中换成格内坐标的高亮，当前那处用强调色加描边。
 func (s *Session) appendTableCellFindBands(out []bui.RichBand, blockIdx, cellBase, cellLen int, pal *theme.Palette) []bui.RichBand {
 	if !s.findOpen || len(s.findMatches) == 0 || cellLen <= 0 {
@@ -3260,7 +3120,6 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 			})
 		})
 
-		// Preview rendering for Mermaid / LaTeX / CSV / Markdown
 		showMarkdownPreview := canon == "markdown" && previewable && !b.ShowSource && strings.TrimSpace(b.Code) != "" && !forceSource
 		if custom != nil {
 			s.renderPluginPreview(c, idx, b, custom, readOnly)
@@ -3270,7 +3129,6 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 			s.renderCodePreview(c, idx, b, canon, b.Code, readOnly)
 		}
 
-		// Source code editor or syntax-highlighted view
 		if !previewable || b.ShowSource || strings.TrimSpace(b.Code) == "" || forceSource {
 			cdFont := resolvedCodeFont()
 			codeFG := pal.CodeBlock().TextFG
@@ -3911,69 +3769,6 @@ func syntaxPalette(dark bool) theme.Palette {
 		}
 	}
 	return pal
-}
-
-func syntaxTokenColor(kind syntaxTokenKind, dark bool) ui.Color {
-	pal := syntaxPalette(dark)
-	syn := pal.Syntax()
-	switch kind {
-	case tokKeyword:
-		return syn.Keyword
-	case tokString:
-		return syn.String
-	case tokComment:
-		return syn.Comment
-	case tokNumber:
-		return syn.Number
-	case tokType:
-		return syn.Type
-	case tokFunc:
-		return syn.Func
-	case tokInserted:
-		return pal.DiffAddFG
-	case tokDeleted:
-		return pal.DiffDelFG
-	default:
-		return syn.Default
-	}
-}
-
-func codeSyntaxRanges(src, lang string) []ui.TextRange {
-	toks := tokenizeCode(src, lang)
-	if len(toks) == 0 {
-		return nil
-	}
-	dark := theme.Ocean().Dark
-	out := make([]ui.TextRange, len(toks))
-	for i, tk := range toks {
-		out[i] = ui.TextRange{Start: tk.Start, End: tk.End, Color: syntaxTokenColor(tk.Kind, dark)}
-	}
-	return out
-}
-
-func codeSyntaxSpans(src, lang string) []ui.Span {
-	if src == "" {
-		return nil
-	}
-	toks := tokenizeCode(src, lang)
-	if len(toks) == 0 {
-		return []ui.Span{{Text: src}}
-	}
-	dark := theme.Ocean().Dark
-	r := []rune(src)
-	var spans []ui.Span
-	cursor := 0
-	for _, tk := range toks {
-		if tk.Start > cursor {
-			spans = append(spans, ui.Span{Text: string(r[cursor:tk.Start])})
-		}
-		spans = append(spans, ui.Span{Text: string(r[tk.Start:tk.End]), Color: syntaxTokenColor(tk.Kind, dark)})
-		cursor = tk.End
-	}
-	if cursor < len(r) {
-		spans = append(spans, ui.Span{Text: string(r[cursor:])})
-	}
-	return spans
 }
 
 // --- Table Block ---
@@ -4804,13 +4599,6 @@ func (s *Session) stepTableCell(id model.BlockID, tbl *model.TableData, r, c, de
 	s.focusPending = true
 }
 
-func boolToBorder(v bool) float32 {
-	if v {
-		return 1
-	}
-	return 0
-}
-
 // --- Image Block & Image Toolbar ---
 
 const (
@@ -5494,11 +5282,6 @@ func (s *Session) renderImageToolbarOverlay(c *ui.Context) {
 		return
 	}
 	s.renderImageToolbar(c, idx, b)
-}
-
-func (s *Session) overlayBounds(c *ui.Context) (minX, maxX, winW, winH float32) {
-	vp, winW, winH := s.overlayViewport(c)
-	return vp.X + 8, max(vp.X+vp.W-8, vp.X+8), winW, winH
 }
 
 func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {

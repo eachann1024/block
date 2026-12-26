@@ -1441,8 +1441,7 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 			trigger, hasTrig = s.overlayBtnBounds(fmt.Sprintf("table-whole-handle-%d", id))
 		}
 	default:
-		trigger, hasTrig = s.overlayBtnBounds(fmt.Sprintf("table-more-%d", id))
-		alignKind = bui.AlignRight
+		return
 	}
 	if !hasTrig {
 		if br, ok := s.blockRect(id); ok && br.W > 0 {
@@ -1584,41 +1583,6 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 			}},
 			{Separator: true},
 			{ID: "tbl-delete", Label: theme.Tr("删除整张表格", "Delete table"), Shortcut: "⌫", Icon: &icTrash, Danger: true, OnClick: deleteAction},
-		}
-
-	default:
-		deleteAction = func() {
-			closeMenu()
-			s.deleteBlock(idx)
-		}
-		entries = []bui.MenuItemSpec{
-			{ID: "tbl-row-above", Label: theme.Tr("上方插入行", "Insert row above"), Icon: &icRowAbove, OnClick: func() {
-				s.tableAddRow(id, targetRow)
-				closeMenu()
-			}},
-			{ID: "tbl-row-below", Label: theme.Tr("下方插入行", "Insert row below"), Icon: &icRowBelow, OnClick: func() {
-				s.tableAddRow(id, targetRow+1)
-				closeMenu()
-			}},
-			{ID: "tbl-row-del", Label: theme.Tr("删除当前行", "Delete row"), Icon: &icRowDel, Disabled: rows <= 1, OnClick: func() {
-				s.tableDeleteRow(id, targetRow)
-				closeMenu()
-			}},
-			{Separator: true},
-			{ID: "tbl-col-left", Label: theme.Tr("左侧插入列", "Insert column left"), Icon: &icColLeft, OnClick: func() {
-				s.tableAddCol(id, targetCol)
-				closeMenu()
-			}},
-			{ID: "tbl-col-right", Label: theme.Tr("右侧插入列", "Insert column right"), Icon: &icColRight, OnClick: func() {
-				s.tableAddCol(id, targetCol+1)
-				closeMenu()
-			}},
-			{ID: "tbl-col-del", Label: theme.Tr("删除当前列", "Delete column"), Icon: &icColDel, Disabled: cols <= 1, OnClick: func() {
-				s.tableDeleteCol(id, targetCol)
-				closeMenu()
-			}},
-			{Separator: true},
-			{ID: "tbl-delete", Label: theme.Tr("删除表格", "Delete table"), Icon: &icTrash, Danger: true, OnClick: deleteAction},
 		}
 	}
 

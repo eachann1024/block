@@ -30,11 +30,6 @@ func (h *NavHistory) Push(path string) {
 	if h.cursor+1 < len(h.entries) {
 		h.entries = append([]string(nil), h.entries[:h.cursor+1]...)
 	}
-	// Deduplicate adjacent identical entries.
-	if n := len(h.entries); n > 0 && h.entries[n-1] == path {
-		h.cursor = n - 1
-		return
-	}
 	const maxNavEntries = 128
 	h.entries = append(h.entries, path)
 	if len(h.entries) > maxNavEntries {
@@ -174,9 +169,7 @@ func (h *NavHistory) dedupPreservingCursor() {
 		deduped = append(deduped, p)
 	}
 	h.entries = deduped
-	if len(h.entries) == 0 {
-		h.cursor = -1
-	} else if newCursor < 0 {
+	if newCursor < 0 {
 		h.cursor = 0
 	} else if newCursor >= len(h.entries) {
 		h.cursor = len(h.entries) - 1

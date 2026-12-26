@@ -65,8 +65,7 @@ func cleanupPlan(ops []plannedOp) {
 }
 
 // CreateFilePatch builds a minimal BPATCH01 patch for basePath -> targetPath and writes outPath.
-// By default it compares brotli (-q 11) and xz (9e, auto dict) and picks the smaller result,
-// then runs an in-process ApplyFile verification before returning.
+// By default it chooses the smaller Brotli or XZ patch and verifies it with ApplyFile.
 func CreateFilePatch(basePath, targetPath, outPath string, opts CreateOptions) (Header, error) {
 	basePath = filepath.Clean(basePath)
 	targetPath = filepath.Clean(targetPath)
@@ -171,8 +170,7 @@ func CreateFilePatch(basePath, targetPath, outPath string, opts CreateOptions) (
 }
 
 // CreateMacBundlePatch builds a minimal BPATCH01 patch for baseAppDir -> targetAppDir and writes outPath.
-// By default it compares brotli (-q 11) and xz (9e, auto dict) and picks the smaller result,
-// then runs an in-process ApplyMacBundle verification before returning.
+// By default it chooses the smaller Brotli or XZ patch and verifies it with ApplyMacBundle.
 func CreateMacBundlePatch(baseAppDir, targetAppDir, outPath string, opts CreateOptions) (Header, error) {
 	baseAppDir = filepath.Clean(baseAppDir)
 	targetAppDir = filepath.Clean(targetAppDir)

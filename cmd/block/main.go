@@ -1011,9 +1011,6 @@ func main() {
 
 		openMainWindow()
 		if !useDeferredStartup {
-			if !hiddenFlag && !smokeFlag && os.Getenv("MYGO_AUTOMATION") == "" {
-				ws.StartMindMapIntro()
-			}
 			if !smokeFlag && os.Getenv("MYGO_AUTOMATION") == "" {
 				ws.AttachPluginSystem(func() { revealMainWindow() })
 				ws.StartPluginDevWatch()
@@ -1038,9 +1035,6 @@ func main() {
 			}
 			if !smokeFlag && !smokeOnceFlag && os.Getenv("MYGO_AUTOMATION") == "" {
 				ws.AI().PrewarmModelsAsync()
-				if !hiddenFlag {
-					files.PrewarmFileDialogs()
-				}
 			}
 			if launchStoreLink != "" {
 				handleDeepLink(launchStoreLink)

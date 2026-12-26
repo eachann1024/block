@@ -123,7 +123,6 @@ func renderStoreRow(
 	}
 }
 
-// renderStoreRowMeta renders source/author, category tag, and download count.
 func renderStoreRowMeta(c *ui.Context, card storeCard, locale string, fadeBG ui.Color) {
 	pal := theme.Ocean()
 	catLabel := plugins.CategoryLabel(card.entry.EffectiveCategory(), locale)

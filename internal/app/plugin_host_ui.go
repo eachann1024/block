@@ -276,7 +276,7 @@ func buildToastActionKey(a *plugins.ToastAction, b *plugins.ToastActionBinding, 
 }
 
 func (h *pluginHostUI) Toast(req plugins.ToastRequest) plugins.ToastResult {
-	return h.toastReq(req)
+	return h.enqueueToast(req, "")
 }
 
 // CanPresentPluginUI arbitrates focus on the UI thread before a runtime request.
@@ -322,10 +322,6 @@ func (h *pluginHostUI) OpenPluginSettings(pluginID string) {
 		}
 		h.w.OpenSettings(modals.TabPluginPrefix + id)
 	})
-}
-
-func (h *pluginHostUI) toastReq(req plugins.ToastRequest) plugins.ToastResult {
-	return h.enqueueToast(req, "")
 }
 
 func (h *pluginHostUI) enqueueToast(req plugins.ToastRequest, noticeID string) plugins.ToastResult {
@@ -420,13 +416,9 @@ func (h *pluginHostUI) enqueueToast(req plugins.ToastRequest, noticeID string) p
 
 	if req.PluginID == "" {
 		if len(h.visibleToastsQ)+len(h.queuedToasts) >= pluginToastQueueMax {
-			evicted := h.evictQueuedToastLocked(func(t pluginToast) bool { return t.PluginID != "" }) ||
+			_ = h.evictQueuedToastLocked(func(t pluginToast) bool { return t.PluginID != "" }) ||
 				h.evictQueuedToastLocked(func(t pluginToast) bool { return t.Tone != "error" }) ||
 				h.evictQueuedToastLocked(func(pluginToast) bool { return true })
-			if !evicted && !h.hasVisiblePluginToastLocked() {
-				h.mu.Unlock()
-				return plugins.ToastResult{}
-			}
 		}
 		h.nextToastID++
 		toast := pluginToast{
@@ -489,15 +481,6 @@ func (h *pluginHostUI) enqueueToast(req plugins.ToastRequest, noticeID string) p
 	h.mu.Unlock()
 	h.w.RequestRedraw()
 	return plugins.ToastResult{Queued: true}
-}
-
-func (h *pluginHostUI) hasVisiblePluginToastLocked() bool {
-	for _, t := range h.visibleToastsQ {
-		if t.PluginID != "" {
-			return true
-		}
-	}
-	return false
 }
 
 func (h *pluginHostUI) insertHostToastLocked(toast pluginToast) bool {
@@ -1753,10 +1736,4 @@ func (h *pluginHostUI) OpenWithPrompt(req plugins.AIOpenPromptRequest) error {
 		return cerr
 	}
 	return <-ch
-}
-
-// isHostReservedShortcut delegates to internal/ui.IsHostReservedShortcut so
-// Settings shortcut recording and runtime dispatch share one source of truth.
-func isHostReservedShortcut(mods ui.Modifiers, key ui.Key) bool {
-	return bui.IsHostReservedShortcut(mods, key)
 }

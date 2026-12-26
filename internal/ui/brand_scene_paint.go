@@ -8,8 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func noHitTest(_, _ float32, _ ui.Rect) bool { return false }
-
 type brandSceneStateKey struct{}
 
 type brandSceneState struct {
@@ -615,56 +613,6 @@ func PaintBrandSceneBand(c *ui.Context, el ui.Element, id BrandSceneID, ground u
 	})
 }
 
-// BrandSceneThumbnail renders a 54px-tall cropped landscape preview tile for Settings.
-func BrandSceneThumbnail(c *ui.Context, id BrandSceneID, showOrb bool) ui.Element {
-	sc := compiledSceneByID(id)
-	bg := sceneColor("#f1f1f1")
-	if sc != nil {
-		bg = sc.ground
-	}
-	box := ui.Box(c).FillWidth().Height(54).Clip().Background(bg).HitTest(noHitTest)
-	if sc == nil {
-		return box
-	}
-	box.Draw(func(p *ui.Painter, r ui.Rect) {
-		if r.W <= 0 || r.H <= 0 {
-			return
-		}
-		const previewRestSec = 11.1
-		tSec := float64(0)
-		w := float32(0)
-		if !p.Preferences().ReduceMotion {
-			tSec = previewRestSec
-			w = 1
-		}
-		orbA := float32(0)
-		if showOrb {
-			orbA = 1
-		}
-		scale := max(r.W/BrandTileWidth, r.H/BrandBandHeight)
-		ox := r.X + (r.W-BrandTileWidth*scale)*0.5
-		oy := r.Y + (r.H-BrandBandHeight*scale)*0.5
-		p.Transform(ui.Translation(ox-r.X, oy-r.Y).Then(ui.Scaling(scale, scale)), r.X, r.Y, func() {
-			paintScene(p, sc, sceneRenderCtx{
-				p:        p,
-				ox:       r.X,
-				oy:       r.Y,
-				w:        BrandTileWidth,
-				h:        BrandBandHeight,
-				alpha:    1,
-				t:        tSec,
-				wm:       w,
-				dCalm:    1,
-				dRich:    1,
-				orbAlpha: orbA,
-				showCat:  true,
-				vars:     evalSceneTimeVars(sc.id, 0.5),
-			})
-		})
-	})
-	return box
-}
-
 func transitionDuration(prevID, curID BrandSceneID) time.Duration {
 	switch {
 	case prevID == "" && curID != "":
@@ -704,14 +652,6 @@ func modPos(t, period float64) float32 {
 
 func cosWave01(phase float32) float32 {
 	return float32(0.5 - 0.5*math.Cos(2*math.Pi*float64(phase)))
-}
-
-func paintScene(p *ui.Painter, sc *compiledScene, rc sceneRenderCtx) {
-	if rc.alpha <= 0.002 {
-		return
-	}
-	paintSceneSky(p, sc, ui.Rect{X: rc.ox, Y: rc.oy, W: rc.w, H: rc.h}, rc.alpha, sc.ground, false)
-	paintSceneArt(p, sc, rc)
 }
 
 func adaptedSkyStops(raw []ui.GradientStop, ground ui.Color, remap bool) []ui.GradientStop {

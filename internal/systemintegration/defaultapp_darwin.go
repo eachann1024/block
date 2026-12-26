@@ -157,10 +157,3 @@ func ApplyDefaultMarkdownApp() (DefaultMarkdownAppOutcome, error) {
 	_ = setDarwinHandlerForUTI(darwinPublicMarkdownUTI, bundleID)
 	return DefaultMarkdownAppApplied, nil
 }
-
-// SetDefaultMarkdownApp sets this running Block app bundle as the default
-// macOS handler for Markdown files via LaunchServices.
-func SetDefaultMarkdownApp() error {
-	_, err := ApplyDefaultMarkdownApp()
-	return err
-}

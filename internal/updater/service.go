@@ -655,11 +655,6 @@ func (s *Service) Snapshot() Snapshot {
 	}
 }
 
-// HasUpdate reports whether an update is available, downloading, or staged & ready.
-func (s *Service) HasUpdate() bool {
-	return s.Indicator().HasActionableUpdate()
-}
-
 // SetViewMode switches between merged summary and per-version release notes.
 func (s *Service) SetViewMode(mode ViewMode) {
 	s.mu.Lock()
@@ -1096,12 +1091,11 @@ func (s *Service) StartAutomatic() {
 	go func() {
 		s.mu.Lock()
 		s.ensureFeedsLoadedLocked()
-		lastUpdatedFrom := s.lastUpdatedFrom
 		relCh := s.releaseChannel
 		s.mu.Unlock()
 		cur := CurrentVersion()
 		if dataDir != "" {
-			acknowledgeStartup(dataDir, cur, lastUpdatedFrom)
+			acknowledgeStartup(dataDir, cur)
 			if restore && s.restoreStartupReady(dataDir, cur, relCh) {
 				s.notify()
 				s.CheckAsync(false)

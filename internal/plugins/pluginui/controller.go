@@ -781,10 +781,6 @@ func (c *Controller) uninstallPlugin(pluginID string, onDone func()) {
 	})
 }
 
-func (c *Controller) pluginStateKey(pluginID string) string {
-	return c.surfaceStateKey(pluginID, plugins.SurfaceSettingsPage)
-}
-
 func (c *Controller) surfaceStateKey(pluginID string, surface plugins.Surface) string {
 	nbRoot := ""
 	if c.sup != nil {

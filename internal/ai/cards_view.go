@@ -332,7 +332,7 @@ func (c *Controller) renderApprovalCard(cUI *ui.Context, pal theme.Palette, m ch
 	card.Children(func() {
 		ui.Text(cUI, cardModel.ToolName).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(pal.Text).FillWidth().MinWidth(0)
 		if cardModel.Command != "" {
-			ui.Text(cUI, cardModel.Command).Font(aiResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
+			ui.Text(cUI, cardModel.Command).Font(theme.ResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 		}
 		if cardModel.Reason != "" {
 			ui.Text(cUI, cardModel.Reason).FontSize(m.font).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)

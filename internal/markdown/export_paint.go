@@ -1474,7 +1474,6 @@ func paintTableBlock(p *ui.Painter, b paintedBlock) {
 			}
 		}
 
-		// Column separators.
 		if ts.ColSep > 0 && len(pt.colWidths) > 1 {
 			cx := b.x
 			for i := 0; i < len(pt.colWidths)-1; i++ {
@@ -1492,7 +1491,6 @@ func paintTableBlock(p *ui.Painter, b paintedBlock) {
 			}
 		}
 
-		// Row separators.
 		for rIdx := 0; rIdx < len(pt.rows)-1; rIdx++ {
 			ry := pt.rows[rIdx].y + pt.rows[rIdx].h
 			if rIdx == 0 && !pt.noHeader {
@@ -1510,7 +1508,6 @@ func paintTableBlock(p *ui.Painter, b paintedBlock) {
 			drawStyledLine(p, b.x, b.y, b.x+b.w, b.y, ts.RowSep, ts.RowSepLine, pt.ruleCol)
 		}
 
-		// Bottom rule.
 		if ts.Bottom > 0 && ts.Outer == 0 {
 			by := b.y + b.h
 			if ts.Bottom >= 2 {

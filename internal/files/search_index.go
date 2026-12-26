@@ -1003,41 +1003,6 @@ func hasHiddenSegment(rel string) bool {
 	return false
 }
 
-// CountExactMatchesBytes counts non-overlapping literal case-insensitive matches
-// of query in raw UTF-8 bytes in O(N) time without allocating.
-func CountExactMatchesBytes(data []byte, query string) int {
-	q := strings.TrimSpace(query)
-	if q == "" || len(data) == 0 {
-		return 0
-	}
-	folded := fuzzy.FoldString(q)
-	if folded == "" {
-		return 0
-	}
-	if fuzzy.IsASCII(folded) {
-		nLen := len(folded)
-		var lps []int
-		if nLen >= 8 {
-			lps = buildKMPTable(folded)
-		}
-		count := 0
-		pos := 0
-		for pos+nLen <= len(data) {
-			idx, _ := indexFoldASCIIBytesCtx(context.Background(), data[pos:], folded, lps)
-			if idx < 0 {
-				break
-			}
-			count++
-			pos += idx + nLen
-		}
-		return count
-	}
-	if q == folded {
-		return bytes.Count(data, []byte(q))
-	}
-	return len(fuzzy.FindFoldRanges(string(data), q))
-}
-
 // searchIndexedFiles runs a fast multi-core search over pre-indexed in-memory files.
 func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQuerySpec) ([]model.SearchHit, error) {
 	if len(files) == 0 {
@@ -1047,8 +1012,6 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 	workers := min(max(runtime.GOMAXPROCS(0), 1), searchIndexMaxWorkers)
 	if n < 24 {
 		workers = 1
-	} else if workers > n {
-		workers = n
 	}
 
 	var exactTitleCount atomic.Int32

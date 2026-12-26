@@ -83,13 +83,11 @@ func mermaidTargetAtOffset(src string, runeOff int, nodes []string, edges []code
 	if targetLine == "" || strings.HasPrefix(targetLine, "%%") {
 		return -1, ""
 	}
-	// Try matching an edge whose From and To identifiers both appear on this line.
 	for i, e := range edges {
 		if e.From != "" && e.To != "" && strings.Contains(targetLine, e.From) && strings.Contains(targetLine, e.To) {
 			return i, ""
 		}
 	}
-	// Otherwise match the first node identifier mentioned on this line.
 	for _, n := range nodes {
 		if n != "" && strings.Contains(targetLine, n) {
 			return -1, n

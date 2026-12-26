@@ -1345,7 +1345,6 @@ func parseHTMLMediaTag(text string, lt int) ([]mdRefSpan, int, bool) {
 			return spans, i + 2, len(spans) > 0
 		}
 
-		// Parse attribute name.
 		attrStart := i
 		for i < n && text[i] != '=' && text[i] != '>' && text[i] != ' ' && text[i] != '\t' && text[i] != '\n' && text[i] != '\r' {
 			i++

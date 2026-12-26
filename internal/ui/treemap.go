@@ -197,16 +197,14 @@ func RenderStorageTreemap(
 				mid := rest[1:midEnd]
 				bot := rest[midEnd:]
 
-				if len(mid) > 0 {
-					ui.Row(c).FillWidth().MinWidth(0).Grow(1).MinHeight(bentoMediumMinH).Gap(theme.Space8).AlignItems(ui.Stretch).Children(func() {
-						for _, it := range mid {
-							item := it
-							ui.Column(c).Grow(1).Basis(0).MinWidth(0).FillHeight().Children(func() {
-								renderBentoTile(c, item, totalBytes, selectedID, tilePrefix, bentoTierMedium, selectID)
-							})
-						}
-					})
-				}
+				ui.Row(c).FillWidth().MinWidth(0).Grow(1).MinHeight(bentoMediumMinH).Gap(theme.Space8).AlignItems(ui.Stretch).Children(func() {
+					for _, it := range mid {
+						item := it
+						ui.Column(c).Grow(1).Basis(0).MinWidth(0).FillHeight().Children(func() {
+							renderBentoTile(c, item, totalBytes, selectedID, tilePrefix, bentoTierMedium, selectID)
+						})
+					}
+				})
 
 				// Compact tiles wrap into rows of at most 3 equal-width tiles so they never get squeezed.
 				for start := 0; start < len(bot); start += bentoCompactPerRow {
@@ -301,9 +299,6 @@ func RenderStorageTreemap(
 						ratio = float32(e.Bytes) / float32(maxEntryBytes)
 						if ratio < 0.06 {
 							ratio = 0.06
-						}
-						if ratio > 1 {
-							ratio = 1
 						}
 					}
 

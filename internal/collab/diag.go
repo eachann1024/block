@@ -99,7 +99,6 @@ func TestServerQuick(ctx context.Context, serverURL string) QuickServerTestResul
 	res.Steps[0].LatencyMs = d1
 	res.Steps[0].Detail = fmt.Sprintf(theme.Tr("服务正常（%s，v%s）", "Service OK (%s, v%s)"), base, h.Version)
 
-	// Step 2: Protocol compatibility
 	agreed, ok := NegotiateProtocol(ProtocolMinVersion, ProtocolMaxVersion, h.ProtocolMin, h.ProtocolMax)
 	res.ServerProto = fmt.Sprintf("%s–%s", h.ProtocolMin, h.ProtocolMax)
 	if !ok {

@@ -64,9 +64,6 @@ func sheetPersistKey(idx int, name string) string {
 // in a mindmap code block so the host can build a stable block key across restarts.
 func FirstSheetRootTitle(src string) string {
 	sheets := splitSheets(src)
-	if len(sheets) == 0 {
-		return ""
-	}
 	for rawLine := range strings.SplitSeq(sheets[0].Source, "\n") {
 		line, _ := splitDecoration(rawLine)
 		trimmed := strings.TrimSpace(line)

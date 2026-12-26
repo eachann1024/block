@@ -324,27 +324,18 @@ func buildStagedPermissionPrompt(staged *plugins.StagedPlugin, sourceChanged boo
 	return prompt
 }
 
-func (c *Controller) wrapOnInstalled(onInstalled func(pluginID string)) func(pluginID string) {
-	return func(pluginID string) {
-		if onInstalled != nil {
-			onInstalled(pluginID)
-		}
-	}
-}
-
 // RequestManualInstall stages and validates a local/URL/GitHub manual plugin
 // source before installing, showing a permission confirmation dialog when needed.
 func (c *Controller) RequestManualInstall(spec string, onInstalled func(pluginID string)) {
 	if c == nil || c.sup == nil {
 		return
 	}
-	wrapped := c.wrapOnInstalled(onInstalled)
 	c.sup.StageManualInstallAsync(spec, func(staged *plugins.StagedPlugin) {
 		if staged == nil {
 			return
 		}
-		c.enqueuePermissionPrompt(buildStagedPermissionPrompt(staged, false, wrapped))
-	}, wrapped)
+		c.enqueuePermissionPrompt(buildStagedPermissionPrompt(staged, false, onInstalled))
+	}, onInstalled)
 }
 
 // RequestDevInstall stages and installs a plugin from the development folder,
@@ -354,13 +345,12 @@ func (c *Controller) RequestDevInstall(dir string, onInstalled func(pluginID str
 	if c == nil || c.sup == nil {
 		return
 	}
-	wrapped := c.wrapOnInstalled(onInstalled)
 	c.sup.StageDevInstallAsync(dir, func(staged *plugins.StagedPlugin) {
 		if staged == nil {
 			return
 		}
-		c.enqueuePermissionPrompt(buildStagedPermissionPrompt(staged, staged.IsUpdate && staged.SourceChanged, wrapped))
-	}, wrapped)
+		c.enqueuePermissionPrompt(buildStagedPermissionPrompt(staged, staged.IsUpdate && staged.SourceChanged, onInstalled))
+	}, onInstalled)
 }
 
 // EnqueueExternalPermissionPrompt queues a native permission confirmation card
@@ -372,7 +362,7 @@ func (c *Controller) EnqueueExternalPermissionPrompt(staged *plugins.StagedPlugi
 		}
 		return
 	}
-	prompt := buildStagedPermissionPrompt(staged, sourceChanged, c.wrapOnInstalled(onInstalled))
+	prompt := buildStagedPermissionPrompt(staged, sourceChanged, onInstalled)
 	if len(prompt.requested) == 0 && !prompt.sourceChanged && len(prompt.allNext) > 0 {
 		prompt.requested = prompt.allNext
 	}
@@ -524,7 +514,6 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 		Centered:  true,
 		NoScroll:  true,
 	}, func() {
-		// Fixed Header
 		ui.Row(ctx).FillWidth().MinWidth(0).Shrink(0).
 			Padding(theme.Space20, theme.Space20, theme.Space16, theme.Space20).
 			Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
@@ -586,7 +575,6 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 
 		bui.Divider(ctx)
 
-		// Grouped sensitive permissions (scrollable middle body)
 		byCat := make(map[plugins.PermissionCategory][]plugins.Permission, len(plugins.PermissionCategoryOrder))
 		for _, p := range prompt.requested {
 			if cat, ok := plugins.PermissionCategoryOf(p); ok {
@@ -724,7 +712,6 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 
 		bui.Divider(ctx)
 
-		// Fixed Footer actions
 		ui.Row(ctx).FillWidth().MinWidth(0).Shrink(0).
 			Padding(theme.Space12, theme.Space20, theme.Space16, theme.Space20).
 			Gap(theme.Space8).Justify(ui.End).AlignItems(ui.Center).Children(func() {

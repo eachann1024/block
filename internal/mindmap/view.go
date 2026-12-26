@@ -9100,50 +9100,25 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 		})
 		strip.Children(func() {
 			type hintItem struct {
-				keys      []string
-				dotKey    bool
-				label     string
-				highlight bool
-				divider   bool
+				keys   []string
+				dotKey bool
+				label  string
 			}
 			k := mmShortcutLabel
-			var items []hintItem
-			switch {
-			case st.View == ViewOutline:
-				items = []hintItem{
-					{keys: []string{k("↵", "Enter")}, label: theme.Tr("新行", "New")},
-					{keys: []string{k("⇧↵", "Shift+Enter"), k("⌥↵", "Alt+Enter")}, label: theme.Tr("换行", "Break")},
-					{keys: []string{"Tab", k("⇧Tab", "Shift+Tab")}, label: theme.Tr("缩进", "Indent")},
-					{keys: []string{k("⌥↑↓", "Alt+↑↓")}, label: theme.Tr("移动", "Move")},
-					{keys: []string{k("⌘↵", "Ctrl+Enter")}, label: theme.Tr("待办", "Todo")},
-					{keys: []string{k("⌘.", "Ctrl+.")}, label: theme.Tr("折叠", "Fold")},
-					{keys: []string{k("⌘D", "Ctrl+D")}, label: theme.Tr("副本", "Dup")},
-					{keys: []string{k("⌘L", "Ctrl+L")}, label: theme.Tr("链接", "Link")},
-				}
-				if st.OutlineZoomID != 0 {
-					items = append(items, hintItem{keys: []string{"Esc"}, label: theme.Tr("返回上级", "Zoom out")})
-				} else {
-					items = append(items, hintItem{dotKey: true, label: theme.Tr("点圆点聚焦", "Click dot to zoom")})
-				}
-			case st.EditingID != 0:
-				items = []hintItem{
-					{keys: []string{k("⇧↵", "Shift+Enter")}, label: theme.Tr("换行", "Newline"), highlight: true, divider: true},
-					{keys: []string{"Tab"}, label: theme.Tr("子节点", "Child")},
-					{keys: []string{k("↵", "Enter")}, label: theme.Tr("完成", "Done")},
-				}
-			default:
-				items = []hintItem{
-					{keys: []string{theme.Tr("右键拖动", "Right-drag")}, label: theme.Tr("平移画布", "Pan canvas"), highlight: true, divider: true},
-				}
-				if !cb.ReadOnly {
-					items = append(items,
-						hintItem{keys: []string{"Tab"}, label: theme.Tr("子节点", "Child")},
-						hintItem{keys: []string{k("⌥↑↓←→", "Alt+↑↓←→")}, label: theme.Tr("移动", "Move")},
-					)
-				}
-				items = append(items,
-					hintItem{keys: []string{theme.Tr("空格", "Space")}, label: theme.Tr("折叠", "Fold")},
-				)
+			items := []hintItem{
+				{keys: []string{k("↵", "Enter")}, label: theme.Tr("新行", "New")},
+				{keys: []string{k("⇧↵", "Shift+Enter"), k("⌥↵", "Alt+Enter")}, label: theme.Tr("换行", "Break")},
+				{keys: []string{"Tab", k("⇧Tab", "Shift+Tab")}, label: theme.Tr("缩进", "Indent")},
+				{keys: []string{k("⌥↑↓", "Alt+↑↓")}, label: theme.Tr("移动", "Move")},
+				{keys: []string{k("⌘↵", "Ctrl+Enter")}, label: theme.Tr("待办", "Todo")},
+				{keys: []string{k("⌘.", "Ctrl+.")}, label: theme.Tr("折叠", "Fold")},
+				{keys: []string{k("⌘D", "Ctrl+D")}, label: theme.Tr("副本", "Dup")},
+				{keys: []string{k("⌘L", "Ctrl+L")}, label: theme.Tr("链接", "Link")},
+			}
+			if st.OutlineZoomID != 0 {
+				items = append(items, hintItem{keys: []string{"Esc"}, label: theme.Tr("返回上级", "Zoom out")})
+			} else {
+				items = append(items, hintItem{dotKey: true, label: theme.Tr("点圆点聚焦", "Click dot to zoom")})
 			}
 			for i, it := range items {
 				itemRow := ui.Row(c.Key(fmt.Sprintf("mm-hint-%d", i))).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
@@ -9171,24 +9146,11 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 						})
 					}
 					for ki, key := range it.keys {
-						if it.highlight {
-							bui.KeycapWithOptions(c.Key(fmt.Sprintf("hint-k-%d", ki)), key, bui.KeycapOptions{Accent: true})
-						} else {
-							bui.Keycap(c.Key(fmt.Sprintf("hint-k-%d", ki)), key)
-						}
+						bui.Keycap(c.Key(fmt.Sprintf("hint-k-%d", ki)), key)
 					}
-					lblCol := pal.TextSecondary
-					lblWeight := theme.WeightRegular
-					if it.highlight {
-						lblCol = pal.Text
-						lblWeight = theme.WeightControl
-					}
-					ui.Text(c.Key("hint-lbl"), it.label).FontSize(theme.FontSmall).FontWeight(lblWeight).
-						TextColor(lblCol).SingleLine().Shrink(0)
+					ui.Text(c.Key("hint-lbl"), it.label).FontSize(theme.FontSmall).FontWeight(theme.WeightRegular).
+						TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 				})
-				if it.divider && i < len(items)-1 {
-					bui.VDivider(c.Key(fmt.Sprintf("mm-hint-div-%d", i)), theme.Space12)
-				}
 			}
 		})
 
@@ -9209,7 +9171,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 				tutBG = pal.Accent
 				tutFG = pal.Paper
 				tutBD = pal.Accent
-			} else if unseen {
+			} else {
 				tutBG = pal.SelectionBG
 				tutFG = pal.Accent
 				tutBD = pal.Accent.Alpha(0.35)
@@ -9217,9 +9179,6 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 					tutFG = pal.AccentHover
 					tutBD = pal.Accent
 				}
-			} else if tutHot {
-				tutBG = pal.Hover
-				tutFG = pal.Text
 			}
 			if glassShell {
 				bui.GlassControlSurface(tutBtn, tutBtn.Hovered(), tutBtn.Pressed(), st.TutorialOpen || unseen)

@@ -20,7 +20,6 @@ import (
 // Tab metrics (thinkly-fast app_tabs_menu.rs / app_tabs.rs).
 const (
 	tabAnimMs    = 100
-	tabBasisW    = 220
 	tabMinW      = 120
 	tabEdgeFadeW = 18
 	tabListMenuW = 300
@@ -1318,7 +1317,7 @@ func renderTabListMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 		anchor = ui.Rect{X: vpW * 0.5, Y: theme.TitleBarHeight, W: 22, H: 22}
 	}
 	spec := placeBelowTitlebarAnchor(anchor, true)
-	estH := estimateMenuHeight(items)
+	estH := bui.EstimateMenuHeight(items)
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID:           "tab-list-menu",
 		Spec:         spec,

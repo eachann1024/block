@@ -486,7 +486,6 @@ func (c *Controller) renderPluginTitlebarTrailing(
 			}
 		}
 
-		// ⑤ Unified "⋯" More menu trigger (lightweight chrome icon button).
 		c.renderMoreMenuTrigger(ctx, "plugin-tb-more-"+pluginID, pluginID, uninstBusy)
 	})
 }
@@ -753,10 +752,7 @@ func (c *Controller) renderRunningActionPill(
 	pal := theme.Ocean()
 	actionID := vs.BusyAction
 	var activeBtn *plugins.UIButton
-	if actionID == "" && primaryAct != nil {
-		actionID = primaryAct.ID
-		activeBtn = primaryAct
-	} else if primaryAct != nil && primaryAct.ID == actionID {
+	if primaryAct != nil && primaryAct.ID == actionID {
 		activeBtn = primaryAct
 	} else if vs.Page != nil {
 		for i := range vs.Page.HeaderActions {
@@ -1316,10 +1312,6 @@ func (c *Controller) buildPluginMoreMenuItems(
 	}
 
 	return items
-}
-
-func estimatePluginMenuHeight(items []bui.MenuItemSpec) float32 {
-	return bui.EstimateMenuHeight(items)
 }
 
 func splitHeaderActions(page *plugins.UIPage) (primary *plugins.UIButton, secondary []plugins.UIButton) {

@@ -212,15 +212,3 @@ func diff3(nO, nA, nB int, runsA, runsB []run) []chunk {
 		i, j, k = o, ja, kb
 	}
 }
-
-func equalInts(x, y []int) bool {
-	if len(x) != len(y) {
-		return false
-	}
-	for i := range x {
-		if x[i] != y[i] {
-			return false
-		}
-	}
-	return true
-}

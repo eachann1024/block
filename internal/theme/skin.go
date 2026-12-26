@@ -390,11 +390,6 @@ func skinActive() bool {
 	return activeSkinFlag.Load()
 }
 
-// IsSkinActive reports whether a theme skin is currently active.
-func IsSkinActive() bool {
-	return skinActive()
-}
-
 // ActiveShellStyle returns the active plugin skin's requested shell style
 // ("glass", "solid", or "" when using the host default).
 func ActiveShellStyle() string {

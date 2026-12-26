@@ -242,10 +242,6 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 	return res
 }
 
-func isDocUntouched(doc *model.Doc, defs map[string]refDef) bool {
-	return isDocUntouchedWithCache(doc, defs, nil)
-}
-
 func isDocUntouchedWithCache(doc *model.Doc, defs map[string]refDef, cleanValid []int8) bool {
 	if doc.CleanRaw == "" || len(doc.Blocks) == 0 {
 		return false
@@ -668,14 +664,6 @@ func tablesEqual(a, b *model.TableData) bool {
 		}
 	}
 	return true
-}
-
-func serializeBlock(b *model.Block, isFirst bool, listNum int, out *strings.Builder) {
-	serializeBlockWithCtxDefs(b, isFirst, listNum, false, nil, out)
-}
-
-func serializeBlockWithCtx(b *model.Block, isFirst bool, listNum int, inListChild bool, out *strings.Builder) {
-	serializeBlockWithCtxDefs(b, isFirst, listNum, inListChild, nil, out)
 }
 
 func serializeBlockWithCtxDefs(b *model.Block, isFirst bool, listNum int, inListChild bool, reservedDefs map[string]refDef, out *strings.Builder) {
@@ -1312,10 +1300,6 @@ func serializeTableMetaComment(t *model.TableData, out *strings.Builder) {
 	}
 }
 
-func serializeTable(t *model.TableData, out *strings.Builder) {
-	serializeTableWithDefs(t, nil, out)
-}
-
 func serializeTableWithDefs(t *model.TableData, reservedDefs map[string]refDef, out *strings.Builder) {
 	if len(t.Rows) == 0 {
 		return
@@ -1439,10 +1423,6 @@ func splitSpansByNewline(spans []model.Span) [][]model.Span {
 		}
 	}
 	return lines
-}
-
-func serializeSafeBlockLines(spans []model.Span, isList, isQuote bool) []string {
-	return serializeSafeBlockLinesDefs(spans, isList, isQuote, nil)
 }
 
 func serializeSafeBlockLinesDefs(spans []model.Span, isList, isQuote bool, reservedDefs map[string]refDef) []string {

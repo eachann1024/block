@@ -893,6 +893,26 @@ func FormatPalette(dark bool) []NamedColor {
 	}
 }
 
+func NormalizeFormatColorName(raw string, isBG bool) string {
+	name := strings.ToLower(strings.TrimSpace(raw))
+	if name == "" {
+		return ""
+	}
+	if name == "default" {
+		return "default"
+	}
+	if isBG {
+		if _, ok := ResolveNamedBG(name, false); ok {
+			return name
+		}
+		return ""
+	}
+	if _, ok := ResolveNamedFG(name, false); ok {
+		return name
+	}
+	return ""
+}
+
 func ResolveNamedFG(name string, dark bool) (ui.Color, bool) {
 	if name == "" || name == "default" {
 		return ui.Transparent, false

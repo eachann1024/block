@@ -306,15 +306,13 @@ func (e *Engine) startWasmSession(ctx context.Context, pluginRoot *os.Root, wasm
 	if _, ok := envMap["TZ"]; !ok {
 		envMap["TZ"] = formatPOSIXTZ(zoneName, offsetSec)
 	}
-	if len(envMap) > 0 {
-		keys := make([]string, 0, len(envMap))
-		for k := range envMap {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			modCfg = modCfg.WithEnv(k, envMap[k])
-		}
+	keys := make([]string, 0, len(envMap))
+	for k := range envMap {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		modCfg = modCfg.WithEnv(k, envMap[k])
 	}
 
 	memAlloc := newSessionMemoryAllocator()

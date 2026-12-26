@@ -78,9 +78,3 @@ func ApplyDefaultMarkdownApp() (DefaultMarkdownAppOutcome, error) {
 	}
 	return DefaultMarkdownAppApplied, fmt.Errorf("xdg-mime default %s failed: %w", desktopID, err)
 }
-
-// SetDefaultMarkdownApp sets Block's desktop entry as the default XDG handler for text/markdown.
-func SetDefaultMarkdownApp() error {
-	_, err := ApplyDefaultMarkdownApp()
-	return err
-}

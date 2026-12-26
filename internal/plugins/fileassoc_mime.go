@@ -424,17 +424,6 @@ func isSafeLinuxTextOrCodeMIME(mt string, subclasses map[string][]string, fromSy
 	}
 }
 
-func normalizeLinuxMIMEType(raw string) (string, bool) {
-	mt, ok := normalizeRawLinuxMIMEType(raw)
-	if !ok {
-		return "", false
-	}
-	if !isSafeLinuxTextOrCodeMIME(mt, nil, false) {
-		return "", false
-	}
-	return mt, true
-}
-
 func linuxXDGDataDirsFromEnv(dataHome, xdgDataDirs string) []string {
 	var dirs []string
 	seen := make(map[string]struct{})
@@ -728,16 +717,6 @@ func parseLinuxDesktopEntry(raw []byte) linuxDesktopEntry {
 	return entry
 }
 
-// parseLinuxDesktopMIMETypes extracts MimeType= entries and Hidden flag from a
-// Freedesktop .desktop file.
-func parseLinuxDesktopMIMETypes(raw []byte) (mimes []string, hidden bool) {
-	entry := parseLinuxDesktopEntry(raw)
-	if entry.Hidden {
-		return nil, true
-	}
-	return entry.MIMETypes, false
-}
-
 // unescapeDesktopStringValue reverses Freedesktop Desktop Entry string-value
 // escape sequences (\s, \n, \t, \r, \\).
 func unescapeDesktopStringValue(raw string) string {
@@ -922,13 +901,6 @@ func encodeDesktopExecToken(path string) string {
 		quoted = b.String()
 	}
 	return strings.ReplaceAll(quoted, `\`, `\\`)
-}
-
-func isBlockLinuxDesktopID(id string) bool {
-	return id == "block.desktop" ||
-		id == "block-user.desktop" ||
-		id == "block-plugins.desktop" ||
-		(strings.HasPrefix(id, "block-assoc-") && strings.HasSuffix(id, ".desktop"))
 }
 
 // linuxDesktopEntryCommandTarget extracts the underlying executable command
@@ -1334,7 +1306,7 @@ func linuxParentMIMETypes(mt string, subclasses map[string][]string) []string {
 	return parents
 }
 
-// resolveLinuxEffectiveDefaultApp models Freedesktop MIME-Apps 1.0 + GIO
+// resolveLinuxEffectiveDefaultAppAtDir models Freedesktop MIME-Apps 1.0 + GIO
 // (gdesktopappinfo.c) default-application resolution for mimeType:
 //  1. Explicit [Default Applications] across all mimeapps.list files in strict
 //     XDG precedence order (configDirs first, then dataDirs/applications).
@@ -1349,22 +1321,6 @@ func linuxParentMIMETypes(mt string, subclasses map[string][]string) []string {
 //     dataDirs[0] outranks /usr/share/applications/mimeapps.list [Added Associations].
 //  4. If no handler exists for this MIME type, walk parent MIME types via
 //     shared-mime-info subclasses.
-func resolveLinuxEffectiveDefaultApp(
-	mimeType string,
-	env linuxMIMEEnv,
-	apps linuxMIMEAppsHierarchy,
-	perDirHandlers []map[string][]string,
-	subclasses map[string][]string,
-	extraDesktopID string,
-	extraMIMEs map[string]struct{},
-	ignoreDesktopID string,
-) string {
-	return resolveLinuxEffectiveDefaultAppAtDir(
-		mimeType, env, apps, perDirHandlers, subclasses,
-		extraDesktopID, 0, extraMIMEs, ignoreDesktopID,
-	)
-}
-
 func resolveLinuxEffectiveDefaultAppAtDir(
 	mimeType string,
 	env linuxMIMEEnv,
@@ -1618,33 +1574,6 @@ func queryLinuxSystemDefaultApp(mimeType string, env linuxMIMEEnv) (defaultApp s
 		}
 	}
 	return "", nil, false
-}
-
-// filterNonHijackingLinuxHelperMIMEs filters candidate MIME types for the
-// runtime helper desktop entry (block-plugins.desktop), omitting any MIME type
-// whose effective GIO/Freedesktop default application would change away from an
-// existing non-Block handler.
-func filterNonHijackingLinuxHelperMIMEs(candidates []string, env linuxMIMEEnv, helperDesktopID string) []string {
-	safe, _ := planLinuxHelperMIMEs(candidates, env, helperDesktopID, "", nil)
-	return safe
-}
-
-// planLinuxHelperMIMEs classifies candidate MIME types for block-plugins.desktop
-// into:
-//   - safeWithoutPin: MIME types that can be added to block-plugins.desktop
-//     directly without changing the current effective default application.
-//   - needsPin: MIME types whose implicit default app would otherwise be
-//     displaced by adding a user-level .desktop entry, mapped to the existing
-//     effective default app ID that must be preserved in $XDG_CONFIG_HOME/mimeapps.list.
-func planLinuxHelperMIMEs(
-	candidates []string,
-	env linuxMIMEEnv,
-	helperDesktopID string,
-	userMimeappsPath string,
-	prevPinned map[string]string,
-) (safeWithoutPin []string, needsPin map[string]string) {
-	safe, pin, _ := planLinuxDesktopMIMEs(candidates, env, helperDesktopID, 0, userMimeappsPath, prevPinned, nil)
-	return safe, pin
 }
 
 // discoverLinuxDesktopOverrideNames scans the XDG config and application

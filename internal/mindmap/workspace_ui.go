@@ -622,10 +622,6 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 
 	// --- Right-click blank canvas menu ---
 	if mode == "ctx-blank" {
-		if cb.ReadOnly {
-			closePanel()
-			return
-		}
 		plus := icons.TbPlus
 		palette := icons.TbPalette
 		items := []bui.MenuItemSpec{

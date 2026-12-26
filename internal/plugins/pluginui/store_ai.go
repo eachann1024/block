@@ -115,13 +115,9 @@ func (c *Controller) isPromptCopiedActive(ctx *ui.Context, stamp *time.Time) boo
 	return false
 }
 
-// copyAIPluginPrompt ensures Block's local loopback MCP service is ready
+// copyAIPluginPromptTarget ensures Block's local loopback MCP service is ready
 // (writing mcp-server.json and syncing installed standard MCP clients), copies
 // the complete self-contained AI plugin prompt, and triggers copied feedback.
-func (c *Controller) copyAIPluginPrompt(ctx *ui.Context, prefillIdea string) bool {
-	return c.copyAIPluginPromptTarget(ctx, prefillIdea, &c.storePromptCopiedAt)
-}
-
 func (c *Controller) copyAIPluginPromptTarget(ctx *ui.Context, prefillIdea string, stamp *time.Time) bool {
 	var info plugins.MCPServerInfo
 	if c != nil && c.sup != nil {

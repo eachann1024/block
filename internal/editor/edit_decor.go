@@ -38,16 +38,6 @@ func (s *Session) annotationFlashAlpha(c *ui.Context) float32 {
 	return 1 - float32(elapsed-annotFlashHold)/float32(annotFlashFade)
 }
 
-// editLayout is retained on Session for compatibility and lightweight geometry helpers.
-type editLayout struct {
-	layout *ui.TextLayout
-}
-
-type caretBlinkState struct {
-	block model.BlockID
-	pos   int
-}
-
 // blockHighlightBands computes non-layout-splitting highlight bands (annotations, find matches,
 // and block selections) so neither unfocused RichText nor focused RichInput ever splits Span
 // padding or shifts glyph positions.

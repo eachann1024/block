@@ -269,7 +269,7 @@ func (s *Session) pasteTableCellsGrid(srcRows [][]model.TableCell) bool {
 	s.clearAutoConvertState()
 	s.pushUndo()
 	if multiCell {
-		clearTableRange(tbl, a.Offset, b.Offset, "")
+		clearTableRangeAt(tbl, a.Offset, b.Offset, "")
 	}
 	for len(tbl.Aligns) < neededCols {
 		tbl.Aligns = append(tbl.Aligns, model.ColAlignNone)

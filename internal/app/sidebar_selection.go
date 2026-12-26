@@ -663,36 +663,6 @@ func (s *SidebarUIState) RemovePaths(matches func(string) bool) {
 	}
 }
 
-// collectNotebookFolders returns all folders inside entries in depth-first
-// display order along with their nesting depth (0 = direct child of notebook).
-type notebookFolderEntry struct {
-	Path  string
-	Name  string
-	Depth int
-}
-
-func collectNotebookFolders(entries []model.FileEntry) []notebookFolderEntry {
-	var out []notebookFolderEntry
-	var walk func(items []model.FileEntry, depth int)
-	walk = func(items []model.FileEntry, depth int) {
-		for i := range items {
-			if !items[i].IsDir {
-				continue
-			}
-			out = append(out, notebookFolderEntry{
-				Path:  filepath.Clean(items[i].Path),
-				Name:  items[i].Name,
-				Depth: depth,
-			})
-			if len(items[i].Children) > 0 {
-				walk(items[i].Children, depth+1)
-			}
-		}
-	}
-	walk(entries, 0)
-	return out
-}
-
 // canMovePathsToDir reports whether at least one path in srcPaths can validly
 // move into dstDir (and no dragged dir is an ancestor of dstDir).
 func canMovePathsToDir(srcPaths []string, dstDir string) bool {

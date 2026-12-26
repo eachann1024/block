@@ -220,7 +220,6 @@ func extractMP4CovrBox(r io.ReaderAt, start, end int64) (image.Image, bool) {
 // --- EBML (MKV / WebM) ---
 
 const (
-	ebmlIDHeader       uint64 = 0x1A45DFA3
 	ebmlIDSegment      uint64 = 0x18538067
 	ebmlIDSeekHead     uint64 = 0x114D9B74
 	ebmlIDSeek         uint64 = 0x4DBB

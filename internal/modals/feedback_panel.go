@@ -30,8 +30,6 @@ type feedbackMedia struct {
 	w, h    float32
 }
 
-// feedbackShot is the region screenshot: the window is captured first, then
-// the user drags a box over the note area and the box is cut from the capture.
 // --- Sync ---
 
 // StartFeedbackSync starts the loop that keeps the thread and its unread

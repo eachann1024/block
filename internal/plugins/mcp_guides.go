@@ -324,10 +324,10 @@ func guideNameCandidates(lang string) (namespaces, methods, structs, kinds, reci
 			namespaces = append(namespaces, ns)
 		}
 	}
-	for _, st := range allUIStructSpecs() {
+	for _, st := range uiStructSpecs {
 		structs = append(structs, st.Name)
 	}
-	for _, k := range allUIKindSpecs() {
+	for _, k := range uiKindSpecs {
 		kinds = append(kinds, string(k.Kind))
 	}
 	if doc, ok := readEmbeddedPluginDoc(lang, mcpRecipesRelPath); ok {

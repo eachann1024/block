@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -795,7 +796,7 @@ func scanOptionsFromAppState(st model.AppState) files.ScanOptions {
 
 func (st *searchPaletteState) syncFolders(folders []string) bool {
 	scopeLost := st.scopeFolder != "" && !containsCleanPath(folders, st.scopeFolder)
-	changed := scopeLost || !slicesEqual(st.folders, folders)
+	changed := scopeLost || !slices.Equal(st.folders, folders)
 	if !changed {
 		return false
 	}
@@ -841,9 +842,6 @@ func (st *searchPaletteState) stepScopeMenu(down bool) bool {
 		return false
 	}
 	count := 1 + len(st.folders)
-	if count == 0 {
-		return true
-	}
 	cur := st.scopeCursor
 	if cur < 0 || cur >= count {
 		if down {
@@ -2136,16 +2134,4 @@ func findCleanPath(paths []string, target string) string {
 		}
 	}
 	return ""
-}
-
-func slicesEqual(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

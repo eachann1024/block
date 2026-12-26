@@ -18,8 +18,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// ---- DOCX Export (OOXML zip, aligned with 12 paper themes & PaperStyle) ----
-
 const (
 	docxNS = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ` +
 		`xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ` +

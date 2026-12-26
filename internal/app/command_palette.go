@@ -20,7 +20,6 @@ const (
 	commandPaletteHeaderH   float32 = 52
 	commandPaletteFooterH   float32 = 36
 	commandPaletteEmptyH    float32 = 160
-	commandPaletteMinBodyH  float32 = 120
 )
 
 type commandPaletteSelectionMatch struct{}

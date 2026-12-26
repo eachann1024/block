@@ -1400,7 +1400,6 @@ func (w *Workspace) wireModalCallbacks() {
 		w.mu.Unlock()
 		w.scheduleSaveSidebarWidth(clamped)
 	}
-	w.modals.OnForgetNotebook = w.ForgetNotebook
 	w.modals.SearchShortcutFn = w.runSearchPassthroughShortcut
 	w.modals.OnStepAppZoom = w.StepAppZoom
 	w.modals.RecentNotesFn = w.recentNotePaths
@@ -1416,9 +1415,7 @@ func (w *Workspace) wireModalCallbacks() {
 	w.modals.DiffLinesFn = func(oldText, newText string) []model.DiffLine {
 		return files.DiffLines(oldText, newText)
 	}
-	w.modals.FeedbackNoticeFn = func(message, tone string) {
-		w.notify(message, tone)
-	}
+	w.modals.FeedbackNoticeFn = w.notify
 	w.modals.StartFeedbackSync()
 	w.modals.ExportFn = func(format model.ExportFormat, outPath string) error {
 		active := w.ActiveNotePath()
@@ -1467,18 +1464,6 @@ func (w *Workspace) scanOptionsLocked() files.ScanOptions {
 	}
 }
 
-func stringSlicesEqual(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func shortcutsMapEqual(a, b map[string]string) bool {
 	if len(a) != len(b) {
 		return false
@@ -1508,7 +1493,7 @@ func scanOptionsEqual(a, b files.ScanOptions) bool {
 	}
 	for k, listA := range a.FileOrder {
 		listB, ok := b.FileOrder[k]
-		if !ok || !stringSlicesEqual(listA, listB) {
+		if !ok || !slices.Equal(listA, listB) {
 			return false
 		}
 	}
@@ -1608,7 +1593,7 @@ func (w *Workspace) hydrateInitialWorkspace() {
 			active = ""
 		}
 	}
-	changed := active != w.state.ActiveTab || !stringSlicesEqual(validTabs, w.state.OpenTabs) || len(persistedBindings) != len(restoredBindings)
+	changed := active != w.state.ActiveTab || !slices.Equal(validTabs, w.state.OpenTabs) || len(persistedBindings) != len(restoredBindings)
 	w.state.OpenTabs = validTabs
 	w.state.ActiveTab = active
 	if len(restoredBindings) > 0 {
@@ -2164,20 +2149,6 @@ func (w *Workspace) readTabDiskNote(path string) (string, int64, error) {
 		}
 	}
 	return files.ReadNote(path)
-}
-
-func (w *Workspace) ensureClassifiedTabLoaded(clean string, cf model.ClassifiedFile, verified *model.VerifiedFileTarget, prep *model.PreparedTabTarget, preloaded bool) {
-	w.mu.RLock()
-	if _, ok := w.sessions[clean]; ok {
-		w.mu.RUnlock()
-		return
-	}
-	if _, ok := w.surfaces[clean]; ok {
-		w.mu.RUnlock()
-		return
-	}
-	w.mu.RUnlock()
-	w.installClassifiedTabPrepared(clean, cf, verified, prep, preloaded)
 }
 
 func (w *Workspace) installClassifiedTab(clean string, cf model.ClassifiedFile) {
@@ -3504,10 +3475,6 @@ func (w *Workspace) cancelLoaderUnder(target string) {
 	for _, old := range w.loader.cancelUnder(target) {
 		w.closeSessionSafely(old)
 	}
-}
-
-func (w *Workspace) canOpenSyncFast(clean string) bool {
-	return w.canOpenSyncFastWithInfo(clean, nil)
 }
 
 func (w *Workspace) canOpenSyncFastWithInfo(clean string, info os.FileInfo) bool {
@@ -8968,7 +8935,7 @@ func (w *Workspace) pluginCommandChord(st model.AppState, cmd plugins.ResolvedCo
 		return 0, 0, false
 	}
 	mods, key, ok := bui.ParseShortcut(spec)
-	if !ok || isHostReservedShortcut(mods, key) {
+	if !ok || bui.IsHostReservedShortcut(mods, key) {
 		return 0, 0, false
 	}
 	if m, k, valid := bui.ParseShortcut(modals.EffectiveShortcut(st, "quick_open")); valid && mods == m && key == k {
@@ -10600,14 +10567,6 @@ func (w *Workspace) activeBackdropSpec(windowOnly bool) *editor.BackdropSpec {
 	}
 }
 
-func (w *Workspace) pluginEditorBackground() editor.BackgroundStyle {
-	spec := w.activeBackdropSpec(false)
-	if spec == nil {
-		return editor.BackgroundStyle{}
-	}
-	return editor.BackgroundStyle{Backdrop: spec}
-}
-
 func (w *Workspace) nativeMindMapConfig() mindmap.Config {
 	cfg := mindmap.DefaultConfig()
 	cfg.Enabled = true
@@ -11372,12 +11331,6 @@ func (w *Workspace) shortcutForSidebar(stSnap model.AppState) string {
 func (w *Workspace) revealInShell(path string) {
 	if path != "" && mygo.App.IsReady() {
 		mygo.Shell.ShowItemInFolder(path)
-	}
-}
-
-func (w *Workspace) openDirInShell(path string) {
-	if path != "" && mygo.App.IsReady() {
-		_ = mygo.Shell.OpenPath(path)
 	}
 }
 

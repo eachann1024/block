@@ -834,10 +834,6 @@ func resolveConfinedRelativePath(rawRel, noteDir, projectRoot string, anchor pat
 	return resolvedPathTarget{permErr: sawPermErr}
 }
 
-func resolvePathTarget(raw, noteDir, projectRoot string) resolvedPathTarget {
-	return resolvePathTargetWithAnchor(raw, noteDir, projectRoot, pathScopeAnchor{})
-}
-
 func resolvePathTargetWithAnchor(raw, noteDir, projectRoot string, anchor pathScopeAnchor) resolvedPathTarget {
 	parsed, ok := parseInlinePathRef(raw)
 	if !ok {
@@ -1021,33 +1017,6 @@ func (s *Session) probeInlinePath(raw string) (resolvedPathTarget, bool) {
 		}
 	}()
 	return resolvedPathTarget{}, false
-}
-
-// resolveInlinePathNow resolves raw freshly on disk for an explicit user click
-// or context menu action (bypassing the hover TTL cache) and refreshes the cache.
-func (s *Session) resolveInlinePathNow(raw string) resolvedPathTarget {
-	if s == nil || s.previewMedia != nil || raw == "" {
-		return resolvedPathTarget{}
-	}
-	noteDir := s.mediaDir()
-	projRoot := s.projectRootDir()
-	anchor := s.pathScopeSnapshot(noteDir, projRoot)
-	key := pathProbeKey{raw: raw, noteDir: noteDir, projRoot: projRoot}
-
-	s.pathProbeMu.Lock()
-	epoch := s.pathProbeEpoch
-	s.pathProbeMu.Unlock()
-
-	res := resolvePathTargetWithAnchor(raw, noteDir, projRoot, anchor)
-	s.pathProbeMu.Lock()
-	if s.pathProbeEpoch == epoch {
-		s.storePathProbeLocked(key, pathProbeEntry{
-			target:    res,
-			checkedAt: time.Now(),
-		})
-	}
-	s.pathProbeMu.Unlock()
-	return res
 }
 
 func isMacOSPackageBundle(path string) bool {
@@ -1904,15 +1873,6 @@ func (s *Session) revealInlinePathLink(raw string) {
 			return preparedPathAction{}
 		}
 		return preparedPathAction{kind: pathActionRevealPath, path: res.absPath}
-	})
-}
-
-func (s *Session) openResolvedPath(svc ui.Services, res resolvedPathTarget) {
-	if s == nil || s.previewMedia != nil || !res.exists || res.absPath == "" {
-		return
-	}
-	s.runPathAction(svc, func(_, _ string, _ pathScopeAnchor, hasHost bool) preparedPathAction {
-		return prepareResolvedPathAction(res, hasHost)
 	})
 }
 

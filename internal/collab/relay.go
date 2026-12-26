@@ -512,7 +512,6 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	rm := rs.rooms[roomID]
 	if rm == nil {
-		// Check disk
 		if meta, snap, updates, lErr := rs.store.LoadRoom(roomID); lErr == nil {
 			rm = &activeRoom{
 				meta:    meta,
@@ -779,7 +778,6 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Writer goroutine
 	go func() {
 		defer conn.close()
 		for {

@@ -1577,32 +1577,7 @@ func (s *StoreManager) stageBuiltin(id string, entry *StoreAppEntry) (*StagedPlu
 		_ = os.RemoveAll(stagingDir)
 		return nil, err
 	}
-	err = fs.WalkDir(seed.FS, seed.Sub, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		rel, err := filepath.Rel(seed.Sub, path)
-		if err != nil {
-			return err
-		}
-		if rel == "." {
-			return nil
-		}
-		dst := filepath.Join(pluginRoot, rel)
-		if d.IsDir() {
-			return os.MkdirAll(dst, 0o755)
-		}
-		b, err := fs.ReadFile(seed.FS, path)
-		if err != nil {
-			return err
-		}
-		mode := os.FileMode(0o644)
-		if strings.HasSuffix(dst, ".py") || strings.HasSuffix(dst, ".sh") {
-			mode = 0o755
-		}
-		return os.WriteFile(dst, b, mode)
-	})
-	if err != nil {
+	if err := copyBuiltinSeed(seed, pluginRoot); err != nil {
 		s.unregisterStageDir(stagingDir)
 		_ = os.RemoveAll(stagingDir)
 		return nil, err
@@ -2192,17 +2167,8 @@ func (s *StoreManager) installBuiltin(id string, entry *StoreAppEntry, policy in
 	return s.installSeed(seed, "builtin:"+id, entry, policy)
 }
 
-func (s *StoreManager) installSeed(seed builtinSeed, source string, entry *StoreAppEntry, policy installPolicy) (*InstalledApp, error) {
-	if err := s.EnsureDirs(); err != nil {
-		return nil, err
-	}
-	tmpExtract, err := os.MkdirTemp(s.CacheRoot, "seed-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(tmpExtract)
-
-	err = fs.WalkDir(seed.FS, seed.Sub, func(path string, d fs.DirEntry, walkErr error) error {
+func copyBuiltinSeed(seed builtinSeed, pluginRoot string) error {
+	return fs.WalkDir(seed.FS, seed.Sub, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -2213,7 +2179,7 @@ func (s *StoreManager) installSeed(seed builtinSeed, source string, entry *Store
 		if rel == "." {
 			return nil
 		}
-		dst := filepath.Join(tmpExtract, rel)
+		dst := filepath.Join(pluginRoot, rel)
 		if d.IsDir() {
 			return os.MkdirAll(dst, 0o755)
 		}
@@ -2227,7 +2193,19 @@ func (s *StoreManager) installSeed(seed builtinSeed, source string, entry *Store
 		}
 		return os.WriteFile(dst, b, mode)
 	})
+}
+
+func (s *StoreManager) installSeed(seed builtinSeed, source string, entry *StoreAppEntry, policy installPolicy) (*InstalledApp, error) {
+	if err := s.EnsureDirs(); err != nil {
+		return nil, err
+	}
+	tmpExtract, err := os.MkdirTemp(s.CacheRoot, "seed-*")
 	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmpExtract)
+
+	if err := copyBuiltinSeed(seed, tmpExtract); err != nil {
 		return nil, err
 	}
 	return s.installDirectory(tmpExtract, source, entry, policy)
@@ -2248,10 +2226,6 @@ func (s *StoreManager) installFromDirectoryCore(srcDir string, policy installPol
 	}
 	srcDir = resolveLocalPluginDir(srcDir)
 	return s.installDirectory(srcDir, "directory:"+srcDir, nil, policy)
-}
-
-func validateCandidateDir(tmpDir string, entry *StoreAppEntry) (*Manifest, error) {
-	return validateCandidateDirWithOptions(tmpDir, entry, false)
 }
 
 func validateCandidateDirWithOptions(tmpDir string, entry *StoreAppEntry, localDev bool) (*Manifest, error) {

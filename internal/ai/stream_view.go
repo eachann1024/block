@@ -386,7 +386,7 @@ func (sc *chatStreamCache) syncLocked(found *model.Conversation) {
 			}
 		}
 
-		ct.steps, ct.notes = collectTurnProcess(turnSlice, false, "", nil)
+		ct.steps, ct.notes = collectTurnProcess(turnSlice)
 		ct.sources = collectTurnSources(turnSlice)
 
 		if ct.hasUser {
@@ -947,11 +947,11 @@ func (c *Controller) renderAssistantReply(cUI *ui.Context, pal theme.Palette, fu
 				mdEl = markdown.View(cUI, text, mdOpts)
 			}
 		})
-		if chrome != nil && !streamInstantSettle() && !markdown.Revealed(mdEl) {
+		if chrome != nil && !bui.IsProbeEnabled() && !markdown.Revealed(mdEl) {
 			chrome.lastReplyRevealing = true
 		}
 		if copyable {
-			revealed := streamInstantSettle() || markdown.Revealed(mdEl)
+			revealed := bui.IsProbeEnabled() || markdown.Revealed(mdEl)
 			revealTarget := float32(0)
 			if revealed {
 				revealTarget = 1
@@ -997,7 +997,7 @@ func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, chrome 
 		hairline:      pal.Hairline,
 	}
 	m := chatMetricsFor(fullscreen)
-	codeFont := aiResolvedCodeFont()
+	codeFont := theme.ResolvedCodeFont()
 	imageScope := ""
 	if c.host != nil {
 		imageScope = filepath.Dir(c.host.ActiveNotePath()) + "\x00" + c.host.ActiveNotebook()
@@ -1029,7 +1029,7 @@ func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, chrome 
 	return &c.mdOpts
 }
 
-func collectTurnProcess(turn []model.ChatMessage, streaming bool, partial string, partialSteps []model.ProcessStep) ([]model.ProcessStep, []string) {
+func collectTurnProcess(turn []model.ChatMessage) ([]model.ProcessStep, []string) {
 	var steps []model.ProcessStep
 	var notes []string
 	seenNotes := make(map[string]bool)
@@ -1050,17 +1050,6 @@ func collectTurnProcess(turn []model.ChatMessage, streaming bool, partial string
 		}
 		for _, s := range m.Sources {
 			addNote(s.Title)
-		}
-	}
-	if streaming {
-		for _, st := range partialSteps {
-			steps = append(steps, st)
-			if st.FileRef != "" {
-				addNote(st.FileRef)
-			}
-		}
-		if live, ok := streamingLiveStep(partial, len(steps) > 0); ok {
-			steps = append(steps, live)
 		}
 	}
 	return steps, notes

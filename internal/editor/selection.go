@@ -480,7 +480,6 @@ func (s *Session) ReplaceSelectionWithText(insert string) bool {
 	s.clearAutoConvertState()
 	s.closeTransientOverlays()
 
-	// Single-block selection
 	if a.Block == b.Block {
 		idx := a.Block
 		blk := &s.doc.Blocks[idx]
@@ -567,7 +566,6 @@ func (s *Session) ReplaceSelectionWithText(insert string) bool {
 		return true
 	}
 
-	// Multi-block selection (a.Block < b.Block)
 	firstIdx, lastIdx := a.Block, b.Block
 	first := &s.doc.Blocks[firstIdx]
 	last := &s.doc.Blocks[lastIdx]
@@ -641,7 +639,6 @@ func (s *Session) ReplaceSelectionWithText(insert string) bool {
 		return true
 	}
 
-	// Mixed block kinds (code / table / image / divider + rich text)
 	var replacement []model.Block
 	caretBlockOffset := 0
 	caretRuneOffset := 0
@@ -735,7 +732,7 @@ func (s *Session) ReplaceSelectionWithText(insert string) bool {
 			replacement = append(replacement, cp)
 		case last.Kind == model.BlockTable && last.Table != nil:
 			cp := last.Clone()
-			clearTableRange(cp.Table, 0, b.Offset, "")
+			clearTableRangeAt(cp.Table, 0, b.Offset, "")
 			cp.Dirty = true
 			cp.CleanSource = ""
 			if !placedCaret {
@@ -804,10 +801,6 @@ func (s *Session) ReplaceSelectionWithText(insert string) bool {
 	s.multiSelFocusPending = false
 	s.markDirty()
 	return true
-}
-
-func clearTableRange(tbl *model.TableData, startRune, endRune int, insertFirst string) {
-	_, _, _, _ = clearTableRangeAt(tbl, startRune, endRune, insertFirst)
 }
 
 func clearTableRangeAt(tbl *model.TableData, startRune, endRune int, insertFirst string) (actRow, actCol, caretOffset int, ok bool) {
@@ -1950,69 +1943,6 @@ func (s *Session) updateFocusedInputDrag(c *ui.Context, root, in ui.Element, idx
 	return false
 }
 
-// updateFocusedTableCellDrag promotes a drag starting inside a focused table cell input
-// into a multi-cell or multi-block selection when dragged outside that cell.
-func (s *Session) updateFocusedTableCellDrag(c *ui.Context, root, in ui.Element, blockIdx int, blockID model.BlockID, rIdx, cIdx int) bool {
-	_, _, held := in.Dragged()
-	if held && s.pointerHeld {
-		wx, wy := s.windowPointer(root)
-		anchorOff, caretOff := in.TextAnchorCaret()
-		cellBase := s.cellStartOffset(s.doc.Blocks[blockIdx].Table, tableCellKey{blockID, rIdx, cIdx})
-
-		if s.mouseMode == mouseSelNone || s.mouseOriginBlock != blockIdx || s.pressJustBegan {
-			s.pressJustBegan = false
-			s.mouseMode = mouseSelText
-			s.mouseOriginBlock = blockIdx
-			s.mouseStartPt = ui.Point{X: wx, Y: wy}
-			s.mouseCurPt = s.mouseStartPt
-			s.mouseDragged = false
-			s.closeTransientOverlays()
-			if s.lastPressMods&ui.Shift != 0 && s.selAnchor.Block != blockIdx {
-				s.mouseTextAnchor = s.clampPos(s.selAnchor)
-			} else {
-				s.mouseTextAnchor = Position{Block: blockIdx, Offset: cellBase + anchorOff}
-			}
-		}
-
-		cellRect, hasCell := s.tableCellRect(blockID, rIdx, cIdx)
-		inSameCell := hasCell && wx >= cellRect.X && wx <= cellRect.X+cellRect.W && wy >= cellRect.Y && wy <= cellRect.Y+cellRect.H
-		if inSameCell && s.mouseTextAnchor.Block == blockIdx {
-			s.selAnchor = Position{Block: blockIdx, Offset: cellBase + anchorOff}
-			s.selHead = Position{Block: blockIdx, Offset: cellBase + caretOff}
-		} else {
-			prevHead := s.selHead
-			s.selAnchor = s.mouseTextAnchor
-			s.selHead = s.hitPositionAtPoint(wx, wy)
-			s.autoScrollOnDrag(c, wy)
-			if s.selHead != prevHead {
-				s.scheduleRebuild(c)
-			}
-		}
-		if s.selAnchor.Block == blockIdx && s.selHead.Block == blockIdx && s.selAnchor.Offset != s.selHead.Offset {
-			s.tableTextSelBlock = blockID
-		} else {
-			s.tableTextSelBlock = 0
-		}
-		return true
-	}
-
-	if s.mouseMode == mouseSelText && s.mouseOriginBlock == blockIdx {
-		s.mouseMode = mouseSelNone
-		s.mouseOriginBlock = -1
-		s.mouseDragged = false
-		s.pressJustBegan = false
-		if s.needsDetachedSelectionFocus() {
-			if s.doc != nil && len(s.doc.Blocks) > 0 {
-				s.focusedBlock = clampInt(s.selHead.Block, 0, len(s.doc.Blocks)-1)
-			}
-			s.multiSelFocusPending = true
-			s.focusPending = false
-			s.scheduleRebuild(c)
-		}
-	}
-	return false
-}
-
 // updateFocusedRichInputDrag bridges an active pointer drag inside a RichInput into live
 // multi-block selection when the pointer crosses out of the block's vertical bounds.
 func (s *Session) updateFocusedRichInputDrag(c *ui.Context, root ui.Element, st *bui.RichInputState, idx int) bool {
@@ -3076,48 +3006,6 @@ func (s *Session) extendWordUnitSelection(head Position) {
 		}
 		s.selHead = end
 	}
-}
-
-func (s *Session) codeSyntaxSpansWithSelection(idx int, src, lang string) []ui.Span {
-	spans := codeSyntaxSpans(src, lang)
-	if len(spans) == 0 {
-		return nil
-	}
-	selLo, selHi, _, selOk := s.blockSelectionSpanRange(idx)
-	if !selOk || selHi <= selLo {
-		return spans
-	}
-	pal := theme.Ocean()
-	var out []ui.Span
-	pos := 0
-	for _, sp := range spans {
-		runes := []rune(sp.Text)
-		s0, s1 := pos, pos+len(runes)
-		pos = s1
-		if s1 <= selLo || s0 >= selHi {
-			out = append(out, sp)
-			continue
-		}
-		if s0 < selLo {
-			pre := sp
-			pre.Text = string(runes[:selLo-s0])
-			out = append(out, pre)
-		}
-		midLo := max(selLo-s0, 0)
-		midHi := min(selHi-s0, len(runes))
-		if midHi > midLo {
-			mid := sp
-			mid.Text = string(runes[midLo:midHi])
-			mid.Background = pal.EditorSelectionBG()
-			out = append(out, mid)
-		}
-		if s1 > selHi {
-			suf := sp
-			suf.Text = string(runes[selHi-s0:])
-			out = append(out, suf)
-		}
-	}
-	return slices.Clip(out)
 }
 
 func (s *Session) pasteOverMultiSelection(norm string) bool {

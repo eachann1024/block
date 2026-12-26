@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -91,10 +92,6 @@ func (w *Workspace) startupPhase() startupPhase {
 func (w *Workspace) isStartupEmptyShell() bool {
 	p := w.startupPhase()
 	return p == startupPhaseShell || p == startupPhaseLoading
-}
-
-func (w *Workspace) isStartupSettled() bool {
-	return w.startupPhase() == startupPhaseReady
 }
 
 func (w *Workspace) stopStartupPipeline() {
@@ -414,7 +411,7 @@ waitAssets:
 		w.mu.Lock()
 		// Respect any tabs already opened externally (e.g. Finder Open-With or deep links)
 		// while async hydration was in flight.
-		tabsMutated := !stringSlicesEqual(w.state.OpenTabs, rawTabs) || w.state.ActiveTab != rawActive
+		tabsMutated := !slices.Equal(w.state.OpenTabs, rawTabs) || w.state.ActiveTab != rawActive
 		if !tabsMutated && w.state.Folder == startupRoot {
 			w.startup.pendingNote = active
 			for path, binding := range bindings {
@@ -678,7 +675,7 @@ func (w *Workspace) validateInactiveStartupTabs() {
 			w.setTabFileInfoLocked(clean, info)
 		}
 	}
-	if !pruned || w.state.ActiveTab != active || !stringSlicesEqual(w.state.OpenTabs, tabs) {
+	if !pruned || w.state.ActiveTab != active || !slices.Equal(w.state.OpenTabs, tabs) {
 		// User may already have switched tabs. Never prune the new selection.
 		w.mu.Unlock()
 		return

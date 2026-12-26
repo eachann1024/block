@@ -165,10 +165,6 @@ type ghAPIRawRelease struct {
 
 var mirrorHosts = []string{cosHost, edgeHost}
 
-func rawFeedURL() string {
-	return rawFeedURLForChannel(ReleaseStable)
-}
-
 func rawFeedURLForChannel(ch ReleaseChannel) string {
 	path := "updates/feed.json"
 	if NormalizeReleaseChannel(string(ch)) == ReleaseNightly {
@@ -245,10 +241,6 @@ func DefaultChannelProbe(channel string) ChannelProbe {
 	}
 }
 
-func mirrorFeedCandidates(hint ChannelProbe) []LabeledURL {
-	return mirrorFeedCandidatesForChannel(hint, ReleaseStable)
-}
-
 func mirrorFeedCandidatesForChannel(hint ChannelProbe, ch ReleaseChannel) []LabeledURL {
 	relCh := NormalizeReleaseChannel(string(ch))
 	hosts := orderedMirrorHosts(hint)
@@ -257,10 +249,6 @@ func mirrorFeedCandidatesForChannel(hint ChannelProbe, ch ReleaseChannel) []Labe
 		out = append(out, mirrorFeed(h, relCh))
 	}
 	return out
-}
-
-func githubFeedCandidates() []LabeledURL {
-	return githubFeedCandidatesForChannel(ReleaseStable)
 }
 
 func githubFeedCandidatesForChannel(ch ReleaseChannel) []LabeledURL {
@@ -670,10 +658,6 @@ func parseFeedBytes(raw []byte, stableOnly bool) ([]ReleaseEntry, error) {
 		return nil, fmt.Errorf("release feed starting at %s has no trusted installer assets", out[0].Tag)
 	}
 	return out, nil
-}
-
-func parseGitHubAPIReleases(raw []byte) ([]ReleaseEntry, error) {
-	return parseGitHubAPIReleasesForChannel(raw, ReleaseStable)
 }
 
 func parseGitHubAPIReleasesForChannel(raw []byte, ch ReleaseChannel) ([]ReleaseEntry, error) {

@@ -52,10 +52,6 @@ var unsafeOSAssocExtensions = map[string]struct{}{
 	".so":       {},
 }
 
-func builtinMarkdownExtensions() []string {
-	return files.MarkdownExtensions()
-}
-
 func isSafeAssocExtension(ext string) bool {
 	if _, blocked := unsafeOSAssocExtensions[ext]; blocked {
 		return false
@@ -907,16 +903,4 @@ func unionSortedStrings(groups ...[]string) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-func equalStringSlices(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

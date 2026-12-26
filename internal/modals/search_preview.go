@@ -43,9 +43,8 @@ const (
 // searchExcerpt 是预览里的一段：文件里命中的一整行（太长时截取命中附近）。
 // line 为 0 表示只有标题命中，这段是笔记开头。
 type searchExcerpt struct {
-	line  int
-	text  string
-	marks [][2]int
+	line int
+	text string
 }
 
 // searchPreview 缓存当前选中结果的预览，换选中项或改关键词才切换。
@@ -593,20 +592,13 @@ func buildInstantWindowPreview(hit model.SearchHit, query string, raw []byte, si
 		pv.doc = editor.NewNotePreview(hit.Path, noteDocForPreview(hit.Path, window), searchPreviewCodec)
 		pv.doc.SetPreviewPadding(searchPreviewPadY, searchPreviewPadX, searchPreviewPadY, searchPreviewPadX)
 		pv.doc.HighlightSearch(q)
-		if q != "" {
-			if cnt := files.CountExactMatchesBytes(raw, q); cnt > 0 {
-				pv.lines = cnt
-			} else if hit.Line > 0 {
-				pv.lines = 1
-			}
-		}
 		return pv
 	}
 	// File bytes aren't in RAM index yet: show the hit's instant snippet (< 0.05 ms)
 	// without doing any synchronous disk read on the UI thread; background upgrade fills full preview.
 	if strings.TrimSpace(hit.Snippet) != "" {
-		text, m := clipPreviewLine(hit.Snippet, files.FindBodyHighlights(hit.Snippet, q))
-		pv.excerpts = []searchExcerpt{{line: hit.Line, text: text, marks: m}}
+		text := clipPreviewLine(hit.Snippet, files.FindBodyHighlights(hit.Snippet, q))
+		pv.excerpts = []searchExcerpt{{line: hit.Line, text: text}}
 		if hit.Line > 0 {
 			pv.lines = 1
 		}
@@ -671,8 +663,8 @@ func buildExcerptPreview(hit model.SearchHit, query string, raw []byte, size int
 				if len(marks) > 0 {
 					pv.lines++
 					if len(pv.excerpts) < searchPreviewMaxExcerpts {
-						text, m := clipPreviewLine(line, marks)
-						pv.excerpts = append(pv.excerpts, searchExcerpt{line: lineNum, text: text, marks: m})
+						text := clipPreviewLine(line, marks)
+						pv.excerpts = append(pv.excerpts, searchExcerpt{line: lineNum, text: text})
 					}
 				}
 				if nl < 0 {
@@ -682,8 +674,8 @@ func buildExcerptPreview(hit model.SearchHit, query string, raw []byte, size int
 		}
 	}
 	if len(pv.excerpts) == 0 && strings.TrimSpace(hit.Snippet) != "" {
-		text, m := clipPreviewLine(hit.Snippet, files.FindBodyHighlights(hit.Snippet, q))
-		pv.excerpts = []searchExcerpt{{line: hit.Line, text: text, marks: m}}
+		text := clipPreviewLine(hit.Snippet, files.FindBodyHighlights(hit.Snippet, q))
+		pv.excerpts = []searchExcerpt{{line: hit.Line, text: text}}
 		if hit.Line > 0 {
 			pv.lines = 1
 		}
@@ -729,7 +721,7 @@ func excerptDocForPreview(hit model.SearchHit, excerpts []searchExcerpt, more in
 }
 
 // clipPreviewLine 去掉行首空白；行太长时只留命中附近一段，前后补「…」。
-func clipPreviewLine(line string, marks [][2]int) (string, [][2]int) {
+func clipPreviewLine(line string, marks [][2]int) string {
 	trimmed := strings.TrimLeft(line, " \t")
 	shift := len(line) - len(trimmed)
 	start, end := 0, len(trimmed)
@@ -754,18 +746,7 @@ func clipPreviewLine(line string, marks [][2]int) (string, [][2]int) {
 	if end < len(trimmed) {
 		suffix = "…"
 	}
-	text := prefix + trimmed[start:end] + suffix
-	off := shift + start - len(prefix)
-	var out [][2]int
-	for _, r := range marks {
-		s, e := r[0]-off, r[1]-off
-		lo, hi := len(prefix), len(prefix)+end-start
-		s, e = max(s, lo), min(e, hi)
-		if s < e {
-			out = append(out, [2]int{s, e})
-		}
-	}
-	return text, out
+	return prefix + trimmed[start:end] + suffix
 }
 
 // renderSearchPreview 画右边纸上的预览：整篇笔记按编辑器的样子虚拟化渲染，

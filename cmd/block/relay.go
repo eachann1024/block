@@ -96,18 +96,3 @@ func loadOrInitRelayAdminToken(dataDir string) string {
 	_ = os.WriteFile(tokPath, []byte(tok+"\n"), 0o600)
 	return tok
 }
-
-func portFromAddr(addr string) int {
-	if idx := strings.LastIndexByte(addr, ':'); idx >= 0 {
-		p := 0
-		for _, r := range addr[idx+1:] {
-			if r >= '0' && r <= '9' {
-				p = p*10 + int(r-'0')
-			}
-		}
-		if p > 0 {
-			return p
-		}
-	}
-	return collab.DefaultRelayPort
-}

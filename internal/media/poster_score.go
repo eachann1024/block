@@ -29,20 +29,9 @@ func scorePosterFrame(img image.Image) (score float64, uniform bool) {
 	y0 := b.Min.Y + marginY
 	regionW := w - 2*marginX
 	regionH := h - 2*marginY
-	if regionW <= 0 {
-		x0 = b.Min.X
-		regionW = w
-	}
-	if regionH <= 0 {
-		y0 = b.Min.Y
-		regionH = h
-	}
 
 	cols := min(posterSampleCols, regionW)
 	rows := min(posterSampleRows, regionH)
-	if cols <= 0 || rows <= 0 {
-		return 0, true
-	}
 
 	grid := make([]float64, cols*rows)
 	var sumY, sumY2 float64

@@ -515,23 +515,6 @@ func hasNotebookID(records []NotebookRecord, id string) bool {
 	return false
 }
 
-// inspectOldNotebookPath checks whether oldPath currently points to a distinct live
-// directory (true when Finder/cp duplicated the folder while the original stays).
-// Returns (oldExists, sameDir).
-func inspectOldNotebookPath(oldPath string, curInfo os.FileInfo) (oldExists bool, sameDir bool) {
-	if oldPath == "" || IsTrashPath(oldPath) {
-		return false, false
-	}
-	oldInfo, err := os.Stat(oldPath)
-	if err != nil || !oldInfo.IsDir() {
-		return false, false
-	}
-	if curInfo != nil && os.SameFile(oldInfo, curInfo) {
-		return true, true
-	}
-	return true, false
-}
-
 type dirProbeResult struct {
 	info      os.FileInfo
 	statErr   error

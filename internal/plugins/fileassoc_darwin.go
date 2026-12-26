@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -827,7 +828,7 @@ func macHelperReferencedDefaultExtensions(bundleID string, prevExts []string, ma
 }
 
 func macBuiltinFallbackHandled(ext string) bool {
-	for _, md := range builtinMarkdownExtensions() {
+	for _, md := range files.MarkdownExtensions() {
 		if ext == md {
 			return true
 		}
@@ -1283,21 +1284,6 @@ func readMacBundleDeclaredDocumentTypes(bundlePath string) (map[string]struct{},
 	return exts, utis
 }
 
-func readMacBundleDeclaredExtensions(bundlePath string) map[string]struct{} {
-	exts, _ := readMacBundleDeclaredDocumentTypes(bundlePath)
-	return exts
-}
-
-func parsePlistDocumentExtensions(raw []byte) map[string]struct{} {
-	exts, _, _ := parsePlistDocumentTypesStrict(raw)
-	return exts
-}
-
-func parsePlistDocumentExtensionsStrict(raw []byte) (map[string]struct{}, bool) {
-	exts, _, ok := parsePlistDocumentTypesStrict(raw)
-	return exts, ok
-}
-
 func parsePlistDocumentTypesStrict(raw []byte) (map[string]struct{}, []string, bool) {
 	type frame struct {
 		kind      string // "dict" or "array"
@@ -1526,7 +1512,7 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 		scopePrev.ExecutablePath == exePath &&
 		scopePrev.ExecutableSize == exeInfo.Size() &&
 		scopePrev.ExecutableMtime == exeInfo.ModTime().UnixNano() &&
-		equalStringSlices(scopePrev.Extensions, bareExts) {
+		slices.Equal(scopePrev.Extensions, bareExts) {
 		if _, err1 := os.Stat(helperExecPath); err1 == nil {
 			if _, err2 := os.Stat(helperPlistPath); err2 == nil {
 				if firstRun {

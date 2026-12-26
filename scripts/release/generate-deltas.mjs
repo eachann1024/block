@@ -294,7 +294,6 @@ async function downloadAsset(asset, destPath, { repo = REPO } = {}) {
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       let downloadUrl = asset.browser_download_url;
-      let useAuth = false;
 
       if (token && asset.id) {
         const apiUrl = `https://api.github.com/repos/${repo}/releases/assets/${asset.id}`;
@@ -305,7 +304,6 @@ async function downloadAsset(asset, destPath, { repo = REPO } = {}) {
         if (redirectRes.status >= 300 && redirectRes.status < 400 && redirectRes.headers.get("location")) {
           downloadUrl = redirectRes.headers.get("location");
           await redirectRes.body?.cancel?.().catch(() => {});
-          useAuth = false;
         } else if (redirectRes.ok && redirectRes.body) {
           await pipeline(Readable.fromWeb(redirectRes.body), createWriteStream(destPath));
           downloadUrl = "";
@@ -316,7 +314,6 @@ async function downloadAsset(asset, destPath, { repo = REPO } = {}) {
 
       if (downloadUrl) {
         const headers = { "User-Agent": "block-release-deltas" };
-        if (useAuth && token) headers.Authorization = `Bearer ${token}`;
         const res = await fetch(downloadUrl, { headers, redirect: "follow" });
         if (!res.ok || !res.body) {
           throw new Error(`HTTP ${res.status} downloading ${asset.name}`);

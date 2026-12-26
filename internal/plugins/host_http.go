@@ -234,9 +234,6 @@ func (rt *Runtime) newHTTPTransport(timeout time.Duration) *http.Transport {
 			}
 			lastErr = err
 		}
-		if lastErr == nil {
-			lastErr = fmt.Errorf("dial %s failed", addr)
-		}
 		return nil, lastErr
 	}
 	return tr

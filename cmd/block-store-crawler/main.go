@@ -696,15 +696,6 @@ func downloadBytes(ctx context.Context, client *http.Client, rawURL, apiBase, to
 	return data, nil
 }
 
-func sameHost(a, b string) bool {
-	ua, errA := url.Parse(a)
-	ub, errB := url.Parse(b)
-	if errA != nil || errB != nil {
-		return false
-	}
-	return strings.EqualFold(ua.Host, ub.Host)
-}
-
 type verifiedRegistry struct {
 	idToRepo map[string]string
 	repoToID map[string]string

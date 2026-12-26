@@ -992,12 +992,10 @@ func (c *Controller) renderSidebar(
 				colGap = theme.GlassGroupGap
 			}
 			ui.Column(ctx).FillWidth().Padding(theme.Space16).Gap(colGap).Children(func() {
-				// 1. Format selector
 				renderOptionSection(ctx, pal, theme.Tr("导出格式", "Format"), func() {
 					c.renderFormatBar(ctx, pal, format)
 				})
 
-				// 2. Scope selector
 				renderOptionSection(ctx, pal, theme.Tr("导出范围", "Scope"), func() {
 					scopeIdx := 0
 					if useSelection {
@@ -1011,7 +1009,6 @@ func (c *Controller) renderSidebar(
 					}
 				})
 
-				// 3. Paper Theme (Light/Dark + 2x3 swatch grid)
 				renderOptionSection(ctx, pal, theme.Tr("纸面主题", "Paper theme"), func() {
 					ui.Column(ctx).FillWidth().Gap(theme.Space8).Children(func() {
 						darkIdx := 0
@@ -1028,7 +1025,6 @@ func (c *Controller) renderSidebar(
 					})
 				})
 
-				// 4. Page Elements (Show Title + Watermark)
 				renderOptionSection(ctx, pal, theme.Tr("版面元素", "Page elements"), func() {
 					elems := ui.Column(ctx).FillWidth()
 					if !glassShell {
@@ -1290,14 +1286,14 @@ func renderExportThemeSelectionPill(ctx *ui.Context, match any) ui.Element {
 }
 
 func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st model.ExportTheme, selected bool) bool {
-	spec := ThemeSpec(st)
+	themeName := ThemeLabel(st)
 	glassShell := theme.GlassShellEnabled()
 	id := "export-style-" + string(st)
 	ctx.Key(id)
 	btn := ui.ButtonBase(ctx).Column().Grow(1).MinWidth(0).
 		Padding(theme.Space6).Gap(theme.Space6).
 		Radius(theme.RadiusLG).Cursor(ui.CursorPointer).
-		Role(ui.RoleRadio).AccessSelected(selected).Label(spec.Label)
+		Role(ui.RoleRadio).AccessSelected(selected).Label(themeName)
 	if glassShell {
 		btn.Width(0).MinHeight(theme.ExportThemeTileHeight)
 	} else {
@@ -1345,7 +1341,7 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 				p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, chipBorder, max(thumbRadius-0.5, 0), 1)
 			})
 		ui.Row(ctx.Key("swatch-footer")).FillWidth().PaddingX(theme.Space4).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space4).Children(func() {
-			label := ui.Text(ctx.Key("swatch-label"), spec.Label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Grow(1).MinWidth(0)
+			label := ui.Text(ctx.Key("swatch-label"), themeName).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Grow(1).MinWidth(0)
 			if glassShell {
 				label.FixedLineHeight(theme.LineSmall).MaxLines(2)
 			} else {

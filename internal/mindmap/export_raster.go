@@ -20,12 +20,6 @@ const (
 	rasterMaxPixels         = 8 * 1024 * 1024
 )
 
-// RenderRaster lays out and renders the mind map at up to 2x resolution onto a
-// padded canvas, returning the RGBA bitmap alongside its 1x logical page size.
-func RenderRaster(root *Node, layout LayoutMode, pal theme.Palette) (*image.RGBA, int, int, error) {
-	return renderMindmapRaster(root, layout, pal, nil)
-}
-
 // RenderInteractive also exposes the exact logical coordinates of the painted
 // nodes, including the export padding and canvas scale, for guest hit testing.
 func RenderInteractive(root *Node, layout LayoutMode, pal theme.Palette, visit func(*Node, [4]float32)) (*image.RGBA, error) {

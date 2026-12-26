@@ -44,7 +44,6 @@ import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants } 
 const execFileAsync = promisify(execFile);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-const TABLE_START = "<!-- host-methods-table:start -->";
 const TABLE_END = "<!-- host-methods-table:end -->";
 const L0_MAX_BYTES = 6144;
 const RECIPES_REL_PATH = "templates/06-contributes-recipes.md";
@@ -95,7 +94,6 @@ const LOCALES = [
   {
     lang: "en",
     dir: "docs/plugins",
-    embedDir: "internal/plugins/docs_embed/en",
     siteBase: "https://docs.block.cooool.top/plugins",
     aiGuideOutput: "docs/plugin-dev-for-ai.md",
     llmsOutput: "docs/llms.txt",
@@ -103,7 +101,6 @@ const LOCALES = [
   {
     lang: "zh",
     dir: "docs/zh/plugins",
-    embedDir: "internal/plugins/docs_embed/zh",
     siteBase: "https://docs.block.cooool.top/zh/plugins",
     aiGuideOutput: "docs/zh/plugin-dev-for-ai.md",
     llmsOutput: "docs/zh/llms.txt",
@@ -379,25 +376,6 @@ async function listFilesRecursive(dirAbs, baseAbs = dirAbs) {
   }
   out.sort();
   return out;
-}
-
-async function pruneEmptyDirs(dirAbs) {
-  let entries;
-  try {
-    entries = await readdir(dirAbs, { withFileTypes: true });
-  } catch (err) {
-    if (err.code === "ENOENT") return;
-    throw err;
-  }
-  for (const ent of entries) {
-    if (ent.isDirectory()) {
-      await pruneEmptyDirs(resolve(dirAbs, ent.name));
-    }
-  }
-  const remaining = await readdir(dirAbs);
-  if (remaining.length === 0) {
-    await rm(dirAbs, { recursive: true, force: true });
-  }
 }
 
 const EMBED_BUNDLE_REL = "internal/plugins/docs_embed.json.br";

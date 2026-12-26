@@ -358,16 +358,7 @@ func (s *Session) stepOutlineSelection(c *ui.Context, filter string, delta int) 
 		pos = (pos + delta%n + n) % n
 	}
 
-	target := items[filtered[pos]]
-	s.outlineSelectedBlockID = target.BlockID
-	s.outlineRevealPending = true
-	if !s.previewOutlineBlock(target.BlockIndex) {
-		s.outlineJumpLockID = target.BlockID
-		s.outlineJumpLockUntil = time.Time{}
-	}
-	if c != nil {
-		c.Invalidate()
-	}
+	s.selectAndPreviewOutlineItem(c, items[filtered[pos]])
 	return true
 }
 
@@ -476,9 +467,6 @@ func (s *Session) handleOutlinePanelKey(c *ui.Context, key ui.Key, mods ui.Modif
 }
 
 func (s *Session) closeOutline(suppressBlockID model.BlockID) {
-	if s == nil {
-		return
-	}
 	s.clearOutlineOverlay(suppressBlockID)
 }
 

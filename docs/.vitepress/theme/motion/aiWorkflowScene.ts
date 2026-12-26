@@ -1352,11 +1352,6 @@ const aiWorkflowScene = makeScene2D(function* (view) {
     }),
   );
 
-  // =========================================================================
-  // CHOREOGRAPHY TIMELINE (11.8s total @ 60fps)
-  // =========================================================================
-
-  // --- ACT 1: 0.0s -> 2.6s ---
   activeStep(0);
   yield* all(
     heroBtn().opacity(1, 0.36, easeOutCubic),
@@ -1396,7 +1391,6 @@ const aiWorkflowScene = makeScene2D(function* (view) {
     glowPos([-155, 24], 0.6, easeInOutCubic),
   );
 
-  // --- ACT 2: 2.6s -> 5.6s ---
   activeStep(1);
   act2().opacity(1);
   yield* all(
@@ -1460,7 +1454,6 @@ const aiWorkflowScene = makeScene2D(function* (view) {
     glowPos([180, 10], 0.45, easeInOutCubic),
   );
 
-  // --- ACT 3: 5.6s -> 8.6s ---
   activeStep(2);
   act3().opacity(1);
   yield* all(
@@ -1518,7 +1511,6 @@ const aiWorkflowScene = makeScene2D(function* (view) {
     glowPos([160, -10], 0.45, easeInOutCubic),
   );
 
-  // --- ACT 4: 8.6s -> 11.8s ---
   activeStep(3);
   act4().opacity(1);
   yield* all(

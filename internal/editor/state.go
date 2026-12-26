@@ -404,8 +404,6 @@ type Session struct {
 	// Annotations
 	annotations           []*model.Annotation
 	annotLoadedPath       string
-	editMirror            *editLayout                       // mirrored layout of the focused input (edit_decor.go)
-	caretBlink            caretBlinkState                   // own caret blink cycle (edit_decor.go)
 	annotLoadFailed       bool                              // store unreadable: never write over it
 	annotAppliedRaw       map[string]files.StoredAnnotation // applied annotations' stored body/rewrite, kept on re-save
 	annotUnresolved       []files.StoredAnnotation          // stored entries whose anchor is not in this doc, written back verbatim
@@ -426,7 +424,6 @@ type Session struct {
 	editingAnnotText      string
 	editingFocusPending   bool
 	editingHandle         ui.Handle
-	nextAnnotSeq          int
 	annotFlashID          string
 	annotFlashAt          time.Time
 	annotFlashAlpha       float32
@@ -1304,32 +1301,12 @@ func (s *Session) OutlineViewMode() model.OutlineViewMode {
 	return s.outlineViewMode
 }
 
-func normalizeFormatColorName(raw string, isBG bool) string {
-	name := strings.ToLower(strings.TrimSpace(raw))
-	if name == "" {
-		return ""
-	}
-	if name == "default" {
-		return "default"
-	}
-	if isBG {
-		if _, ok := theme.ResolveNamedBG(name, false); ok {
-			return name
-		}
-		return ""
-	}
-	if _, ok := theme.ResolveNamedFG(name, false); ok {
-		return name
-	}
-	return ""
-}
-
 func normalizeLastFormatColors(colors *model.LastFormatColors) *model.LastFormatColors {
 	if colors == nil {
 		return nil
 	}
-	fg := normalizeFormatColorName(colors.TextColor, false)
-	bg := normalizeFormatColorName(colors.BackgroundColor, true)
+	fg := theme.NormalizeFormatColorName(colors.TextColor, false)
+	bg := theme.NormalizeFormatColorName(colors.BackgroundColor, true)
 	if fg == "" && bg == "" {
 		return nil
 	}
@@ -2238,8 +2215,4 @@ func (s *Session) notifyFocusBlock(idx int) {
 	s.caretHidden = false
 	s.detachedCompose = ""
 	s.codeUndoCmd = ""
-}
-
-func trimSpaces(s string) string {
-	return strings.TrimSpace(s)
 }

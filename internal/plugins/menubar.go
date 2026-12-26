@@ -140,11 +140,6 @@ func (d *MenubarDrop) acceptsFile(path string) bool {
 	return ext != "" && slices.Contains(d.Extensions, ext)
 }
 
-func (c *Contributes) validateMenubarItems() error {
-	_, err := c.validateMenubarItemsWithOptions(ValidateOptions{})
-	return err
-}
-
 func (c *Contributes) validateMenubarItemsWithOptions(opts ValidateOptions) ([]string, error) {
 	var warnings []string
 	if len(c.MenubarItems) > maxMenubarItems {

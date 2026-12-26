@@ -49,10 +49,6 @@ func (w *Workspace) HasCollabModalOpen() bool {
 	return w.collab != nil && (w.collab.invite != nil || w.collab.panelOpen)
 }
 
-func (w *Workspace) collabLive(path string) bool {
-	return w.collabBadgeForPath(path) == collabBadgeLive
-}
-
 type collabTitlebarSummary struct {
 	Active     bool
 	AnyActive  bool

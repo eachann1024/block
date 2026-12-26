@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -673,7 +674,7 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 		merged.Version == fileAssocStateVersion &&
 		hasScopePrev &&
 		scopePrev.ExecutablePath == execPath &&
-		equalStringSlices(scopePrev.Extensions, mimeList) &&
+		slices.Equal(scopePrev.Extensions, mimeList) &&
 		equalStringMaps(prevHelperPins, desiredFinalPins) &&
 		equalStringMaps(activePinned, desiredFinalPins) {
 		if _, err := os.Stat(helperDesktop); err == nil {

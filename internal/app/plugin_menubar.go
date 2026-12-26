@@ -481,7 +481,7 @@ func (h *pluginHostUI) MenubarFeedback(req plugins.ToastRequest, copyText string
 		}
 		win := h.w.Window()
 		if !mygo.App.IsReady() || (mygo.App.IsActive() && win != nil && win.IsFocused()) {
-			h.toastReq(req)
+			h.enqueueToast(req, "")
 			return
 		}
 		title := "Block"

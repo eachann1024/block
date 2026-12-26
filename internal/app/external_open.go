@@ -279,7 +279,7 @@ func (w *Workspace) activateExternalTab(clean string) {
 
 	tabs := append([]string(nil), w.state.OpenTabs...)
 	active := w.state.ActiveTab
-	tabsChanged := active != prevActive || !stringSlicesEqual(tabs, prevTabs)
+	tabsChanged := active != prevActive || !slices.Equal(tabs, prevTabs)
 	w.mu.Unlock()
 
 	w.nav.Push(clean)
@@ -410,7 +410,7 @@ func (w *Workspace) isRecentTabDrop(paths []string) bool {
 	}
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	return recentLocked() && stringSlicesEqual(w.recentTabDropPaths, norm)
+	return recentLocked() && slices.Equal(w.recentTabDropPaths, norm)
 }
 
 func (w *Workspace) acceptsWorkspaceFileDrop() bool {
