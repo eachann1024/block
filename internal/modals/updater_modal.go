@@ -17,6 +17,15 @@ import (
 
 // OpenUpdater opens the application update dialog and triggers an initial check if idle.
 func (m *Manager) OpenUpdater() {
+	m.openUpdater(false)
+}
+
+// OpenUpdaterAndCheck opens the update dialog and requests a manual check.
+func (m *Manager) OpenUpdaterAndCheck() {
+	m.openUpdater(true)
+}
+
+func (m *Manager) openUpdater(forceCheck bool) {
 	m.updaterOpen = true
 	m.updaterPreview = nil
 	m.updaterSourceMenu = bui.DropdownSelectState{
@@ -25,7 +34,7 @@ func (m *Manager) OpenUpdater() {
 	}
 	if m.Updater != nil {
 		snap := m.Updater.Snapshot()
-		if snap.Status == updater.StatusIdle {
+		if forceCheck || snap.Status == updater.StatusIdle {
 			m.Updater.CheckAsync(true)
 		}
 	}
