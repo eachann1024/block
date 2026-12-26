@@ -1,3 +1,5 @@
+//go:build blockshot
+
 package smoke
 
 import "testing"

@@ -76,9 +76,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/go-build
-          key: go-build-ci-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ github.sha }}
-          restore-keys: |
-            go-build-ci-${{ runner.os }}-${{ runner.arch }}-go1.27-
+          # Go revalidates packages against their sources. Keep a single seed per
+          # dependency set instead of archiving every previous build on each push.
+          key: go-build-ci-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
       - name: Lint, cross-platform vet & build
         if: steps.coalesce.outputs.skip != 'yes'
         run: bash scripts/ci/check.sh

@@ -101,6 +101,7 @@ func TestRecordHistorySnapshotBlankAndEffectiveDedup(t *testing.T) {
 	}
 }
 
+// 优秀测试：空行曾干扰对齐，把未改动的 Alpha 也标记为删除。
 func TestDiffHistoryLinesFiltersBlankChanges(t *testing.T) {
 	oldText := "Alpha\n\nBeta\n"
 	newText := "\nAlpha\n\n\nGamma\n   \n"
