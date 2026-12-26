@@ -496,11 +496,12 @@ func (m *Manager) renderFeedbackPending(c *ui.Context, snap feedback.Snapshot) {
 func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 	pal := theme.Ocean()
 	fb := &m.fb
+	draft := fb.draftFiles()
 	glass := theme.GlassShellEnabled()
 	outer := ui.Column(c.Key("feedback-composer-outer")).FillWidth().MinWidth(0).Shrink(0).
 		Padding(theme.Space4, pad, pad, pad).Gap(theme.Space8)
 	outer.Children(func() {
-		total := feedback.TotalBytes(fb.attachments)
+		total := feedback.TotalBytes(draft.attachments)
 		switch {
 		case m.feedbackErr != "":
 			feedbackBand(c, "feedback-error", m.feedbackErr, true, nil)
@@ -522,8 +523,8 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 				"附件合计最多 %s，现在是 %s。移除一些再发。",
 				"Attachments can total %s; these total %s. Remove some to send."),
 				feedback.FormatBytes(feedback.MaxTotalBytes), feedback.FormatBytes(total)), true, nil)
-		case fb.notice != "":
-			feedbackBand(c, "feedback-notice", fb.notice, false, nil)
+		case draft.notice != "":
+			feedbackBand(c, "feedback-notice", draft.notice, false, nil)
 		}
 
 		shell := ui.Column(c.Key("feedback-composer")).FillWidth().MinWidth(0).Padding(theme.Space12).Gap(theme.Space8)
@@ -533,15 +534,15 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 			shell.Radius(theme.RadiusXL).Background(pal.AISurface().ComposerBG)
 		}
 		if dropped := shell.DroppedFiles(); len(dropped) > 0 {
-			m.addFeedbackFiles(dropped)
+			m.addFeedbackFiles(draft, dropped)
 		}
 		shell.Children(func() {
-			if len(fb.attachments) > 0 || len(fb.pending) > 0 {
+			if len(draft.attachments) > 0 || len(draft.pending) > 0 {
 				ui.Row(c.Key("feedback-composer-atts")).FillWidth().MinWidth(0).Gap(theme.Space6).Wrap().Children(func() {
-					for _, a := range fb.attachments {
+					for _, a := range draft.attachments {
 						m.renderFeedbackComposerAtt(c, a)
 					}
-					if len(fb.pending) > 0 {
+					if len(draft.pending) > 0 {
 						ui.Box(c.Key("feedback-att-pending")).Size(64, 44).Radius(theme.RadiusSM).Background(pal.Shell).Center().Children(func() {
 							ui.Spinner(c).FontSize(theme.FontBody).TextColor(pal.Accent)
 						})
@@ -578,7 +579,7 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 				m.persistFeedbackDraft()
 			}
 
-			full := len(fb.attachments)+len(fb.pending) >= feedback.MaxAttachments
+			full := len(draft.attachments)+len(draft.pending) >= feedback.MaxAttachments
 			ui.Row(c.Key("feedback-composer-actions")).FillWidth().MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 				ui.Spacer(c)
 				attach := bui.IconButton(c, icons.Paperclip, bui.IconButtonOptions{
@@ -856,7 +857,7 @@ func (m *Manager) handleFeedbackPaste(svc ui.Services) bool {
 	if data := svc.ReadClipboardData(transfer.FileList); len(data.Items()) > 0 {
 		if paths, _ := data.Files(); len(paths) > 0 {
 			files.LogActionf("feedback paste files=%d", len(paths))
-			m.addFeedbackFiles(paths)
+			m.addFeedbackFiles(m.fb.draftFiles(), paths)
 			return true
 		}
 	}
@@ -876,7 +877,7 @@ func (m *Manager) handleFeedbackPaste(svc ui.Services) bool {
 }
 
 func (m *Manager) addFeedbackImageBytes(raw []byte, ext string) {
-	fb := &m.fb
+	fb := m.fb.draftFiles()
 	fb.notice = ""
 	m.feedbackErr = ""
 	if len(fb.attachments)+len(fb.pending) >= feedback.MaxAttachments {
@@ -884,24 +885,9 @@ func (m *Manager) addFeedbackImageBytes(raw []byte, ext string) {
 		return
 	}
 	token := "paste:" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	fb.pending = append(fb.pending, token)
-	go func() {
-		att, err := feedback.PastedImage(raw, ext)
-		m.postFeedback(func() {
-			for i, p := range fb.pending {
-				if p == token {
-					fb.pending = append(fb.pending[:i], fb.pending[i+1:]...)
-					break
-				}
-			}
-			if err != nil {
-				files.LogWarnf("feedback pasted image rejected: ext=%s bytes=%d err=%v", ext, len(raw), err)
-				fb.notice = theme.Tr("这张图片读不了，没有加入。", "That image could not be read and was not added.")
-				return
-			}
-			fb.attachments = append(fb.attachments, att)
-		})
-	}()
+	m.prepareFeedbackAttachment(fb, token, func() (feedback.Attachment, error) {
+		return feedback.PastedImage(raw, ext)
+	}, theme.Tr("这张图片读不了，没有加入。", "That image could not be read and was not added."))
 }
 
 func (m *Manager) renderFeedbackLightbox(c *ui.Context) {

@@ -40,18 +40,36 @@ const (
 	feedbackViewLog
 )
 
+type feedbackAttachments struct {
+	attachments []feedback.Attachment
+	pending     []string
+	notice      string
+	generation  uint64
+}
+
+func (fb *feedbackUI) draftFiles() *feedbackAttachments {
+	if fb.updaterMode {
+		return &fb.updaterFiles
+	}
+	return &fb.regularFiles
+}
+
+func (d *feedbackAttachments) cancelPending() {
+	d.generation++
+	d.pending = nil
+}
+
 // feedbackUI is the dialog state beyond the text draft: attachments, the
 // diagnostic log choice and the upload in flight. Attachments live for the
 // session only; the text draft is what persists.
 type feedbackUI struct {
-	view        feedbackView
-	attachments []feedback.Attachment
-	pending     []string // paths being probed / compressed
-	notice      string   // why some picked files were not added
-	includeLog  bool
-	log         files.DiagnosticLog
-	logScroll   ui.ScrollState
-	copiedAt    time.Time
+	view         feedbackView
+	regularFiles feedbackAttachments
+	updaterFiles feedbackAttachments
+	includeLog   bool
+	log          files.DiagnosticLog
+	logScroll    ui.ScrollState
+	copiedAt     time.Time
 
 	sender        *feedback.Sender
 	sendContact   string
@@ -80,11 +98,12 @@ type feedbackUI struct {
 	// Isolated state when opened from the updater diagnostics feedback flow so
 	// ordinary user feedback drafts and personal attachments are never clobbered
 	// or accidentally attached.
-	updaterMode         bool
-	updaterDraftMsg     string
-	stashedAttachments  []feedback.Attachment
-	stashedIncludeLog   bool
-	stashedIncludeSaved bool
+	updaterMode       bool
+	updaterDraftMsg   string
+	stashedMessage    string
+	stashedCategory   string
+	sendUpdater       bool
+	stashedIncludeLog bool
 
 	mu    sync.Mutex
 	inbox []func() // worker results, applied on the UI thread by pumpFeedback
@@ -132,10 +151,13 @@ func (m *Manager) pumpFeedback() {
 // OpenFeedback opens the feedback panel, restoring any saved FeedbackDraft
 // into the composer and refreshing the thread.
 func (m *Manager) OpenFeedback() {
-	if m.fb.sender == nil && strings.TrimSpace(m.feedbackMessage) == "" {
-		if m.fb.updaterMode {
-			m.leaveUpdaterFeedbackModeLocked()
-		}
+	m.setFeedbackUpdaterMode(false)
+	m.restoreRegularFeedbackDraft()
+	m.showFeedbackPanel()
+}
+
+func (m *Manager) restoreRegularFeedbackDraft() {
+	if (m.fb.sender == nil || m.fb.sendUpdater) && strings.TrimSpace(m.feedbackMessage) == "" {
 		st := m.currentState()
 		if st.FeedbackDraft != nil {
 			m.feedbackCategory = normalizeFeedbackCat(st.FeedbackDraft.Category)
@@ -147,7 +169,6 @@ func (m *Manager) OpenFeedback() {
 			m.feedbackContact = ""
 		}
 	}
-	m.showFeedbackPanel()
 }
 
 // showFeedbackPanel opens the panel on the composer, scrolled to the newest
@@ -155,11 +176,13 @@ func (m *Manager) OpenFeedback() {
 func (m *Manager) showFeedbackPanel() {
 	m.feedbackErr = ""
 	m.fb.view = feedbackViewForm
-	m.fb.notice = ""
+	m.fb.draftFiles().notice = ""
 	m.fb.scrollToEnd = true
 	m.feedbackOpen = true
 	m.fb.panelOpen.Store(true)
 	m.pokeFeedbackSync()
+	draft := m.fb.draftFiles()
+	generation := draft.generation
 	var env []string
 	if m.DiagnosticSummaryFn != nil {
 		env = m.DiagnosticSummaryFn()
@@ -167,6 +190,9 @@ func (m *Manager) showFeedbackPanel() {
 	go func() {
 		log := files.ReadDiagnosticLog(feedbackLogLines, env)
 		m.postFeedback(func() {
+			if draft != m.fb.draftFiles() || generation != draft.generation {
+				return
+			}
 			if log.Text != m.fb.log.Text {
 				m.fb.logScroll = ui.ScrollState{}
 			}
@@ -176,17 +202,23 @@ func (m *Manager) showFeedbackPanel() {
 	m.requestRedraw()
 }
 
-func (m *Manager) leaveUpdaterFeedbackModeLocked() {
-	for _, a := range m.fb.attachments {
-		a.Discard()
+func (m *Manager) setFeedbackUpdaterMode(updaterMode bool) {
+	fb := &m.fb
+	if fb.updaterMode == updaterMode {
+		return
 	}
-	m.fb.attachments = m.fb.stashedAttachments
-	m.fb.stashedAttachments = nil
-	if m.fb.stashedIncludeSaved {
-		m.fb.includeLog = m.fb.stashedIncludeLog
-		m.fb.stashedIncludeSaved = false
+	if updaterMode {
+		fb.stashedMessage, fb.stashedCategory = m.feedbackMessage, m.feedbackCategory
+		fb.stashedIncludeLog = fb.includeLog
+		m.feedbackMessage, m.feedbackCategory = fb.updaterDraftMsg, "bug"
+		fb.includeLog = false
+	} else {
+		fb.updaterDraftMsg = m.feedbackMessage
+		m.feedbackMessage, m.feedbackCategory = fb.stashedMessage, fb.stashedCategory
+		fb.stashedMessage, fb.stashedCategory = "", ""
+		fb.includeLog = fb.stashedIncludeLog
 	}
-	m.fb.updaterMode = false
+	fb.updaterMode = updaterMode
 }
 
 // OpenFeedbackWithCategory opens the Feedback modal pre-selecting category
@@ -246,23 +278,14 @@ func mergeUpdaterFeedbackMessage(existingDraft, freshDiagnostics string) string 
 // AppState.FeedbackDraft, defaults includeLog off (the scrubbed updater report and
 // updater.log tail are already embedded), and preserves user text above the marker.
 func (m *Manager) OpenFeedbackForUpdater(diagnostics string) {
-	{
-		if !m.fb.updaterMode {
-			m.fb.stashedAttachments = m.fb.attachments
-			m.fb.attachments = nil
-			m.fb.stashedIncludeLog = m.fb.includeLog
-			m.fb.stashedIncludeSaved = true
-			m.fb.updaterMode = true
-		}
-		st := m.currentState()
-		if st.FeedbackDraft != nil && strings.TrimSpace(m.feedbackContact) == "" {
-			m.feedbackContact = st.FeedbackDraft.Contact
-		}
-		m.feedbackCategory = "bug"
-		m.fb.includeLog = false
-		m.feedbackMessage = mergeUpdaterFeedbackMessage(m.fb.updaterDraftMsg, diagnostics)
-		m.fb.updaterDraftMsg = m.feedbackMessage
+	// Diagnostics can be the first feedback panel opened after a restart.
+	if !m.feedbackOpen && !m.fb.updaterMode {
+		m.restoreRegularFeedbackDraft()
 	}
+	m.setFeedbackUpdaterMode(true)
+	m.fb.includeLog = false
+	m.feedbackMessage = mergeUpdaterFeedbackMessage(m.feedbackMessage, diagnostics)
+	m.fb.updaterDraftMsg = m.feedbackMessage
 	m.showFeedbackPanel()
 }
 
@@ -273,8 +296,14 @@ func (m *Manager) CloseFeedback() {
 		return
 	}
 	m.persistFeedbackDraft()
+	m.fb.regularFiles.cancelPending()
+	m.fb.updaterFiles.cancelPending()
 	if m.fb.updaterMode && m.fb.sender == nil && strings.TrimSpace(m.feedbackMessage) == "" {
-		m.leaveUpdaterFeedbackModeLocked()
+		for _, a := range m.fb.updaterFiles.attachments {
+			a.Discard()
+		}
+		m.fb.updaterFiles.attachments = nil
+		m.setFeedbackUpdaterMode(false)
 	}
 	m.feedbackOpen = false
 	m.fb.panelOpen.Store(false)
@@ -362,7 +391,7 @@ func validFeedbackEmail(s string) bool {
 
 func (m *Manager) feedbackOverLimit() int {
 	n := 0
-	for _, a := range m.fb.attachments {
+	for _, a := range m.fb.draftFiles().attachments {
 		if a.OverLimit() {
 			n++
 		}
@@ -374,17 +403,17 @@ func (m *Manager) feedbackOverLimit() int {
 // being sent: one is too large, they are too large together, or one is
 // still being prepared.
 func (m *Manager) feedbackBlocked() bool {
-	return m.feedbackOverLimit() > 0 || len(m.fb.pending) > 0 ||
-		feedback.TotalBytes(m.fb.attachments) > feedback.MaxTotalBytes
+	return m.feedbackOverLimit() > 0 || len(m.fb.draftFiles().pending) > 0 ||
+		feedback.TotalBytes(m.fb.draftFiles().attachments) > feedback.MaxTotalBytes
 }
 
-func (m *Manager) feedbackHasPath(path string) bool {
-	for _, a := range m.fb.attachments {
+func (d *feedbackAttachments) hasPath(path string) bool {
+	for _, a := range d.attachments {
 		if a.Path == path {
 			return true
 		}
 	}
-	for _, p := range m.fb.pending {
+	for _, p := range d.pending {
 		if p == path {
 			return true
 		}
@@ -392,41 +421,53 @@ func (m *Manager) feedbackHasPath(path string) bool {
 	return false
 }
 
+func (m *Manager) prepareFeedbackAttachment(d *feedbackAttachments, token string, prepare func() (feedback.Attachment, error), rejected string) {
+	generation := d.generation
+	d.pending = append(d.pending, token)
+	go func() {
+		att, err := prepare()
+		m.postFeedback(func() {
+			if d.generation != generation {
+				att.Discard()
+				return
+			}
+			for i, pending := range d.pending {
+				if pending == token {
+					d.pending = append(d.pending[:i], d.pending[i+1:]...)
+					break
+				}
+			}
+			if err != nil {
+				files.LogWarnf("feedback attachment rejected: %v", err)
+				d.notice = rejected
+				return
+			}
+			d.attachments = append(d.attachments, att)
+		})
+	}()
+}
+
 // addFeedbackFiles probes picked or dropped files off the UI thread (images
 // are compressed there) and adds them as they come back.
-func (m *Manager) addFeedbackFiles(paths []string) {
-	fb := &m.fb
+func (m *Manager) addFeedbackFiles(fb *feedbackAttachments, paths []string) {
 	fb.notice = ""
-	m.feedbackErr = ""
+	if fb == m.fb.draftFiles() {
+		m.feedbackErr = ""
+	}
 	full, dup := 0, 0
 	for _, rawPath := range paths {
 		path := filepath.Clean(rawPath)
 		switch {
-		case m.feedbackHasPath(path):
+		case fb.hasPath(path):
 			dup++
 			continue
 		case len(fb.attachments)+len(fb.pending) >= feedback.MaxAttachments:
 			full++
 			continue
 		}
-		fb.pending = append(fb.pending, path)
-		go func() {
-			att, err := feedback.Probe(path)
-			m.postFeedback(func() {
-				for i, p := range fb.pending {
-					if p == path {
-						fb.pending = append(fb.pending[:i], fb.pending[i+1:]...)
-						break
-					}
-				}
-				if err != nil {
-					files.LogWarnf("feedback attachment rejected: %v", err)
-					fb.notice = theme.Tr("有文件读不了，没有加入。", "A file could not be read and was not added.")
-					return
-				}
-				fb.attachments = append(fb.attachments, att)
-			})
-		}()
+		m.prepareFeedbackAttachment(fb, path, func() (feedback.Attachment, error) {
+			return feedback.Probe(path)
+		}, theme.Tr("有文件读不了，没有加入。", "A file could not be read and was not added."))
 	}
 	switch {
 	case full > 0:
@@ -448,17 +489,23 @@ func (m *Manager) pickFeedbackFiles(media bool) {
 			Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "tiff", "mp4", "mov", "m4v", "webm", "mkv", "avi"},
 		}}
 	}
+	draft := m.fb.draftFiles()
+	generation := draft.generation
 	go func() {
 		paths, err := files.OpenDialog(nil, opts)
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		m.postFeedback(func() { m.addFeedbackFiles(paths) })
+		m.postFeedback(func() {
+			if generation == draft.generation {
+				m.addFeedbackFiles(draft, paths)
+			}
+		})
 	}()
 }
 
 func (m *Manager) removeFeedbackAttachment(id string) {
-	fb := &m.fb
+	fb := m.fb.draftFiles()
 	for i, a := range fb.attachments {
 		if a.ID == id {
 			a.Discard()
@@ -470,7 +517,7 @@ func (m *Manager) removeFeedbackAttachment(id string) {
 }
 
 func (m *Manager) removeFeedbackOverLimit() {
-	fb := &m.fb
+	fb := m.fb.draftFiles()
 	kept := fb.attachments[:0]
 	for _, a := range fb.attachments {
 		if a.OverLimit() {
@@ -518,17 +565,23 @@ func (m *Manager) submitFeedback() {
 	}
 	m.feedbackErr = ""
 	cat := normalizeFeedbackCat(m.feedbackCategory)
-	atts := append([]feedback.Attachment(nil), m.fb.attachments...)
+	draft := m.fb.draftFiles()
+	atts := draft.attachments
 	logText := ""
 	if m.feedbackLogAttached() {
 		logText = m.fb.log.Text
 	}
+	m.fb.sendUpdater = m.fb.updaterMode
 	m.fb.sendText = msg
 	m.fb.sendAtts = atts
 	m.fb.sendLog = logText != ""
 	m.fb.sendContact = contact
-	m.fb.attachments = nil
-	m.fb.notice = ""
+	draft.cancelPending()
+	draft.attachments = nil
+	draft.notice = ""
+	if m.fb.sendUpdater {
+		m.fb.updaterDraftMsg = ""
+	}
 	m.feedbackMessage = ""
 	m.fb.scrollToEnd = true
 	if m.FeedbackSubmitFn != nil {
@@ -616,18 +669,29 @@ func (m *Manager) finishFeedbackSent(reportID string) {
 	m.fb.sendText = ""
 	// The author has the log now; later replies go without it unless the
 	// user turns it back on.
-	if m.fb.sendLog && !m.fb.updaterMode {
-		m.fb.includeLog = false
+	if m.fb.sendLog && !m.fb.sendUpdater {
+		if m.fb.updaterMode {
+			m.fb.stashedIncludeLog = false
+		} else {
+			m.fb.includeLog = false
+		}
 	}
 	m.fb.sendLog = false
 	m.fb.scrollToEnd = true
-	if m.fb.updaterMode {
-		m.fb.updaterDraftMsg = ""
-		m.leaveUpdaterFeedbackModeLocked()
-	} else if strings.TrimSpace(m.feedbackMessage) == "" {
-		m.mutateState(func(s *model.AppState) {
-			s.FeedbackDraft = nil
-		})
+	if m.fb.sendUpdater {
+		if m.fb.updaterMode && m.feedbackMessage == "" && len(m.fb.updaterFiles.attachments) == 0 && len(m.fb.updaterFiles.pending) == 0 {
+			m.setFeedbackUpdaterMode(false)
+		}
+	} else {
+		regularMessage := m.feedbackMessage
+		if m.fb.updaterMode {
+			regularMessage = m.fb.stashedMessage
+		}
+		if strings.TrimSpace(regularMessage) == "" {
+			m.mutateState(func(s *model.AppState) {
+				s.FeedbackDraft = nil
+			})
+		}
 	}
 	m.pokeFeedbackSync()
 }
@@ -643,12 +707,14 @@ func (m *Manager) backToFeedbackForm() {
 }
 
 func (m *Manager) restoreFeedbackComposer() {
+	m.setFeedbackUpdaterMode(m.fb.sendUpdater)
 	if strings.TrimSpace(m.feedbackMessage) == "" {
 		m.feedbackMessage = m.fb.sendText
 	} else if m.fb.sendText != "" {
 		m.feedbackMessage = m.fb.sendText + "\n\n" + m.feedbackMessage
 	}
-	m.fb.attachments = append(m.fb.sendAtts, m.fb.attachments...)
+	draft := m.fb.draftFiles()
+	draft.attachments = append(m.fb.sendAtts, draft.attachments...)
 	m.fb.sendAtts = nil
 	m.fb.sendText = ""
 	m.fb.sendLog = false

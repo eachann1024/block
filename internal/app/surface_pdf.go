@@ -15,6 +15,8 @@ import (
 	"block/internal/pdf"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -170,6 +172,7 @@ func (s *TabSurface) releasePDF() {
 	st.mu.Lock()
 	doc := st.doc
 	st.doc = nil
+	st.allSelected = false
 	st.started = false
 	st.loading = false
 	st.loadErr = nil
@@ -476,6 +479,43 @@ func (st *pdfViewerState) storeCachedPageLocked(index int, bmp *ui.Bitmap, pixel
 	}
 }
 
+func (s *TabSurface) copyPDFText(c *ui.Context, doc pdf.Document, page int, all bool) {
+	var txt string
+	var err error
+	empty := theme.Tr("当前页没有可复制文本", "No selectable text on this page")
+	failed := theme.Tr("无法提取当前页文本", "Could not extract text from this page")
+	copied := theme.Tr("已复制当前页文本", "Copied current page text")
+	if all {
+		empty = theme.Tr("此 PDF 没有可复制文本", "No selectable text in this PDF")
+		failed = theme.Tr("无法提取 PDF 全文", "Could not extract all PDF text")
+		copied = theme.Tr("已复制 PDF 全文", "Copied all PDF text")
+	}
+	switch {
+	case doc == nil:
+		err = pdf.ErrClosed
+	case all:
+		txt, err = doc.FullText()
+	default:
+		txt, err = doc.PageText(page)
+	}
+	message, level := copied, "success"
+	switch {
+	case err != nil:
+		message, level = failed, "error"
+	case strings.TrimSpace(txt) == "":
+		message, level = empty, "info"
+	case mygo.App.IsReady():
+		if err := mygo.Clipboard.Write(transfer.TextData(txt)); err != nil {
+			message, level = theme.Tr("无法写入剪贴板", "Could not write to the clipboard"), "error"
+		}
+	default:
+		c.Services().WriteClipboard(txt)
+	}
+	if s.OnNotify != nil {
+		s.OnNotify(message, level)
+	}
+}
+
 func (s *TabSurface) renderPDFPreview(
 	c *ui.Context,
 	previewTop float32,
@@ -586,31 +626,8 @@ func (s *TabSurface) renderPDFPreview(
 				st.mu.Lock()
 				doc := st.doc
 				st.mu.Unlock()
-				if doc != nil {
-					copyAll := st.allSelected
-					st.allSelected = false
-					var txt string
-					if copyAll {
-						txt, _ = doc.FullText()
-					} else {
-						txt, _ = doc.PageText(st.currentPage)
-						if strings.TrimSpace(txt) == "" {
-							txt, _ = doc.FullText()
-						}
-					}
-					if strings.TrimSpace(txt) != "" {
-						c.Services().WriteClipboard(txt)
-						if s.OnNotify != nil {
-							if copyAll {
-								s.OnNotify(theme.Tr("已复制 PDF 全文", "Copied all PDF text"), "success")
-							} else {
-								s.OnNotify(theme.Tr("已复制当前页文本", "Copied current page text"), "success")
-							}
-						}
-					} else if s.OnNotify != nil {
-						s.OnNotify(theme.Tr("当前 PDF 页面没有可复制文本", "No selectable text found on this PDF page"), "info")
-					}
-				}
+				s.copyPDFText(c, doc, st.currentPage, st.allSelected)
+				st.allSelected = false
 				c.Invalidate()
 			case st.allSelected && c.Shortcut(0, ui.KeyEscape):
 				st.allSelected = false
