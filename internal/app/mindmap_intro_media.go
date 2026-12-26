@@ -17,36 +17,37 @@ import (
 const (
 	introStallLimit = 6 * time.Second
 	introFinalLimit = 20 * time.Second
+	introSite       = "https://block.cooool.top/assets/block-"
 )
 
-// A direct URL can be passed straight to the native player. Other sources
-// need an HTTP request with a custom header first.
+// Only the GitHub Contents API needs a custom media header and a verified
+// in-memory download. The native player can stream the other URLs directly.
 type introSource struct {
-	url string
-	// The mainland mirror hands out a short-lived address on request.
-	ticket bool
-	// GitHub Contents returns the film itself with the raw media header.
+	url           string
 	contentSHA256 string
 }
 
 func (s introSource) direct() bool {
-	return !s.ticket && s.contentSHA256 == ""
+	return s.contentSHA256 == ""
 }
 
-// introSources lists the 4K film first, then H.264 editions that start faster
-// and play without HEVC support. The last one does not depend on the site.
+func introHDSources(file, digest string) []introSource {
+	return []introSource{
+		{url: introSite + file},
+		{url: "https://raw.githubusercontent.com/" + updater.PublicRepo + "/main/assets/remote/" + file},
+		{url: "https://api.github.com/repos/" + updater.PublicRepo + "/contents/assets/remote/" + file, contentSHA256: digest},
+	}
+}
+
+// Prefer 4K, then the same H.264 film on Cloudflare and GitHub.
 func introSources(lang model.LanguageMode) []introSource {
 	suffix := "-zh.mp4"
+	digest := "d28b14f2db9016b3407e092d0d77cd85e970f57e752f36d1606128518baa0c42"
 	if lang == model.LangEn {
 		suffix = "-en.mp4"
+		digest = "e7c8394f2b7e59802beb9f35a0dcd8261bf7c1bd36d781c3009363c9e7e45bba"
 	}
-	const site = "https://block.cooool.top/assets/block-"
-	return []introSource{
-		{url: site + "mindmap-v2" + suffix},
-		{url: site + "mindmap-v1" + suffix},
-		{url: site + "mindmap-v1" + suffix, ticket: true},
-		{url: "https://raw.githubusercontent.com/" + updater.PublicRepo + "/main/assets/remote/mindmap-v1" + suffix},
-	}
+	return append([]introSource{{url: introSite + "mindmap-v2" + suffix}}, introHDSources("mindmap-v1"+suffix, digest)...)
 }
 
 // Nothing is written to disk. Only the last resort holds a full film in memory.
@@ -109,21 +110,11 @@ func (w *Workspace) openNextIntroSource(p *introPlayback) bool {
 			}
 			continue
 		}
-		timeout := 8 * time.Second
-		if source.contentSHA256 != "" {
-			timeout = 45 * time.Second
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		s.cancel = cancel
 		go func() {
 			defer cancel()
-			var url string
-			var data []byte
-			if source.ticket {
-				url = introMirrorURL(ctx, source.url)
-			} else {
-				data = introContents(ctx, source)
-			}
+			data := introContents(ctx, source)
 			w.RunOnMain(func() {
 				if w.introPlayer != p {
 					return
@@ -134,7 +125,7 @@ func (w *Workspace) openNextIntroSource(p *introPlayback) bool {
 					s.waiting = time.Time{}
 					return
 				}
-				if !p.switchTo(url, data) && !w.openNextIntroSource(p) {
+				if !p.switchTo("", data) && !w.openNextIntroSource(p) {
 					w.closeIntroPlayer()
 					w.introPlaybackFailed(p.kind)
 				}
@@ -170,28 +161,6 @@ func introContents(ctx context.Context, source introSource) []byte {
 		return nil
 	}
 	return data
-}
-
-// introMirrorURL asks the site for a mirror address. The site admits only
-// mainland requests with available budget, so an empty result is normal.
-func introMirrorURL(ctx context.Context, url string) string {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return ""
-	}
-	req.Header.Set("X-Block-Fallback", "cos")
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
-	if err != nil {
-		return ""
-	}
-	defer res.Body.Close()
-	dst, err := res.Location()
-	if err != nil || dst.Scheme != "https" || dst.User != nil ||
-		dst.Host != "block-store-1257312034.cos.ap-guangzhou.myqcloud.com" {
-		return ""
-	}
-	return dst.String()
 }
 
 // playIntroFilm is only reached from the play button. Showing the card never

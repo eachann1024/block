@@ -6,7 +6,6 @@ import (
 
 	"block/internal/theme"
 	bui "block/internal/ui"
-	"block/internal/updater"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,13 +34,8 @@ func (w *Workspace) playCollabIntro() {
 }
 
 func (w *Workspace) startCollabIntro(inline bool) {
-	const site = "https://block.cooool.top/assets/block-"
 	file, _, digest := collabIntroMedia()
-	w.playIntroStream(collabFilm, []introSource{
-		{url: site + file},
-		{url: "https://raw.githubusercontent.com/" + updater.PublicRepo + "/main/assets/remote/" + file},
-		{url: "https://api.github.com/repos/" + updater.PublicRepo + "/contents/assets/remote/" + file, contentSHA256: digest},
-	}, inline)
+	w.playIntroStream(collabFilm, introHDSources(file, digest), inline)
 }
 
 func (wc *workspaceCollab) hasIntro() bool {
