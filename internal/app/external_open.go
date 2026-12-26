@@ -19,12 +19,14 @@ import (
 // ResolveExternalPath normalizes a raw external file/folder argument or file:// URL
 // into a clean local path, resolving leaf symlinks to their target file.
 func ResolveExternalPath(rawPath, baseDir string) string {
-	if strings.TrimSpace(rawPath) == "" {
+	p := strings.TrimSpace(rawPath)
+	if p == "" {
 		return ""
 	}
-	p := rawPath
-	if _, err := os.Lstat(p); err != nil {
-		p = strings.TrimSpace(rawPath)
+	if p != rawPath {
+		if _, err := os.Lstat(rawPath); err == nil {
+			p = rawPath
+		}
 	}
 	if strings.HasPrefix(strings.ToLower(p), "file://") {
 		if u, err := url.Parse(p); err == nil && strings.EqualFold(u.Scheme, "file") {
@@ -390,6 +392,16 @@ func (w *Workspace) isRecentTabDrop(paths []string) bool {
 	if len(paths) == 0 {
 		return false
 	}
+	recentLocked := func() bool {
+		return !w.recentTabDropAt.IsZero() && time.Since(w.recentTabDropAt) <= 200*time.Millisecond
+	}
+	w.mu.RLock()
+	recent := recentLocked()
+	w.mu.RUnlock()
+	if !recent {
+		return false
+	}
+
 	norm := make([]string, 0, len(paths))
 	for _, raw := range paths {
 		if clean := ResolveExternalPath(raw, ""); clean != "" {
@@ -398,10 +410,7 @@ func (w *Workspace) isRecentTabDrop(paths []string) bool {
 	}
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	if w.recentTabDropAt.IsZero() || time.Since(w.recentTabDropAt) > 200*time.Millisecond {
-		return false
-	}
-	return stringSlicesEqual(w.recentTabDropPaths, norm)
+	return recentLocked() && stringSlicesEqual(w.recentTabDropPaths, norm)
 }
 
 func (w *Workspace) acceptsWorkspaceFileDrop() bool {
