@@ -864,45 +864,12 @@ func (s *Session) pasteTableWithTrailingEmptyRow(raw string) {
 	if norm == "" {
 		return
 	}
-	if s.hasMultiCellTableSelection() || (s.hasWholeAtomicSelection() && s.isTablePasteTarget()) {
-		a, b := s.orderedSelection()
-		idx := a.Block
-		if idx < 0 || idx >= len(s.doc.Blocks) || s.doc.Blocks[idx].Table == nil {
-			return
-		}
-		blk := &s.doc.Blocks[idx]
-		startR, startC := 0, 0
-		if row, col, _, _, ok := tableCellAtRuneRange(blk.Table, a.Offset, a.Offset); ok {
-			startR, startC = row, col
-		}
-		if !s.canFitTablePaste(blk.Table, startR, startC, norm, false, true) {
-			return
-		}
-		s.pushUndo()
-		clearTableRange(blk.Table, a.Offset, b.Offset, "")
-		s.focusedBlock = idx
-		s.tableActiveBlock = blk.ID
-		s.tableActiveRow = startR
-		s.tableActiveCol = startC
-		s.selAnchor = Position{Block: idx, Offset: a.Offset}
-		s.selHead = s.selAnchor
-		s.pasteIntoTableBlockOpts(idx, norm, false, true)
-		return
-	}
 	idx := clampInt(s.focusedBlock, 0, len(s.doc.Blocks)-1)
-	if s.doc.Blocks[idx].Kind == model.BlockTable && s.doc.Blocks[idx].Table != nil {
-		tbl := s.doc.Blocks[idx].Table
-		startR := clampInt(s.tableActiveRow, 0, max(len(tbl.Rows)-1, 0))
-		startC := 0
-		if len(tbl.Rows) > 0 {
-			startC = clampInt(s.tableActiveCol, 0, max(len(tbl.Rows[0])-1, 0))
-		}
-		if !s.canFitTablePaste(tbl, startR, startC, norm, false, true) {
-			return
-		}
-		s.pushUndo()
-		s.firstLineDeleteArmed = false
-		s.pasteIntoTableBlockOpts(idx, norm, false, true)
+	if s.hasMultiCellTableSelection() || (s.hasWholeAtomicSelection() && s.isTablePasteTarget()) {
+		idx = s.selAnchor.Block
+	}
+	if s.doc.Blocks[idx].Kind == model.BlockTable {
+		s.pasteIntoTableBlock(idx, norm, false, true)
 	}
 }
 
@@ -1008,25 +975,11 @@ func (s *Session) PasteText(raw string) {
 	}
 
 	b := &s.doc.Blocks[idx]
-	// Validate table paste dimensions BEFORE pushing undo so rejected oversized pastes never pollute undo history.
-	if b.Kind == model.BlockTable && b.Table != nil && strings.ContainsAny(norm, "\t\n") {
-		startR := clampInt(s.tableActiveRow, 0, max(len(b.Table.Rows)-1, 0))
-		startC := 0
-		if len(b.Table.Rows) > 0 {
-			startC = clampInt(s.tableActiveCol, 0, max(len(b.Table.Rows[0])-1, 0))
-		}
-		if !s.canFitTablePaste(b.Table, startR, startC, norm, false, false) {
-			return
-		}
-	}
-	s.firstLineDeleteArmed = false
-
-	// Table block pastes TSV grid across rows/cols or inline spans into active cell.
 	if b.Kind == model.BlockTable && b.Table != nil {
-		s.pushUndo()
-		s.pasteIntoTableBlock(idx, norm)
+		s.pasteIntoTableBlock(idx, norm, false, false)
 		return
 	}
+	s.firstLineDeleteArmed = false
 
 	// Empty paragraph receiving TSV text converts directly into a table block.
 	if b.Kind == model.BlockParagraph && b.PlainText() == "" && strings.Contains(norm, "\t") {
@@ -2258,7 +2211,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 				if relLo1 != 0 || relHi2 < endCellLen || r1+pRows-1 > r2 || c1+pCols-1 > c2 {
 					return false
 				}
-				if !s.canFitTablePaste(startBlk.Table, r1, c1, clean, true, false) {
+				if _, _, fits := tablePasteSize(startBlk.Table, r1+pRows, c1+pCols); !fits {
 					return false
 				}
 				rawRows := strings.Split(clean, "\n")
@@ -2719,27 +2672,7 @@ func (s *Session) PastePlainText(raw string) {
 		return
 	}
 	if (s.hasMultiCellTableSelection() || (s.hasWholeAtomicSelection() && s.isTablePasteTarget())) && strings.ContainsAny(clean, "\t\n") {
-		a, b := s.orderedSelection()
-		idx := a.Block
-		if idx >= 0 && idx < len(s.doc.Blocks) && s.doc.Blocks[idx].Table != nil {
-			blk := &s.doc.Blocks[idx]
-			startR, startC := 0, 0
-			if row, col, _, _, ok := tableCellAtRuneRange(blk.Table, a.Offset, a.Offset); ok {
-				startR, startC = row, col
-			}
-			if !s.canFitTablePaste(blk.Table, startR, startC, clean, true, false) {
-				return
-			}
-			s.pushUndo()
-			clearTableRange(blk.Table, a.Offset, b.Offset, "")
-			s.focusedBlock = idx
-			s.tableActiveBlock = blk.ID
-			s.tableActiveRow = startR
-			s.tableActiveCol = startC
-			s.selAnchor = Position{Block: idx, Offset: a.Offset}
-			s.selHead = s.selAnchor
-			s.pasteIntoTableBlockOpts(idx, clean, true, false)
-		}
+		s.pasteIntoTableBlock(s.selAnchor.Block, clean, true, false)
 		return
 	}
 	if s.hasMultiCellTableSelection() || (s.hasWholeAtomicSelection() && s.isTablePasteTarget()) {
@@ -2755,31 +2688,15 @@ func (s *Session) PastePlainText(raw string) {
 		idx = 0
 	}
 	b := &s.doc.Blocks[idx]
-	// Validate table paste dimensions BEFORE pushing undo so rejected oversized pastes never pollute undo history.
-	if b.Kind == model.BlockTable && b.Table != nil && strings.ContainsAny(clean, "\t\n") {
-		startR := clampInt(s.tableActiveRow, 0, max(len(b.Table.Rows)-1, 0))
-		startC := 0
-		if len(b.Table.Rows) > 0 {
-			startC = clampInt(s.tableActiveCol, 0, max(len(b.Table.Rows[0])-1, 0))
-		}
-		if !s.canFitTablePaste(b.Table, startR, startC, clean, true, false) {
-			return
-		}
+	if b.Kind == model.BlockTable && b.Table != nil {
+		s.pasteIntoTableBlock(idx, clean, true, false)
+		return
 	}
 	s.firstLineDeleteArmed = false
 
 	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
 		s.pushUndo()
 		s.replaceCurrentSelectionInBlock(idx, clean)
-		return
-	}
-	if b.Kind == model.BlockTable && b.Table != nil {
-		s.pushUndo()
-		if !strings.ContainsAny(clean, "\t\n") {
-			s.spliceSpansIntoActiveTableCell(idx, []model.Span{{Text: clean}})
-			return
-		}
-		s.pasteIntoTableBlockOpts(idx, clean, true, false)
 		return
 	}
 	if acceptsParagraphPaste(b.Kind) || (!strings.Contains(clean, "\n") && b.Kind != model.BlockDivider && b.Kind != model.BlockImage) {
@@ -3309,19 +3226,21 @@ func (s *Session) syncTableActiveBounds(idx int) {
 	}
 }
 
-func (s *Session) pasteIntoTableBlock(idx int, norm string) {
-	s.pasteIntoTableBlockOpts(idx, norm, false, false)
+func tablePasteSize(tbl *model.TableData, rows, cols int) (int, int, bool) {
+	rows = max(len(tbl.Rows), rows)
+	cols = max(tableMaxCols(tbl), cols, 1)
+	return rows, cols, cols <= maxPastedTableCols && rows <= maxPastedTableCells/cols
 }
 
-func (s *Session) pasteIntoTableBlockOpts(idx int, norm string, plain bool, keepTrailingEmptyRow bool) {
+func (s *Session) pasteIntoTableBlock(idx int, norm string, plain, keepTrailingEmptyRow bool) {
 	b := &s.doc.Blocks[idx]
 	tbl := b.Table
 	if tbl == nil || len(tbl.Rows) == 0 {
 		return
 	}
-	startR := clampInt(s.tableActiveRow, 0, len(tbl.Rows)-1)
-	startC := clampInt(s.tableActiveCol, 0, max(len(tbl.Rows[0])-1, 0))
-	if !strings.Contains(norm, "\t") && !strings.Contains(norm, "\n") {
+	if !strings.ContainsAny(norm, "\t\n") {
+		s.pushUndo()
+		s.firstLineDeleteArmed = false
 		if plain {
 			s.spliceSpansIntoActiveTableCell(idx, []model.Span{{Text: norm}})
 		} else {
@@ -3329,65 +3248,84 @@ func (s *Session) pasteIntoTableBlockOpts(idx int, norm string, plain bool, keep
 		}
 		return
 	}
-	trimmedNorm := strings.TrimLeft(norm, " \t")
-	if !plain && s.codec != nil && (strings.HasPrefix(trimmedNorm, "|") || strings.HasPrefix(trimmedNorm, "<!-- thinkly:table")) {
-		if parsed := s.codec.Parse(norm); parsed != nil && len(parsed.Blocks) == 1 &&
-			parsed.Blocks[0].Kind == model.BlockTable && parsed.Blocks[0].Table != nil && len(parsed.Blocks[0].Table.Rows) > 0 {
-			srcTbl := parsed.Blocks[0].Table
-			neededCols := max(len(tbl.Rows[0]), 1)
-			for _, r := range srcTbl.Rows {
-				if startC+len(r) > neededCols {
-					neededCols = startC + len(r)
-				}
-			}
-			neededRows := max(len(tbl.Rows), startR+len(srcTbl.Rows))
-			if neededCols > maxPastedTableCols || neededRows > maxPastedTableCells/neededCols {
-				return
-			}
-			for len(tbl.Aligns) < neededCols {
-				tbl.Aligns = append(tbl.Aligns, model.ColAlignNone)
-			}
-			for len(tbl.Rows) < neededRows {
-				tbl.Rows = append(tbl.Rows, make([]model.TableCell, neededCols))
-			}
-			for r := range tbl.Rows {
-				for len(tbl.Rows[r]) < neededCols {
-					tbl.Rows[r] = append(tbl.Rows[r], model.TableCell{})
-				}
-			}
-			for dr, srcRow := range srcTbl.Rows {
-				for dc, srcCell := range srcRow {
-					tbl.Rows[startR+dr][startC+dc].Spans = append([]model.Span(nil), srcCell.Spans...)
-				}
-			}
-			b.Dirty = true
-			b.CleanSource = ""
-			s.focusedBlock = idx
-			s.tableActiveBlock = b.ID
-			s.tableActiveRow = startR + len(srcTbl.Rows) - 1
-			s.tableActiveCol = startC + max(len(srcTbl.Rows[len(srcTbl.Rows)-1])-1, 0)
-			endOff := tableCellStartOffset(tbl, s.tableActiveRow, s.tableActiveCol) +
-				len([]rune(tbl.Rows[s.tableActiveRow][s.tableActiveCol].PlainText()))
-			s.selAnchor = Position{Block: idx, Offset: endOff}
-			s.selHead = s.selAnchor
-			s.focusPending = true
-			s.selSyncPending = true
-			s.multiSelFocusPending = false
-			s.markDirty()
+	startR := clampInt(s.tableActiveRow, 0, len(tbl.Rows)-1)
+	startC := clampInt(s.tableActiveCol, 0, max(len(tbl.Rows[0])-1, 0))
+	replace := s.hasMultiCellTableSelection() || s.hasWholeAtomicSelection()
+	a, end := s.orderedSelection()
+	if replace {
+		var ok bool
+		startR, startC, _, _, ok = tableCellAtRuneRange(tbl, a.Offset, a.Offset)
+		if !ok {
 			return
 		}
 	}
-	rawRows := strings.Split(norm, "\n")
-	if !keepTrailingEmptyRow && len(rawRows) > 1 && rawRows[len(rawRows)-1] == "" {
-		rawRows = rawRows[:len(rawRows)-1]
+	trimmedNorm := strings.TrimLeft(norm, " \t")
+	hasTableMeta := strings.HasPrefix(trimmedNorm, "<!-- thinkly:table")
+	pipeSource := trimmedNorm
+	checkPipes := strings.HasPrefix(pipeSource, "|")
+	if !plain && hasTableMeta {
+		// Metadata is neither a table row nor the delimiter. Headers may omit the outer pipes.
+		_, pipeSource, _ = strings.Cut(trimmedNorm, "\n")
+		header, _, _ := strings.Cut(pipeSource, "\n")
+		checkPipes = strings.Contains(header, "|") && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(header)), "<table")
 	}
-	neededCols := max(len(tbl.Rows[0]), 1)
-	for _, rLine := range rawRows {
-		neededCols = max(neededCols, startC+1+strings.Count(rLine, "\t"))
+	if !plain && checkPipes {
+		// Check unescaped pipe columns across EVERY line (header + body rows) before falling
+		// back, so an oversized body row cannot bypass the guard via parser code-block fallback.
+		lines := strings.Split(pipeSource, "\n")
+		maxPipeCols := 0
+		pipeRows := 0
+		for i, ln := range lines {
+			if strings.TrimSpace(ln) == "" {
+				continue
+			}
+			cols := countUnescapedPipeCols(ln)
+			if cols > maxPipeCols {
+				maxPipeCols = cols
+			}
+			if i != 1 {
+				pipeRows++
+			}
+		}
+		if maxPipeCols > 1 {
+			if _, _, fits := tablePasteSize(tbl, startR+max(pipeRows, 1), startC+maxPipeCols); !fits {
+				return
+			}
+		}
 	}
-	neededRows := max(len(tbl.Rows), startR+len(rawRows))
-	if neededCols > maxPastedTableCols || neededRows > maxPastedTableCells/neededCols {
+	var srcTbl *model.TableData
+	if !plain && s.codec != nil && (checkPipes || hasTableMeta) {
+		if parsed := s.codec.Parse(norm); parsed != nil && len(parsed.Blocks) == 1 &&
+			parsed.Blocks[0].Kind == model.BlockTable && parsed.Blocks[0].Table != nil && len(parsed.Blocks[0].Table.Rows) > 0 {
+			srcTbl = parsed.Blocks[0].Table
+		}
+	}
+	var rawRows []string
+	var rows, cols, lastCols int
+	if srcTbl != nil {
+		rows, cols = len(srcTbl.Rows), tableMaxCols(srcTbl)
+		lastCols = len(srcTbl.Rows[rows-1])
+	} else {
+		if !keepTrailingEmptyRow {
+			norm = strings.TrimSuffix(norm, "\n")
+		}
+		rawRows = strings.Split(norm, "\n")
+		rows = len(rawRows)
+		for _, line := range rawRows {
+			lastCols = 1 + strings.Count(line, "\t")
+			cols = max(cols, lastCols)
+		}
+	}
+	// Validate the exact grid before changing either the selection or undo history.
+	neededRows, neededCols, fits := tablePasteSize(tbl, startR+rows, startC+cols)
+	if !fits {
 		return
+	}
+
+	s.pushUndo()
+	s.firstLineDeleteArmed = false
+	if replace {
+		clearTableRange(tbl, a.Offset, end.Offset, "")
 	}
 	for len(tbl.Aligns) < neededCols {
 		tbl.Aligns = append(tbl.Aligns, model.ColAlignNone)
@@ -3400,17 +3338,23 @@ func (s *Session) pasteIntoTableBlockOpts(idx int, norm string, plain bool, keep
 			tbl.Rows[r] = append(tbl.Rows[r], model.TableCell{})
 		}
 	}
-	for dr, rLine := range rawRows {
-		cols := strings.Split(rLine, "\t")
-		for dc, cellText := range cols {
-			if plain {
-				if cellText == "" {
-					tbl.Rows[startR+dr][startC+dc].Spans = nil
+	if srcTbl != nil {
+		for dr, srcRow := range srcTbl.Rows {
+			for dc, srcCell := range srcRow {
+				tbl.Rows[startR+dr][startC+dc].Spans = append([]model.Span(nil), srcCell.Spans...)
+			}
+		}
+	} else {
+		for dr, line := range rawRows {
+			for dc, text := range strings.Split(line, "\t") {
+				cell := &tbl.Rows[startR+dr][startC+dc]
+				if !plain {
+					cell.Spans = s.parseInlineSpans(text)
+				} else if text == "" {
+					cell.Spans = nil
 				} else {
-					tbl.Rows[startR+dr][startC+dc].Spans = []model.Span{{Text: cellText}}
+					cell.Spans = []model.Span{{Text: text}}
 				}
-			} else {
-				tbl.Rows[startR+dr][startC+dc].Spans = s.parseInlineSpans(cellText)
 			}
 		}
 	}
@@ -3418,9 +3362,8 @@ func (s *Session) pasteIntoTableBlockOpts(idx int, norm string, plain bool, keep
 	b.CleanSource = ""
 	s.focusedBlock = idx
 	s.tableActiveBlock = b.ID
-	s.tableActiveRow = startR + len(rawRows) - 1
-	lastCols := strings.Split(rawRows[len(rawRows)-1], "\t")
-	s.tableActiveCol = startC + len(lastCols) - 1
+	s.tableActiveRow = startR + rows - 1
+	s.tableActiveCol = startC + max(lastCols-1, 0)
 	endOff := tableCellStartOffset(tbl, s.tableActiveRow, s.tableActiveCol) +
 		len([]rune(tbl.Rows[s.tableActiveRow][s.tableActiveCol].PlainText()))
 	s.selAnchor = Position{Block: idx, Offset: endOff}
@@ -3619,62 +3562,6 @@ func countUnescapedPipeCols(line string) int {
 		escaped = b == '\\' && !escaped
 	}
 	return cols
-}
-
-func (s *Session) canFitTablePaste(tbl *model.TableData, startR, startC int, norm string, plain, keepTrailingEmptyRow bool) bool {
-	if tbl == nil || len(tbl.Rows) == 0 {
-		return false
-	}
-	if !plain && strings.HasPrefix(strings.TrimLeft(norm, " \t"), "|") {
-		// Check unescaped pipe columns across EVERY line (header + body rows) before falling
-		// back, so an oversized body row cannot bypass the guard via parser code-block fallback.
-		lines := strings.Split(norm, "\n")
-		maxPipeCols := 0
-		pipeRows := 0
-		for i, ln := range lines {
-			if strings.TrimSpace(ln) == "" {
-				continue
-			}
-			cols := countUnescapedPipeCols(ln)
-			if cols > maxPipeCols {
-				maxPipeCols = cols
-			}
-			if i != 1 {
-				pipeRows++
-			}
-		}
-		if maxPipeCols > 1 {
-			neededCols := max(len(tbl.Rows[0]), startC+maxPipeCols)
-			neededRows := max(len(tbl.Rows), startR+max(pipeRows, 1))
-			if neededCols <= 0 || neededCols > maxPastedTableCols || neededRows > maxPastedTableCells/neededCols {
-				return false
-			}
-		}
-		if s.codec != nil {
-			if parsed := s.codec.Parse(norm); parsed != nil && len(parsed.Blocks) == 1 &&
-				parsed.Blocks[0].Kind == model.BlockTable && parsed.Blocks[0].Table != nil && len(parsed.Blocks[0].Table.Rows) > 0 {
-				srcTbl := parsed.Blocks[0].Table
-				neededCols := max(len(tbl.Rows[0]), 1)
-				for _, r := range srcTbl.Rows {
-					if startC+len(r) > neededCols {
-						neededCols = startC + len(r)
-					}
-				}
-				neededRows := max(len(tbl.Rows), startR+len(srcTbl.Rows))
-				return neededCols > 0 && neededCols <= maxPastedTableCols && neededRows <= maxPastedTableCells/neededCols
-			}
-		}
-	}
-	rawRows := strings.Split(norm, "\n")
-	if !keepTrailingEmptyRow && len(rawRows) > 1 && rawRows[len(rawRows)-1] == "" {
-		rawRows = rawRows[:len(rawRows)-1]
-	}
-	neededCols := max(len(tbl.Rows[0]), 1)
-	for _, rLine := range rawRows {
-		neededCols = max(neededCols, startC+1+strings.Count(rLine, "\t"))
-	}
-	neededRows := max(len(tbl.Rows), startR+len(rawRows))
-	return neededCols > 0 && neededCols <= maxPastedTableCols && neededRows <= maxPastedTableCells/neededCols
 }
 
 func normalizeSpans(spans []model.Span) []model.Span {
@@ -5483,17 +5370,20 @@ func (s *Session) handleBackspaceOnBlock(idx int, text string, caretRune int) bo
 	}
 	prev := &s.doc.Blocks[idx-1]
 
-	// If prev is divider or image or table, remove empty current block or focus prev.
-	if prev.Kind == model.BlockDivider || prev.Kind == model.BlockImage || prev.Kind == model.BlockTable || prev.Kind == model.BlockCode {
+	// Only inline blocks serialize merged spans.
+	if !blockAcceptsInlineSuffix(prev.Kind) {
 		if b.PlainTextEquals("") {
 			s.pushUndoSnapshot(s.captureSpliceUndo(idx, 1))
 			s.spliceTypingBlocks(idx, idx+1)
 			s.FocusBlock(idx - 1)
-			if prev.Kind == model.BlockTable || prev.Kind == model.BlockCode {
+			if prev.Kind == model.BlockTable || prev.Kind == model.BlockCode || prev.Kind == model.BlockRawHTML {
 				s.selAnchor.Offset = len([]rune(s.doc.Blocks[idx-1].PlainText()))
 				s.selHead = s.selAnchor
 			}
 			s.markDirty()
+			return true
+		}
+		if prev.Kind == model.BlockRawHTML {
 			return true
 		}
 		s.pushUndoSnapshot(s.captureLineUndo(idx, tableCellKey{}))
@@ -7038,6 +6928,15 @@ func (s *Session) ensureBlockUnfolded(idx int) {
 
 // --- Annotations & Multi-block Reactions / Rewrite ---
 
+// A range ending at the next block's start excludes that block, just like stored anchors.
+func (s *Session) annotationRangeEnd(a, b Position) Position {
+	if b.Block > a.Block && (b.Offset <= 0 || s.doc.Blocks[b.Block].PlainTextEquals("")) {
+		b.Block--
+		b.Offset = utf8.RuneCountInString(s.doc.Blocks[b.Block].PlainText())
+	}
+	return b
+}
+
 func (s *Session) effectiveAnnotationRange() (a, b Position, quoted string, ok bool) {
 	if s.doc == nil || len(s.doc.Blocks) == 0 {
 		return Position{}, Position{}, "", false
@@ -7052,11 +6951,7 @@ func (s *Session) effectiveAnnotationRange() (a, b Position, quoted string, ok b
 		return Position{}, Position{}, "", false
 	}
 
-	// If selection ends at offset 0 of a later block, exclude that trailing empty slice (matches smoke_annotations.rs).
-	if b.Block > a.Block && b.Offset == 0 {
-		b.Block--
-		b.Offset = len([]rune(s.doc.Blocks[b.Block].PlainText()))
-	}
+	b = s.annotationRangeEnd(a, b)
 
 	var parts []string
 	for idx := a.Block; idx <= b.Block && idx < len(s.doc.Blocks); idx++ {
@@ -7546,22 +7441,20 @@ func (s *Session) ApplyAnnotationRewrite(id, replacement string) bool {
 	if ann == nil || s.doc == nil {
 		return false
 	}
-	startIdx := s.blockIndexByID(ann.StartBlockID)
-	endIdx := s.blockIndexByID(ann.EndBlockID)
-	if startIdx < 0 || endIdx < 0 {
+	start, end, ok := s.annotationEndpoints(ann)
+	if !ok {
 		return false
 	}
-	if startIdx > endIdx || (startIdx == endIdx && ann.StartOffset > ann.EndOffset) {
-		startIdx, endIdx = endIdx, startIdx
-	}
+	end = s.annotationRangeEnd(start, end)
+	startIdx, endIdx := start.Block, end.Block
 
 	s.pushUndo()
 	startBlk := s.doc.Blocks[startIdx]
 	endBlk := s.doc.Blocks[endIdx]
 	startRunes := []rune(startBlk.PlainText())
 	endRunes := []rune(endBlk.PlainText())
-	lo := clampInt(ann.StartOffset, 0, len(startRunes))
-	hi := clampInt(ann.EndOffset, 0, len(endRunes))
+	lo := clampInt(start.Offset, 0, len(startRunes))
+	hi := clampInt(end.Offset, 0, len(endRunes))
 
 	prefixSpans := sliceSpans(startBlk.Spans, 0, lo)
 	suffixSpans := sliceSpans(endBlk.Spans, hi, len(endRunes))

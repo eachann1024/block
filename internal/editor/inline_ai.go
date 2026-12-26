@@ -580,15 +580,39 @@ func inlineAIInputPlaceholder(emptyCtx bool) string {
 	return theme.Tr("怎么改这段话，或直接点下面标签…", "How to edit this, or pick a tag below…")
 }
 
-func (s *Session) precedingContext(beforeIdx int) string {
-	if s.doc == nil || beforeIdx <= 0 || beforeIdx > len(s.doc.Blocks) {
+const inlineAIContextRunes = 1000
+
+func (s *Session) precedingContext(start Position) string {
+	if s.doc == nil || start.Block < 0 || start.Block >= len(s.doc.Blocks) {
 		return ""
 	}
-	var blocks []model.Block
-	for i := 0; i < beforeIdx; i++ {
-		blocks = append(blocks, s.doc.Blocks[i].Clone())
+	// Walk backwards from the target, counting block boundaries against the same budget.
+	var buf [inlineAIContextRunes]rune
+	n := len(buf)
+	last := start.Block
+	if start.Offset <= 0 {
+		last--
 	}
-	return strings.TrimSpace(s.serializeBlocks(blocks))
+	for i := last; i >= 0 && n > 0; i-- {
+		if i < last {
+			n--
+			buf[n] = '\n'
+			if n == 0 {
+				break
+			}
+		}
+		text := s.doc.Blocks[i].PlainText()
+		if i == start.Block {
+			text = text[:runeOffsetToByteOffset(text, start.Offset)]
+		}
+		for len(text) > 0 && n > 0 {
+			r, size := utf8.DecodeLastRuneInString(text)
+			n--
+			buf[n] = r
+			text = text[:len(text)-size]
+		}
+	}
+	return strings.TrimSpace(string(buf[n:]))
 }
 
 func (s *Session) OpenInlineAIOnSelection() {
@@ -619,7 +643,7 @@ func (s *Session) OpenInlineAIOnSelection() {
 	if r, ok := s.blockRect(lastID); ok {
 		anchor = r
 	}
-	s.startInlineAI(a, b, parts, orig, s.precedingContext(a.Block), anchor)
+	s.startInlineAI(a, b, parts, orig, s.precedingContext(a), anchor)
 }
 
 func (s *Session) OpenInlineAIOnBlock(idx int) {
@@ -641,7 +665,7 @@ func (s *Session) OpenInlineAIOnBlock(idx int) {
 	default:
 		orig = strings.TrimSpace(s.serializeBlocks([]model.Block{b.Clone()}))
 	}
-	s.startInlineAI(posA, posB, []aiTargetPart{{BlockID: b.ID, StartRune: 0, EndRune: rlen}}, orig, s.precedingContext(idx), s.blockRectValue(b.ID))
+	s.startInlineAI(posA, posB, []aiTargetPart{{BlockID: b.ID, StartRune: 0, EndRune: rlen}}, orig, s.precedingContext(posA), s.blockRectValue(b.ID))
 }
 
 func (s *Session) startInlineAI(anchor, head Position, parts []aiTargetPart, original, ctxBefore string, anchorRect ui.Rect) {
@@ -1855,7 +1879,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 					} else {
 						sendBtn.Background(sendBG)
 					}
-					bui.WrappedTooltip(c, sendBtn, theme.Tr("使用在线 AI 时，指令、选区或草稿，以及光标前的少量上下文会发给已配置的服务。", "With online AI, the configured provider receives your instruction, selection or draft, and a small amount of preceding text."))
+					bui.WrappedTooltip(c, sendBtn, fmt.Sprintf(theme.Tr("在线 AI 服务会收到指令、选区或当前块的内容（空白时为草稿），以及紧邻其前的最多 %d 个字符。", "Online AI receives your instruction, the selection or current block (draft if empty), and up to %d characters immediately before it."), inlineAIContextRunes))
 					sendBtn.Children(func() {
 						icons.DrawAnimated(c, icons.ArrowUp, bui.MenuPx(theme.IconMicro), pal.MonoIconColors(sendFG), canSend && (sendBtn.Hovered() || sendBtn.Pressed()))
 					})

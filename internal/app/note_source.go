@@ -238,23 +238,40 @@ func (w *Workspace) syncActiveNoteSourceMode(tab string, sess *editor.Session) {
 	}
 }
 
-func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
-	if w.noteSourceActive(tab) || sess == nil {
-		if w.noteSourceActive(tab) {
-			w.syncNoteSourceBuffer()
-			if err := w.flushSingleSession(tab); err != nil {
-				w.setNotice(err.Error())
-			} else {
-				w.mu.Lock()
-				delete(w.lastDiskMarkdown, filepath.Clean(tab))
-				w.mu.Unlock()
-			}
-			w.persistNoteSourceMode(tab, false)
+// Keep the only source buffer until its exact text has been saved.
+func (w *Workspace) flushNoteSourceBeforeSwitch(tab string) (string, bool) {
+	w.syncNoteSourceBuffer()
+	if isDraftTabPath(tab) {
+		created, err := w.materializeDraftTab(tab, false)
+		if err != nil {
+			w.setNotice(err.Error())
+			return tab, false
 		}
+		if created != "" {
+			tab = created
+		}
+	}
+	if err := w.flushSingleSession(tab); err != nil {
+		w.setNotice(err.Error())
+		return tab, false
+	}
+	w.mu.Lock()
+	delete(w.lastDiskMarkdown, filepath.Clean(tab))
+	w.mu.Unlock()
+	return tab, true
+}
+
+func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
+	if w.noteSourceActive(tab) {
+		savedTab, ok := w.flushNoteSourceBeforeSwitch(tab)
+		if !ok {
+			return
+		}
+		w.persistNoteSourceMode(savedTab, false)
 		w.mu.Lock()
 		w.noteSource = noteSourceView{}
 		w.mu.Unlock()
-		w.noteSourceSyncedTab = tab
+		w.noteSourceSyncedTab = savedTab
 		if sess != nil {
 			sess.FocusBlock(0)
 		}
@@ -262,15 +279,17 @@ func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
 		return
 	}
 
-	w.openNoteSource(tab, sess, true)
+	if !w.openNoteSource(tab, sess, true) {
+		return
+	}
 	w.persistNoteSourceMode(tab, true)
 	w.noteSourceSyncedTab = tab
 	w.RequestRedraw()
 }
 
-func (w *Workspace) openNoteSource(tab string, sess *editor.Session, focus bool) {
+func (w *Workspace) openNoteSource(tab string, sess *editor.Session, focus bool) bool {
 	if sess == nil || tab == "" {
-		return
+		return false
 	}
 	w.mu.RLock()
 	prevSourceTab := w.noteSource.tab
@@ -279,13 +298,8 @@ func (w *Workspace) openNoteSource(tab string, sess *editor.Session, focus bool)
 	w.mu.RUnlock()
 
 	if hasPrevSource {
-		w.syncNoteSourceBuffer()
-		if err := w.flushSingleSession(prevSourceTab); err != nil {
-			w.setNotice(err.Error())
-		} else {
-			w.mu.Lock()
-			delete(w.lastDiskMarkdown, filepath.Clean(prevSourceTab))
-			w.mu.Unlock()
+		if _, ok := w.flushNoteSourceBeforeSwitch(prevSourceTab); !ok {
+			return false
 		}
 	}
 
@@ -329,6 +343,7 @@ func (w *Workspace) openNoteSource(tab string, sess *editor.Session, focus bool)
 		focusPending: focus,
 	}
 	w.mu.Unlock()
+	return true
 }
 
 func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session, findHost *TitlebarProps) {

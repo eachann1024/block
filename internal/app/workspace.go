@@ -76,7 +76,8 @@ type Workspace struct {
 	entries              []model.FileEntry
 	entriesRevision      uint64
 	lastScanErr          string
-	draftTabs            map[string]bool                 // blank new-tab drafts not yet written to disk
+	draftTabs            map[string]bool // blank new-tab drafts not yet written to disk
+	draftCreateFailedRev map[string]uint64
 	draftSeq             uint64                          // monotonic counter for unique draft tab paths
 	pluginInsertInFlight map[string]int                  // tabs currently saving/rolling back a plugin EditorInsert
 	autoSaveDeferred     map[string]bool                 // tabs skipped by autosave while pluginInsertInFlight > 0
@@ -946,7 +947,6 @@ func (w *Workspace) pickImagesForSession(sess *editor.Session, blockID model.Blo
 		}
 		mygo.RunOnMain(func() {
 			if sess.ImportImageFiles(paths, blockID, replace) > 0 {
-				w.materializeReadyDraftTabs()
 				w.flushOrScheduleDirtySessions()
 				if win != nil {
 					win.Focus()
@@ -2349,8 +2349,13 @@ func (w *Workspace) OpenPageHistory() bool {
 	snaps, err := files.ListHistorySnapshots(active)
 	if err == nil && len(snaps) == 0 {
 		// Ensure at least one baseline snapshot exists when opening history on an existing note.
-		_, _ = files.RecordHistorySnapshot(active, curText, model.HistoryCurrentVersion)
-		snaps, _ = files.ListHistorySnapshots(active)
+		if _, err = files.RecordHistorySnapshot(active, curText, model.HistoryCurrentVersion); err == nil {
+			snaps, err = files.ListHistorySnapshots(active)
+		}
+	}
+	if err != nil {
+		w.setNotice(err.Error())
+		return false
 	}
 
 	w.mu.Lock()
@@ -3745,6 +3750,12 @@ func (w *Workspace) focusLoadedTab(clean string, opts tabOpenOptions, bindingCha
 		replaceCandidate := ""
 		if w.state.ActiveTab != "" && w.state.ActiveTab != clean && !slices.Contains(w.state.OpenTabs, clean) {
 			replaceCandidate = w.state.ActiveTab
+			// A failed draft creation leaves no disk path to reopen.
+			if sess := w.sessions[replaceCandidate]; w.draftTabs[replaceCandidate] && sess != nil &&
+				(sess.Dirty() || sess.HasInlineTitleDraft() || w.noteSourceActiveLocked(replaceCandidate)) {
+				opts.newTab = true
+				replaceCandidate = ""
+			}
 		}
 		w.mu.RUnlock()
 		if replaceCandidate != "" && !w.isPathCleanFast(replaceCandidate) {
@@ -3815,12 +3826,14 @@ func (w *Workspace) focusLoadedTab(clean string, opts tabOpenOptions, bindingCha
 	if prevActive != "" && prevActive != clean && !slices.Contains(w.state.OpenTabs, prevActive) {
 		prevClean := filepath.Clean(prevActive)
 		inFlight := w.pluginInsertInFlight[prevActive] > 0 || w.pluginInsertInFlight[prevClean] > 0
-		if s := w.sessions[prevActive]; s != nil && (w.draftTabs[prevActive] || (!inFlight && !s.Dirty() && !s.IsBusy() && !s.HasInlineTitleDraft() && w.isSessionCleanAgainstLastDiskLocked(prevClean, s))) {
+		if s := w.sessions[prevActive]; s != nil && !inFlight && !s.Dirty() && !s.IsBusy() &&
+			!s.HasInlineTitleDraft() && !w.noteSourceDirtyLocked(prevActive) && w.isSessionCleanAgainstLastDiskLocked(prevClean, s) {
 			evictedSess = s
 			evictedPath = prevClean
 			evictedBind = w.tabBindings[prevClean]
 			delete(w.sessions, prevActive)
 			delete(w.tabBindings, prevClean)
+			delete(w.draftCreateFailedRev, prevActive)
 			delete(w.draftTabs, prevActive)
 			delete(w.lastSnapAt, prevActive)
 			delete(w.lastDiskMarkdown, prevClean)
@@ -3901,21 +3914,35 @@ func (w *Workspace) focusLoadedTab(clean string, opts tabOpenOptions, bindingCha
 
 func (w *Workspace) matchingOpenSessionPaths(target string) []string {
 	w.mu.RLock()
-	openPaths := make([]string, 0, len(w.sessions))
+	openPaths := make([]string, 0, len(w.sessions)+len(w.surfaces))
 	for path := range w.sessions {
 		openPaths = append(openPaths, path)
+	}
+	for path := range w.surfaces {
+		if _, ok := w.sessions[path]; !ok {
+			openPaths = append(openPaths, path)
+		}
 	}
 	w.mu.RUnlock()
 	// A tab may use a different alias for the same saved note, or for its parent before creation.
 	parent, _ := filepath.EvalSymlinks(filepath.Dir(target))
-	canonical, _ := filepath.EvalSymlinks(target)
+	targetInfo, _ := os.Stat(target)
 	var paths []string
 	for _, path := range openPaths {
-		dir, err := filepath.EvalSymlinks(filepath.Dir(path))
-		resolved, _ := filepath.EvalSymlinks(path)
-		if path == target || (err == nil && dir == parent && filepath.Base(path) == filepath.Base(target)) ||
-			(canonical != "" && canonical == resolved) {
+		if path == target {
 			paths = append(paths, path)
+			continue
+		}
+		if targetInfo != nil {
+			if info, err := os.Stat(path); err == nil && os.SameFile(info, targetInfo) {
+				paths = append(paths, path)
+				continue
+			}
+		}
+		if filepath.Base(path) == filepath.Base(target) {
+			if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil && dir == parent {
+				paths = append(paths, path)
+			}
 		}
 	}
 	if len(paths) == 0 {
@@ -3927,24 +3954,36 @@ func (w *Workspace) matchingOpenSessionPaths(target string) []string {
 
 // FlushNoteForExternalWrite flushes any unsaved in-memory edits for path before
 // an AI tool writes directly to disk, so local typing is never overwritten.
-func (w *Workspace) FlushNoteForExternalWrite(path string) {
+func (w *Workspace) FlushNoteForExternalWrite(path string) error {
 	clean := filepath.Clean(path)
-	if clean == "" || clean == "." {
-		return
+	if clean == "." {
+		return os.ErrInvalid
 	}
-	for _, p := range w.matchingOpenSessionPaths(clean) {
-		if w.noteSourceActive(p) {
-			w.syncNoteSourceBuffer()
+	// AI tools can run off the UI thread. Settle pending source saves and
+	// inspect live buffers on the same thread that owns their edit state.
+	flush := func() error {
+		w.bgSaveMu.Lock()
+		defer w.bgSaveMu.Unlock()
+		for _, p := range w.matchingOpenSessionPaths(clean) {
+			if !w.isPathCleanFast(p) {
+				if err := w.flushSingleSessionLocked(p); err != nil {
+					return err
+				}
+			}
+			// An atomic save can split a hard link. The requested name must
+			// still point at the editor's file before the plan reads it.
+			if p != clean && !sameFileOnDisk(p, clean) {
+				return plugins.ErrNoteConflict
+			}
 		}
-		w.mu.RLock()
-		sess := w.sessions[p]
-		dirty := (sess != nil && sess.Dirty()) || w.noteSourceDirtyLocked(p)
-		isDraft := w.draftTabs[p]
-		w.mu.RUnlock()
-		if dirty && !isDraft {
-			_ = w.flushSingleSession(p)
-		}
+		return nil
 	}
+	if !mygo.App.IsReady() {
+		return flush()
+	}
+	err := errors.New(theme.Tr("编辑器暂不可用", "The editor is unavailable"))
+	mygo.RunOnMain(func() { err = flush() })
+	return err
 }
 
 // NotifyExternalFileChanged triggers the standard external reconciliation
@@ -4159,6 +4198,7 @@ func (w *Workspace) setNotebook(folder string, deferActiveLoad bool) error {
 		w.surfaces = make(map[string]*TabSurface)
 		w.tabBindings = make(map[string]model.VerifiedFileTarget)
 		w.draftTabs = make(map[string]bool)
+		w.draftCreateFailedRev = nil
 		w.lastSnapAt = make(map[string]time.Time)
 		w.lastDiskMarkdown = make(map[string]diskMarkdownSnapshot)
 		w.entries = nil
@@ -4429,7 +4469,7 @@ func (w *Workspace) ForgetNotebook(root string) {
 	w.mu.RUnlock()
 
 	if prevFolder == clean {
-		if err := w.flushDirtySessionsLocked(); errors.Is(err, errPluginInsertInFlight) {
+		if err := w.flushDirtySessionsLocked(); err != nil {
 			w.bgSaveMu.Unlock()
 			w.setNotice(err.Error())
 			return
@@ -4491,6 +4531,7 @@ func (w *Workspace) ForgetNotebook(root string) {
 			w.surfaces = make(map[string]*TabSurface)
 			w.tabBindings = make(map[string]model.VerifiedFileTarget)
 			w.draftTabs = make(map[string]bool)
+			w.draftCreateFailedRev = nil
 			w.lastSnapAt = make(map[string]time.Time)
 			w.lastDiskMarkdown = make(map[string]diskMarkdownSnapshot)
 			w.entries = nil
@@ -4982,6 +5023,7 @@ func (w *Workspace) openDraftTab(focusTitle bool) {
 	w.mu.Lock()
 	if w.draftTabs == nil {
 		w.draftTabs = make(map[string]bool)
+		w.draftCreateFailedRev = nil
 	}
 	if prevSess := w.sessions[w.state.ActiveTab]; prevSess != nil {
 		prevSess.ClearTransientOverlays()
@@ -4999,36 +5041,70 @@ func (w *Workspace) openDraftTab(focusTitle bool) {
 	w.RequestRedraw()
 }
 
-func (w *Workspace) materializeReadyDraftTabs() {
+func (w *Workspace) materializeReadyDraftTabs(explicit bool) error {
 	w.mu.RLock()
-	if len(w.draftTabs) == 0 {
-		w.mu.RUnlock()
-		return
-	}
-	// Check for content once, in materializeDraftWithContent, after releasing
-	// the workspace lock. Even a first paste may be a very large document.
 	ready := make([]string, 0, len(w.draftTabs))
 	for p := range w.draftTabs {
-		if sess := w.sessions[p]; sess != nil && (sess.Dirty() || w.noteSourceDirtyLocked(p)) {
-			ready = append(ready, p)
+		sess := w.sessions[p]
+		if sess == nil {
+			continue
 		}
+		// Autosave must not commit a title while it is still being typed.
+		if sess.HasInlineTitleDraft() {
+			if !explicit {
+				continue
+			}
+		} else if !sess.Dirty() && !w.noteSourceDirtyLocked(p) {
+			continue
+		}
+		// Rendering runs every frame. Retry failed creation only after
+		// another edit or an explicit flush.
+		if rev, failed := w.draftCreateFailedRev[p]; !explicit && failed && rev == sess.DocRev() {
+			continue
+		}
+		ready = append(ready, p)
 	}
 	w.mu.RUnlock()
+	var firstErr error
 	for _, p := range ready {
-		w.materializeDraftTab(p)
+		if _, err := w.materializeDraftTab(p, false); err != nil {
+			w.mu.Lock()
+			if sess := w.sessions[p]; sess != nil && w.draftTabs[p] {
+				if w.draftCreateFailedRev == nil {
+					w.draftCreateFailedRev = make(map[string]uint64)
+				}
+				w.draftCreateFailedRev[p] = sess.DocRev()
+			}
+			w.mu.Unlock()
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
 	}
-}
-
-func (w *Workspace) materializeDraftTab(draftPath string) string {
-	return w.materializeDraftWithContent(draftPath, false)
+	return firstErr
 }
 
 func (w *Workspace) materializeDraftWithContent(draftPath string, pendingPaste bool) string {
+	created, err := w.materializeDraftTab(draftPath, pendingPaste)
+	if err != nil {
+		w.setNotice(err.Error())
+	}
+	return created
+}
+
+func draftHasContent(sess *editor.Session, inSource, sourceDirty bool, sourceText string) bool {
+	if inSource {
+		return sourceDirty && sourceText != ""
+	}
+	return sess.Dirty() && strings.TrimSpace(sess.Markdown()) != ""
+}
+
+func (w *Workspace) materializeDraftTab(draftPath string, pendingPaste bool) (string, error) {
 	cleanDraft := filepath.Clean(draftPath)
 	w.mu.RLock()
 	if !w.draftTabs[cleanDraft] {
 		w.mu.RUnlock()
-		return ""
+		return "", nil
 	}
 	sess := w.sessions[cleanDraft]
 	folder := w.state.Folder
@@ -5037,29 +5113,27 @@ func (w *Workspace) materializeDraftWithContent(draftPath string, pendingPaste b
 	sourceText := w.noteSource.text
 	w.mu.RUnlock()
 	if sess == nil {
-		return ""
+		return "", nil
 	}
-	hasContent := false
-	if inSource {
-		hasContent = sourceDirty && strings.TrimSpace(sourceText) != ""
-	} else {
-		hasContent = sess.Dirty() && strings.TrimSpace(sess.Markdown()) != ""
+	if !pendingPaste && sess.HasInlineTitleDraft() {
+		if err := sess.CommitInlineTitle(); err != nil {
+			return "", err
+		}
+		if created := sess.NotePath(); created != cleanDraft {
+			return created, nil
+		}
 	}
-	if !hasContent && !pendingPaste {
-		return ""
+	if !pendingPaste && !draftHasContent(sess, inSource, sourceDirty, sourceText) {
+		return "", nil
 	}
 	dir := filepath.Dir(cleanDraft)
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		dir = folder
 	}
 	if dir == "" {
-		return ""
+		return "", errors.New(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
 	}
-	created, err := w.createDraftFile(cleanDraft, sess, folder, dir, "")
-	if err != nil {
-		w.setNotice(err.Error())
-	}
-	return created
+	return w.createDraftFile(cleanDraft, sess, folder, dir, "")
 }
 
 // CreateNewNote creates an Untitled.md / 未命名.md note, switches to it immediately, and starts inline rename.
@@ -5306,6 +5380,7 @@ func (w *Workspace) createDraftFile(cleanDraft string, sess *editor.Session, fol
 		w.mu.Unlock()
 		return "", err
 	}
+	delete(w.draftCreateFailedRev, cleanDraft)
 	delete(w.draftTabs, cleanDraft)
 	delete(w.sessions, cleanDraft)
 	w.sessions[cleanCreated] = sess
@@ -5359,7 +5434,9 @@ func (w *Workspace) settleInlineTitleDraft(path string) string {
 		return clean
 	}
 	if err := sess.CommitInlineTitle(); err != nil {
-		sess.CancelInlineTitleEdit()
+		if !isDraftTabPath(clean) {
+			sess.CancelInlineTitleEdit()
+		}
 		w.setNotice(fmt.Sprintf(theme.Tr("标题未修改：%s", "Title not changed: %s"), err.Error()))
 		return clean
 	}
@@ -6190,6 +6267,7 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 		}
 	}
 	w.draftTabs = rebasePathMap(w.draftTabs, cleanFrom, cleanTo)
+	w.draftCreateFailedRev = rebasePathMap(w.draftCreateFailedRev, cleanFrom, cleanTo)
 	w.lastSnapAt = rebasePathMap(w.lastSnapAt, cleanFrom, cleanTo)
 	w.lastDiskMarkdown = rebasePathMap(w.lastDiskMarkdown, cleanFrom, cleanTo)
 	w.diskWriteSeq = rebasePathMap(w.diskWriteSeq, cleanFrom, cleanTo)
@@ -6345,6 +6423,7 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 				toClose = append(toClose, s)
 			}
 			delete(w.sessions, k)
+			delete(w.draftCreateFailedRev, k)
 			delete(w.draftTabs, k)
 			delete(w.lastSnapAt, k)
 			delete(w.lastDiskMarkdown, filepath.Clean(k))
@@ -6566,11 +6645,20 @@ func (w *Workspace) CloseTab(path string) {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
 	w.edgeFloat.DismissAll(w)
-	clean = w.settleInlineTitleDraft(clean)
 	if isDraftTabPath(clean) {
-		if created := w.materializeDraftTab(clean); created != "" {
+		if w.noteSourceActive(clean) {
+			w.syncNoteSourceBuffer()
+		}
+		created, err := w.materializeDraftTab(clean, false)
+		if err != nil {
+			w.setNotice(err.Error())
+			return
+		}
+		if created != "" {
 			clean = created
 		}
+	} else {
+		clean = w.settleInlineTitleDraft(clean)
 	}
 	if err := w.flushSingleSession(clean); err != nil {
 		w.setNotice(err.Error())
@@ -6587,6 +6675,7 @@ func (w *Workspace) CloseTab(path string) {
 		}
 	}
 	isVirtual := w.draftTabs[clean]
+	delete(w.draftCreateFailedRev, clean)
 	delete(w.draftTabs, clean)
 	prevActive := w.state.ActiveTab
 	nextTabs, nextActive, closed := w.tabOps.CloseTab(w.state.OpenTabs, prevActive, clean)
@@ -6739,6 +6828,7 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 		if sf := w.surfaces[p]; sf != nil {
 			closedSurfaces = append(closedSurfaces, sf)
 		}
+		delete(w.draftCreateFailedRev, p)
 		delete(w.draftTabs, p)
 		delete(w.sessions, p)
 		delete(w.surfaces, p)
@@ -6837,6 +6927,7 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 		if sf := w.surfaces[p]; sf != nil {
 			closedSurfaces = append(closedSurfaces, sf)
 		}
+		delete(w.draftCreateFailedRev, p)
 		delete(w.draftTabs, p)
 		delete(w.sessions, p)
 		delete(w.surfaces, p)
@@ -6917,6 +7008,7 @@ func (w *Workspace) CloseAllTabs() {
 	}
 	w.closed.RecordFrom(0, w.state.OpenTabs, func(p string) bool { return w.draftTabs[p] })
 	w.draftTabs = make(map[string]bool)
+	w.draftCreateFailedRev = nil
 	w.sessions = make(map[string]*editor.Session)
 	w.surfaces = make(map[string]*TabSurface)
 	w.tabBindings = make(map[string]model.VerifiedFileTarget)
@@ -7574,6 +7666,9 @@ func (w *Workspace) dirtySessionsSignatureLocked() (sig uint64, dirty bool) {
 }
 
 func (w *Workspace) flushOrScheduleDirtySessions() {
+	if err := w.materializeReadyDraftTabs(false); err != nil {
+		w.setNotice(err.Error())
+	}
 	w.mu.Lock()
 	sig, dirty := w.dirtySessionsSignatureLocked()
 	if !dirty {
@@ -7843,7 +7938,7 @@ func (w *Workspace) flushPendingSidebarWidth() {
 	}, false)
 }
 
-// FlushDirtySessions writes all modified non-virtual editor sessions to disk atomically.
+// FlushDirtySessions creates files for non-empty drafts and saves modified editors.
 func (w *Workspace) FlushDirtySessions() error {
 	w.flushPendingSidebarWidth()
 	err := w.flushDirtySessionsOpts(true)
@@ -7996,7 +8091,7 @@ func (w *Workspace) flushFileBatchLocked(roots []string) (fileBatch, error) {
 
 func (w *Workspace) flushSessionsLocked(onSaved func(string), pending fileBatch) error {
 	w.syncNoteSourceBuffer()
-	w.materializeReadyDraftTabs()
+	firstErr := w.materializeReadyDraftTabs(true)
 	w.mu.Lock()
 	w.saveGeneration++
 	if w.autoSaveTimer != nil {
@@ -8050,7 +8145,6 @@ func (w *Workspace) flushSessionsLocked(onSaved func(string), pending fileBatch)
 			paths = append(paths, c.path)
 		}
 	}
-	var firstErr error
 	for _, p := range paths {
 		if err := w.flushSingleSessionLockedOpts(p, onSaved); err != nil && firstErr == nil {
 			firstErr = err
@@ -8097,10 +8191,10 @@ func (w *Workspace) isPathCleanFast(path string) bool {
 	if source != nil && source.IsDirty() {
 		return false
 	}
-	if sess == nil || isVirtual {
+	if sess == nil {
 		return true
 	}
-	if sess.Dirty() {
+	if sess.Dirty() || (isVirtual && sess.HasInlineTitleDraft()) {
 		return false
 	}
 	if hasLastDisk {
@@ -8147,13 +8241,22 @@ func (w *Workspace) flushSingleSessionLockedOpts(path string, onSaved func(strin
 	sourceText := w.noteSource.text
 	sourceDirty := w.noteSourceDirtyLocked(path)
 	w.mu.RUnlock()
-	if source != nil && source.IsDirty() {
-		return source.saveSource()
-	}
 	if inFlight {
 		return errPluginInsertInFlight
 	}
-	if sess == nil || isVirtual {
+	if source != nil && source.IsDirty() {
+		if source.IsPluginViewer() {
+			return errors.New(theme.Tr("请先在插件中保存修改", "Save changes in the plugin first"))
+		}
+		return source.saveSource()
+	}
+	if sess == nil {
+		return nil
+	}
+	if isVirtual {
+		if sess.HasInlineTitleDraft() || draftHasContent(sess, noteSourceActive, sourceDirty, sourceText) {
+			return errors.New(theme.Tr("草稿尚未保存，请重试", "The draft is still unsaved. Try again."))
+		}
 		return nil
 	}
 	rev := sess.DocRev()
@@ -9146,7 +9249,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					w.RequestRedraw()
 				},
 				func() { w.OpenPageHistory() },
-				func(_ string, restoredText string) {
+				func(snapID string, previewText string) {
 					w.bgSaveMu.Lock()
 					defer w.bgSaveMu.Unlock()
 					w.mu.RLock()
@@ -9155,6 +9258,15 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					w.mu.RUnlock()
 					if currentSession != nil && (currentSession.Dirty() || sourceDirty) {
 						w.historyView.ErrorMsg = theme.Tr("笔记已有新编辑，无法恢复", "The note has newer edits")
+						w.RequestRedraw()
+						return
+					}
+					restoredText, err := files.ReadHistorySnapshotForRestore(notePath, snapID)
+					if err == nil && (snapID != w.historyView.SelectedID || restoredText != previewText) {
+						err = errors.New(theme.Tr("所选版本与预览不符，请重新选择", "The selected version does not match the preview. Select it again."))
+					}
+					if err != nil {
+						w.historyView.ErrorMsg = err.Error()
 						w.RequestRedraw()
 						return
 					}
@@ -9205,7 +9317,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	}
 
 	w.handleAppShortcuts(c, vpW)
-	w.materializeReadyDraftTabs()
 	w.flushOrScheduleDirtySessions()
 	w.syncFeedbackDock()
 

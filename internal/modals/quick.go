@@ -1,7 +1,9 @@
 package modals
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +22,7 @@ import (
 	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/markdown"
+	"block/internal/media"
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
@@ -250,8 +253,8 @@ func (h *quickSessionHost) NotifyPathError(msg string) {
 	}
 }
 
-func (h *quickSessionHost) FlushNoteForExternalWrite(string) {}
-func (h *quickSessionHost) NotifyExternalFileChanged(string) {}
+func (h *quickSessionHost) FlushNoteForExternalWrite(string) error { return nil }
+func (h *quickSessionHost) NotifyExternalFileChanged(string)       {}
 func (h *quickSessionHost) OpenSettings(tab string) {
 	if h.q.host != nil {
 		h.q.host.OpenSettings(tab)
@@ -281,7 +284,8 @@ type QuickNoteController struct {
 
 	mu                       sync.Mutex
 	diskMu                   sync.Mutex
-	diskWG                   sync.WaitGroup
+	slotPending              [quickSlotCount]bool
+	slotRev                  [quickSlotCount]uint64
 	writeSeq                 [quickSlotCount]atomic.Uint64
 	metaWriteSeq             atomic.Uint64
 	win                      *mygo.Window
@@ -463,45 +467,33 @@ func (q *QuickNoteController) SetAIEnabled(enabled bool) {
 	q.Invalidate()
 }
 
-func (q *QuickNoteController) serializeSessionLocked(slot int) string {
+// Undo may report clean against the previous saved revision while a newer
+// write is in flight. Keep its replacement pending until disk confirms it.
+func (q *QuickNoteController) prepareSlotWriteLocked(slot int) bool {
 	sess := q.sessions[slot]
-	if sess == nil {
-		return q.slots[slot]
+	if sess == nil || (!sess.Dirty() && !q.slotPending[slot]) {
+		return false
 	}
-	doc := sess.Doc()
-	if doc == nil || len(doc.Blocks) == 0 {
-		return ""
+	if sess.Dirty() || sess.DocRev() != q.slotRev[slot] {
+		q.slots[slot] = q.codec.Serialize(sess.Doc())
+		q.slotRev[slot] = sess.DocRev()
 	}
-	if len(doc.Blocks) == 1 &&
-		doc.Blocks[0].Kind == model.BlockParagraph &&
-		doc.Blocks[0].Indent == 0 &&
-		doc.Blocks[0].PlainText() == "" {
-		return ""
+	if !q.slotPending[slot] && q.slotDiskKnown[slot] && q.slotDisk[slot] == q.slots[slot] {
+		sess.MarkSavedIfUnchanged(q.slotRev[slot], q.slots[slot])
+		return false
 	}
-	return q.codec.Serialize(doc)
+	return true
 }
 
 func (q *QuickNoteController) syncSessionToDiskLocked(slot int) error {
-	if slot < 0 || slot >= quickSlotCount {
-		return nil
-	}
-	sess := q.sessions[slot]
-	if sess != nil && sess.Dirty() {
-		q.slots[slot] = q.serializeSessionLocked(slot)
-	}
-	if q.slotDiskKnown[slot] && q.slotDisk[slot] == q.slots[slot] {
-		if sess != nil && sess.Dirty() {
-			sess.MarkSaved()
-		}
+	if !q.prepareSlotWriteLocked(slot) {
 		return nil
 	}
 	if err := q.saveSlotLocked(slot); err != nil {
 		q.notice, q.savedFlash = err.Error(), false
 		return err
 	}
-	if sess != nil && sess.Dirty() {
-		sess.MarkSaved()
-	}
+	q.sessions[slot].MarkSavedIfUnchanged(q.slotRev[slot], q.slots[slot])
 	return nil
 }
 
@@ -567,89 +559,75 @@ func (q *QuickNoteController) ensureSlotFileAsyncLocked(slot int) {
 		return
 	}
 	q.slotFileEnsured[slot] = true
-	q.diskWG.Add(1)
 	go func() {
-		defer q.diskWG.Done()
 		q.diskMu.Lock()
-		defer q.diskMu.Unlock()
 		_ = os.MkdirAll(filepath.Dir(p), 0o755)
-		if f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644); err == nil {
-			_ = f.Close()
-			q.mu.Lock()
-			if !q.slotDiskKnown[slot] {
-				q.slotDisk[slot] = ""
-				q.slotDiskKnown[slot] = true
-			}
-			q.mu.Unlock()
+		f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err == nil {
+			err = f.Close()
+		}
+		q.diskMu.Unlock()
+
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		if err == nil && !q.slotDiskKnown[slot] && !q.slotPending[slot] {
+			q.slotDisk[slot] = ""
+			q.slotDiskKnown[slot] = true
+		} else if err != nil && !errors.Is(err, os.ErrExist) {
+			q.slotFileEnsured[slot] = false
 		}
 	}()
 }
 
 func (q *QuickNoteController) syncSessionToDiskAsyncLocked(slot int) {
-	if slot < 0 || slot >= quickSlotCount {
+	if q.win == nil {
+		q.syncSessionToDiskLocked(slot)
+		return
+	}
+	if !q.prepareSlotWriteLocked(slot) {
 		return
 	}
 	sess := q.sessions[slot]
-	if sess != nil && sess.Dirty() {
-		q.slots[slot] = q.serializeSessionLocked(slot)
-		sess.MarkSaved()
-	}
-	if q.slotDiskKnown[slot] && q.slotDisk[slot] == q.slots[slot] {
-		return
-	}
-	p := q.slotFilePath(slot)
-	if p == "" {
-		return
-	}
 	content := q.slots[slot]
+	rev := q.slotRev[slot]
 	seq := q.writeSeq[slot].Add(1)
-	q.slotFileEnsured[slot] = true
-	q.diskWG.Add(1)
+	q.slotPending[slot] = true
 	go func() {
-		defer q.diskWG.Done()
-		q.diskMu.Lock()
-		defer q.diskMu.Unlock()
-		if q.writeSeq[slot].Load() != seq {
-			return
-		}
-		if _, err := files.WriteNoteAtomic(p, content); err == nil {
+		err := q.writeSlotFile(slot, content, seq)
+		// Never wait for the controller or the main thread under diskMu.
+		mygo.RunOnMain(func() {
 			q.mu.Lock()
-			if q.writeSeq[slot].Load() == seq {
-				q.slotDisk[slot] = content
-				q.slotDiskKnown[slot] = true
+			defer q.mu.Unlock()
+			if q.writeSeq[slot].Load() != seq || q.sessions[slot] != sess {
+				return
 			}
-			q.mu.Unlock()
-		}
+			if err != nil {
+				q.notice, q.savedFlash = err.Error(), false
+				return
+			}
+			q.confirmSlotWriteLocked(slot)
+			if !sess.MarkSavedIfUnchanged(rev, content) {
+				sess.SyncDiskSavedMarkdown(content)
+				if sess.Dirty() {
+					q.syncSessionToDiskAsyncLocked(slot)
+				}
+			}
+		})
 	}()
 }
 
 func (q *QuickNoteController) saveMetaAsyncLocked() {
-	dir := q.quickDir()
-	if dir == "" {
-		return
-	}
-	meta := quickMeta{
-		Names:  append([]string(nil), q.names[:]...),
-		Active: q.activeSlot,
-	}
+	meta := quickMeta{Names: append([]string(nil), q.names[:]...), Active: q.activeSlot}
 	seq := q.metaWriteSeq.Add(1)
-	q.metaDirty = false
-	q.diskWG.Add(1)
 	go func() {
-		defer q.diskWG.Done()
-		b, err := json.MarshalIndent(meta, "", "  ")
-		if err != nil {
+		if err := q.writeMeta(meta, seq); err != nil {
 			return
 		}
-		q.diskMu.Lock()
-		defer q.diskMu.Unlock()
-		if q.metaWriteSeq.Load() != seq {
-			return
+		q.mu.Lock()
+		if q.metaWriteSeq.Load() == seq {
+			q.metaDirty = false
 		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return
-		}
-		_ = files.WriteFileAtomic(filepath.Join(dir, "names.json"), b, 0o644)
+		q.mu.Unlock()
 	}()
 }
 
@@ -688,44 +666,59 @@ func (q *QuickNoteController) loadFromDisk() {
 	q.ensureSlotFileLocked(q.activeSlot)
 }
 
-func (q *QuickNoteController) saveMetaLocked() {
+func (q *QuickNoteController) saveMetaLocked() error {
+	meta := quickMeta{Names: q.names[:], Active: q.activeSlot}
+	if err := q.writeMeta(meta, q.metaWriteSeq.Add(1)); err != nil {
+		return err
+	}
+	q.metaDirty = false
+	return nil
+}
+
+func (q *QuickNoteController) writeMeta(meta quickMeta, seq uint64) error {
 	dir := q.quickDir()
 	if dir == "" {
-		return
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return
-	}
-	meta := quickMeta{
-		Names:  q.names[:],
-		Active: q.activeSlot,
+		return errors.New("missing Quick Note data directory")
 	}
 	b, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
-		return
+		return err
 	}
-	target := filepath.Join(dir, "names.json")
-	if files.WriteFileAtomic(target, b, 0o644) == nil {
-		q.metaDirty = false
+	q.diskMu.Lock()
+	defer q.diskMu.Unlock()
+	if q.metaWriteSeq.Load() != seq {
+		return nil
 	}
+	return files.WriteFileAtomic(filepath.Join(dir, "names.json"), b, 0o644)
 }
 
 func (q *QuickNoteController) saveSlotLocked(slot int) error {
-	if slot < 0 || slot >= quickSlotCount {
-		return nil
+	q.slotPending[slot] = true
+	if err := q.writeSlotFile(slot, q.slots[slot], q.writeSeq[slot].Add(1)); err != nil {
+		return err
 	}
-	q.writeSeq[slot].Add(1)
+	q.confirmSlotWriteLocked(slot)
+	return nil
+}
+
+func (q *QuickNoteController) confirmSlotWriteLocked(slot int) {
+	q.slotDisk[slot] = q.slots[slot]
+	q.slotDiskKnown[slot] = true
+	q.slotFileEnsured[slot] = true
+	q.slotPending[slot] = false
+}
+
+func (q *QuickNoteController) writeSlotFile(slot int, content string, seq uint64) error {
 	p := q.slotFilePath(slot)
 	if p == "" {
 		return errors.New("missing Quick Note data directory")
 	}
 	q.diskMu.Lock()
 	defer q.diskMu.Unlock()
-	_, err := files.WriteNoteAtomic(p, q.slots[slot])
-	if err == nil {
-		q.slotDisk[slot] = q.slots[slot]
-		q.slotDiskKnown[slot] = true
+	if q.writeSeq[slot].Load() != seq {
+		return nil
 	}
+	_, err := files.WriteNoteAtomic(p, content)
 	return err
 }
 
@@ -1232,9 +1225,9 @@ func (q *QuickNoteController) Hide() {
 	q.mu.Unlock()
 }
 
-// Flush saves active slot content, metadata, and window bounds before application exit.
+// Flush supersedes unconfirmed writes, including callbacks still queued on
+// the main thread. Never wait here for a main-thread callback to run.
 func (q *QuickNoteController) Flush() error {
-	q.diskWG.Wait()
 	q.mu.Lock()
 	if !q.initialized {
 		q.mu.Unlock()
@@ -1249,13 +1242,11 @@ func (q *QuickNoteController) Flush() error {
 		q.syncTimer = nil
 	}
 	var saveErr error
-	for i := 0; i < quickSlotCount; i++ {
-		if i == q.activeSlot || (q.sessions[i] != nil && q.sessions[i].Dirty()) {
-			saveErr = errors.Join(saveErr, q.syncSessionToDiskLocked(i))
-		}
+	for i := range q.sessions {
+		saveErr = errors.Join(saveErr, q.syncSessionToDiskLocked(i))
 	}
 	if q.metaDirty {
-		q.saveMetaLocked()
+		saveErr = errors.Join(saveErr, q.saveMetaLocked())
 	}
 	win := q.win
 	vis := q.visible
@@ -1360,11 +1351,7 @@ func (q *QuickNoteController) Text() string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.ensureInitializedLocked()
-	if sess := q.sessions[q.activeSlot]; sess != nil && sess.Dirty() {
-		q.slots[q.activeSlot] = q.serializeSessionLocked(q.activeSlot)
-		sess.MarkSaved()
-		q.saveSlotLocked(q.activeSlot)
-	}
+	q.syncSessionToDiskLocked(q.activeSlot)
 	return q.slots[q.activeSlot]
 }
 
@@ -1376,9 +1363,12 @@ func (q *QuickNoteController) SetText(s string) {
 	q.slots[slot] = s
 	if sess := q.sessions[slot]; sess != nil {
 		sess.SetDoc(q.codec.Parse(s))
+		q.slotRev[slot] = sess.DocRev()
 		sess.EnsureEditorFocus()
 	}
-	q.saveSlotLocked(slot)
+	if err := q.saveSlotLocked(slot); err != nil {
+		q.notice, q.savedFlash = err.Error(), false
+	}
 	win := q.win
 	q.mu.Unlock()
 
@@ -1536,6 +1526,7 @@ func (q *QuickNoteController) switchSlot(slot int) {
 		return
 	}
 	q.mu.Lock()
+	q.ensureInitializedLocked()
 	q.finishRenameLocked(true)
 	if q.activeSlot != slot {
 		q.syncSessionToDiskAsyncLocked(q.activeSlot)
@@ -1647,10 +1638,9 @@ func (q *QuickNoteController) SaveToNotebook() (string, error) {
 	}
 	name := q.names[slot]
 	raw := q.slots[slot]
-	doc := (*model.Doc)(nil)
-	if q.sessions[slot] != nil {
-		doc = q.sessions[slot].Doc()
-	}
+	sess := q.sessions[slot]
+	rev, seq := sess.DocRev(), q.writeSeq[slot].Load()
+	doc := sess.Doc().Clone()
 	q.mu.Unlock()
 
 	if strings.TrimSpace(raw) == "" {
@@ -1666,27 +1656,45 @@ func (q *QuickNoteController) SaveToNotebook() (string, error) {
 		return "", errors.New(msg)
 	}
 
-	q.copyReferencedAssetsToNotebook(doc, folder)
-
-	content := raw
-	if q.codec != nil {
-		parsed := q.codec.Parse(raw)
-		if serialized := q.codec.Serialize(parsed); serialized != "" {
-			content = serialized
-		}
+	path := q.slotFilePath(slot)
+	before, err := os.Lstat(path)
+	if err != nil {
+		q.setNotice(err.Error(), false)
+		return "", err
+	}
+	if err := q.copyReferencedAssetsToNotebook(doc, folder); err != nil {
+		q.setNotice(err.Error(), false)
+		return "", err
 	}
 
 	title := quickNoteTitle(slot, name, raw)
-	outPath, err := q.createUniqueQuickNoteFile(folder, title, content)
+	outPath, err := q.createUniqueQuickNoteFile(folder, title, raw)
 	if err != nil {
 		q.setNotice(err.Error(), false)
 		return "", err
 	}
 
-	q.SetText("")
+	// A newer edit, slot switch or replacement during export must survive.
 	q.mu.Lock()
-	q.saveFlashAt = time.Now()
+	if q.activeSlot == slot && q.sessions[slot] == sess && sess.DocRev() == rev && q.writeSeq[slot].Load() == seq {
+		q.writeSeq[slot].Add(1)
+		q.diskMu.Lock()
+		_, _, _, err = files.WriteNoteConditionalFingerprintChecked(path, "", files.TextFingerprint(raw, false), before)
+		q.diskMu.Unlock()
+		if err == nil {
+			q.slots[slot] = ""
+			q.confirmSlotWriteLocked(slot)
+			q.saveFlashAt = time.Now()
+			sess.SetDoc(q.codec.Parse(""))
+			sess.EnsureEditorFocus()
+		}
+	}
 	q.mu.Unlock()
+	if err != nil {
+		err = fmt.Errorf(theme.Tr("笔记已创建，速记未清空：%w", "Note created, quick note could not be cleared: %w"), err)
+		q.setNotice(err.Error(), false)
+		return outPath, err
+	}
 	q.setNotice(theme.Tr("已存入 ", "Saved to ")+filepath.Base(outPath), true)
 	if q.OnSavedNote != nil {
 		q.OnSavedNote(outPath)
@@ -1694,64 +1702,70 @@ func (q *QuickNoteController) SaveToNotebook() (string, error) {
 	return outPath, nil
 }
 
-func (q *QuickNoteController) copyReferencedAssetsToNotebook(doc *model.Doc, notebookFolder string) {
-	if doc == nil || notebookFolder == "" {
-		return
-	}
+func (q *QuickNoteController) copyReferencedAssetsToNotebook(doc *model.Doc, notebookFolder string) error {
 	qDir := q.quickDir()
-	if qDir == "" {
-		return
-	}
 	source, err := os.OpenRoot(qDir)
 	if err != nil {
-		return
+		return err
 	}
 	defer source.Close()
 	dest, err := os.OpenRoot(notebookFolder)
 	if err != nil {
-		return
+		return err
 	}
 	defer dest.Close()
+
+	seen := make(map[string]bool)
 	copyRel := func(rawRef string) {
-		rel := filepath.Clean(filepath.FromSlash(strings.TrimSpace(rawRef)))
-		if !filepath.IsLocal(rel) || !strings.HasPrefix(rel, "assets"+string(filepath.Separator)) {
+		if rawRef == "" || err != nil {
 			return
 		}
-		if err := copyQuickFile(source, dest, rel); err != nil && !errors.Is(err, os.ErrExist) {
-			files.LogWarnf("copy Quick Note attachment %q: %v", rel, err)
+		rel, pathErr := media.RelativePath(qDir, rawRef)
+		if pathErr != nil {
+			if strings.HasPrefix(strings.TrimPrefix(filepath.ToSlash(rawRef), "./"), "assets/") {
+				err = pathErr
+			}
+			return
+		}
+		if !strings.HasPrefix(rel, "assets"+string(filepath.Separator)) || seen[rel] {
+			return
+		}
+		seen[rel] = true
+		if copyErr := copyQuickFile(source, dest, rel); copyErr != nil {
+			err = fmt.Errorf(theme.Tr("无法转存附件 %s：%w", "Could not copy attachment %s: %w"), rel, copyErr)
+		}
+	}
+	copySpans := func(spans []model.Span) {
+		for _, sp := range spans {
+			copyRel(sp.ImageSrc)
+			copyRel(sp.Link)
 		}
 	}
 	for _, b := range doc.Blocks {
-		if b.Kind == model.BlockImage {
-			copyRel(b.ImageSrc)
-		}
-		for _, sp := range b.Spans {
-			if sp.Link != "" {
-				copyRel(sp.Link)
-			}
-		}
+		copyRel(b.ImageSrc)
+		copyRel(b.ImagePoster)
+		copySpans(b.Spans)
 		if b.Table != nil {
 			for _, row := range b.Table.Rows {
 				for _, cell := range row {
-					for _, sp := range cell.Spans {
-						if sp.Link != "" {
-							copyRel(sp.Link)
-						}
-					}
+					copySpans(cell.Spans)
 				}
 			}
 		}
+		if err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func copyQuickFile(source, dest *os.Root, name string) error {
-	const maxAttachmentBytes = 64 << 20
 	info, err := source.Stat(name)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxAttachmentBytes {
-		return errors.New("invalid Quick Note attachment")
+	if !info.Mode().IsRegular() || info.Size() > media.MaxImportBytes {
+		return media.ErrInvalid
 	}
 	in, err := source.Open(name)
 	if err != nil {
@@ -1761,18 +1775,62 @@ func copyQuickFile(source, dest *os.Root, name string) error {
 	if err := dest.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		return err
 	}
+
+	// Never overwrite a namesake. Check both new and existing copies against
+	// the entire source, including the byte count if it shrinks during read.
 	out, err := dest.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	hash := sha256.New()
+	var writer io.Writer = hash
+	if out != nil {
+		writer = io.MultiWriter(out, hash)
+	}
+	n, err := io.Copy(writer, io.LimitReader(in, info.Size()+1))
+	if n != info.Size() {
+		err = errors.Join(err, io.ErrUnexpectedEOF)
+	}
+	if out != nil {
+		created, statErr := out.Stat()
+		err = errors.Join(err, statErr, out.Sync(), out.Close())
+		if err != nil && created != nil {
+			if current, statErr := dest.Lstat(name); statErr == nil && os.SameFile(created, current) {
+				_ = dest.Remove(name)
+			}
+		}
+	}
 	if err != nil {
 		return err
 	}
-	n, copyErr := io.Copy(out, io.LimitReader(in, maxAttachmentBytes+1))
-	closeErr := out.Close()
-	if n > maxAttachmentBytes {
-		copyErr = errors.New("Quick Note attachment is too large")
-	}
-	if err := errors.Join(copyErr, closeErr); err != nil {
-		_ = dest.Remove(name)
+
+	target, err := dest.Lstat(name)
+	if err != nil {
 		return err
+	}
+	mismatch := errors.New(theme.Tr("同名附件内容不一致", "Attachment contents differ"))
+	if !target.Mode().IsRegular() || target.Size() != n {
+		return mismatch
+	}
+	check, err := dest.Open(name)
+	if err != nil {
+		return err
+	}
+	defer check.Close()
+	copied := sha256.New()
+	size, err := io.Copy(copied, io.LimitReader(check, n+1))
+	if err != nil {
+		return err
+	}
+	if size != n || !bytes.Equal(hash.Sum(nil), copied.Sum(nil)) {
+		return mismatch
+	}
+	unchanged := func(root *os.Root, before os.FileInfo) bool {
+		after, err := root.Stat(name)
+		return err == nil && os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
+	}
+	if !unchanged(source, info) || !unchanged(dest, target) {
+		return errors.New(theme.Tr("转存期间附件已更改", "Attachment changed during copy"))
 	}
 	return nil
 }
@@ -2493,46 +2551,10 @@ func (q *QuickNoteController) syncActiveSlotAsync() {
 		q.syncTimer = nil
 	}
 	slot := q.activeSlot
-	sess := q.sessions[slot]
-	if sess == nil || !sess.Dirty() {
-		q.mu.Unlock()
-		return
+	if sess := q.sessions[slot]; sess != nil && sess.Dirty() {
+		q.syncSessionToDiskAsyncLocked(slot)
 	}
-	content := q.serializeSessionLocked(slot)
-	q.slots[slot] = content
-	revision := sess.DocRev()
-	path := q.slotFilePath(slot)
-	seq := q.writeSeq[slot].Add(1)
 	q.mu.Unlock()
-
-	if path == "" {
-		return
-	}
-	go func() {
-		err := q.writeSlotFileAsync(slot, path, content, seq)
-		mygo.RunOnMain(func() {
-			q.mu.Lock()
-			defer q.mu.Unlock()
-			if q.writeSeq[slot].Load() != seq || q.sessions[slot] != sess {
-				return
-			}
-			if err != nil {
-				q.notice, q.savedFlash = err.Error(), false
-			} else {
-				sess.MarkSavedIfUnchanged(revision, content)
-			}
-		})
-	}()
-}
-
-func (q *QuickNoteController) writeSlotFileAsync(slot int, path, content string, seq uint64) error {
-	q.diskMu.Lock()
-	defer q.diskMu.Unlock()
-	if q.writeSeq[slot].Load() != seq {
-		return nil
-	}
-	_, err := files.WriteNoteAtomic(path, content)
-	return err
 }
 
 func (q *QuickNoteController) syncActiveSlotIfDirty() {

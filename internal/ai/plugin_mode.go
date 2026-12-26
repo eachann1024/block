@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -232,12 +233,14 @@ func localUnsandboxedToolDefinitions() []any {
 		}
 	}
 	return []any{
-		fn("readLocalFile", "无沙箱读取本机任意路径的文本文件（支持 ~ 展开）。大文件可用 startLine（从 1 开始）和 lineCount 分段读取，单次最多返回约 48KB。", map[string]any{
+		fn("readLocalFile", "无沙箱读取本机任意路径的文本文件（支持 ~ 展开）。可按行读取，单次最多 48 KiB。hasMore 为 true 时用 nextByte 和 revision 作为 startByte 和 expectedRevision 续读，直接拼接 content。partialLine 表示末行未读完，不可跳到下一行。版本变化时从头重读。", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":      map[string]any{"type": "string", "description": "本机文件路径（支持绝对路径或 ~ 开头路径）"},
-				"startLine": map[string]any{"type": "integer", "description": "起始行号（从 1 开始），省略时从第 1 行开始"},
-				"lineCount": map[string]any{"type": "integer", "description": "最多读取的行数，省略时尽可能多读（受 48KB 上限约束）"},
+				"path":             map[string]any{"type": "string", "description": "本机文件路径（支持绝对路径或 ~ 开头路径）"},
+				"startLine":        map[string]any{"type": "integer", "description": "起始行号（从 1 开始），省略时从第 1 行开始"},
+				"lineCount":        map[string]any{"type": "integer", "description": "最多读取的行数，省略时尽可能多读（受 48 KiB 上限约束）"},
+				"startByte":        map[string]any{"type": "integer", "description": "从 1 开始的 UTF-8 字节位置，续读传上次的 nextByte，不与行参数混用"},
+				"expectedRevision": map[string]any{"type": "string", "description": "续读时必传上次返回的 revision"},
 			},
 			"required": []string{"path"},
 		}),
@@ -274,7 +277,16 @@ func executeReadLocalFile(ctx context.Context, args map[string]any) (string, err
 		return "", errors.New(theme.Tr("lineCount 必须是正整数", "lineCount must be a positive integer"))
 	}
 
-	info, err := os.Stat(path)
+	startByte, byByte, err := parseOptionalPositiveInt(args, "startByte")
+	if err != nil || byByte && (args["startLine"] != nil || lineCount > 0) {
+		return "", errors.New(theme.Tr("请按 nextByte 续读，不要混用行号", "Use nextByte without a line range"))
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	info, err := f.Stat()
 	if err != nil {
 		return "", err
 	}
@@ -282,84 +294,117 @@ func executeReadLocalFile(ctx context.Context, args map[string]any) (string, err
 		return "", errors.New(theme.Tr("目标路径是目录，请用 runShell 列出目录内容", "Path is a directory; list it with runShell instead"))
 	}
 
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
+	// Bind the cursor to the open file without hashing the entire file on every read.
+	stamp := fmt.Sprintf("%s\x00%s:%d:%d", path, files.FileIdentityToken(info, f), info.Size(), info.ModTime().UnixNano())
+	revision := fmt.Sprintf("%x", sha256.Sum256([]byte(stamp)))
+	expected, _ := args["expectedRevision"].(string)
+	changed := errors.New(theme.Tr("文件已变化或缺少版本，请从头重读", "File changed or revision missing; restart the read"))
+	if (startByte > 1 || args["expectedRevision"] != nil) && expected != revision {
+		return "", changed
 	}
-	defer f.Close()
+	var offset int64
+	if byByte {
+		offset = int64(startByte - 1)
+		if offset > info.Size() {
+			return "", errors.New(theme.Tr("字节位置超出文件范围", "Byte offset exceeds file size"))
+		}
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			return "", err
+		}
+	}
 
 	reader := bufio.NewReaderSize(f, 64*1024)
 	var out strings.Builder
-	var scannedBytes int64
-	totalLines := 0
-	endLine := startLine - 1
-	collectedLines := 0
-	hasMore := false
-	truncated := false
-	stopCollecting := false
-	canCountAll := info.Size() <= maxLocalLineScanBytes
-
+	totalLines, endLine := 0, 0
+	hasMore, truncated := false, false
+	// ReadSlice bounds memory even when skipping or counting a multi-megabyte line.
+	var scanned int64
+	continuing := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		line, readErr := reader.ReadString('\n')
-		if len(line) > 0 {
-			scannedBytes += int64(len(line))
-			totalLines++
-			if !stopCollecting && totalLines >= startLine {
-				if strings.IndexByte(line, 0) >= 0 {
-					return "", errors.New(theme.Tr("文件包含二进制内容，无法按文本读取", "File appears to be binary and cannot be read as text"))
-				}
-				if lineCount > 0 && collectedLines >= lineCount {
-					hasMore = true
-					stopCollecting = true
-				} else if out.Len()+len(line) > maxLocalFileBytes {
-					if out.Len() == 0 {
-						clipped := truncateUTF8Bytes(line, maxLocalFileBytes)
-						out.WriteString(clipped)
-						endLine = totalLines
-						collectedLines++
-					}
-					hasMore = true
-					truncated = true
-					stopCollecting = true
-				} else {
-					out.WriteString(line)
-					endLine = totalLines
-					collectedLines++
-				}
-			} else if stopCollecting && !canCountAll {
-				hasMore = true
-				break
-			}
-			if stopCollecting && scannedBytes > maxLocalLineScanBytes {
-				hasMore = true
-				break
-			}
-		}
-		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
-				break
-			}
+		line, readErr := reader.ReadSlice('\n')
+		if readErr != nil && readErr != bufio.ErrBufferFull && readErr != io.EOF {
 			return "", readErr
 		}
+		if len(line) == 0 {
+			break
+		}
+		scanned += int64(len(line))
+		if !continuing {
+			totalLines++
+		}
+		continuing = readErr == bufio.ErrBufferFull
+		if totalLines < startLine {
+			offset += int64(len(line))
+			continue
+		}
+		if hasMore {
+			if scanned >= maxLocalLineScanBytes {
+				break
+			}
+			continue
+		}
+		switch {
+		case lineCount > 0 && totalLines-startLine >= lineCount:
+			hasMore = true
+		case out.Len()+len(line) > maxLocalFileBytes:
+			if out.Len() == 0 {
+				clipped := truncateUTF8Bytes(string(line), maxLocalFileBytes)
+				if len(clipped) == 0 {
+					return "", errors.New(theme.Tr("文件不是有效的 UTF-8 文本", "File is not valid UTF-8 text"))
+				}
+				if strings.HasSuffix(clipped, "\r") && line[len(clipped)] == '\n' {
+					clipped = clipped[:len(clipped)-1]
+				}
+				out.WriteString(clipped)
+				endLine = totalLines
+			}
+			hasMore, truncated = true, true
+		default:
+			out.Write(line)
+			endLine = totalLines
+		}
+		if hasMore && (byByte || info.Size() > maxLocalLineScanBytes || scanned >= maxLocalLineScanBytes) {
+			break
+		}
 	}
-
 	content := out.String()
+	if strings.IndexByte(content, 0) >= 0 {
+		return "", errors.New(theme.Tr("文件包含二进制内容，无法按文本读取", "File appears to be binary and cannot be read as text"))
+	}
 	if !utf8.ValidString(content) {
 		return "", errors.New(theme.Tr("文件不是有效的 UTF-8 文本", "File is not valid UTF-8 text"))
 	}
-	if endLine < startLine {
-		endLine = totalLines
+	after, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if !os.SameFile(info, after) || info.Size() != after.Size() || !info.ModTime().Equal(after.ModTime()) {
+		return "", changed
 	}
 	res := map[string]any{
 		"path":       path,
 		"content":    content,
-		"startLine":  startLine,
-		"endLine":    endLine,
-		"totalLines": totalLines,
 		"hasMore":    hasMore,
+		"revision":   revision,
+		"totalBytes": info.Size(),
+		"startByte":  offset + 1,
+		"nextByte":   offset + int64(len(content)) + 1,
+	}
+	if !byByte {
+		if endLine < startLine {
+			endLine = totalLines
+		}
+		res["startLine"] = startLine
+		res["endLine"] = endLine
+		if scanned >= info.Size() {
+			res["totalLines"] = totalLines
+		}
+	}
+	if hasMore && !strings.HasSuffix(content, "\n") {
+		res["partialLine"] = true
 	}
 	if truncated {
 		res["truncated"] = true

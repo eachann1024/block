@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -2072,7 +2071,6 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 			verifiedFromOpened []*os.Root
 			verifiedFromBase   string
 			verifiedFromInfo   os.FileInfo
-			verifiedSameCase   bool
 		)
 		closeVerifiedFrom := func() {
 			for i := len(verifiedFromOpened) - 1; i >= 0; i-- {
@@ -2085,7 +2083,6 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 
 		verify := func() error {
 			closeVerifiedFrom()
-			verifiedSameCase = false
 			if rt.closed.Load() {
 				return errors.New("plugin is stopping")
 			}
@@ -2141,13 +2138,11 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 			}()
 			if parentExists {
 				if dstInfo, lerr := toDirRoot.Lstat(toBase); lerr == nil {
-					if os.SameFile(verifiedFromInfo, dstInfo) && strings.EqualFold(fromCleanRel, toCleanRel) {
-						if verifiedFromBase == toBase {
-							return errors.New("cannot change parent directory case with host.notes.rename")
-						}
-						verifiedSameCase = true
-					} else {
+					if !os.SameFile(verifiedFromInfo, dstInfo) || !strings.EqualFold(fromCleanRel, toCleanRel) {
 						return fmt.Errorf("%w: destination note already exists", ErrNoteConflict)
+					}
+					if verifiedFromBase == toBase {
+						return errors.New("cannot change parent directory case with host.notes.rename")
 					}
 				} else if !errors.Is(lerr, os.ErrNotExist) {
 					return lerr
@@ -2166,23 +2161,18 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 					_ = toOpened[i].Close()
 				}
 			}()
-			if dstInfo, lerr := toDirRoot.Lstat(toBase); lerr == nil {
-				if os.SameFile(verifiedFromInfo, dstInfo) && strings.EqualFold(fromCleanRel, toCleanRel) {
-					if verifiedFromBase == toBase {
-						return errors.New("cannot change parent directory case with host.notes.rename")
-					}
-					verifiedSameCase = true
-				} else {
-					return fmt.Errorf("%w: destination note already exists", ErrNoteConflict)
-				}
-			} else if !errors.Is(lerr, os.ErrNotExist) {
-				return lerr
+			info, err := verifiedFromDir.Lstat(verifiedFromBase)
+			if err != nil {
+				return err
 			}
-
-			if verifiedSameCase {
-				return renameCaseOnlyInRoot(verifiedFromDir, toDirRoot, verifiedFromBase, toBase)
+			if !os.SameFile(info, verifiedFromInfo) {
+				return ErrNoteConflict
 			}
-			return root.Rename(fromCleanRel, toCleanRel)
+			err = renamePluginEntryExclusive(verifiedFromDir, verifiedFromBase, toDirRoot, toBase, info, strings.EqualFold(fromCleanRel, toCleanRel))
+			if errors.Is(err, os.ErrExist) {
+				return fmt.Errorf("%w: destination note already exists: %v", ErrNoteConflict, err)
+			}
+			return err
 		}
 
 		req := NoteRenameRequest{
@@ -2890,41 +2880,52 @@ func openOrCreateVerifiedRelParentInRoot(root *os.Root, cleanRel string, mkdirPa
 	return cur, opened, base, nil
 }
 
-func renameCaseOnlyInRoot(fromDirRoot, toDirRoot *os.Root, fromBase, toBase string) error {
-	fromDirInfo, err := fromDirRoot.Stat(".")
+func renamePluginEntryExclusive(fromDir *os.Root, from string, toDir *os.Root, to string, source os.FileInfo, caseOnly bool) error {
+	if !caseOnly || from == to {
+		return files.RenameLeafExclusive(fromDir, from, toDir, to)
+	}
+	dst, err := toDir.Lstat(to)
+	if errors.Is(err, os.ErrNotExist) {
+		return files.RenameLeafExclusive(fromDir, from, toDir, to)
+	}
 	if err != nil {
 		return err
 	}
-	toDirInfo, err := toDirRoot.Stat(".")
+	if !os.SameFile(source, dst) {
+		return os.ErrExist
+	}
+	fromParent, err := fromDir.Stat(".")
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(fromDirInfo, toDirInfo) {
-		return errors.New("case-only rename requires matching parent directories")
+	toParent, err := toDir.Stat(".")
+	if err != nil {
+		return err
 	}
-	var tmpBase string
+	if !os.SameFile(fromParent, toParent) {
+		return os.ErrExist
+	}
+
+	// The same entry occupies both spellings on a case-insensitive volume.
+	// A concurrent writer can claim either name while it is staged.
 	for range 16 {
-		var rnd [8]byte
-		if _, rerr := rand.Read(rnd[:]); rerr != nil {
-			return rerr
+		tmp := ".block-rename-" + randomHex(8) + ".tmp"
+		err := files.RenameLeafExclusive(fromDir, from, fromDir, tmp)
+		if errors.Is(err, os.ErrExist) {
+			continue
 		}
-		cand := fmt.Sprintf(".block-rename-%x.tmp", rnd)
-		if _, serr := fromDirRoot.Lstat(cand); errors.Is(serr, os.ErrNotExist) {
-			tmpBase = cand
-			break
+		if err != nil {
+			return err
 		}
+		if err := files.RenameLeafExclusive(fromDir, tmp, toDir, to); err != nil {
+			if rollbackErr := files.RenameLeafExclusive(fromDir, tmp, fromDir, from); rollbackErr != nil {
+				return fmt.Errorf("%w: rollback failed (%v), original kept as %s", err, rollbackErr, tmp)
+			}
+			return err
+		}
+		return nil
 	}
-	if tmpBase == "" {
-		return errors.New("could not allocate temporary rename path")
-	}
-	if err := fromDirRoot.Rename(fromBase, tmpBase); err != nil {
-		return err
-	}
-	if err := toDirRoot.Rename(tmpBase, toBase); err != nil {
-		_ = fromDirRoot.Rename(tmpBase, fromBase)
-		return err
-	}
-	return nil
+	return errors.New("could not allocate temporary rename path")
 }
 
 func runHeadlessNoteRename(req NoteRenameRequest) (NoteRenameResult, error) {

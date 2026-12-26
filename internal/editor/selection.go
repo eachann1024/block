@@ -3122,29 +3122,8 @@ func (s *Session) codeSyntaxSpansWithSelection(idx int, src, lang string) []ui.S
 
 func (s *Session) pasteOverMultiSelection(norm string) bool {
 	if s.hasMultiCellTableSelection() || (s.hasWholeAtomicSelection() && s.isTablePasteTarget()) {
-		a, b := s.orderedSelection()
-		idx := a.Block
-		if idx < 0 || idx >= len(s.doc.Blocks) || s.doc.Blocks[idx].Table == nil {
-			return false
-		}
 		if strings.ContainsAny(norm, "\t\n") {
-			blk := &s.doc.Blocks[idx]
-			startR, startC := 0, 0
-			if row, col, _, _, ok := tableCellAtRuneRange(blk.Table, a.Offset, a.Offset); ok {
-				startR, startC = row, col
-			}
-			if !s.canFitTablePaste(blk.Table, startR, startC, norm, false, false) {
-				return true
-			}
-			s.pushUndo()
-			clearTableRange(blk.Table, a.Offset, b.Offset, "")
-			s.focusedBlock = idx
-			s.tableActiveBlock = blk.ID
-			s.tableActiveRow = startR
-			s.tableActiveCol = startC
-			s.selAnchor = Position{Block: idx, Offset: a.Offset}
-			s.selHead = s.selAnchor
-			s.pasteIntoTableBlock(idx, norm)
+			s.pasteIntoTableBlock(s.selAnchor.Block, norm, false, false)
 			return true
 		}
 		if !s.hasWholeAtomicSelection() {

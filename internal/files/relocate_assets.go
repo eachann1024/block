@@ -1,16 +1,18 @@
 package files
 
 import (
-	"bytes"
-	"crypto/sha256"
+	"cmp"
 	"fmt"
-	"io"
+	"html"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // MovedPath records a single file or directory that was moved or copied from
@@ -49,15 +51,77 @@ func RelocateCopiedAssets(copied []MovedPath, notebookRoots []string, assetsFold
 	return relocateAssets(copied, notebookRoots, assetsFolder, true)
 }
 
-type movedNotePair struct {
-	oldPath string
-	newPath string
-	oldDir  string
-	newDir  string
-	oldNB   string
-	newNB   string
-	text    string
-	refs    []mdRefSpan
+type pendingAssetRemoval struct {
+	path, oldDir string
+	info         os.FileInfo
+	destinations map[string]os.FileInfo
+}
+
+func openAssetParent(root, p string, create bool) (*os.Root, error) {
+	if root == "" || !isUnderDir(p, root) {
+		return nil, os.ErrInvalid
+	}
+	dir, err := openDirNoSymlinkAbs(root)
+	if err != nil {
+		return nil, err
+	}
+	rel, err := filepath.Rel(root, filepath.Dir(p))
+	if err != nil {
+		dir.Close()
+		return nil, err
+	}
+	if rel == "." {
+		return dir, nil
+	}
+	if !create {
+		defer dir.Close()
+		return openRelDirNoSymlink(dir, rel)
+	}
+	for _, seg := range strings.Split(filepath.ToSlash(rel), "/") {
+		next, err := ensureChildDirNoSymlink(dir, seg, 0o755)
+		dir.Close()
+		if err != nil {
+			return nil, err
+		}
+		dir = next
+	}
+	return dir, nil
+}
+
+func (src pendingAssetRemoval) verifiedCopies(parent *os.Root, roots []string) bool {
+	if len(src.destinations) == 0 || checkBatchSource(src.path, src.info) != nil {
+		return false
+	}
+	_, sum, err := digestInDir(parent, filepath.Base(src.path), src.info)
+	if err != nil {
+		return false
+	}
+	for dst, info := range src.destinations {
+		if checkBatchSource(dst, info) != nil {
+			return false
+		}
+		dir, err := openAssetParent(findContainingRoot(dst, roots), dst, false)
+		if err != nil {
+			return false
+		}
+		_, got, err := digestInDir(dir, filepath.Base(dst), info)
+		dir.Close()
+		if err != nil || got != sum {
+			return false
+		}
+	}
+	// Recheck all identities after the potentially long reads.
+	for dst, info := range src.destinations {
+		if checkBatchSource(dst, info) != nil {
+			return false
+		}
+	}
+	return checkBatchSource(src.path, src.info) == nil
+}
+
+// Treat case and Unicode normalization aliases conservatively during cleanup.
+func assetRemovalKey(p string) string {
+	return norm.NFC.String(strings.ToLower(p))
 }
 
 type relocatedKey struct {
@@ -81,15 +145,31 @@ func relocateAssets(moved []MovedPath, notebookRoots []string, assetsFolder stri
 
 	// 1. Enumerate every moved/copied Markdown note whose directory actually changed,
 	//    plus every moved non-Markdown static file (for updating unmoved notes).
-	var movedNotes []movedNotePair
+	complete := len(cleanMoves) == len(moved)
+	var movedNotes []MovedPath
 	movedNoteNewSet := make(map[string]bool)
 	movedStaticFiles := make(map[string]string) // oldAbs -> newAbs
+	collect := func(oldPath, newPath string) {
+		if IsMarkdown(newPath) {
+			if filepath.Dir(oldPath) != filepath.Dir(newPath) {
+				movedNoteNewSet[newPath] = true
+				movedNotes = append(movedNotes, MovedPath{OldPath: oldPath, NewPath: newPath})
+			}
+		} else if !copyOnly && oldPath != newPath {
+			movedStaticFiles[oldPath] = newPath
+		}
+	}
 
 	for _, m := range cleanMoves {
 		if m.IsDir {
-			_ = filepath.WalkDir(m.NewPath, func(p string, d os.DirEntry, err error) error {
+			err := filepath.WalkDir(m.NewPath, func(p string, d os.DirEntry, err error) error {
 				if err != nil {
+					LogWarnf("scan moved folder failed %s: %v", p, err)
+					complete = false
 					return nil
+				}
+				if p == m.NewPath && !d.IsDir() {
+					return os.ErrInvalid
 				}
 				if d.IsDir() {
 					if d.Name() == ".git" {
@@ -98,84 +178,77 @@ func relocateAssets(moved []MovedPath, notebookRoots []string, assetsFolder stri
 					return nil
 				}
 				if !d.Type().IsRegular() {
-					return nil
-				}
-				rel, rerr := filepath.Rel(m.NewPath, p)
-				if rerr != nil {
-					return nil
-				}
-				oldP := filepath.Clean(filepath.Join(m.OldPath, rel))
-				newP := filepath.Clean(p)
-				if IsMarkdown(newP) {
-					movedNoteNewSet[newP] = true
-					if filepath.Dir(oldP) != filepath.Dir(newP) {
-						if pair, ok := loadMovedNotePair(oldP, newP, cleanRoots); ok {
-							movedNotes = append(movedNotes, pair)
-						}
+					if IsMarkdown(p) {
+						complete = false
 					}
-				} else if !copyOnly && oldP != newP {
-					movedStaticFiles[oldP] = newP
+					return nil
 				}
+				rel, err := filepath.Rel(m.NewPath, p)
+				if err != nil {
+					return err
+				}
+				collect(filepath.Join(m.OldPath, rel), p)
 				return nil
 			})
+			if err != nil {
+				LogWarnf("scan moved folder failed %s: %v", m.NewPath, err)
+				complete = false
+			}
 			continue
 		}
-		if IsMarkdown(m.NewPath) {
-			movedNoteNewSet[m.NewPath] = true
-			if filepath.Dir(m.OldPath) != filepath.Dir(m.NewPath) {
-				if pair, ok := loadMovedNotePair(m.OldPath, m.NewPath, cleanRoots); ok {
-					movedNotes = append(movedNotes, pair)
+		if info, err := os.Lstat(m.NewPath); err != nil || !info.Mode().IsRegular() {
+			complete = false
+			continue
+		}
+		collect(m.OldPath, m.NewPath)
+	}
+
+	// 2. Copy first. Even an exclusive source must survive until all affected
+	// notes have been read, rewritten and checked for remaining references.
+	relocated := make(map[relocatedKey]string)
+	pendingRemove := make(map[string]pendingAssetRemoval)
+	protectedFiles := make(map[string]bool)
+	scanRoots := make(map[string]bool)
+	recordCopy := func(oldAbs, oldDir string, info os.FileInfo, finalAbs string) {
+		key := assetRemovalKey(oldAbs)
+		dst, err := os.Lstat(finalAbs)
+		if err != nil || !dst.Mode().IsRegular() || dst.Size() != info.Size() || os.SameFile(info, dst) {
+			protectedFiles[key] = true
+			return
+		}
+		src, seen := pendingRemove[key]
+		if !seen {
+			covered := false
+			for _, root := range cleanRoots {
+				if isUnderDir(oldAbs, root) {
+					scanRoots[root] = true
+					covered = true
 				}
 			}
-		} else if !copyOnly && m.OldPath != m.NewPath {
-			if info, err := os.Stat(m.NewPath); err == nil && info.Mode().IsRegular() {
-				movedStaticFiles[m.OldPath] = m.NewPath
+			if !covered {
+				return
 			}
+			src = pendingAssetRemoval{oldAbs, oldDir, info, make(map[string]os.FileInfo)}
+			pendingRemove[key] = src
+		} else if src.path != oldAbs || !os.SameFile(src.info, info) {
+			protectedFiles[key] = true
+			return
 		}
+		src.destinations[finalAbs] = dst
 	}
-
-	// 2. Collect candidate source assets that may be relocated away from old locations,
-	//    so we only scan unmoved notes for shared references when needed.
-	candidateAssets := make(map[string]bool)
-	candidateRoots := make(map[string]bool)
 	for _, note := range movedNotes {
-		for _, ref := range note.refs {
-			oldAbs, _, _, ok := resolveLocalStaticRef(note.oldDir, note.oldNB, ref.raw)
-			if !ok {
-				continue
-			}
-			if _, wasMoved := mapPathThroughMoves(oldAbs, cleanMoves); wasMoved {
-				continue
-			}
-			if !isRegularFile(oldAbs) {
-				continue
-			}
-			if shouldFollowNote(oldAbs, note.oldDir, note.oldNB, note.newNB, assetsName) {
-				candidateAssets[oldAbs] = true
-				if note.oldNB != "" {
-					candidateRoots[note.oldNB] = true
-				} else if note.oldDir != "" {
-					candidateRoots[note.oldDir] = true
-				}
-			}
+		oldDir, newDir := filepath.Dir(note.OldPath), filepath.Dir(note.NewPath)
+		oldNB := findContainingRoot(note.OldPath, cleanRoots)
+		newNB := findContainingRoot(note.NewPath, cleanRoots)
+		text, fp, err := ReadNoteChecked(note.NewPath, nil)
+		if err != nil {
+			LogWarnf("read moved note failed %s: %v", note.NewPath, err)
+			complete = false
+			continue
 		}
-	}
-
-	// 3. Determine which candidate assets are still referenced by unmoved notes.
-	stillReferenced := make(map[string]bool)
-	if !copyOnly && len(candidateAssets) > 0 {
-		stillReferenced = findStillReferencedAssets(candidateAssets, candidateRoots, cleanRoots, movedNoteNewSet)
-	}
-
-	// 4. Relocate assets and rewrite moved notes.
-	relocated := make(map[relocatedKey]string) // (dstDir, oldAbs) -> finalDstAbs
-	pendingRemove := make(map[string]string)   // oldAbs -> owning oldDir (for safe empty-dir cleanup)
-	protectedFiles := make(map[string]bool)    // final destinations that must never be deleted
-
-	for _, note := range movedNotes {
 		var edits []mdTextEdit
-		for _, ref := range note.refs {
-			oldAbs, origPathPart, suffix, ok := resolveLocalStaticRef(note.oldDir, note.oldNB, ref.raw)
+		for _, ref := range scanMarkdownLocalRefs(text) {
+			oldAbs, origPathPart, suffix, ok := resolveLocalStaticRef(oldDir, oldNB, ref)
 			if !ok {
 				continue
 			}
@@ -183,34 +256,37 @@ func relocateAssets(moved []MovedPath, notebookRoots []string, assetsFolder stri
 			var finalAbs string
 			if mapped, wasMoved := mapPathThroughMoves(oldAbs, cleanMoves); wasMoved {
 				if !isRegularFile(mapped) {
+					complete = false
 					continue
 				}
 				finalAbs = mapped
 			} else {
-				if !isRegularFile(oldAbs) {
+				info, err := os.Stat(oldAbs)
+				if err != nil || !info.Mode().IsRegular() {
+					if err != nil && !os.IsNotExist(err) {
+						complete = false
+					}
 					continue
 				}
-				if shouldFollowNote(oldAbs, note.oldDir, note.oldNB, note.newNB, assetsName) {
-					desiredDst := desiredAssetDestination(oldAbs, note.oldDir, note.newDir, assetsName)
+				if shouldFollowNote(oldAbs, oldDir, oldNB, newNB, assetsName) {
+					desiredDst := desiredAssetDestination(oldAbs, oldDir, newDir, assetsName)
 					rKey := relocatedKey{dstDir: filepath.Dir(desiredDst), oldAbs: oldAbs}
 					if existing, seen := relocated[rKey]; seen {
 						finalAbs = existing
 					} else {
-						placed, copiedNew, err := placeAssetFile(oldAbs, desiredDst)
+						placed, copiedNew, err := placeAssetFile(cmp.Or(oldNB, oldDir), oldAbs, cmp.Or(newNB, newDir), desiredDst, info)
 						if err != nil {
+							complete = false
 							LogWarnf("relocate asset failed %s -> %s: %v", oldAbs, desiredDst, err)
 							continue
 						}
 						finalAbs = placed
 						relocated[rKey] = finalAbs
-						protectedFiles[filepath.Clean(finalAbs)] = true
 						if copiedNew {
 							res.RelocatedCount++
 						}
-						if !copyOnly && !stillReferenced[oldAbs] && filepath.Clean(finalAbs) != filepath.Clean(oldAbs) {
-							if _, exists := pendingRemove[oldAbs]; !exists {
-								pendingRemove[oldAbs] = note.oldDir
-							}
+						if !copyOnly && finalAbs != oldAbs {
+							recordCopy(oldAbs, oldDir, info, finalAbs)
 						}
 					}
 				} else {
@@ -220,75 +296,84 @@ func relocateAssets(moved []MovedPath, notebookRoots []string, assetsFolder stri
 				}
 			}
 
-			nextRaw, changed := formatUpdatedRelativeRef(note.newDir, finalAbs, origPathPart, suffix, ref.kind)
+			protectedFiles[assetRemovalKey(finalAbs)] = true
+			nextRaw, changed, err := formatUpdatedRelativeRef(newDir, finalAbs, origPathPart, suffix, ref.kind)
+			if err != nil {
+				complete = false
+				continue
+			}
 			if changed && nextRaw != ref.raw {
 				edits = append(edits, mdTextEdit{start: ref.start, end: ref.end, val: nextRaw})
 			}
 		}
 
-		if len(edits) == 0 {
-			continue
-		}
-		updated := applyReplacements(note.text, edits)
-		if updated == note.text {
-			continue
-		}
-		if _, err := WriteNoteAtomic(note.newPath, updated); err != nil {
-			LogWarnf("rewrite moved note links failed %s: %v", note.newPath, err)
-			continue
-		}
-		res.RewrittenNotes[note.newPath] = updated
-	}
-
-	// 5. Remove exclusively-owned source assets after every note has been processed,
-	//    then prune now-empty asset subdirectories without touching normal folders.
-	if !copyOnly && len(pendingRemove) > 0 {
-		dirsToPrune := make(map[string]string) // dir -> stopBoundary
-		for oldAbs, oldDir := range pendingRemove {
-			cleanOld := filepath.Clean(oldAbs)
-			if protectedFiles[cleanOld] {
-				continue
-			}
-			if err := os.Remove(cleanOld); err != nil && !os.IsNotExist(err) {
-				LogWarnf("remove relocated source asset failed %s: %v", cleanOld, err)
-				continue
-			}
-			dirsToPrune[filepath.Dir(cleanOld)] = oldDir
-		}
-		for dir, stopDir := range dirsToPrune {
-			pruneEmptyAssetDirs(dir, stopDir, cleanRoots, assetsName)
+		if err := rewriteAssetLinks(note.NewPath, text, fp, edits, &res); err != nil {
+			LogWarnf("rewrite moved note links failed %s: %v", note.NewPath, err)
+			complete = false
 		}
 	}
-
-	// 6. If static files or folders containing static files were moved directly,
-	//    update unmoved Markdown notes within the same notebook that point to them.
-	if !copyOnly && len(movedStaticFiles) > 0 {
-		updateUnmovedNotesForStaticMoves(movedStaticFiles, cleanRoots, movedNoteNewSet, &res)
+	if copyOnly {
+		return res
 	}
 
+	// 3. Scan once for shared assets and links to directly moved static files.
+	for oldAbs, newAbs := range movedStaticFiles {
+		protectedFiles[assetRemovalKey(newAbs)] = true
+		if root := findContainingRoot(oldAbs, cleanRoots); root != "" && root == findContainingRoot(newAbs, cleanRoots) {
+			scanRoots[root] = true
+		}
+	}
+	if !scanAssetReferences(scanRoots, cleanRoots, movedNoteNewSet, movedStaticFiles, pendingRemove, &res) || !complete {
+		return res
+	}
+
+	// 4. Verify every copy immediately before removing its source.
+	dirsToPrune := make(map[string]string)
+	for key, src := range pendingRemove {
+		if protectedFiles[key] {
+			continue
+		}
+		parent, err := openAssetParent(findContainingRoot(src.path, cleanRoots), src.path, false)
+		if err != nil {
+			continue
+		}
+		if !src.verifiedCopies(parent, cleanRoots) {
+			parent.Close()
+			continue
+		}
+		err = removeVerifiedEntryInRoot(parent, filepath.Base(src.path), src.info)
+		parent.Close()
+		if err != nil {
+			LogWarnf("remove relocated source asset failed %s: %v", src.path, err)
+			continue
+		}
+		dirsToPrune[filepath.Dir(src.path)] = src.oldDir
+	}
+	for dir, stopDir := range dirsToPrune {
+		pruneEmptyAssetDirs(dir, stopDir, cleanRoots, assetsName)
+	}
 	return res
 }
 
-func loadMovedNotePair(oldP, newP string, cleanRoots []string) (movedNotePair, bool) {
-	raw, err := os.ReadFile(newP)
-	if err != nil {
-		return movedNotePair{}, false
+func rewriteAssetLinks(p, text string, fp int64, edits []mdTextEdit, res *RelocateResult) error {
+	if len(edits) == 0 {
+		return nil
 	}
-	text := string(raw)
-	refs := scanMarkdownLocalRefs(text)
-	if len(refs) == 0 {
-		return movedNotePair{}, false
+	// Scanner spans are in source order. Never publish a partial rewrite if
+	// the replacement helper would have to skip an invalid or overlapping span.
+	end := 0
+	for _, edit := range edits {
+		if edit.start < end || edit.end < edit.start || edit.end > len(text) {
+			return os.ErrInvalid
+		}
+		end = edit.end
 	}
-	return movedNotePair{
-		oldPath: oldP,
-		newPath: newP,
-		oldDir:  filepath.Dir(oldP),
-		newDir:  filepath.Dir(newP),
-		oldNB:   findContainingRoot(oldP, cleanRoots),
-		newNB:   findContainingRoot(newP, cleanRoots),
-		text:    text,
-		refs:    refs,
-	}, true
+	updated := applyReplacements(text, edits)
+	if _, _, _, err := WriteNoteConditionalFingerprintChecked(p, updated, fp, nil); err != nil {
+		return err
+	}
+	res.RewrittenNotes[p] = updated
+	return nil
 }
 
 func normalizeMovedPaths(moved []MovedPath) []MovedPath {
@@ -410,205 +495,117 @@ func desiredAssetDestination(oldAssetAbs, oldDir, newDir, assetsName string) str
 	return filepath.Clean(filepath.Join(newDir, assetsName, filepath.Base(cleanOld)))
 }
 
-func findStillReferencedAssets(
-	candidates map[string]bool,
+func scanAssetReferences(
 	scanRoots map[string]bool,
-	allNotebookRoots []string,
-	movedNoteNewSet map[string]bool,
-) map[string]bool {
-	referenced := make(map[string]bool)
-	if len(candidates) == 0 {
-		return referenced
-	}
-
-	// Build a fast substring needle set (filename and escaped filename) so we
-	// only parse notes that can possibly reference a candidate asset.
-	needleSet := make(map[string]bool, len(candidates)*2)
-	for abs := range candidates {
-		base := filepath.Base(abs)
-		if base != "" {
-			needleSet[base] = true
-			if esc := url.PathEscape(base); esc != base {
-				needleSet[esc] = true
-			}
-		}
-	}
-	needles := make([][]byte, 0, len(needleSet))
-	for s := range needleSet {
-		needles = append(needles, []byte(s))
-	}
-
-	visitedFiles := make(map[string]bool)
-	for root := range scanRoots {
-		if root == "" {
-			continue
-		}
-		_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() {
-				name := d.Name()
-				if name == ".git" || name == "node_modules" || (strings.HasPrefix(name, ".") && p != root) {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !d.Type().IsRegular() || !IsMarkdown(p) {
-				return nil
-			}
-			cleanP := filepath.Clean(p)
-			if visitedFiles[cleanP] || movedNoteNewSet[cleanP] {
-				return nil
-			}
-			visitedFiles[cleanP] = true
-
-			raw, rerr := os.ReadFile(cleanP)
-			if rerr != nil || !containsAnyNeedle(raw, needles) {
-				return nil
-			}
-			noteDir := filepath.Dir(cleanP)
-			noteNB := findContainingRoot(cleanP, allNotebookRoots)
-			for _, ref := range scanMarkdownLocalRefs(string(raw)) {
-				abs, _, _, ok := resolveLocalStaticRef(noteDir, noteNB, ref.raw)
-				if ok && candidates[abs] {
-					referenced[abs] = true
-				}
-			}
-			return nil
-		})
-	}
-	return referenced
-}
-
-func updateUnmovedNotesForStaticMoves(
-	movedStatic map[string]string,
 	cleanRoots []string,
-	movedNoteNewSet map[string]bool,
+	movedNotes map[string]bool,
+	movedStatic map[string]string,
+	pending map[string]pendingAssetRemoval,
 	res *RelocateResult,
-) {
-	if len(movedStatic) == 0 {
-		return
-	}
-	scanRoots := make(map[string]bool)
-	needleSet := make(map[string]bool, len(movedStatic)*2)
-	for oldAbs, newAbs := range movedStatic {
-		oldNB := findContainingRoot(oldAbs, cleanRoots)
-		newNB := findContainingRoot(newAbs, cleanRoots)
-		if oldNB == "" || oldNB != newNB {
+) bool {
+	complete := true
+	visited := make(map[string]bool)
+	// Walk parents first. A nested notebook skipped by a parent walk
+	// (e.g. under a hidden directory) still needs its own scan.
+	for _, root := range slices.Backward(cleanRoots) {
+		if !scanRoots[root] {
 			continue
 		}
-		scanRoots[oldNB] = true
-		base := filepath.Base(oldAbs)
-		if base != "" {
-			needleSet[base] = true
-			if esc := url.PathEscape(base); esc != base {
-				needleSet[esc] = true
-			}
-		}
-	}
-	if len(scanRoots) == 0 || len(needleSet) == 0 {
-		return
-	}
-	needles := make([][]byte, 0, len(needleSet))
-	for s := range needleSet {
-		needles = append(needles, []byte(s))
-	}
-
-	visited := make(map[string]bool)
-	for root := range scanRoots {
-		_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 			if err != nil {
+				complete = false
+				LogWarnf("scan asset references failed %s: %v", p, err)
 				return nil
 			}
 			if d.IsDir() {
-				name := d.Name()
-				if name == ".git" || name == "node_modules" || (strings.HasPrefix(name, ".") && p != root) {
+				if p != root && (d.Name() == "node_modules" || strings.HasPrefix(d.Name(), ".")) {
 					return filepath.SkipDir
 				}
+				delete(scanRoots, p)
 				return nil
 			}
-			if !d.Type().IsRegular() || !IsMarkdown(p) {
+			if p == root {
+				return os.ErrInvalid
+			}
+			if !IsMarkdown(p) || visited[p] || movedNotes[p] {
 				return nil
 			}
-			cleanP := filepath.Clean(p)
-			if visited[cleanP] || movedNoteNewSet[cleanP] {
+			if !d.Type().IsRegular() {
+				complete = false
 				return nil
 			}
-			visited[cleanP] = true
+			visited[p] = true
 
-			raw, rerr := os.ReadFile(cleanP)
-			if rerr != nil || !containsAnyNeedle(raw, needles) {
+			text, fp, err := ReadNoteChecked(p, nil)
+			if err != nil {
+				LogWarnf("read note for asset references failed %s: %v", p, err)
+				complete = false
 				return nil
 			}
-			text := string(raw)
-			noteDir := filepath.Dir(cleanP)
-			noteNB := findContainingRoot(cleanP, cleanRoots)
-			refs := scanMarkdownLocalRefs(text)
-			if len(refs) == 0 {
+			// Raw filename matches miss mixed URL escapes such as 图%201.png.
+			// Only skip text without any Markdown or HTML link opener.
+			if !strings.ContainsAny(text, "[<") {
 				return nil
 			}
-
+			dir := filepath.Dir(p)
+			nb := findContainingRoot(p, cleanRoots)
 			var edits []mdTextEdit
-			for _, ref := range refs {
-				oldAbs, origPathPart, suffix, ok := resolveLocalStaticRef(noteDir, noteNB, ref.raw)
+			for _, ref := range scanMarkdownLocalRefs(text) {
+				oldAbs, origPathPart, suffix, ok := resolveLocalStaticRef(dir, nb, ref)
 				if !ok {
 					continue
 				}
-				newAbs, movedHit := movedStatic[oldAbs]
-				if !movedHit {
+				delete(pending, assetRemovalKey(oldAbs))
+				newAbs, moved := movedStatic[oldAbs]
+				if !moved || nb == "" || findContainingRoot(newAbs, cleanRoots) != nb {
 					continue
 				}
-				if findContainingRoot(newAbs, cleanRoots) != noteNB {
+				nextRaw, changed, err := formatUpdatedRelativeRef(dir, newAbs, origPathPart, suffix, ref.kind)
+				if err != nil {
+					complete = false
 					continue
 				}
-				nextRaw, changed := formatUpdatedRelativeRef(noteDir, newAbs, origPathPart, suffix, ref.kind)
 				if changed && nextRaw != ref.raw {
 					edits = append(edits, mdTextEdit{start: ref.start, end: ref.end, val: nextRaw})
 				}
 			}
-			if len(edits) == 0 {
-				return nil
+			if err := rewriteAssetLinks(p, text, fp, edits, res); err != nil {
+				LogWarnf("rewrite note link after static move failed %s: %v", p, err)
+				complete = false
 			}
-			updated := applyReplacements(text, edits)
-			if updated == text {
-				return nil
-			}
-			if _, err := WriteNoteAtomic(cleanP, updated); err != nil {
-				LogWarnf("rewrite note link after static move failed %s: %v", cleanP, err)
-				return nil
-			}
-			res.RewrittenNotes[cleanP] = updated
 			return nil
 		})
-	}
-}
-
-func containsAnyNeedle(raw []byte, needles [][]byte) bool {
-	for _, n := range needles {
-		if len(n) > 0 && bytes.Contains(raw, n) {
-			return true
+		if err != nil {
+			LogWarnf("scan asset references failed %s: %v", root, err)
+			complete = false
 		}
 	}
-	return false
+	return complete && len(scanRoots) == 0
 }
 
 // placeAssetFile places srcAbs at desiredDst, deduplicating identical files and
 // allocating a unique suffixed name when desiredDst already holds different data.
-func placeAssetFile(srcAbs, desiredDst string) (string, bool, error) {
+func placeAssetFile(srcRoot, srcAbs, dstRoot, desiredDst string, info os.FileInfo) (string, bool, error) {
 	cleanSrc := filepath.Clean(srcAbs)
 	cleanDst := filepath.Clean(desiredDst)
 	if cleanSrc == cleanDst {
 		return cleanDst, false, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(cleanDst), 0o755); err != nil {
-		return "", false, err
-	}
-
-	info, err := os.Stat(cleanSrc)
+	src, err := openAssetParent(srcRoot, cleanSrc, false)
 	if err != nil {
 		return "", false, err
 	}
+	defer src.Close()
+	srcName := filepath.Base(cleanSrc)
+	if current, err := src.Lstat(srcName); err != nil || isSymlinkOrReparseInfo(current) || !os.SameFile(current, info) {
+		return "", false, os.ErrInvalid
+	}
+	dst, err := openAssetParent(dstRoot, cleanDst, true)
+	if err != nil {
+		return "", false, err
+	}
+	defer dst.Close()
+
 	perm := info.Mode().Perm()
 	if perm == 0 {
 		perm = 0o644
@@ -621,62 +618,43 @@ func placeAssetFile(srcAbs, desiredDst string) (string, bool, error) {
 
 	candidate := cleanDst
 	for n := 2; n < 10000; n++ {
-		if _, serr := os.Lstat(candidate); os.IsNotExist(serr) {
-			if err := copySingleFile(cleanSrc, candidate, perm); err != nil {
+		name := filepath.Base(candidate)
+		existing, serr := dst.Lstat(name)
+		if os.IsNotExist(serr) {
+			in, opened, err := OpenRootRegularNonBlockNoFollow(src, srcName)
+			if err != nil {
+				return "", false, err
+			}
+			defer in.Close()
+			if !os.SameFile(info, opened) {
+				return "", false, os.ErrInvalid
+			}
+			if err := copyNewFileIn(in, dst, name, perm); err != nil {
 				return "", false, err
 			}
 			return candidate, true, nil
 		} else if serr != nil {
 			return "", false, serr
 		}
-		if filesHaveSameContent(cleanSrc, candidate) {
-			return candidate, false, nil
+		if existing.Mode().IsRegular() && !isSymlinkOrReparseInfo(existing) && info.Size() == existing.Size() {
+			if os.SameFile(info, existing) {
+				return candidate, false, nil
+			}
+			_, srcHash, err := digestInDir(src, srcName, info)
+			if err != nil {
+				return "", false, err
+			}
+			_, dstHash, err := digestInDir(dst, name, existing)
+			if err != nil {
+				return "", false, err
+			}
+			if srcHash == dstHash {
+				return candidate, false, nil
+			}
 		}
 		candidate = filepath.Join(dstDir, fmt.Sprintf("%s_%d%s", stem, n, ext))
 	}
 	return "", false, fmt.Errorf("too many colliding asset files for %s", base)
-}
-
-func filesHaveSameContent(a, b string) bool {
-	ia, err := os.Stat(a)
-	if err != nil || !ia.Mode().IsRegular() {
-		return false
-	}
-	ib, err := os.Stat(b)
-	if err != nil || !ib.Mode().IsRegular() {
-		return false
-	}
-	if os.SameFile(ia, ib) {
-		return true
-	}
-	if ia.Size() != ib.Size() {
-		return false
-	}
-	ha, err := sha256File(a)
-	if err != nil {
-		return false
-	}
-	hb, err := sha256File(b)
-	if err != nil {
-		return false
-	}
-	return ha == hb
-}
-
-func sha256File(p string) ([32]byte, error) {
-	var zero [32]byte
-	f, err := os.Open(p)
-	if err != nil {
-		return zero, err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return zero, err
-	}
-	var sum [32]byte
-	copy(sum[:], h.Sum(nil))
-	return sum, nil
 }
 
 func pruneEmptyAssetDirs(dir, stopDir string, roots []string, assetsName string) {
@@ -699,11 +677,18 @@ func pruneEmptyAssetDirs(dir, stopDir string, roots []string, assetsName string)
 		if !allowPrune {
 			break
 		}
-		entries, err := os.ReadDir(cur)
-		if err != nil || len(entries) > 0 {
+		dir, err := openAssetParent(findContainingRoot(cur, roots), cur, false)
+		if err != nil {
 			break
 		}
-		if err := os.Remove(cur); err != nil {
+		info, err := dir.Lstat(base)
+		if err != nil || !info.IsDir() || isSymlinkOrReparseInfo(info) {
+			dir.Close()
+			break
+		}
+		err = removeVerifiedEntryInRoot(dir, base, info)
+		dir.Close()
+		if err != nil {
 			break
 		}
 		parent := filepath.Dir(cur)
@@ -714,8 +699,11 @@ func pruneEmptyAssetDirs(dir, stopDir string, roots []string, assetsName string)
 	}
 }
 
-func resolveLocalStaticRef(noteDir, nbRoot, raw string) (absPath, pathPart, suffix string, ok bool) {
-	trimmed := strings.TrimSpace(raw)
+func resolveLocalStaticRef(noteDir, nbRoot string, ref mdRefSpan) (absPath, pathPart, suffix string, ok bool) {
+	trimmed := strings.TrimSpace(ref.raw)
+	if ref.kind == mdRefHTMLAttr {
+		trimmed = html.UnescapeString(trimmed)
+	}
 	if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 		return "", "", "", false
 	}
@@ -789,10 +777,12 @@ func hasURIScheme(s string) bool {
 	return false
 }
 
-func formatUpdatedRelativeRef(noteDir, targetAbs, origPathPart, suffix string, kind mdRefKind) (string, bool) {
+var escapeAssetPath = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23", "\"", "%22", "'", "%27")
+
+func formatUpdatedRelativeRef(noteDir, targetAbs, origPathPart, suffix string, kind mdRefKind) (string, bool, error) {
 	rel, err := filepath.Rel(noteDir, targetAbs)
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
 	relSlash := filepath.ToSlash(rel)
 
@@ -804,7 +794,7 @@ func formatUpdatedRelativeRef(noteDir, targetAbs, origPathPart, suffix string, k
 		}
 		origNorm := path.Clean(strings.ReplaceAll(origDecoded, `\`, "/"))
 		if origNorm == path.Clean(relSlash) {
-			return "", false
+			return "", false, nil
 		}
 	}
 
@@ -815,11 +805,14 @@ func formatUpdatedRelativeRef(noteDir, targetAbs, origPathPart, suffix string, k
 		relSlash = "./" + relSlash
 	}
 
-	encoded := relSlash
-	if kind == mdRefInline || kind == mdRefDef {
-		encoded = encodeMarkdownDestPath(relSlash)
+	encoded := escapeAssetPath.Replace(relSlash)
+	if kind == mdRefInline || kind == mdRefDef || kind == mdRefHTMLAttr {
+		encoded = encodeMarkdownDestPath(encoded)
 	}
-	return encoded + suffix, true
+	if kind == mdRefHTMLAttr {
+		return html.EscapeString(encoded + suffix), true, nil
+	}
+	return encoded + suffix, true, nil
 }
 
 func encodeMarkdownDestPath(p string) string {
@@ -896,13 +889,14 @@ func scanMarkdownLocalRefs(text string) []mdRefSpan {
 		return nil
 	}
 	var refs []mdRefSpan
-	i := skipYAMLFrontmatter(text)
+	body := strings.TrimPrefix(text, "\uFEFF")
+	i := len(text) - len(body) + skipYAMLFrontmatter(body)
 
 	inFence := false
 	var fenceChar byte
 	fenceLen := 0
 
-	atLineStart := i == 0 || text[i-1] == '\n'
+	atLineStart := true
 
 	for i < n {
 		if atLineStart {

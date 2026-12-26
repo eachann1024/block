@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"block/internal/theme"
@@ -76,29 +75,6 @@ func (notRegularFileError) Error() string {
 
 var errNotRegularFile = notRegularFileError{}
 
-func readAllInDir(dir *os.Root, name string) ([]byte, error) {
-	info, err := dir.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errNotRegularFile
-	}
-	f, err := dir.OpenFile(name, os.O_RDONLY|oNonBlockFlag, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !st.Mode().IsRegular() {
-		return nil, errNotRegularFile
-	}
-	return io.ReadAll(f)
-}
-
 func sanitizeStashBase(name string) string {
 	var b strings.Builder
 	for _, r := range name {
@@ -142,6 +118,7 @@ var (
 	legacyReplacedTSRe  = regexp.MustCompile(`^\d{15}-[0-9a-f]{8}-.+`)
 	legacyReplacedBakRe = regexp.MustCompile(`^.+\.[0-9a-f]{6,}\.bak(?:-\d+)?$`)
 	blockStashTmpRe     = regexp.MustCompile(`^\.block-(?:(?:old|tmp)-)?\d+-\d+\.tmp$`)
+	blockDetachedRe     = regexp.MustCompile(`(?s)^\.block-old-\d+-\d+-(?:name-(.+)|sha256-[0-9a-f]{64})\.tmp$`)
 
 	errSymlinkOrReparseBlocked = errors.New("refusing to traverse or modify symlink or reparse point")
 )
@@ -238,7 +215,7 @@ func isActiveConditionalTemp(dir *os.Root, name string) bool {
 	return n > 0
 }
 
-func removeConditionalTempIfUnused(dir *os.Root, name string, lease *activeTempLease) bool {
+func removeConditionalTempIfUnused(dir *os.Root, name string, lease *activeTempLease, info os.FileInfo) bool {
 	if dir == nil || name == "" {
 		return false
 	}
@@ -259,19 +236,11 @@ func removeConditionalTempIfUnused(dir *os.Root, name string, lease *activeTempL
 	if key != "" {
 		cur = activeConditionalTemps[key]
 	}
-	if cur > expectedRefs {
-		activeConditionalTempsMu.Unlock()
-		if lease != nil {
-			lease.release()
-		}
+	defer activeConditionalTempsMu.Unlock()
+	if cur > expectedRefs || !sameInodeInDir(dir, name, info) {
 		return false
 	}
-	err := dir.Remove(name)
-	activeConditionalTempsMu.Unlock()
-	if lease != nil {
-		lease.release()
-	}
-	return err == nil || errors.Is(err, os.ErrNotExist)
+	return dir.Remove(name) == nil
 }
 
 func touchFileMtimeNow(dir *os.Root, name string) {
@@ -301,7 +270,7 @@ type pendingStashEntry struct {
 }
 
 func isBlockStashTempName(name string) bool {
-	return blockStashTmpRe.MatchString(name)
+	return blockStashTmpRe.MatchString(name) || blockDetachedRe.MatchString(name)
 }
 
 func isLegacyReplacedFileName(name string) bool {
@@ -773,7 +742,22 @@ func MigrateLegacyReplacedDirContext(ctx context.Context, appDataDir, nbRoot str
 				if info.Mode().IsRegular() && isBlockStashTempName(name) &&
 					!isActiveConditionalTemp(curRoot, name) &&
 					now.Sub(info.ModTime()) >= orphanTempRecoverMinAge {
-					if stashReplacedInode(curRoot, cleanRoot, name, name) {
+					original := name
+					if parts := blockDetachedRe.FindStringSubmatch(name); parts != nil {
+						// A crash between two exclusive renames can leave the only
+						// copy here. Keep it beside the missing target for manual
+						// recovery. A filename alone never authorizes restoration.
+						target := parts[1]
+						if target == "" || !filepath.IsLocal(target) || filepath.Base(target) != target {
+							continue
+						}
+						current, err := curRoot.Lstat(target)
+						if err != nil || !current.Mode().IsRegular() || isSymlinkOrReparseInfo(current) {
+							continue
+						}
+						original = filepath.Join(cur.rel, target)
+					}
+					if stashReplacedInode(curRoot, cleanRoot, name, original) {
 						migratedFiles++
 						touchedDst = true
 					}
@@ -865,13 +849,12 @@ func migrateOneLegacyReplacedDir(ctx context.Context, parentRoot *os.Root, base,
 			continue
 		}
 		if runtime.GOOS != "windows" && isCrossDeviceErr(renErr) {
-			copied := copyCrossDevicePreservingMtime(legacyRoot, name, dstRoot, dstName, info.ModTime())
+			moved := archiveCrossDevice(legacyRoot, name, dstRoot, dstName, nil)
 			_ = dstRoot.Close()
 			_ = replacedRoot.Close()
 			_ = appRoot.Close()
 			replacedStashMu.Unlock()
-			if copied {
-				_ = legacyRoot.Remove(name)
+			if moved {
 				movedCount++
 			}
 			continue
@@ -889,16 +872,20 @@ func migrateOneLegacyReplacedDir(ctx context.Context, parentRoot *os.Root, base,
 	return movedCount, ensuredDst
 }
 
-func copyCrossDevicePreservingMtime(srcDir *os.Root, srcName string, dstRoot *os.Root, dstName string, mtime time.Time) bool {
-	if srcDir == nil || dstRoot == nil || srcName == "" || dstName == "" {
-		return false
-	}
-	src, err := srcDir.OpenFile(srcName, os.O_RDONLY|oNonBlockFlag, 0)
+// A detached inode can still receive external saves. Only report the move
+// complete after copying a stable snapshot and removing that same source.
+func archiveCrossDevice(dir *os.Root, name string, dst *os.Root, dstName string, lease *activeTempLease) bool {
+	src, info, err := OpenRootRegularNonBlockNoFollow(dir, name)
 	if err != nil {
 		return false
 	}
 	defer src.Close()
-	return copyArchiveSnapshot(src, dstRoot, dstName, mtime)
+	if !copyArchiveSnapshot(src, dst, dstName, info.ModTime()) {
+		return false
+	}
+	after, err := src.Stat()
+	return err == nil && info.Size() == after.Size() && info.ModTime().Equal(after.ModTime()) &&
+		removeConditionalTempIfUnused(dir, name, lease, info)
 }
 
 func copyArchiveSnapshot(src *os.File, dstRoot *os.Root, dstName string, mtime time.Time) bool {
@@ -1009,24 +996,10 @@ func stashReplacedInodeWithHandoff(dir *os.Root, rootHint, tmpPath, relOrBaseNam
 			chosenName = candName
 			break
 		}
-		if runtime.GOOS != "windows" && isCrossDeviceErr(err) {
-			// Cross-volume (EXDEV): remove tmpPath ONLY after confirming no active writer/user holds it.
-			// Users forbid creating hidden stash folders inside notebooks, so we accept removing the
-			// temporary file rather than leaving an internal stash directory inside an external volume.
-			_ = dstRoot.Close()
-			_ = replacedRoot.Close()
-			_ = appRoot.Close()
-			replacedStashMu.Unlock()
-			removeConditionalTempIfUnused(dir, tmpPath, lease)
-			return false
+		if runtime.GOOS != "windows" && isCrossDeviceErr(err) && archiveCrossDevice(dir, tmpPath, dstRoot, candName, lease) {
+			chosenName = candName
 		}
-		_ = dstRoot.Close()
-		_ = replacedRoot.Close()
-		_ = appRoot.Close()
-		replacedStashMu.Unlock()
-		enqueuePendingStash(appDir, liveDir, tmpPath, rootHint, relOrBaseName, attempts, queuedAt)
-		lease.release()
-		return false
+		break
 	}
 	if chosenName == "" {
 		_ = dstRoot.Close()
@@ -1048,45 +1021,43 @@ func stashReplacedInodeWithHandoff(dir *os.Root, rootHint, tmpPath, relOrBaseNam
 	return true
 }
 
-func probeHardLinkInDir(dir *os.Root, srcName string) bool {
-	pid := os.Getpid()
-	for range 20 {
-		probe := fmt.Sprintf(".block-probe-%d-%d.tmp", pid, opsSeq.Add(1))
-		err := dir.Link(srcName, probe)
+func conditionalTempPrefix(kind string) string {
+	return fmt.Sprintf(".block-%s-%d-%d", kind, os.Getpid(), opsSeq.Add(1))
+}
+
+// Both names are leaves in the same open directory. Neither the user-visible
+// path nor a recovery path may replace an entry created by another writer.
+func moveConditionalLeaf(dir *os.Root, from, to string) error {
+	if !filepath.IsLocal(from) || filepath.Base(from) != from || from == "." ||
+		!filepath.IsLocal(to) || filepath.Base(to) != to || to == "." {
+		return os.ErrInvalid
+	}
+	return renameConditionalLeaf(dir, from, to)
+}
+
+func detachConditionalLeaf(dir *os.Root, base string) (string, *activeTempLease, error) {
+	for range 50 {
+		// Retain the target name even if the process dies before publication.
+		// For a full-length leaf retain a matchable key without exceeding NAME_MAX.
+		prefix := conditionalTempPrefix("old")
+		name := prefix + "-name-" + base + ".tmp"
+		if len(name) > 255 {
+			name = prefix + "-sha256-" + conditionalSHA256Hex([]byte(base)) + ".tmp"
+		}
+		lease := acquireActiveConditionalTemp(dir, name)
+		err := moveConditionalLeaf(dir, base, name)
 		if err == nil {
-			_ = dir.Remove(probe)
-			return true
+			return name, lease, nil
 		}
-		if errors.Is(err, os.ErrExist) {
-			continue
+		lease.release()
+		if !errors.Is(err, os.ErrExist) {
+			return "", nil, err
 		}
-		return false
 	}
-	return false
+	return "", nil, os.ErrExist
 }
 
-func allocPrivateTempName(prefix string) string {
-	return fmt.Sprintf(".block-%s-%d-%d.tmp", prefix, os.Getpid(), opsSeq.Add(1))
-}
-
-func restoreMovedOldInDir(dir *os.Root, movedOld, base, hashHex string, discardOnExist bool) {
-	if linkErr := dir.Link(movedOld, base); linkErr == nil {
-		_ = dir.Remove(movedOld)
-		return
-	} else if errors.Is(linkErr, os.ErrExist) {
-		if discardOnExist {
-			_ = dir.Remove(movedOld)
-		} else {
-			preserveExternalConflictInDir(dir, movedOld, base, hashHex)
-		}
-		return
-	}
-	if renErr := dir.Rename(movedOld, base); renErr != nil && !discardOnExist {
-		preserveExternalConflictInDir(dir, movedOld, base, hashHex)
-	}
-}
-
-func preserveExternalConflictInDir(dir *os.Root, tmpPath, baseName, hashHex string) {
+func preserveExternalConflictInDir(dir *os.Root, tmpPath, baseName, hashHex string) error {
 	ext := filepath.Ext(baseName)
 	stem := strings.TrimSuffix(baseName, ext)
 	if ext == "" {
@@ -1105,21 +1076,22 @@ func preserveExternalConflictInDir(dir *os.Root, tmpPath, baseName, hashHex stri
 			suffix = fmt.Sprintf("-%d", i)
 		}
 		cand := fmt.Sprintf("%s.conflict-external-%s%s%s", stem, short, suffix, ext)
-		if err := dir.Link(tmpPath, cand); err == nil {
-			_ = dir.Remove(tmpPath)
-			return
-		} else if errors.Is(err, os.ErrExist) {
-			continue
-		} else {
-			if _, stErr := dir.Lstat(cand); stErr == nil {
-				continue
-			}
-			if renErr := dir.Rename(tmpPath, cand); renErr == nil {
-				return
-			}
-			return
+		err := moveConditionalLeaf(dir, tmpPath, cand)
+		if err == nil {
+			return fmt.Errorf(theme.Tr("已保留冲突副本 %s", "Conflict copy saved as %s"), cand)
+		}
+		if !errors.Is(err, os.ErrExist) {
+			break
 		}
 	}
+	return fmt.Errorf(theme.Tr("无法恢复文件，请检查 %s", "Could not restore file. Check %s"), tmpPath)
+}
+
+func restoreConditionalLeaf(dir *os.Root, tmpPath, base, hash string) error {
+	if err := moveConditionalLeaf(dir, tmpPath, base); err != nil {
+		return errors.Join(err, preserveExternalConflictInDir(dir, tmpPath, base, hash))
+	}
+	return nil
 }
 
 func sameInodeInDir(dir *os.Root, path string, want os.FileInfo) bool {
@@ -1133,10 +1105,137 @@ func sameInodeInDir(dir *os.Root, path string, want os.FileInfo) bool {
 	return os.SameFile(want, cur)
 }
 
+// PendingNoteWrite owns the staged inode and the exact displaced file until
+// the batch commits or rolls back. Keeping the file open prevents inode reuse.
+type PendingNoteWrite struct {
+	dir            *os.Root
+	rootHint, name string
+	info, oldInfo  os.FileInfo
+	pin, oldPin    *os.File
+	hash, oldHash  string
+	old            string
+	oldLease       *activeTempLease
+	allowNoop      bool
+}
+
+// Matches reports whether the read-back file is the one actually published.
+func (w *PendingNoteWrite) Matches(info os.FileInfo) bool {
+	return info != nil && info.Mode().IsRegular() && os.SameFile(info, w.info)
+}
+
+// Commit releases the pending write and archives the displaced inode.
+func (w *PendingNoteWrite) Commit() {
+	defer w.dir.Close()
+	w.commit()
+}
+
+func (w *PendingNoteWrite) commit() {
+	_ = w.pin.Close()
+	if w.old != "" {
+		same := sameInodeInDir(w.dir, w.old, w.oldInfo)
+		_ = w.oldPin.Close()
+		if !same {
+			w.oldLease.release()
+			return
+		}
+		stashReplacedInodeWithHandoff(w.dir, w.rootHint, w.old, w.name, 0, time.Time{}, w.oldLease)
+	}
+}
+
+// Rollback restores only a publication that is still ours.
+func (w *PendingNoteWrite) Rollback() error {
+	defer w.dir.Close()
+	defer lockConditionalWritePath(w.dir.Name(), filepath.Base(w.name))()
+	return w.rollback()
+}
+
+// The file actually displaced may itself be a racing save. Check that
+// exact inode and its full digest, not the version expected before the swap.
+func (w *PendingNoteWrite) restoreOld() error {
+	base := filepath.Base(w.name)
+	if w.oldInfo == nil || w.oldHash == "" {
+		return w.preserveOld("")
+	}
+	_, hash, err := digestInDir(w.dir, w.old, w.oldInfo)
+	if err != nil || hash != w.oldHash || !sameInodeInDir(w.dir, w.old, w.oldInfo) {
+		return errors.Join(errors.New(theme.Tr("回滚副本已变化", "Rollback copy changed")), err, w.preserveOld(hash))
+	}
+	if err := restoreConditionalLeaf(w.dir, w.old, base, hash); err != nil {
+		return err
+	}
+	if !sameInodeInDir(w.dir, base, w.oldInfo) {
+		return errors.New(theme.Tr("恢复时目标文件已变化", "Target changed during restoration"))
+	}
+	return nil
+}
+
+func (w *PendingNoteWrite) preserveOld(hash string) error {
+	if w.old == "" {
+		return nil
+	}
+	if !sameInodeInDir(w.dir, w.old, w.oldInfo) {
+		return fmt.Errorf(theme.Tr("回滚副本已丢失或被替换，请检查 %s", "Rollback copy missing or replaced. Check %s"), w.old)
+	}
+	return preserveExternalConflictInDir(w.dir, w.old, filepath.Base(w.name), hash)
+}
+
+func (w *PendingNoteWrite) rollback() error {
+	defer w.pin.Close()
+	if w.oldPin != nil {
+		defer w.oldPin.Close()
+	}
+	defer w.oldLease.release()
+	dir, base := w.dir, filepath.Base(w.name)
+	conflict := errors.New(theme.Tr("回滚时文件已变化", "File changed during rollback"))
+	// Do not disturb an already replaced or edited target. This check is only
+	// a fast refusal. The decision is made on the actual detached inode below.
+	if !sameInodeInDir(dir, base, w.info) || w.old != "" && !sameInodeInDir(dir, w.old, w.oldInfo) {
+		return errors.Join(conflict, w.preserveOld(w.oldHash))
+	}
+	if _, hash, err := digestInDir(dir, base, w.info); err != nil || hash != w.hash {
+		return errors.Join(conflict, err, w.preserveOld(w.oldHash))
+	}
+	moved, lease, err := detachConditionalLeaf(dir, base)
+	if err != nil {
+		return errors.Join(err, w.preserveOld(w.oldHash))
+	}
+	defer lease.release()
+	_, hash, err := digestInDir(dir, moved, w.info)
+	if err != nil || hash != w.hash || !sameInodeInDir(dir, moved, w.info) {
+		return errors.Join(conflict, err, restoreConditionalLeaf(dir, moved, base, hash), w.preserveOld(w.oldHash))
+	}
+	// A third writer may have claimed base during verification. Never displace
+	// it. Keep the detached inode recoverable for late writes via an open fd.
+	if w.old != "" {
+		err = w.restoreOld()
+		if err != nil && !errors.Is(err, os.ErrExist) {
+			// If the old copy became unavailable, avoid leaving a hole.
+			// A concurrent replacement still wins the exclusive rename.
+			return errors.Join(err, restoreConditionalLeaf(dir, moved, base, hash))
+		}
+	}
+	stashReplacedInodeWithHandoff(dir, w.rootHint, moved, w.name, 0, time.Time{}, lease)
+	return err
+}
+
 // WriteNoteConditionalAt writes content to name inside root, enforcing create-only
-// (*expectedSHA256 == "") or conditional overwrite (*expectedSHA256 == prior SHA-256)
-// atomically so concurrent external editor saves are never silently clobbered.
+// (*expectedSHA256 == "") or conditional overwrite (*expectedSHA256 == prior SHA-256).
 func WriteNoteConditionalAt(root *os.Root, name, content string, expectedSHA256 *string, errConflict error) (bool, error) {
+	return writeNoteConditionalAt(root, name, content, expectedSHA256, errConflict, nil)
+}
+
+// WriteNoteForBatchAt returns nil on a no-op. A non-nil result must be
+// committed or rolled back, including when post-publication checks failed.
+func WriteNoteForBatchAt(root *os.Root, name, content, expectedSHA256 string, errConflict error) (*PendingNoteWrite, error) {
+	pending := new(PendingNoteWrite)
+	written, err := writeNoteConditionalAt(root, name, content, &expectedSHA256, errConflict, pending)
+	if !written {
+		return nil, err
+	}
+	return pending, err
+}
+
+func writeNoteConditionalAt(root *os.Root, name, content string, expectedSHA256 *string, errConflict error, pending *PendingNoteWrite) (bool, error) {
 	if root == nil {
 		return false, errors.New(theme.Tr("无效的笔记根目录", "Invalid notebook root"))
 	}
@@ -1154,296 +1253,67 @@ func WriteNoteConditionalAt(root *os.Root, name, content string, expectedSHA256 
 		}
 		return false, err
 	}
-	defer dir.Close()
 
+	defer func() {
+		if pending == nil || pending.dir == nil {
+			_ = dir.Close()
+		}
+	}()
 	base := filepath.Base(name)
-	unlockPath := lockConditionalWritePath(dir.Name(), base)
-	defer unlockPath()
-	data := []byte(content)
+	defer lockConditionalWritePath(dir.Name(), base)()
 	if expectedSHA256 == nil {
-		if err := writeBytesAtomicIn(dir, base, data, true); err != nil {
+		if err := writeBytesAtomicIn(dir, base, []byte(content), true); err != nil {
 			return false, err
 		}
 		return true, nil
 	}
 
-	perm := os.FileMode(0o644)
+	var before os.FileInfo
 	if requireExisting {
-		info, stErr := dir.Lstat(base)
-		if stErr != nil {
-			if errors.Is(stErr, os.ErrNotExist) {
-				return false, errConflict
-			}
-			return false, stErr
-		}
-		if !info.Mode().IsRegular() {
+		before, err = dir.Lstat(base)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !before.Mode().IsRegular() {
 			return false, errConflict
 		}
-		perm = info.Mode().Perm()
-		if cur, rErr := readAllInDir(dir, base); rErr == nil {
-			if bytes.Equal(cur, data) {
-				return false, nil
-			}
-			if conditionalSHA256Hex(cur) != *expectedSHA256 {
-				return false, errConflict
-			}
+		if err != nil {
+			return false, err
 		}
-	} else if info, stErr := dir.Stat(base); stErr == nil {
-		perm = info.Mode().Perm()
-	}
-
-	var (
-		tmpPath  string
-		tmpFile  *os.File
-		leaseTmp *activeTempLease
-	)
-	pid := os.Getpid()
-	for range 100 {
-		seq := opsSeq.Add(1)
-		candidate := fmt.Sprintf(".block-%d-%d.tmp", pid, seq)
-		candLease := acquireActiveConditionalTemp(dir, candidate)
-		f, openErr := dir.OpenFile(candidate, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
-		if openErr == nil {
-			tmpPath = candidate
-			tmpFile = f
-			leaseTmp = candLease
-			break
+		_, hash, err := digestInDir(dir, base, before)
+		if err != nil {
+			return false, err
 		}
-		candLease.release()
-		if !errors.Is(openErr, os.ErrExist) {
-			return false, openErr
-		}
-	}
-	if tmpFile == nil {
-		return false, errors.New(theme.Tr("无法创建临时文件", "Cannot allocate temporary file"))
-	}
-
-	var ourTmpInfo os.FileInfo
-	keepTmp := false
-	defer func() {
-		if !keepTmp && tmpPath != "" {
-			// Only remove tmpPath if it still refers to our own original temp inode (never delete
-			// a swapped-out external file or a second concurrent save!).
-			if ourTmpInfo == nil || sameInodeInDir(dir, tmpPath, ourTmpInfo) {
-				_ = dir.Remove(tmpPath)
-			}
-		}
-		leaseTmp.release()
-	}()
-
-	if _, err := tmpFile.Write(data); err != nil {
-		_ = tmpFile.Close()
-		return false, err
-	}
-	if err := tmpFile.Sync(); err != nil {
-		_ = tmpFile.Close()
-		return false, err
-	}
-	if st, stErr := tmpFile.Stat(); stErr == nil {
-		ourTmpInfo = st
-	}
-	if err := tmpFile.Close(); err != nil {
-		return false, err
-	}
-	if ourTmpInfo == nil {
-		ourTmpInfo, _ = dir.Lstat(tmpPath)
-	}
-
-	contentHash := conditionalSHA256Hex(data)
-
-	// Create-only: atomically link temp file to target; fails with ErrExist if created concurrently.
-	if *expectedSHA256 == "" {
-		linkErr := dir.Link(tmpPath, base)
-		if linkErr == nil {
-			if file, oErr := dir.Open("."); oErr == nil {
-				_ = file.Sync()
-				_ = file.Close()
-			}
-			return true, nil
-		}
-		if errors.Is(linkErr, os.ErrExist) {
-			cur, rErr := readAllInDir(dir, base)
-			if rErr == nil && bytes.Equal(cur, data) {
-				return false, nil
-			}
-			return false, errConflict
-		}
-		if errors.Is(linkErr, syscall.ENOTSUP) || errors.Is(linkErr, syscall.EOPNOTSUPP) ||
-			errors.Is(linkErr, syscall.EXDEV) || errors.Is(linkErr, syscall.EMLINK) ||
-			errors.Is(linkErr, syscall.ENOSYS) {
-			excl, oErr := dir.OpenFile(base, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
-			if oErr != nil {
-				if errors.Is(oErr, os.ErrExist) {
-					cur, rErr := readAllInDir(dir, base)
-					if rErr == nil && bytes.Equal(cur, data) {
-						return false, nil
-					}
-					return false, errConflict
-				}
-				return false, oErr
-			}
-			_, wErr := excl.Write(data)
-			sErr := excl.Sync()
-			cErr := excl.Close()
-			if wErr != nil || sErr != nil || cErr != nil {
-				_ = dir.Remove(base)
-				if wErr != nil {
-					return false, wErr
-				}
-				if sErr != nil {
-					return false, sErr
-				}
-				return false, cErr
-			}
-			return true, nil
-		}
-		return false, linkErr
-	}
-
-	// Conditional overwrite: atomically swap temp file with target when supported (macOS / Linux)
-	// and verify the exact replaced inode's SHA-256.
-	expected := *expectedSHA256
-	swapped, swapErr := swapFilesInDir(dir, tmpPath, base)
-	if swapped {
-		if swapErr != nil {
-			if errors.Is(swapErr, os.ErrNotExist) {
-				return false, errConflict
-			}
-			return false, swapErr
-		}
-		oldBytes, rErr := readAllInDir(dir, tmpPath)
-		oldHash := ""
-		if rErr == nil {
-			oldHash = conditionalSHA256Hex(oldBytes)
-		}
-		if rErr != nil || oldHash != expected {
-			// Concurrent external save B (or identical content written externally, or non-regular object)
-			// was at target. Roll back and verify via inode identity (ourTmpInfo) that a second save C
-			// is never deleted. When oldHash == contentHash, return (false, nil) with no stash side effects.
-			sameContent := rErr == nil && oldHash == contentHash
-			_, rbErr := swapFilesInDir(dir, tmpPath, base)
-			if rbErr == nil {
-				if !sameInodeInDir(dir, tmpPath, ourTmpInfo) {
-					// Second concurrent save C landed at base before rollback; restore C to base
-					// and preserve whatever came back into tmpPath.
-					_, rb2Err := swapFilesInDir(dir, tmpPath, base)
-					if rb2Err == nil {
-						if !sameInodeInDir(dir, tmpPath, ourTmpInfo) {
-							finHash := ""
-							if finBytes, finReadErr := readAllInDir(dir, tmpPath); finReadErr == nil {
-								finHash = conditionalSHA256Hex(finBytes)
-							}
-							preserveExternalConflictInDir(dir, tmpPath, base, finHash)
-							keepTmp = true
-						}
-					} else {
-						rbHash := ""
-						if rbBytes, rbReadErr := readAllInDir(dir, tmpPath); rbReadErr == nil {
-							rbHash = conditionalSHA256Hex(rbBytes)
-						}
-						preserveExternalConflictInDir(dir, tmpPath, base, rbHash)
-						keepTmp = true
-					}
-				}
-			} else if !sameContent {
-				preserveExternalConflictInDir(dir, tmpPath, base, oldHash)
-				keepTmp = true
-			}
-			if sameContent {
-				return false, nil
-			}
-			if rErr != nil && !errors.Is(rErr, errNotRegularFile) {
-				return false, rErr
-			}
-			return false, errConflict
-		}
-		// Preserve the swapped-out old inode in <AppDataDir()>/replaced/<notebookID>/
-		// (same volume, exact inode) so late in-place writes remain recoverable on disk.
-		stashReplacedInodeWithHandoff(dir, root.Name(), tmpPath, name, 0, time.Time{}, leaseTmp)
-		keepTmp = true
-		if file, oErr := dir.Open("."); oErr == nil {
-			_ = file.Sync()
-			_ = file.Close()
-		}
-		return true, nil
-	}
-
-	// Non-swap platform/filesystem fallback (e.g. HFS+):
-	// 1. Verify hard-link support on tmpPath before touching base.
-	// 2. Atomically move base aside to a unique private name so we inspect the exact inode.
-	// 3. Publish tmpPath via dir.Link(tmpPath, base) (fails atomically with EEXIST if any
-	//    external writer created base in the interim — zero silent clobbering!).
-	// 4. Archive the verified old version under <AppDataDir()>/replaced/.
-	if !probeHardLinkInDir(dir, tmpPath) {
-		return false, errConflict
-	}
-	curInfoBefore, stErr := dir.Lstat(base)
-	if stErr != nil {
-		if errors.Is(stErr, os.ErrNotExist) {
-			return false, errConflict
-		}
-		return false, stErr
-	}
-	if !curInfoBefore.Mode().IsRegular() {
-		return false, errConflict
-	}
-	movedOld := ""
-	var leaseOld *activeTempLease
-	for range 50 {
-		cand := allocPrivateTempName("old")
-		if _, lErr := dir.Lstat(cand); lErr == nil {
-			continue
-		}
-		candLease := acquireActiveConditionalTemp(dir, cand)
-		if renErr := dir.Rename(base, cand); renErr != nil {
-			candLease.release()
-			if errors.Is(renErr, os.ErrNotExist) {
-				return false, errConflict
-			}
-			return false, renErr
-		}
-		movedOld = cand
-		leaseOld = candLease
-		break
-	}
-	if movedOld == "" {
-		return false, errConflict
-	}
-	oldBytes, rErr := readAllInDir(dir, movedOld)
-	oldHash := ""
-	if rErr == nil {
-		oldHash = conditionalSHA256Hex(oldBytes)
-	}
-	if rErr != nil || oldHash != expected {
-		sameContent := rErr == nil && oldHash == contentHash
-		restoreMovedOldInDir(dir, movedOld, base, oldHash, sameContent)
-		leaseOld.release()
-		if sameContent {
+		if hash == conditionalSHA256Hex([]byte(content)) {
 			return false, nil
 		}
-		if rErr != nil && !errors.Is(rErr, errNotRegularFile) {
-			return false, rErr
-		}
-		return false, errConflict
-	}
-	if pubErr := dir.Link(tmpPath, base); pubErr != nil {
-		if errors.Is(pubErr, os.ErrExist) {
-			// An external writer created base in the interim; leave their file untouched
-			// and stash the prior inode so any open fd keeps nlink >= 1.
-			stashReplacedInodeWithHandoff(dir, root.Name(), movedOld, name, 0, time.Time{}, leaseOld)
+		if hash != *expectedSHA256 {
 			return false, errConflict
 		}
-		restoreMovedOldInDir(dir, movedOld, base, oldHash, false)
-		leaseOld.release()
-		return false, pubErr
 	}
-	stashReplacedInodeWithHandoff(dir, root.Name(), movedOld, name, 0, time.Time{}, leaseOld)
-	_ = dir.Remove(tmpPath)
-	keepTmp = true
-	if file, oErr := dir.Open("."); oErr == nil {
-		_ = file.Sync()
-		_ = file.Close()
+
+	w := &PendingNoteWrite{dir: dir, rootHint: root.Name(), name: name, allowNoop: true}
+	_, _, published, err := w.stageAndPublish(strings.NewReader(content), before, *expectedSHA256, errConflict, errConflict)
+	// Another writer supplied the requested bytes during staging. Give
+	// that exact file back before acknowledging the operation as a no-op.
+	if published && err != nil && w.oldHash == w.hash {
+		if rollbackErr := w.rollback(); rollbackErr != nil {
+			return false, errors.Join(err, rollbackErr)
+		}
+		return false, nil
 	}
+	if published && pending != nil {
+		*pending = *w
+		return true, err
+	}
+	return w.finishSingle(published, err)
+}
+
+func (w *PendingNoteWrite) finishSingle(published bool, err error) (bool, error) {
+	if !published {
+		return false, err
+	}
+	if err != nil {
+		return false, errors.Join(err, w.rollback())
+	}
+	w.commit()
 	return true, nil
 }
 
@@ -1458,6 +1328,10 @@ func digestInDir(dir *os.Root, name string, expectedInfo os.FileInfo) (int64, st
 	if expectedInfo != nil && !os.SameFile(info, expectedInfo) {
 		return 0, "", errNotRegularFile
 	}
+	return digestConditionalFile(f, info)
+}
+
+func digestConditionalFile(f *os.File, info os.FileInfo) (int64, string, error) {
 	fp, sum := fnv.New64a(), sha256.New()
 	n, err := io.Copy(io.MultiWriter(fp, sum), f)
 	if err != nil {
@@ -1674,14 +1548,27 @@ func writeStreamConditionalFingerprintInDir(dir *os.Root, rootHint, base string,
 		return 0, nil, "", conflictErr
 	}
 
-	perm := linfo.Mode().Perm()
+	w := &PendingNoteWrite{dir: dir, rootHint: rootHint, name: base}
+	newFP, id, published, err := w.stageAndPublish(data, linfo, currentHash, conflictErr, identityErr)
+	if _, err := w.finishSingle(published, err); err != nil {
+		return 0, nil, "", err
+	}
+	return newFP, w.info, id, nil
+}
+
+func (w *PendingNoteWrite) stageAndPublish(data io.WriterTo, before os.FileInfo, expected string, conflictErr, identityErr error) (int64, string, bool, error) {
+	dir, base := w.dir, filepath.Base(w.name)
+	perm := os.FileMode(0o644)
+	if before != nil {
+		perm = before.Mode().Perm()
+	}
 	var (
 		tmpPath  string
 		tmpFile  *os.File
 		leaseTmp *activeTempLease
 	)
 	for range 100 {
-		candidate := allocPrivateTempName("tmp")
+		candidate := conditionalTempPrefix("tmp") + ".tmp"
 		candLease := acquireActiveConditionalTemp(dir, candidate)
 		f, openErr := dir.OpenFile(candidate, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 		if openErr == nil {
@@ -1692,27 +1579,29 @@ func writeStreamConditionalFingerprintInDir(dir *os.Root, rootHint, base string,
 		}
 		candLease.release()
 		if !errors.Is(openErr, os.ErrExist) {
-			return 0, nil, "", openErr
+			return 0, "", false, openErr
 		}
 	}
 	if tmpFile == nil {
-		return 0, nil, "", errors.New(theme.Tr("无法创建临时文件", "Cannot allocate temporary file"))
+		return 0, "", false, errors.New(theme.Tr("无法创建临时文件", "Cannot allocate temporary file"))
 	}
 
 	var (
 		ourTmpInfo os.FileInfo
 		ourTmpID   string
 	)
-	keepTmp := false
+	consumed := false
 	defer func() {
-		if !keepTmp && tmpPath != "" {
-			if ourTmpInfo == nil || sameInodeInDir(dir, tmpPath, ourTmpInfo) {
-				_ = dir.Remove(tmpPath)
-			}
+		if w.old == tmpPath {
+			return // The displaced inode and lease now belong to w.
+		}
+		if !consumed && sameInodeInDir(dir, tmpPath, ourTmpInfo) {
+			_ = dir.Remove(tmpPath)
 		}
 		leaseTmp.release()
 	}()
 
+	ourTmpInfo, _ = tmpFile.Stat()
 	// Rope chunks can be only a few bytes long. Buffer the system calls,
 	// fingerprint the actual encoded bytes, and verify the staged file before
 	// any exchange. A short or failed write leaves the original in place.
@@ -1721,202 +1610,134 @@ func writeStreamConditionalFingerprintInDir(dir *os.Root, rootHint, base string,
 	written, writeErr := data.WriteTo(out)
 	if writeErr != nil {
 		_ = tmpFile.Close()
-		return 0, nil, "", writeErr
+		return 0, "", false, writeErr
 	}
 	if err := out.Flush(); err != nil {
 		_ = tmpFile.Close()
-		return 0, nil, "", err
+		return 0, "", false, err
 	}
 	if err := tmpFile.Sync(); err != nil {
 		_ = tmpFile.Close()
-		return 0, nil, "", err
+		return 0, "", false, err
 	}
 	st, stErr := tmpFile.Stat()
 	if stErr != nil || !st.Mode().IsRegular() {
 		_ = tmpFile.Close()
 		if stErr != nil {
-			return 0, nil, "", stErr
+			return 0, "", false, stErr
 		}
-		return 0, nil, "", identityErr
+		return 0, "", false, identityErr
 	}
 	ourTmpInfo = st
 	if st.Size() != written {
 		_ = tmpFile.Close()
-		return 0, nil, "", io.ErrShortWrite
+		return 0, "", false, io.ErrShortWrite
 	}
 	ourTmpID = FileIdentityToken(ourTmpInfo, tmpFile)
 	if err := tmpFile.Close(); err != nil {
-		return 0, nil, "", err
+		return 0, "", false, err
 	}
 	newFP := int64(fp.Sum64())
 	if stagedFP, stagedHash, readErr := digestInDir(dir, tmpPath, ourTmpInfo); readErr != nil {
-		return 0, nil, "", readErr
+		return 0, "", false, readErr
 	} else if stagedFP != newFP || stagedHash != fmt.Sprintf("%x", hash.Sum(nil)) {
-		return 0, nil, "", errors.New(theme.Tr("暂存内容校验失败，未覆盖原文件", "Staged file verification failed. Original unchanged."))
+		return 0, "", false, errors.New(theme.Tr("暂存内容校验失败，未覆盖原文件", "Staged file verification failed. Original unchanged."))
 	}
 	// Verify tmpPath still names our exact staged temp file before publishing.
 	if !sameInodeInDir(dir, tmpPath, ourTmpInfo) {
-		keepTmp = true
-		return 0, nil, "", conflictErr
+		return 0, "", false, conflictErr
 	}
 
-	swapped, swapErr := swapFilesInDir(dir, tmpPath, base)
-	if swapped {
-		if swapErr != nil {
-			if errors.Is(swapErr, os.ErrNotExist) {
-				return 0, nil, "", conflictErr
-			}
-			return 0, nil, "", swapErr
-		}
-		publishedInfo, pubStErr := dir.Lstat(base)
-		publishedOK := pubStErr == nil && publishedInfo.Mode().IsRegular() && os.SameFile(publishedInfo, ourTmpInfo)
-
-		oldInfo, stErr := dir.Lstat(tmpPath)
-		identityOK := stErr == nil && oldInfo.Mode().IsRegular() && os.SameFile(oldInfo, linfo)
-		var oldFP int64
-		var oldHash string
-		var oldReadErr error
-		if identityOK {
-			oldFP, oldHash, oldReadErr = digestInDir(dir, tmpPath, oldInfo)
-		}
-		if !publishedOK || !identityOK || oldReadErr != nil || oldFP != expected || oldHash != currentHash {
-			_, rbErr := swapFilesInDir(dir, tmpPath, base)
-			if rbErr == nil {
-				// After rollback swap, tmpPath should hold whatever had been at base
-				// right after the first swap (ourTmpInfo normally, or publishedInfo if
-				// tmpPath had been replaced before the first swap).
-				expectedRolledOut := ourTmpInfo
-				if !publishedOK && pubStErr == nil {
-					expectedRolledOut = publishedInfo
-				}
-				if !sameInodeInDir(dir, tmpPath, expectedRolledOut) {
-					_, rb2Err := swapFilesInDir(dir, tmpPath, base)
-					if rb2Err == nil {
-						if !sameInodeInDir(dir, tmpPath, expectedRolledOut) {
-							_, finHash, _ := digestInDir(dir, tmpPath, nil)
-							preserveExternalConflictInDir(dir, tmpPath, base, finHash)
-							keepTmp = true
-						}
-					} else {
-						_, rbHash, _ := digestInDir(dir, tmpPath, nil)
-						preserveExternalConflictInDir(dir, tmpPath, base, rbHash)
-						keepTmp = true
-					}
-				}
-				if !publishedOK && !sameInodeInDir(dir, tmpPath, ourTmpInfo) {
-					keepTmp = true
-				}
-			} else {
-				preserveExternalConflictInDir(dir, tmpPath, base, oldHash)
-				keepTmp = true
-			}
-			if !publishedOK {
-				return 0, nil, "", conflictErr
-			}
-			if !identityOK {
-				return 0, nil, "", identityErr
-			}
-			if oldReadErr != nil && !errors.Is(oldReadErr, errNotRegularFile) {
-				return 0, nil, "", oldReadErr
-			}
-			return 0, nil, "", conflictErr
-		}
-		stashReplacedInodeWithHandoff(dir, rootHint, tmpPath, base, 0, time.Time{}, leaseTmp)
-		keepTmp = true
-		if file, oErr := dir.Open("."); oErr == nil {
-			_ = file.Sync()
-			_ = file.Close()
-		}
-		return newFP, ourTmpInfo, ourTmpID, nil
+	pin, info, err := OpenRootRegularNonBlockNoFollow(dir, tmpPath)
+	if err != nil {
+		return 0, "", false, err
 	}
-
-	if !probeHardLinkInDir(dir, tmpPath) {
-		return 0, nil, "", conflictErr
+	if !os.SameFile(info, ourTmpInfo) {
+		_ = pin.Close()
+		return 0, "", false, identityErr
 	}
-	curInfoBefore, stErr := dir.Lstat(base)
-	if stErr != nil || !curInfoBefore.Mode().IsRegular() {
-		return 0, nil, "", identityErr
+	w.pin, w.info, w.hash = pin, ourTmpInfo, fmt.Sprintf("%x", hash.Sum(nil))
+	published, err := w.publish(tmpPath, leaseTmp, before, expected, conflictErr, identityErr)
+	consumed = published
+	if !published {
+		_ = pin.Close()
+		return 0, "", false, err
 	}
-	if expectedInfo != nil && !os.SameFile(curInfoBefore, expectedInfo) {
-		return 0, nil, "", identityErr
+	if !sameInodeInDir(dir, base, w.info) {
+		return 0, "", true, errors.Join(conflictErr, err)
 	}
-	movedOld := ""
-	var leaseOld *activeTempLease
-	for range 50 {
-		cand := allocPrivateTempName("old")
-		if _, lErr := dir.Lstat(cand); lErr == nil {
-			continue
-		}
-		candLease := acquireActiveConditionalTemp(dir, cand)
-		if renErr := dir.Rename(base, cand); renErr != nil {
-			candLease.release()
-			if errors.Is(renErr, os.ErrNotExist) {
-				return 0, nil, "", conflictErr
-			}
-			return 0, nil, "", renErr
-		}
-		movedOld = cand
-		leaseOld = candLease
-		break
-	}
-	if movedOld == "" {
-		return 0, nil, "", conflictErr
-	}
-	movedInfo, mStErr := dir.Lstat(movedOld)
-	identityOK := mStErr == nil && movedInfo.Mode().IsRegular() && os.SameFile(movedInfo, linfo)
-	var oldFP int64
-	var oldHash string
-	var oldReadErr error
-	if identityOK {
-		oldFP, oldHash, oldReadErr = digestInDir(dir, movedOld, movedInfo)
-	}
-	if !identityOK || oldReadErr != nil || oldFP != expected || oldHash != currentHash {
-		restoreMovedOldInDir(dir, movedOld, base, oldHash, false)
-		leaseOld.release()
-		if !identityOK {
-			return 0, nil, "", identityErr
-		}
-		if oldReadErr != nil && !errors.Is(oldReadErr, errNotRegularFile) {
-			return 0, nil, "", oldReadErr
-		}
-		return 0, nil, "", conflictErr
-	}
-	if !sameInodeInDir(dir, tmpPath, ourTmpInfo) {
-		keepTmp = true
-		restoreMovedOldInDir(dir, movedOld, base, oldHash, false)
-		leaseOld.release()
-		return 0, nil, "", conflictErr
-	}
-	if pubErr := dir.Link(tmpPath, base); pubErr != nil {
-		if errors.Is(pubErr, os.ErrExist) {
-			stashReplacedInodeWithHandoff(dir, rootHint, movedOld, base, 0, time.Time{}, leaseOld)
-			return 0, nil, "", conflictErr
-		}
-		restoreMovedOldInDir(dir, movedOld, base, oldHash, false)
-		leaseOld.release()
-		return 0, nil, "", pubErr
-	}
-	// Verify base actually points to our staged temp file inode after Link.
-	if !sameInodeInDir(dir, base, ourTmpInfo) {
-		keepTmp = true
-		if swappedBack, _ := swapFilesInDir(dir, movedOld, base); !swappedBack {
-			if curBase, bErr := dir.Lstat(base); bErr == nil && curBase.Mode().IsRegular() && !os.SameFile(curBase, ourTmpInfo) {
-				_ = dir.Rename(movedOld, base)
-			}
-			leaseOld.release()
-		} else {
-			stashReplacedInodeWithHandoff(dir, rootHint, movedOld, base, 0, time.Time{}, leaseOld)
-		}
-		return 0, nil, "", conflictErr
-	}
-	stashReplacedInodeWithHandoff(dir, rootHint, movedOld, base, 0, time.Time{}, leaseOld)
-	if sameInodeInDir(dir, tmpPath, ourTmpInfo) {
-		_ = dir.Remove(tmpPath)
-	}
-	keepTmp = true
 	if file, oErr := dir.Open("."); oErr == nil {
 		_ = file.Sync()
 		_ = file.Close()
 	}
-	return newFP, ourTmpInfo, ourTmpID, nil
+	return newFP, ourTmpID, true, err
+}
+
+func (w *PendingNoteWrite) publish(tmpPath string, lease *activeTempLease, before os.FileInfo, expected string, conflictErr, identityErr error) (bool, error) {
+	dir, base := w.dir, filepath.Base(w.name)
+	if before == nil {
+		err := moveConditionalLeaf(dir, tmpPath, base)
+		if errors.Is(err, os.ErrExist) {
+			if _, hash, e := digestInDir(dir, base, nil); e == nil && hash == w.hash {
+				return false, nil
+			}
+			return false, conflictErr
+		}
+		return err == nil, err
+	}
+	swapped, err := swapFilesInDir(dir, tmpPath, base)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, conflictErr
+		}
+		return false, err
+	}
+	if swapped {
+		w.old, w.oldLease = tmpPath, lease
+	} else {
+		w.old, w.oldLease, err = detachConditionalLeaf(dir, base)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return false, conflictErr
+			}
+			return false, err
+		}
+	}
+
+	// Keep the displaced inode pinned until the write is resolved, even if
+	// it differs from before. Reopening by name alone permits inode reuse.
+	var readErr error
+	w.oldPin, w.oldInfo, readErr = OpenRootRegularNonBlockNoFollow(dir, w.old)
+	if readErr == nil {
+		_, w.oldHash, readErr = digestConditionalFile(w.oldPin, w.oldInfo)
+	}
+	switch {
+	case readErr != nil:
+		err = readErr
+	case !os.SameFile(w.oldInfo, before) || !sameInodeInDir(dir, w.old, w.oldInfo):
+		err = identityErr
+	case w.oldHash != expected:
+		err = conflictErr
+	}
+	if swapped {
+		return true, err
+	}
+	if err == nil {
+		if !sameInodeInDir(dir, tmpPath, w.info) {
+			err = identityErr
+		} else if err = moveConditionalLeaf(dir, tmpPath, base); err == nil {
+			return true, nil
+		} else if errors.Is(err, os.ErrExist) {
+			err = conflictErr
+		}
+	}
+	defer w.oldLease.release()
+	if w.oldPin != nil {
+		defer w.oldPin.Close()
+	}
+	restoreErr := w.restoreOld()
+	if restoreErr == nil && w.oldHash == w.hash && w.oldHash != expected && w.allowNoop {
+		return false, nil
+	}
+	return false, errors.Join(err, restoreErr)
 }

@@ -1083,8 +1083,10 @@ type PageHistoryView struct {
 	cacheMu    sync.Mutex
 	cache      map[string]*historyViewCacheEntry
 	cacheOrder []string
-	inFlight   map[string]struct{}
+	inFlight   map[string]*historyViewCacheEntry
 	loadGen    uint64
+	loadedID   string
+	confirmID  string
 	loading    bool
 	loadSnapFn func(id string) (string, error)
 	diffFn     func(oldText, newText string) []model.DiffLine
@@ -1154,8 +1156,9 @@ func (h *PageHistoryView) clearCacheLocked() {
 
 func (h *PageHistoryView) applyCachedEntryLocked(id string, entry *historyViewCacheEntry) {
 	if entry == nil {
-		return
+		entry = &historyViewCacheEntry{}
 	}
+	h.loadedID = id
 	h.ErrorMsg = entry.err
 	h.SelectedText = entry.text
 	h.DiffLines = entry.diffLines
@@ -1219,19 +1222,19 @@ func (h *PageHistoryView) startAsyncLoadLocked(id string, gen uint64, activate b
 		return
 	}
 	if h.inFlight == nil {
-		h.inFlight = make(map[string]struct{}, 8)
+		h.inFlight = make(map[string]*historyViewCacheEntry, 8)
 	}
 	if _, busy := h.inFlight[id]; busy {
 		return
 	}
-	h.inFlight[id] = struct{}{}
+	entry := &historyViewCacheEntry{}
+	h.inFlight[id] = entry
 	loadSnap := h.loadSnapFn
 	diffFn := h.diffFn
 	curText := h.CurrentText
 	onRedraw := h.OnRedraw
 	go func() {
 		txt, err := loadSnap(id)
-		entry := &historyViewCacheEntry{}
 		if err != nil {
 			entry.err = err.Error()
 		} else {
@@ -1243,10 +1246,10 @@ func (h *PageHistoryView) startAsyncLoadLocked(id string, gen uint64, activate b
 		}
 		shouldRedraw := false
 		h.cacheMu.Lock()
-		delete(h.inFlight, id)
-		if h.Open && h.loadGen == gen {
+		if h.Open && h.loadGen == gen && h.inFlight[id] == entry {
+			delete(h.inFlight, id)
 			h.putCachedEntryLocked(id, entry)
-			if h.SelectedID == id {
+			if h.SelectedID == id && h.loading {
 				h.applyCachedEntryLocked(id, entry)
 				shouldRedraw = true
 				if activate {
@@ -1271,10 +1274,8 @@ func (h *PageHistoryView) OpenForNote(
 	h.cacheMu.Lock()
 	h.clearCacheLocked()
 	h.loadGen++
-	h.loading = false
 	h.loadSnapFn = loadSnap
 	h.diffFn = diffFn
-	h.cacheMu.Unlock()
 
 	h.Open = true
 	h.NotePath = notePath
@@ -1297,12 +1298,9 @@ func (h *PageHistoryView) OpenForNote(
 		h.Mode = "diff"
 	}
 	h.ConfirmOpen = false
-	h.ErrorMsg = ""
+	h.confirmID = ""
 	h.SelectedID = ""
-	h.SelectedText = ""
-	h.DiffLines = nil
-	h.cleanCachedText = ""
-	h.cleanCachedDoc = nil
+	h.applyCachedEntryLocked("", nil)
 	h.previewScroll = ui.ScrollState{}
 	h.timelineScroll = ui.ScrollState{}
 	h.revealSelected = false
@@ -1310,6 +1308,7 @@ func (h *PageHistoryView) OpenForNote(
 	h.diffPrefix = nil
 	h.diffWidthBucket = 0
 	h.diffCacheID = ""
+	h.cacheMu.Unlock()
 	if len(h.Entries) > 0 {
 		h.SelectVersion(h.Entries[0].ID, loadSnap, diffFn)
 	}
@@ -1317,6 +1316,8 @@ func (h *PageHistoryView) OpenForNote(
 
 // CheckExternalConflict checks whether the underlying file on disk changed since Page History was opened.
 func (h *PageHistoryView) CheckExternalConflict() bool {
+	h.cacheMu.Lock()
+	defer h.cacheMu.Unlock()
 	if !h.Open || h.NotePath == "" {
 		return false
 	}
@@ -1338,6 +1339,7 @@ func (h *PageHistoryView) CheckExternalConflict() bool {
 	}
 	if h.OnRedraw != nil && !testing.Testing() && !bui.IsProbeEnabled() {
 		if h.conflictCheckInFlight.CompareAndSwap(false, true) {
+			gen := h.loadGen
 			notePath := h.NotePath
 			curText := h.CurrentText
 			onRedraw := h.OnRedraw
@@ -1346,7 +1348,7 @@ func (h *PageHistoryView) CheckExternalConflict() bool {
 				diskTxt, _, err := files.ReadNote(notePath)
 				if err == nil && diskTxt != curText {
 					h.cacheMu.Lock()
-					if h.Open && h.NotePath == notePath && h.CurrentText == curText {
+					if h.Open && h.loadGen == gen && h.NotePath == notePath && h.CurrentText == curText {
 						h.ExternalConflict = true
 					}
 					h.cacheMu.Unlock()
@@ -1369,9 +1371,10 @@ func (h *PageHistoryView) Close() {
 	h.loadGen++
 	h.loading = false
 	h.clearCacheLocked()
-	h.cacheMu.Unlock()
 	h.Open = false
 	h.ConfirmOpen = false
+	h.confirmID = ""
+	h.cacheMu.Unlock()
 }
 
 // SelectVersion loads and diffs a snapshot by ID.
@@ -1389,15 +1392,10 @@ func (h *PageHistoryView) SelectVersion(
 	}
 	h.SelectedID = id
 	h.ConfirmOpen = false
+	h.confirmID = ""
 	h.previewScroll = ui.ScrollState{}
 	if h.loadSnapFn == nil || id == "" {
-		h.SelectedText = ""
-		h.DiffLines = nil
-		h.cleanCachedText = ""
-		h.cleanCachedDoc = nil
-		h.cleanPreview = nil
-		h.cleanPreviewID = ""
-		h.loading = false
+		h.applyCachedEntryLocked("", nil)
 		h.cacheMu.Unlock()
 		return
 	}
@@ -1409,11 +1407,14 @@ func (h *PageHistoryView) SelectVersion(
 		return
 	}
 
+	h.applyCachedEntryLocked("", nil)
+	h.loading = true
 	useAsync := h.OnRedraw != nil && !testing.Testing() && !bui.IsProbeEnabled()
 	if useAsync {
 		// Fast sync path only when the snapshot is tiny (<= 16 KB) AND already warm in RAM.
 		if sz := h.entrySizeByID(id); sz > 0 && sz <= historySyncSmallSnapBytes {
 			if txt, ok := files.PeekHistorySnapshot(h.NotePath, id); ok {
+				delete(h.inFlight, id)
 				entry := &historyViewCacheEntry{text: txt}
 				if h.diffFn != nil {
 					entry.diffLines = h.diffFn(h.CurrentText, txt)
@@ -1425,13 +1426,12 @@ func (h *PageHistoryView) SelectVersion(
 				return
 			}
 		}
-		h.loading = true
-		h.ErrorMsg = ""
 		h.startAsyncLoadLocked(id, gen, true)
 		h.prefetchNeighborsLocked(id, gen)
 		h.cacheMu.Unlock()
 		return
 	}
+	delete(h.inFlight, id)
 	curText := h.CurrentText
 	ls := h.loadSnapFn
 	df := h.diffFn
@@ -1448,9 +1448,19 @@ func (h *PageHistoryView) SelectVersion(
 		}
 	}
 	h.cacheMu.Lock()
-	h.putCachedEntryLocked(id, entry)
-	h.applyCachedEntryLocked(id, entry)
+	if h.loadGen == gen && h.SelectedID == id && h.loading {
+		h.putCachedEntryLocked(id, entry)
+		h.applyCachedEntryLocked(id, entry)
+	}
 	h.cacheMu.Unlock()
+}
+
+func (h *PageHistoryView) restoreCandidate() (id, text string, ok bool) {
+	h.cacheMu.Lock()
+	defer h.cacheMu.Unlock()
+	return h.SelectedID, h.SelectedText, h.Open && !h.loading && h.SelectedID != "" &&
+		h.loadedID == h.SelectedID && !h.IsReadOnly && !h.ExternalConflict &&
+		h.ErrorMsg == "" && h.SelectedText != h.CurrentText
 }
 
 func (h *PageHistoryView) ensureCleanPreview(padX float32) *editor.Session {
@@ -1560,9 +1570,11 @@ func (h *PageHistoryView) Render(
 	if root.Shortcut(0, ui.KeyDown) && onNavigate != nil {
 		onNavigate(1)
 	}
-	if !h.ConfirmOpen && !c.FocusTakesText() && h.SelectedText != "" &&
+	conflict := h.CheckExternalConflict()
+	selectedID, selectedText, canRestore := h.restoreCandidate()
+	if !h.ConfirmOpen && !c.FocusTakesText() && selectedText != "" &&
 		(c.Shortcut(ui.Cmd, ui.KeyC) || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyInsert))) {
-		c.Services().WriteClipboard(h.SelectedText)
+		c.Services().WriteClipboard(selectedText)
 	}
 
 	root.Children(func() {
@@ -1622,14 +1634,13 @@ func (h *PageHistoryView) Render(
 					}
 				}
 
-				canRestore := h.SelectedID != "" && !h.IsReadOnly && !h.ExternalConflict && h.ErrorMsg == "" && h.SelectedText != h.CurrentText
 				restoreHint := theme.Tr("恢复此版本", "Restore this version")
 				switch {
 				case h.IsReadOnly:
 					restoreHint = theme.Tr("此页面只读，无法恢复。", "This page is read-only; cannot restore.")
-				case h.ExternalConflict:
+				case conflict:
 					restoreHint = theme.Tr("页面已更新，请重新对比。", "Page has been updated externally; please re-diff.")
-				case h.SelectedID != "" && h.SelectedText == h.CurrentText:
+				case selectedID != "" && selectedText == h.CurrentText:
 					restoreHint = theme.Tr("与当前版本内容相同", "Identical to current version")
 				}
 				histIc := icons.History
@@ -1644,18 +1655,18 @@ func (h *PageHistoryView) Render(
 				if restoreHint != "" {
 					bui.Tooltip(c, resBtn, restoreHint)
 				}
-				if resBtn.Clicked() && canRestore {
+				if resBtn.Clicked() && canRestore && !h.ConfirmOpen {
+					h.confirmID = selectedID
 					h.ConfirmOpen = true
 				}
 			})
 		})
 
 		// 2. Split body: Left preview + Right 268px timeline sidebar.
-		h.CheckExternalConflict()
 		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			leftWrap := ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(pal.Paper)
 			leftWrap.Children(func() {
-				if h.ExternalConflict {
+				if conflict {
 					bannerMarginX := theme.Space24
 					if narrowHist {
 						bannerMarginX = theme.Space16
@@ -1711,7 +1722,7 @@ func (h *PageHistoryView) Render(
 					inner := ui.Column(c).FillWidth().MaxWidth(theme.EditorStandardWidth).Gap(theme.Space8).MarginX(0)
 					inner.Children(func() {
 						if len(h.Entries) == 0 {
-							ui.Column(c).FillWidth().PaddingY(2*theme.Space24).Center().Gap(theme.Space10).Children(func() {
+							ui.Column(c).FillWidth().PaddingY(2 * theme.Space24).Center().Gap(theme.Space10).Children(func() {
 								icons.Duo(c, icons.History, 36, true)
 								ui.Text(c, theme.Tr("当前笔记还没有历史版本快照（保存修改后自动生成）", "No history snapshots recorded for this note yet.")).
 									FontSize(theme.FontBody).TextColor(pal.TextSecondary)
@@ -1728,8 +1739,8 @@ func (h *PageHistoryView) Render(
 							})
 							return
 						}
-						if isLoading && len(diffLines) == 0 {
-							ui.Column(c).FillWidth().PaddingY(2*theme.Space20).Center().Children(func() {
+						if isLoading {
+							ui.Column(c).FillWidth().PaddingY(2 * theme.Space20).Center().Children(func() {
 								ui.Text(c, theme.Tr("正在加载版本…", "Loading snapshot…")).
 									FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 							})
@@ -1883,11 +1894,12 @@ func (h *PageHistoryView) Render(
 					h.ConfirmOpen = false
 				}
 				histIc := icons.History
-				okBtn := bui.ActionButton(c, "history-confirm-restore", theme.Tr("确认恢复", "Restore"), &histIc, bui.ButtonPrimary, false)
-				if okBtn.Clicked() {
-					snapID := h.SelectedID
-					txt := h.SelectedText
+				snapID, txt, ready := h.restoreCandidate()
+				ready = ready && h.ConfirmOpen && h.confirmID == snapID
+				okBtn := bui.ActionButton(c, "history-confirm-restore", theme.Tr("确认恢复", "Restore"), &histIc, bui.ButtonPrimary, !ready)
+				if okBtn.Clicked() && ready {
 					h.ConfirmOpen = false
+					h.confirmID = ""
 					if onConfirmRestore != nil {
 						onConfirmRestore(snapID, txt)
 					}

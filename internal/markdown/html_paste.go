@@ -136,11 +136,9 @@ func hasExplicitInlineMarkdown(line string) bool {
 
 func extractHTMLClipboardFragment(raw string) string {
 	s := strings.TrimPrefix(raw, "\uFEFF")
-	lower := strings.ToLower(s)
-	if startIdx := strings.Index(lower, "<!--startfragment-->"); startIdx >= 0 {
+	if startIdx := indexHTMLMarker(s, "<!--startfragment-->"); startIdx >= 0 {
 		s = s[startIdx+len("<!--startfragment-->"):]
-		lower = strings.ToLower(s)
-		if endIdx := strings.Index(lower, "<!--endfragment-->"); endIdx >= 0 {
+		if endIdx := indexHTMLMarker(s, "<!--endfragment-->"); endIdx >= 0 {
 			s = s[:endIdx]
 		}
 		return stripIgnoredHTMLRegions(s)
@@ -151,12 +149,10 @@ func extractHTMLClipboardFragment(raw string) string {
 			s = s[lt:]
 		}
 	}
-	lower = strings.ToLower(s)
-	if bodyIdx := strings.Index(lower, "<body"); bodyIdx >= 0 {
+	if bodyIdx := indexHTMLMarker(s, "<body"); bodyIdx >= 0 {
 		if gt := strings.IndexByte(s[bodyIdx:], '>'); gt >= 0 {
 			s = s[bodyIdx+gt+1:]
-			lower = strings.ToLower(s)
-			if endBody := strings.LastIndex(lower, "</body>"); endBody >= 0 {
+			if endBody := lastIndexHTMLMarker(s, "</body>"); endBody >= 0 {
 				s = s[:endBody]
 			}
 		}

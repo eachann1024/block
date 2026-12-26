@@ -19,6 +19,11 @@
 
 模型通过 `searchMCPTools` 分页发现工具，按 `nextOffset` 续查，再用 `callMCPTool` 传入本轮的 `server` 编号、`name` 和 `arguments`。批注与插件的默认模型从 API 供应商选择。本机 Agent 独立配置 MCP 和提示词，聊天栏分别记住各自的模型。
 
+行内 AI 会发送指令、选区或当前块（空白时为草稿），以及紧邻目标之前最多 1,000 个字符。响应流中断或数据无法解析时，本轮不会执行待完成的工具调用。
+
+- 内置 AI 整篇更新已有笔记时，先用 `readPage` 取得 `revision`，再作为 `executeBatchPlan` 中该项 `edit` 的 `expectedRevision` 传回。若编辑器有未保存的修改，Block 会先尝试保存。版本不一致或保存失败时停止写入，重新读取并核对差异。
+- 插件模式的 `readLocalFile` 每次最多返回 48 KiB。若 `hasMore` 为真，下一次传入 `startByte=nextByte` 和首段的 `expectedRevision=revision`，按原样拼接 `content`。字节位置从 1 开始，不与行号混用。`partialLine` 表示当前行还没读完。外部 Agent 的 `read_note` 仍使用 `next_offset` 和 `expected_revision`。
+
 ### 插件开发
 
 [开发首页](plugins/README.md) · [插件目录](plugins/catalog.md) · [能力选择](plugins/00-architecture-and-router.md) · [组合与恢复](plugins/reference/workflows.md)

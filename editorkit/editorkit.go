@@ -366,7 +366,7 @@ func (h *embedHost) SearchWorkspace(string, bool) ([]model.SearchHit, error) { r
 func (h *embedHost) ReadNote(string) (string, error)                         { return "", nil }
 func (h *embedHost) WriteNote(string, string) error                          { return nil }
 func (h *embedHost) OpenNote(string, int) error                              { return nil }
-func (h *embedHost) FlushNoteForExternalWrite(string)                        {}
+func (h *embedHost) FlushNoteForExternalWrite(string) error                  { return nil }
 func (h *embedHost) NotifyExternalFileChanged(string)                        {}
 func (h *embedHost) OpenSettings(string)                                     {}
 func (h *embedHost) RequestRedraw() {

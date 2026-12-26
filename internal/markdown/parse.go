@@ -236,12 +236,20 @@ func decodeRawBlockGuardWithLines(src string, sourceLines *[]int) string {
 	return out.String()
 }
 
-func isRawBlockMarker(line string) bool {
-	s := strings.TrimSpace(line)
-	if !strings.HasPrefix(s, "<!--") || !strings.HasSuffix(s, "-->") {
-		return false
+func htmlCommentBody(line string) string {
+	body, ok := strings.CutPrefix(strings.TrimSpace(line), "<!--")
+	if !ok {
+		return ""
 	}
-	inner := strings.TrimSpace(s[4 : len(s)-3])
+	body, ok = strings.CutSuffix(body, "-->")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(body)
+}
+
+func isRawBlockMarker(line string) bool {
+	inner := htmlCommentBody(line)
 	return inner == "thinkly:raw-block" || inner == "goose-note:raw-block"
 }
 
@@ -898,11 +906,7 @@ func parseTableCellAligns(raw string) []tableCellAlign {
 }
 
 func parseTableMetaComment(line string) (tableMeta, bool) {
-	s := strings.TrimSpace(line)
-	if !strings.HasPrefix(s, "<!--") || !strings.HasSuffix(s, "-->") {
-		return tableMeta{}, false
-	}
-	inner := strings.TrimSpace(s[4 : len(s)-3])
+	inner := htmlCommentBody(line)
 	if !strings.HasPrefix(inner, "thinkly:table") {
 		return tableMeta{}, false
 	}
@@ -1009,11 +1013,7 @@ func applyTableMeta(td *model.TableData, meta tableMeta) {
 }
 
 func parseImageMetaComment(line string) (imageMeta, bool) {
-	s := strings.TrimSpace(line)
-	if !strings.HasPrefix(s, "<!--") || !strings.HasSuffix(s, "-->") {
-		return imageMeta{}, false
-	}
-	inner := strings.TrimSpace(s[4 : len(s)-3])
+	inner := htmlCommentBody(line)
 	var rest string
 	switch {
 	case strings.HasPrefix(inner, "thinkly:image"):
@@ -1276,8 +1276,7 @@ func parseHTMLImageLine(s string) (model.Block, bool) {
 		rest = strings.TrimSpace(rest[consumed:])
 		if name == "video" {
 			if len(closings) > 0 {
-				restLower := strings.ToLower(rest)
-				endVideo := strings.Index(restLower, "</video>")
+				endVideo := indexHTMLMarker(rest, "</video>")
 				if endVideo < 0 {
 					return model.Block{}, false
 				}
@@ -2204,8 +2203,8 @@ func parseHTMLProseBlock(orig string) model.Block {
 		kind, known := htmlBlockTagKind(name)
 		if known && name != "details" && name != "ul" && name != "ol" && name != "dl" {
 			closeTag := "</" + name + ">"
-			if strings.HasSuffix(strings.ToLower(trimmed), closeTag) {
-				inner := trimmed[consumed : len(trimmed)-len(closeTag)]
+			if end := len(trimmed) - len(closeTag); end >= consumed && hasASCIIPrefixFold(trimmed[end:], closeTag) {
+				inner := trimmed[consumed:end]
 				indent := 0
 				if name == "p" {
 					if di := attrVal(attrs, "data-indent"); di != "" {
@@ -3587,21 +3586,46 @@ func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[stri
 	return out, lineCount, true
 }
 
+// Use lowercase ASCII markers starting with '<'. Match in place because Unicode case conversion
+// can change byte offsets in the surrounding text.
+func indexHTMLMarker(s, marker string) int {
+	for pos := 0; pos <= len(s)-len(marker); pos++ {
+		i := strings.IndexByte(s[pos:], '<')
+		if i < 0 {
+			break
+		}
+		pos += i
+		if hasASCIIPrefixFold(s[pos:], marker) {
+			return pos
+		}
+	}
+	return -1
+}
+
+func lastIndexHTMLMarker(s, marker string) int {
+	for end := len(s) - len(marker) + 1; end > 0; {
+		end = strings.LastIndexByte(s[:end], '<')
+		if end < 0 || hasASCIIPrefixFold(s[end:], marker) {
+			return end
+		}
+	}
+	return -1
+}
+
 func stripPreTags(s string) string {
 	_, _, _, _, consumed, ok := parseTagRaw(s)
 	if ok {
 		s = s[consumed:]
 	}
-	lower := strings.ToLower(s)
-	if idx := strings.LastIndex(lower, "</pre>"); idx >= 0 {
+	if idx := lastIndexHTMLMarker(s, "</pre>"); idx >= 0 {
 		s = s[:idx]
 	}
 	// Strip inner <code>...</code> wrapper if present.
 	trimmed := strings.TrimSpace(s)
-	if strings.HasPrefix(strings.ToLower(trimmed), "<code") {
+	if hasASCIIPrefixFold(trimmed, "<code") {
 		if _, _, _, _, c2, ok2 := parseTagRaw(trimmed); ok2 {
 			inner := trimmed[c2:]
-			if idx := strings.LastIndex(strings.ToLower(inner), "</code>"); idx >= 0 {
+			if idx := lastIndexHTMLMarker(inner, "</code>"); idx >= 0 {
 				s = inner[:idx]
 			}
 		}

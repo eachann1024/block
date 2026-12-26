@@ -1110,7 +1110,7 @@ func (rt *Runtime) fsList(params json.RawMessage) (any, *rpcError) {
 		for _, de := range dirEntries {
 			di, err := de.Info()
 			if err != nil {
-				continue
+				return nil, rpcErr(-32004, err.Error())
 			}
 			full := filepath.Join(target.canonPath, de.Name())
 			entries = append(entries, fsInfoEntry(full, de.Name(), di))
@@ -1118,14 +1118,14 @@ func (rt *Runtime) fsList(params json.RawMessage) (any, *rpcError) {
 	} else {
 		err := fs.WalkDir(root.FS(), target.rel, func(walkPath string, de fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
-				return nil
+				return walkErr
 			}
 			if walkPath == target.rel {
 				return nil
 			}
 			di, err := de.Info()
 			if err != nil {
-				return nil
+				return err
 			}
 			relFromTarget := walkPath
 			if target.rel != "." {
@@ -2146,15 +2146,7 @@ func (rt *Runtime) fsRename(params json.RawMessage) (any, *rpcError) {
 				}
 			}
 		}
-		if !p.Overwrite {
-			if dstInfo, err := toRoot.Lstat(toTarget.rel); err == nil {
-				fromInfo, ferr := toRoot.Lstat(fromTarget.rel)
-				if fromTarget.rel == toTarget.rel || ferr != nil || !os.SameFile(fromInfo, dstInfo) {
-					return nil, rpcErr(-32004, os.ErrExist.Error())
-				}
-			}
-		}
-		if err := toRoot.Rename(fromTarget.rel, toTarget.rel); err != nil {
+		if err := renameFSInRoot(toRoot, fromTarget.rel, toTarget.rel, p.Overwrite); err != nil {
 			return nil, rpcErr(-32004, err.Error())
 		}
 	} else {
@@ -2167,6 +2159,31 @@ func (rt *Runtime) fsRename(params json.RawMessage) (any, *rpcError) {
 		"from": fromTarget.canonPath,
 		"to":   toTarget.canonPath,
 	}, nil
+}
+
+func renameFSInRoot(root *os.Root, from, to string, overwrite bool) error {
+	if overwrite {
+		return root.Rename(from, to)
+	}
+	if from == to {
+		return os.ErrExist
+	}
+	fromDir, err := root.OpenRoot(filepath.Dir(from))
+	if err != nil {
+		return err
+	}
+	defer fromDir.Close()
+	toDir, err := root.OpenRoot(filepath.Dir(to))
+	if err != nil {
+		return err
+	}
+	defer toDir.Close()
+	fromBase, toBase := filepath.Base(from), filepath.Base(to)
+	info, err := fromDir.Lstat(fromBase)
+	if err != nil {
+		return err
+	}
+	return renamePluginEntryExclusive(fromDir, fromBase, toDir, toBase, info, strings.EqualFold(from, to))
 }
 
 func (rt *Runtime) fsCopy(params json.RawMessage) (any, *rpcError) {
@@ -2250,16 +2267,24 @@ func copyFileBetweenRoots(fromTarget, toTarget *resolvedFSTarget, toRoot *os.Roo
 	if err := checkPluginParents(toRoot, toTarget.rel); err != nil {
 		return 0, rpcErr(-32004, err.Error())
 	}
-	if dstInfo, err := toRoot.Lstat(toTarget.rel); err == nil {
+	parent, err := toRoot.OpenRoot(filepath.Dir(toTarget.rel))
+	if err != nil {
+		return 0, rpcErr(-32004, err.Error())
+	}
+	defer parent.Close()
+	base := filepath.Base(toTarget.rel)
+	if dstInfo, err := parent.Lstat(base); err == nil {
 		if !overwrite {
 			return 0, rpcErr(-32004, os.ErrExist.Error())
 		}
 		if dstInfo.Mode()&os.ModeSymlink != 0 || dstInfo.IsDir() || !dstInfo.Mode().IsRegular() {
 			return 0, rpcErr(-32602, "cannot overwrite directory or symlink")
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return 0, rpcErr(-32004, err.Error())
 	}
 
-	tmpFile, tmpRel, err := createTempInRoot(toRoot, toTarget.rel)
+	tmpFile, tmpRel, err := createTempInRoot(parent, base)
 	if err != nil {
 		return 0, rpcErr(-32004, err.Error())
 	}
@@ -2267,7 +2292,7 @@ func copyFileBetweenRoots(fromTarget, toTarget *resolvedFSTarget, toRoot *os.Roo
 	defer func() {
 		if cleanup {
 			_ = tmpFile.Close()
-			_ = toRoot.Remove(tmpRel)
+			_ = parent.Remove(tmpRel)
 		}
 	}()
 
@@ -2284,7 +2309,12 @@ func copyFileBetweenRoots(fromTarget, toTarget *resolvedFSTarget, toRoot *os.Roo
 	if err := tmpFile.Close(); err != nil {
 		return 0, rpcErr(-32004, err.Error())
 	}
-	if err := toRoot.Rename(tmpRel, toTarget.rel); err != nil {
+	if overwrite {
+		err = parent.Rename(tmpRel, base)
+	} else {
+		err = files.RenameLeafExclusive(parent, tmpRel, parent, base)
+	}
+	if err != nil {
 		return 0, rpcErr(-32004, err.Error())
 	}
 	cleanup = false

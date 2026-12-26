@@ -290,17 +290,12 @@ func modelToStoredAnnotation(s *Session, ann *model.Annotation) (files.StoredAnn
 	if s.doc == nil || ann == nil {
 		return files.StoredAnnotation{}, false
 	}
-	startIdx := s.blockIndexByID(ann.StartBlockID)
-	endIdx := s.blockIndexByID(ann.EndBlockID)
-	if startIdx < 0 || endIdx < 0 {
+	start, end, ok := s.annotationEndpoints(ann)
+	if !ok {
 		return files.StoredAnnotation{}, false
 	}
-	startRune := ann.StartOffset
-	endRune := ann.EndOffset
-	if startIdx > endIdx || (startIdx == endIdx && startRune > endRune) {
-		startIdx, endIdx = endIdx, startIdx
-		startRune, endRune = endRune, startRune
-	}
+	startIdx, endIdx := start.Block, end.Block
+	startRune, endRune := start.Offset, end.Offset
 
 	numID := parseAnnotationUint64(ann.ID)
 	if numID == 0 {
@@ -513,31 +508,37 @@ func isAnnotationVisible(ann *model.Annotation) bool {
 	return true
 }
 
+func (s *Session) annotationEndpoints(ann *model.Annotation) (Position, Position, bool) {
+	a := Position{Block: s.blockIndexByID(ann.StartBlockID), Offset: ann.StartOffset}
+	b := Position{Block: s.blockIndexByID(ann.EndBlockID), Offset: ann.EndOffset}
+	if a.Block < 0 || b.Block < 0 {
+		return Position{}, Position{}, false
+	}
+	if a.Block > b.Block || (a.Block == b.Block && a.Offset > b.Offset) {
+		return b, a, true
+	}
+	return a, b, true
+}
+
 func (s *Session) annotationBlockRange(ann *model.Annotation, blockIdx int) (startRune, endRune int, ok bool) {
 	if ann == nil || s.doc == nil || blockIdx < 0 || blockIdx >= len(s.doc.Blocks) {
 		return 0, 0, false
 	}
-	aIdx := s.blockIndexByID(ann.StartBlockID)
-	bIdx := s.blockIndexByID(ann.EndBlockID)
-	if aIdx < 0 || bIdx < 0 {
+	a, b, ok := s.annotationEndpoints(ann)
+	if !ok {
 		return 0, 0, false
 	}
-	aOff, bOff := ann.StartOffset, ann.EndOffset
-	if aIdx > bIdx || (aIdx == bIdx && aOff > bOff) {
-		aIdx, bIdx = bIdx, aIdx
-		aOff, bOff = bOff, aOff
-	}
-	if blockIdx < aIdx || blockIdx > bIdx {
+	if blockIdx < a.Block || blockIdx > b.Block {
 		return 0, 0, false
 	}
 	rLen := utf8.RuneCountInString(s.doc.Blocks[blockIdx].PlainText())
 	lo := 0
-	if blockIdx == aIdx {
-		lo = clampInt(aOff, 0, rLen)
+	if blockIdx == a.Block {
+		lo = clampInt(a.Offset, 0, rLen)
 	}
 	hi := rLen
-	if blockIdx == bIdx {
-		hi = clampInt(bOff, 0, rLen)
+	if blockIdx == b.Block {
+		hi = clampInt(b.Offset, 0, rLen)
 	}
 	if hi <= lo {
 		return 0, 0, false

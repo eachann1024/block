@@ -212,8 +212,11 @@ func RenameItem(oldPath, newName string) (string, error) {
 		return target, nil
 	}
 
-	if err := os.Rename(oldPath, target); err != nil {
-		return "", err
+	if err := renameItemExclusive(oldPath, target, info); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return "", alreadyExistsError{msg: theme.Tr("当前文件夹已存在同名项目", "An item with this name already exists")}
+		}
+		return "", &os.LinkError{Op: "rename", Old: oldPath, New: target, Err: err}
 	}
 	if err := relocateHistory(oldPath, target, isDir); err != nil {
 		LogWarnf("history relocate failed %s -> %s: %v", oldPath, target, err)
@@ -221,6 +224,39 @@ func RenameItem(oldPath, newName string) (string, error) {
 	RebaseFileOrder(oldPath, target)
 	NotifySearchIndexPathMoved(oldPath, target)
 	return target, nil
+}
+
+// Some case-insensitive filesystems reject even a case-only exclusive rename.
+// Use a private intermediate name only for that same entry. Both publication
+// and rollback must still refuse a name claimed by another writer.
+func renameItemExclusive(oldPath, target string, info os.FileInfo) error {
+	err := renameExclusive(oldPath, target)
+	if !errors.Is(err, os.ErrExist) || !strings.EqualFold(oldPath, target) {
+		return err
+	}
+	existing, statErr := os.Lstat(target)
+	if statErr != nil || !os.SameFile(info, existing) {
+		return err
+	}
+	if err := checkBatchSource(oldPath, info); err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp(filepath.Dir(oldPath), ".block-rename-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(stage)
+	tmp := filepath.Join(stage, filepath.Base(oldPath))
+	if err := renameExclusive(oldPath, tmp); err != nil {
+		return err
+	}
+	if err := renameExclusive(tmp, target); err != nil {
+		if rollbackErr := renameExclusive(tmp, oldPath); rollbackErr != nil {
+			return fmt.Errorf(theme.Tr("改名失败，原件保留在 %s（%v）", "Rename failed, original kept at %s (%v)"), tmp, rollbackErr)
+		}
+		return err
+	}
+	return nil
 }
 
 // Recheck the batch snapshot immediately before mutating a path. A
@@ -422,15 +458,24 @@ func copySingleFile(src, dst string, perm os.FileMode) error {
 	}
 	defer in.Close()
 
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	parent, err := os.OpenRoot(filepath.Dir(dst))
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	return copyNewFileIn(in, parent, filepath.Base(dst), perm)
+}
+
+func copyNewFileIn(in *os.File, parent *os.Root, name string, perm os.FileMode) error {
+	out, err := parent.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
 		owned, statErr := out.Stat()
 		_ = out.Close()
-		if cur, curErr := os.Lstat(dst); statErr == nil && curErr == nil && os.SameFile(cur, owned) {
-			_ = os.Remove(dst)
+		if statErr == nil {
+			_ = removeVerifiedEntryInRoot(parent, name, owned)
 		}
 		return err
 	}
@@ -743,8 +788,11 @@ func RestoreTrashedItem(landed, original string) error {
 	if err := os.MkdirAll(filepath.Dir(original), 0o755); err != nil {
 		return err
 	}
-	if err := os.Rename(landed, original); err != nil {
-		return err
+	if err := renameExclusive(landed, original); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return os.ErrExist
+		}
+		return &os.LinkError{Op: "restore", Old: landed, New: original, Err: err}
 	}
 	// The fallback Trash wraps each item in its own item-* dir; drop it.
 	if parent := filepath.Dir(landed); strings.HasPrefix(filepath.Base(parent), "item-") &&

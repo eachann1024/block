@@ -10,6 +10,8 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -340,7 +342,7 @@ func allocHistoryPageIDLocked() (string, error) {
 		marker := filepath.Join(dir, "page.id")
 		f, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
-			_ = os.RemoveAll(dir)
+			_ = os.Remove(dir)
 			if errors.Is(err, os.ErrExist) {
 				continue
 			}
@@ -350,7 +352,8 @@ func allocHistoryPageIDLocked() (string, error) {
 		syncErr := f.Sync()
 		closeErr := f.Close()
 		if writeErr != nil || syncErr != nil || closeErr != nil {
-			_ = os.RemoveAll(dir)
+			_ = os.Remove(marker)
+			_ = os.Remove(dir)
 			if writeErr != nil {
 				return "", writeErr
 			}
@@ -415,7 +418,8 @@ func getOrCreateHistoryPageLocked(idx *historyIndex, notePath string) (string, s
 	if saveErr := saveHistoryIndexLocked(idx); saveErr != nil {
 		delete(idx.Pages, absKey)
 		if dir, dirErr := historyPageDir(id); dirErr == nil {
-			_ = os.RemoveAll(dir)
+			_ = os.Remove(filepath.Join(dir, "page.id"))
+			_ = os.Remove(dir)
 		}
 		return "", "", saveErr
 	}
@@ -530,19 +534,68 @@ func writeSnapshotFileLocked(pageID, content string) (string, error) {
 	return "", errors.New("could not allocate an immutable snapshot file")
 }
 
-func removeEmptyHistoryPageLocked(idx *historyIndex, key, pageID string) {
-	if pageID != "" {
-		if dir, dirErr := historyPageDir(pageID); dirErr == nil {
-			_ = os.RemoveAll(dir)
-		}
+// A missing or empty manifest does not mean the page is empty. Rebuild in
+// memory only. The next successful append publishes the recovered list without
+// pruning by inferred order. Never replace a malformed manifest or a partial scan.
+func historyMetasForNoteLocked(pageID, notePath string) (metas []model.HistorySnapshot, recovered bool, err error) {
+	metas, err = loadHistoryMetasLocked(pageID)
+	if err != nil || len(metas) != 0 {
+		return metas, false, err
 	}
-	if idx != nil && key != "" {
-		if _, exists := idx.Pages[key]; exists {
-			idx.Pages = maps.Clone(idx.Pages)
-			delete(idx.Pages, key)
-			_ = saveHistoryIndexLocked(idx)
-		}
+	dir, err := historyPageDir(pageID)
+	if err != nil {
+		return nil, false, err
 	}
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if !info.IsDir() {
+		return nil, false, errors.New("invalid history page directory")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		id := strings.TrimSuffix(strings.TrimSuffix(name, ".snappy"), ".md")
+		if !safeHistoryComponent(id) || historySnapshotName(id) != name ||
+			(!strings.HasPrefix(id, "v_") && !strings.HasPrefix(id, snappyHistoryToken+"_")) {
+			continue
+		}
+		fi, err := entry.Info()
+		if err != nil {
+			return nil, false, err
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, false, fmt.Errorf("invalid history snapshot file %q", name)
+		}
+		data, err := readSnapshotBytesLocked(dir, id, nil)
+		if err != nil {
+			return nil, false, fmt.Errorf("recover history snapshot %q: %w", name, err)
+		}
+		// The token retains nanoseconds even if a backup reset file times.
+		stamp := fi.ModTime().UnixNano()
+		_, token, _ := strings.Cut(id, "_")
+		if part, _, ok := strings.Cut(token, "_"); ok {
+			if ns, err := strconv.ParseInt(part, 16, 64); err == nil && ns > 0 {
+				stamp = ns
+			}
+		}
+		metas = append(metas, model.HistorySnapshot{
+			ID: id, NotePath: notePath, Timestamp: stamp,
+			ContentHash: sha256Hex(data), Size: len(data),
+		})
+	}
+	sort.SliceStable(metas, func(i, j int) bool { return metas[i].Timestamp < metas[j].Timestamp })
+	for i := range metas {
+		metas[i].Timestamp /= int64(time.Second)
+	}
+	return metas, len(metas) > 0, nil
 }
 
 // RecordHistorySnapshot saves a deduplicated snapshot for notePath.
@@ -573,7 +626,7 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 	if err != nil {
 		return nil, err
 	}
-	metas, err := loadHistoryMetasLocked(pageID)
+	metas, recovered, err := historyMetasForNoteLocked(pageID, absKey)
 	if err != nil {
 		return nil, err
 	}
@@ -614,9 +667,6 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 
 	snapID, err := writeSnapshotFileLocked(pageID, content)
 	if err != nil {
-		if len(metas) == 0 {
-			removeEmptyHistoryPageLocked(idx, absKey, pageID)
-		}
 		return nil, err
 	}
 
@@ -632,7 +682,7 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 	// Keep the original version and the newest entries. The cached
 	// previous generation stays immutable even if saving this one fails.
 	var pruned []model.HistorySnapshot
-	if len(metas) >= maxHistorySnapshots {
+	if !recovered && len(metas) >= maxHistorySnapshots {
 		start := len(metas) - maxHistorySnapshots + 2
 		pruned = metas[1:start]
 		next := make([]model.HistorySnapshot, 1, maxHistorySnapshots)
@@ -644,9 +694,6 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 	if err := saveHistoryMetasLocked(pageID, metas); err != nil {
 		if dir, dirErr := historyPageDir(pageID); dirErr == nil {
 			_ = os.Remove(filepath.Join(dir, historySnapshotName(snapID)))
-		}
-		if len(metas) <= 1 {
-			removeEmptyHistoryPageLocked(idx, absKey, pageID)
 		}
 		return nil, err
 	}
@@ -690,12 +737,11 @@ func listHistorySnapshots(notePath string) ([]model.HistorySnapshot, error) {
 	if pageID == "" {
 		return nil, nil
 	}
-	metas, err := loadHistoryMetasLocked(pageID)
+	metas, _, err := historyMetasForNoteLocked(pageID, key)
 	if err != nil {
 		return nil, err
 	}
 	if len(metas) == 0 {
-		removeEmptyHistoryPageLocked(idx, key, pageID)
 		return nil, nil
 	}
 	out := make([]model.HistorySnapshot, len(metas))
@@ -707,6 +753,14 @@ func listHistorySnapshots(notePath string) ([]model.HistorySnapshot, error) {
 
 // ReadHistorySnapshot loads and verifies a stored snapshot by ID.
 func ReadHistorySnapshot(notePath, snapshotID string) (string, error) {
+	if cached, ok := PeekHistorySnapshot(notePath, snapshotID); ok {
+		return cached, nil
+	}
+	return ReadHistorySnapshotForRestore(notePath, snapshotID)
+}
+
+// ReadHistorySnapshotForRestore rechecks the snapshot file even after a cached preview.
+func ReadHistorySnapshotForRestore(notePath, snapshotID string) (string, error) {
 	text, err := readHistorySnapshot(notePath, snapshotID)
 	if err != nil {
 		LogWarnf("history snapshot read failed: path=%s err=%v", notePath, err)
@@ -718,10 +772,6 @@ func readHistorySnapshot(notePath, snapshotID string) (string, error) {
 	if !safeHistoryComponent(snapshotID) {
 		return "", errors.New("invalid snapshot id")
 	}
-	if cached, ok := PeekHistorySnapshot(notePath, snapshotID); ok {
-		return cached, nil
-	}
-
 	historyMu.Lock()
 	defer historyMu.Unlock()
 
@@ -736,15 +786,10 @@ func readHistorySnapshot(notePath, snapshotID string) (string, error) {
 	if pageID == "" {
 		return "", errors.New("version not found")
 	}
-	metas, err := loadHistoryMetasLocked(pageID)
+	metas, _, err := historyMetasForNoteLocked(pageID, key)
 	if err != nil {
 		return "", err
 	}
-	if len(metas) == 0 {
-		removeEmptyHistoryPageLocked(idx, key, pageID)
-		return "", errors.New("version not found")
-	}
-
 	var targetMeta *model.HistorySnapshot
 	for i := range metas {
 		if metas[i].ID == snapshotID {
@@ -769,27 +814,36 @@ func readSnapshotContentLocked(pageID string, targetMeta *model.HistorySnapshot)
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(filepath.Join(dir, historySnapshotName(targetMeta.ID)))
+	data, err := readSnapshotBytesLocked(dir, targetMeta.ID, &targetMeta.Size)
 	if err != nil {
 		return "", err
-	}
-	if strings.HasPrefix(targetMeta.ID, snappyHistoryToken+"_") {
-		n, err := s2.DecodedLen(data)
-		if err != nil || n != targetMeta.Size || n > maxCompressedHistorySize {
-			return "", errors.New("invalid compressed snapshot size")
-		}
-		data, err = s2.Decode(historyCodecBuf, data)
-		if err != nil {
-			return "", err
-		}
-		if cap(data) <= 256<<10 {
-			historyCodecBuf = data[:cap(data)]
-		}
 	}
 	if sha256Hex(data) != targetMeta.ContentHash {
 		return "", errors.New("snapshot checksum mismatch")
 	}
 	return string(data), nil
+}
+
+// expectedSize is nil only while reconstructing a missing manifest.
+func readSnapshotBytesLocked(dir, id string, expectedSize *int) ([]byte, error) {
+	data, err := os.ReadFile(filepath.Join(dir, historySnapshotName(id)))
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(id, snappyHistoryToken+"_") {
+		n, err := s2.DecodedLen(data)
+		if err != nil || (expectedSize != nil && n != *expectedSize) || n > maxCompressedHistorySize {
+			return nil, errors.New("invalid compressed snapshot size")
+		}
+		data, err = s2.Decode(historyCodecBuf, data)
+		if err != nil {
+			return nil, err
+		}
+		if cap(data) <= 256<<10 {
+			historyCodecBuf = data[:cap(data)]
+		}
+	}
+	return data, nil
 }
 
 func relocateHistory(fromPath, toPath string, isDir bool) error {

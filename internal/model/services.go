@@ -20,7 +20,7 @@ type WorkspaceHost interface {
 	ReadNote(absPath string) (string, error)
 	WriteNote(absPath string, content string) error
 	OpenNote(absPath string, lineHint int) error
-	FlushNoteForExternalWrite(path string)
+	FlushNoteForExternalWrite(path string) error
 	NotifyExternalFileChanged(path string)
 	OpenSettings(tab string)
 	RequestRedraw()

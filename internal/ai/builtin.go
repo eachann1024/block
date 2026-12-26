@@ -1199,7 +1199,6 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 	args := make(toolArgumentBuffers)
 	scanner := newLineReader(resp.Body)
 	completed := false
-	gotAny := false
 	finishReason := ""
 
 	for scanner.Scan() {
@@ -1241,7 +1240,8 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 			} `json:"choices"`
 		}
 		if json.Unmarshal(data, &chunk) != nil {
-			continue
+			emitSSE(ctx, out, sseEvent{err: theme.Tr("AI 响应数据不完整，请重试。", "Invalid AI response data. Please retry.")})
+			return
 		}
 		if chunk.Error != nil && chunk.Error.Message != "" {
 			files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=provider stream error", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond))
@@ -1252,15 +1252,13 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 			continue
 		}
 		ch := chunk.Choices[0]
-		if ch.FinishReason != nil && *ch.FinishReason != "" {
+		if ch.FinishReason != nil && strings.TrimSpace(*ch.FinishReason) != "" {
 			completed = true
-			finishReason = *ch.FinishReason
+			finishReason = strings.TrimSpace(*ch.FinishReason)
 		}
 		if r := ch.Delta.ReasoningContent; r != "" {
-			gotAny = true
 			emitSSE(ctx, out, sseEvent{thinking: r})
 		} else if r := ch.Delta.Reasoning; r != "" {
-			gotAny = true
 			emitSSE(ctx, out, sseEvent{thinking: r})
 		}
 		for _, tc := range ch.Delta.ToolCalls {
@@ -1280,10 +1278,8 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 				calls[idx].Name += tc.Function.Name
 			}
 			args.append(idx, &calls[idx], tc.Function.Arguments)
-			gotAny = true
 		}
 		if ch.Delta.Content != "" {
-			gotAny = true
 			emitSSE(ctx, out, sseEvent{delta: ch.Delta.Content})
 		}
 	}
@@ -1292,9 +1288,9 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 		emitSSE(ctx, out, sseEvent{err: formatProviderError(err.Error())})
 		return
 	}
-	if !completed && !gotAny {
-		files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=%v", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond), errors.New("empty response"))
-		emitSSE(ctx, out, sseEvent{err: theme.Tr("AI 未返回可写入的内容。", "AI returned an empty response.")})
+	if !completed {
+		files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=stream ended without completion", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond))
+		emitSSE(ctx, out, sseEvent{err: theme.Tr("AI 响应中断，请重试。", "AI response interrupted. Please retry.")})
 		return
 	}
 	if finishReason == "length" {
@@ -1415,7 +1411,7 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 			Error *struct {
 				Message string `json:"message"`
 			} `json:"error"`
-			Message      string `json:"message"`
+			Message      json.RawMessage `json:"message"`
 			ContentBlock *struct {
 				Type  string          `json:"type"`
 				ID    string          `json:"id"`
@@ -1431,7 +1427,8 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 			} `json:"delta"`
 		}
 		if json.Unmarshal(data, &ev) != nil {
-			continue
+			emitSSE(ctx, out, sseEvent{err: theme.Tr("AI 响应数据不完整，请重试。", "Invalid AI response data. Please retry.")})
+			return
 		}
 		switch ev.Type {
 		case "message_delta":
@@ -1444,8 +1441,11 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 			msg := theme.Tr("Anthropic 服务返回错误", "Anthropic service error")
 			if ev.Error != nil && ev.Error.Message != "" {
 				msg = ev.Error.Message
-			} else if ev.Message != "" {
-				msg = ev.Message
+			} else {
+				var detail string
+				if json.Unmarshal(ev.Message, &detail) == nil && detail != "" {
+					msg = detail
+				}
 			}
 			files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=provider stream error", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond))
 			emitSSE(ctx, out, sseEvent{err: formatProviderError(msg)})
@@ -1489,8 +1489,8 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 		emitSSE(ctx, out, sseEvent{err: formatProviderError(err.Error())})
 		return
 	}
-	if !completed && len(calls) == 0 {
-		files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=%v", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond), errors.New("empty response"))
+	if !completed {
+		files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=stream ended without completion", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond))
 		emitSSE(ctx, out, sseEvent{err: theme.Tr("AI 响应中断，请重试。", "AI response interrupted. Please retry.")})
 		return
 	}
@@ -1819,7 +1819,7 @@ func builtinToolDefinitionsFor(webEnabled, pluginMode bool, bridge PluginToolBri
 						"properties": map[string]any{
 							"type":             map[string]any{"type": "string", "enum": []string{"search_replace", "edit", "create"}},
 							"pageId":           map[string]any{"type": "string"},
-							"expectedRevision": map[string]any{"type": "string", "description": "整篇编辑长文时须提供 readPage 的 revision；局部修改优先 search_replace"},
+							"expectedRevision": map[string]any{"type": "string", "description": "用 edit 整篇更新已有笔记时必传 readPage 返回的 revision。局部修改优先 search_replace"},
 							"oldString":        map[string]any{"type": "string"},
 							"newString":        map[string]any{"type": "string"},
 							"replaceAll":       map[string]any{"type": "boolean"},

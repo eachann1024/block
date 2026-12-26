@@ -19,6 +19,11 @@ The custom prompt and MCP servers in Settings → AI Agent → Built-in AI apply
 
 Models discover tools with `searchMCPTools`, following `nextOffset` for more pages. They pass the current turn’s `server` number, `name` and `arguments` to `callMCPTool`. Annotations and plugins use an API provider model. Configure local agents’ prompts and MCP servers in each agent. The composer remembers their model choices separately.
 
+Inline AI sends the instruction, selection or current block (the draft if empty), and up to 1,000 characters immediately before the target. An interrupted or malformed response stops pending tool calls for that round.
+
+- To replace an existing note, pass the `revision` from `readPage` as `expectedRevision` on the corresponding `edit` in `executeBatchPlan`. Block first tries to save pending editor changes. If saving fails or the revision has changed, read the note again and reconcile the differences.
+- In plugin mode, `readLocalFile` returns up to 48 KiB per call. While `hasMore` is true, pass `nextByte` as `startByte` and the first page’s `revision` as `expectedRevision`. Concatenate `content` exactly. Byte positions start at 1 and cannot be combined with line ranges. When `partialLine` is true, the next page continues the same line. External agents using `read_note` continue to use `next_offset` and `expected_revision`.
+
 ### Plugins
 
 [Development](plugins/README.md) · [Catalog](plugins/catalog.md) · [Capabilities](plugins/00-architecture-and-router.md) · [Workflows](plugins/reference/workflows.md)

@@ -1091,14 +1091,14 @@ func main() {
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go func() {
-		sig := <-sigCh
-		files.LogInfof("received exit signal: %v", sig)
-		if mygo.App.IsReady() {
-			mygo.RunOnMain(func() { mygo.App.Quit() })
-			time.AfterFunc(4*time.Second, func() {
-				os.Exit(0)
-			})
-			return
+		for sig := range sigCh {
+			files.LogInfof("received exit signal: %v", sig)
+			if !mygo.App.IsReady() {
+				break
+			}
+			// Quit posts to the main thread. MyGo starts its exit timeout
+			// only after saving succeeds and the quit is accepted.
+			mygo.App.Quit()
 		}
 		_ = ws.FlushDirtySessionsForQuit()
 		if q := ws.QuickNote(); q != nil {
