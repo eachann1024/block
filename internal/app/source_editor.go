@@ -636,7 +636,7 @@ func (s *TabSurface) OpenFind(replace bool) bool {
 			return false
 		}
 		s.office.find.open, s.office.find.focus = true, true
-		s.office.find.scanned = ""
+		s.office.find.invalidate()
 		return true
 	}
 	if s == nil || (s.book == nil && !s.IsEditableSource() && !(s.HasSource && s.Source.ReadOnly)) {
@@ -646,7 +646,9 @@ func (s *TabSurface) OpenFind(replace bool) bool {
 		if !s.finishCSVEdit() {
 			return false
 		}
-		if !s.showFileSource && s.csv.sheet != nil && len(s.csv.sheet.rows) > 0 {
+		// A large sheet may still be parsing on the first Cmd+F. Let its
+		// find field take focus when the table is ready.
+		if !s.showFileSource && (s.csv.sheet == nil || s.csv.pending != nil || s.csv.ready != nil || len(s.csv.sheet.rows) > 0) {
 			f := &s.csv.find
 			f.open, f.focus, f.replace = true, true, replace && !s.Source.ReadOnly
 			f.sheet = nil

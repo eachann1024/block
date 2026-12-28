@@ -315,7 +315,8 @@ func (g *csvSheet) arrange() {
 		}
 		g.columns[i+1].Title = title
 	}
-	g.order = make([]int, len(g.rows)-start)
+	n := len(g.rows) - start
+	g.order = slices.Grow(g.order[:0], n)[:n]
 	for i := range g.order {
 		g.order[i] = i + start
 	}
@@ -323,32 +324,48 @@ func (g *csvSheet) arrange() {
 		return
 	}
 	col, _ := strconv.Atoi(g.sort.Column)
-	// Compare numeric columns numerically. Mixing numeric and text comparisons
-	// pair by pair would make the ordering non-transitive.
-	numbers := make([]float64, len(g.rows))
+	// Keep lookups out of the comparator. If any nonblank value is
+	// nonnumeric, use one text order for the whole column, including
+	// earlier numbers (whose original spelling may matter).
+	var numbers []float64
+	var keys []string
+	blank := make([]bool, len(g.rows))
 	for _, r := range g.order {
 		value := g.displayValue(r, col)
 		if value == "" {
+			blank[r] = true
 			continue
 		}
-		n, err := strconv.ParseFloat(value, 64)
+		v, err := strconv.ParseFloat(value, 64)
 		if err != nil {
-			numbers = nil
+			keys = make([]string, len(g.rows))
+			for _, row := range g.order {
+				keys[row] = g.displayValue(row, col)
+				blank[row] = keys[row] == ""
+			}
 			break
 		}
-		numbers[r] = n
+		if numbers == nil {
+			numbers = make([]float64, len(g.rows))
+		}
+		numbers[r] = v
 	}
 	slices.SortStableFunc(g.order, func(a, b int) int {
-		left, right := g.displayValue(a, col), g.displayValue(b, col)
-		// Missing fields and blank rows stay last in either direction.
-		if left == "" || right == "" {
-			return strings.Compare(right, left)
+		// Blank rows stay last in either direction, in source order.
+		if blank[a] {
+			if blank[b] {
+				return 0
+			}
+			return 1
+		}
+		if blank[b] {
+			return -1
 		}
 		var result int
-		if numbers != nil {
-			result = cmp.Compare(numbers[a], numbers[b])
+		if keys != nil {
+			result = strings.Compare(keys[a], keys[b])
 		} else {
-			result = strings.Compare(left, right)
+			result = cmp.Compare(numbers[a], numbers[b])
 		}
 		if g.sort.Descending {
 			return -result
@@ -469,6 +486,13 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		return
 	}
 	if len(g.rows) == 0 {
+		// A queued search on malformed or oversized input belongs in Source.
+		if f := &s.csv.find; s.book == nil && f.open && f.focus {
+			f.open, f.focus = false, false
+			s.OpenFind(f.replace)
+			c.Invalidate()
+			return
+		}
 		msg := theme.Tr("表格内容为空", "Empty table")
 		if g.tooLarge {
 			msg = theme.Tr("超出表格预览范围，请切换到原文查看完整内容。", "This file exceeds the table preview limits. Switch to Source for the full text.")

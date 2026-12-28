@@ -51,7 +51,12 @@ func (g *csvSheet) choose(p csvPoint) {
 		g.reveal = true
 		return
 	}
-	i := slices.Index(g.order, min(max(p.row, g.headerCount()), len(g.rows)-1))
+	row := min(max(p.row, g.headerCount()), len(g.rows)-1)
+	// In source order, jumping to a search result needs no linear scan.
+	i := row - g.headerCount()
+	if i < 0 || i >= len(g.order) || g.order[i] != row {
+		i = slices.Index(g.order, row)
+	}
 	if i < 0 {
 		return
 	}

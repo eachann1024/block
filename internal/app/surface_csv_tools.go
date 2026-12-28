@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"block/internal/files"
 	"block/internal/icons"
@@ -235,6 +237,7 @@ func (s *TabSurface) renderCSVTools(c *ui.Context, g *csvSheet) {
 type csvFind struct {
 	open, replace, focus  bool
 	query, value, scanned string
+	scannedReplace        bool
 	sheet                 *csvSheet
 	generation            int
 	pattern               *regexp.Regexp
@@ -243,14 +246,23 @@ type csvFind struct {
 }
 
 func (f *csvFind) scan(g *csvSheet) {
-	if f.sheet == g && f.scanned == f.query && f.generation == g.generation {
+	same := f.sheet == g && f.generation == g.generation && (g.display == nil || f.replace == f.scannedReplace)
+	if same && f.scanned == f.query {
 		return
 	}
 	// A replacement or a mode switch invalidates the scan. The selected
 	// source cell can still identify the next hit even after a re-sort.
 	row, col, selected := g.activeCell()
+	// Reordering resets the table cursor before this scan. Carry the hit's
+	// source address through the sort, never its old position in the list.
+	if !selected && f.sheet == g && f.generation != g.generation && f.index >= 0 && f.index < len(f.matches) {
+		hit := f.matches[f.index]
+		row, col, selected = hit.row, hit.col, true
+	}
 	keep := selected && f.scanned == f.query
-	f.sheet, f.scanned, f.generation = g, f.query, g.generation
+	narrow := same && f.pattern != nil && extendsFind(f.scanned, f.query)
+	previous := f.matches
+	f.sheet, f.scanned, f.generation, f.scannedReplace = g, f.query, g.generation, f.replace
 	f.index, f.matches = -1, f.matches[:0]
 	if f.query == "" {
 		return
@@ -260,39 +272,62 @@ func (f *csvFind) scan(g *csvSheet) {
 	if err != nil {
 		return
 	}
-	// Spill results may extend beyond the last input on a sparse row.
-	var ends map[int]int
-	if !f.replace && len(g.display) > 0 {
-		ends = make(map[int]int)
-		for p := range g.display {
-			if p.row < len(g.rows) && p.col >= len(g.rows[p.row]) {
-				ends[p.row] = max(ends[p.row], p.col+1)
+	// When no rune has a case variant, literal byte search has the
+	// same semantics as the regexp. RuneError also matches invalid bytes.
+	match := f.pattern.MatchString
+	if strings.IndexFunc(f.query, func(r rune) bool { return r == utf8.RuneError || unicode.SimpleFold(r) != r }) < 0 {
+		match = func(s string) bool { return strings.Contains(s, f.query) }
+	}
+	visit := func(p csvPoint) {
+		if g.canSelect != nil && !g.canSelect(p) {
+			return
+		}
+		value := g.value(p.row, p.col)
+		if g.display != nil {
+			value = strings.TrimPrefix(value, "'")
+		}
+		if !match(value) {
+			// Calculated results are searchable but cannot be replaced as text.
+			if f.replace || g.display == nil {
+				return
+			}
+			shown := g.displayValue(p.row, p.col)
+			if shown == value || !match(shown) {
+				return
 			}
 		}
+		if keep && p.row == row && p.col == col {
+			f.index = len(f.matches)
+		}
+		f.matches = append(f.matches, p)
 	}
-	scanRow := func(i int) {
-		for j := 0; j < max(len(g.rows[i]), ends[i]); j++ {
-			if g.canSelect != nil && !g.canSelect(csvPoint{i, j}) {
-				continue
-			}
-			value := g.value(i, j)
-			if g.display != nil {
-				value = strings.TrimPrefix(value, "'")
-			}
-			// A calculated result can be found but must not be replaced as literal text.
-			if f.pattern.MatchString(value) || !f.replace && g.display != nil && f.pattern.MatchString(g.displayValue(i, j)) {
-				if keep && i == row && j == col {
-					f.index = len(f.matches)
+	if narrow {
+		// Filtering in place only writes at or behind the current hit.
+		for _, p := range previous {
+			visit(p)
+		}
+	} else {
+		// Spill results may extend beyond the last input on a sparse row.
+		var ends map[int]int
+		if !f.replace && len(g.display) > 0 {
+			ends = make(map[int]int)
+			for p := range g.display {
+				if p.row < len(g.rows) && p.col >= len(g.rows[p.row]) {
+					ends[p.row] = max(ends[p.row], p.col+1)
 				}
-				f.matches = append(f.matches, csvPoint{i, j})
 			}
 		}
-	}
-	if g.header {
-		scanRow(0)
-	}
-	for _, i := range g.order {
-		scanRow(i)
+		scanRow := func(i int) {
+			for j := 0; j < max(len(g.rows[i]), ends[i]); j++ {
+				visit(csvPoint{i, j})
+			}
+		}
+		if g.header {
+			scanRow(0)
+		}
+		for _, i := range g.order {
+			scanRow(i)
+		}
 	}
 	if len(f.matches) > 0 {
 		f.index = max(0, f.index)

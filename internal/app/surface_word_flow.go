@@ -75,7 +75,7 @@ func (w *wordDocument) paginate(s *TabSurface, width, z float32) {
 		}
 	}
 	if s.office.find.query != "" && !slices.Equal(running, w.visibleRunning()) {
-		s.office.find.scanned = ""
+		s.office.find.invalidate()
 	}
 	if s.office.find.open && w.pending == nil {
 		w.pending = s.office.find.match()

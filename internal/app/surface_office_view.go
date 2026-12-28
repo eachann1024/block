@@ -262,6 +262,12 @@ type officeFind struct {
 	index, step    int
 }
 
+func (f *officeFind) invalidate() {
+	f.scanned = ""
+	f.hits = nil
+	f.index, f.step = 0, 0
+}
+
 func (f *officeFind) match() *office.Node {
 	if len(f.hits) == 0 {
 		return nil
@@ -304,19 +310,7 @@ func (v *officeView) renderFind(c *ui.Context, width float32) {
 	find.Width(c, width, width, 0)
 	find.Render(c, true, max(0, width-2*theme.Space8))
 	if f.scanned != f.query {
-		f.scanned = f.query
-		f.hits = nil
-		f.index = 0
-		if q := strings.ToLower(f.query); q != "" {
-			for _, p := range v.content.paragraphs() {
-				if w, ok := v.content.(*wordDocument); ok && !w.searchable(p) {
-					continue
-				}
-				if strings.Contains(strings.ToLower(v.text(p)), q) {
-					f.hits = append(f.hits, p)
-				}
-			}
-		}
+		v.scanText()
 		if p := f.match(); p != nil {
 			v.content.reveal(p)
 		}
@@ -327,4 +321,33 @@ func (v *officeView) renderFind(c *ui.Context, width float32) {
 		c.Invalidate()
 	}
 	f.step = 0
+}
+
+// Appending to a nonempty literal can only remove matches. Require a
+// complete UTF-8 prefix so a partial rune never excludes a valid result.
+func extendsFind(previous, query string) bool {
+	return previous != "" && strings.HasPrefix(query, previous) && utf8.ValidString(previous)
+}
+
+func (v *officeView) scanText() {
+	f := &v.find
+	candidates := v.content.paragraphs()
+	if extendsFind(f.scanned, f.query) {
+		candidates = f.hits
+	}
+	f.scanned, f.index = f.query, 0
+	f.hits = f.hits[:0]
+	q := strings.ToLower(f.query)
+	if q == "" {
+		return
+	}
+	w, _ := v.content.(*wordDocument)
+	for _, p := range candidates {
+		if w != nil && !w.searchable(p) {
+			continue
+		}
+		if strings.Contains(strings.ToLower(v.text(p)), q) {
+			f.hits = append(f.hits, p)
+		}
+	}
 }

@@ -252,9 +252,7 @@ func (v *officeView) record(data []byte) {
 		}
 	}
 	v.data = data
-	v.find.scanned = ""
-	v.find.hits = nil
-	v.find.index = 0
+	v.find.invalidate()
 }
 
 type officeLayout struct {
