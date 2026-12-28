@@ -176,10 +176,24 @@ func newWorksheetCalculation(f *excelize.File) *worksheetCalculation {
 	return &worksheetCalculation{f: f, checked: make(map[worksheetRef]bool), remaining: csvMaxFields}
 }
 
+// Recalculation can update an inactive sheet in place. Defer sorting
+// until the sheet is shown, and only if the sorted column was affected.
+func (part *workbookSheet) invalidateSort(p csvPoint) {
+	g := part.grid.sheet
+	if g == nil || part.grid.ready != nil || g.resort || g.applied.Column == "" {
+		return
+	}
+	col, err := strconv.Atoi(g.applied.Column)
+	if err == nil && col == p.col {
+		g.resort = true
+	}
+}
+
 func (part *workbookSheet) calculate(calc *worksheetCalculation) {
 	if len(part.formulas) == 0 && len(part.spills) == 0 {
 		return
 	}
+	part.grid.find.sheet = nil
 	part.showSpills(calc)
 	if len(part.formulas) == 0 {
 		return
@@ -193,10 +207,13 @@ func (part *workbookSheet) calculate(calc *worksheetCalculation) {
 				continue
 			}
 			cell, _ := excelize.CoordinatesToCellName(col+1, row+1)
-			part.display[p] = calc.result(part.state.Label, cell)
+			shown := calc.result(part.state.Label, cell)
+			if old, ok := part.display[p]; !ok || old != shown {
+				part.invalidateSort(p)
+				part.display[p] = shown
+			}
 		}
 	}
-	part.grid.find.sheet = nil
 }
 
 type worksheetRef struct{ sheet, cell string }

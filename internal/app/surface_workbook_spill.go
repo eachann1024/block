@@ -473,6 +473,7 @@ func (c *worksheetCalculation) resolveSpill(ref worksheetRef, depth int) (out sh
 func (part *workbookSheet) showSpills(c *worksheetCalculation) {
 	for p, anchor := range part.spills {
 		if p != anchor && !part.formulas[p] {
+			part.invalidateSort(p)
 			delete(part.display, p)
 		}
 	}
@@ -505,6 +506,7 @@ func (part *workbookSheet) showSpills(c *worksheetCalculation) {
 			if err != nil || v.kind == 'e' {
 				shown = v.text
 			}
+			part.invalidateSort(p)
 			part.display[p] = shown
 		}
 		// Virtual rows share the end-of-buffer offset until first edited. They

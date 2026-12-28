@@ -82,6 +82,7 @@ type csvSheet struct {
 	selected         ui.Selection[int]
 	cursor           int
 	sort, applied    ui.SortOrder
+	resort           bool
 	tooLarge         bool
 	badLine          int
 }
@@ -297,6 +298,30 @@ func (g *csvSheet) headerCount() int {
 
 func (g *csvSheet) arrange() {
 	start := g.headerCount()
+	if g.resort && g.applied == g.sort && g.sort.Column != "" {
+		// A different worksheet changed this sort key. Preserve source rows,
+		// even for a range, when the cached sheet becomes visible again.
+		g.resort = false
+		g.generation++
+		selected := g.selectedRows()
+		row := -1
+		if g.cursor >= 0 && g.cursor < len(g.order) {
+			row = g.order[g.cursor]
+		}
+		g.sortRows(start)
+		g.selected.Clear()
+		for i, r := range g.order {
+			if _, ok := slices.BinarySearch(selected, r); ok {
+				g.selected.Add(i)
+			}
+			if r == row {
+				g.cursor = i
+				g.list.ScrollIntoView(i)
+			}
+		}
+		return
+	}
+	g.resort = false
 	if len(g.order) == len(g.rows)-start && g.applied == g.sort {
 		return
 	}
@@ -315,6 +340,10 @@ func (g *csvSheet) arrange() {
 		}
 		g.columns[i+1].Title = title
 	}
+	g.sortRows(start)
+}
+
+func (g *csvSheet) sortRows(start int) {
 	n := len(g.rows) - start
 	g.order = slices.Grow(g.order[:0], n)[:n]
 	for i := range g.order {
