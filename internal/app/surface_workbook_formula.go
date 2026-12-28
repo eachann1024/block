@@ -162,6 +162,7 @@ func (part *workbookSheet) refreshValues(f *excelize.File, next *csvSheet) {
 			p := csvPoint{r, c}
 			delete(part.display, p)
 			delete(part.formulas, p)
+			delete(part.dependencies, p)
 			cell, _ := excelize.CoordinatesToCellName(c+1, r+1)
 			if formula, _ := f.GetCellFormula(part.state.Label, cell); formula != "" {
 				part.formulas[p] = true
@@ -189,12 +190,74 @@ func (part *workbookSheet) invalidateSort(p csvPoint) {
 	}
 }
 
+// Prove reuse against the last successful save before replacing any edges.
+// Missing edges (including cross-sheet or volatile inputs) force evaluation
+// of the formula and every local formula that consumes it.
+func (part *workbookSheet) unchangedResults(previous *csvSheet) map[csvPoint]bool {
+	if len(part.dependencies) == 0 {
+		return nil
+	}
+	clean := make(map[csvPoint]bool, len(part.dependencies))
+	budget := csvMaxFields
+	var unchanged func(csvPoint, int) bool
+	unchanged = func(p csvPoint, depth int) bool {
+		if ok, seen := clean[p]; seen {
+			return ok
+		}
+		ranges, ok := part.dependencies[p]
+		if !ok || depth > 64 {
+			return false
+		}
+		clean[p] = false
+		for _, area := range ranges {
+			for r := area.first.row; r <= area.last.row; r++ {
+				for c := area.first.col; c <= area.last.col; c++ {
+					budget--
+					input := csvPoint{r, c}
+					// Hidden inputs are absent from the projection and may
+					// themselves be formulas with changing dependencies.
+					if budget < 0 || c >= len(part.hiddenCols) || r >= csvMaxRows || part.hiddenRows[r] || part.hiddenCols[c] {
+						return false
+					}
+					if previous != nil && previous.value(r, c) != part.saved.value(r, c) {
+						return false
+					}
+					if part.formulas[input] && !unchanged(input, depth+1) {
+						return false
+					}
+				}
+			}
+		}
+		clean[p] = true
+		return true
+	}
+	for p := range part.dependencies {
+		unchanged(p, 0)
+		if budget < 0 {
+			return nil
+		}
+	}
+	return clean
+}
+
 func (part *workbookSheet) calculate(calc *worksheetCalculation) {
 	if len(part.formulas) == 0 && len(part.spills) == 0 {
 		return
 	}
 	part.grid.find.sheet = nil
 	part.showSpills(calc)
+	var clean map[csvPoint]bool
+	if len(calc.spill.expr) == 0 && len(part.merges) == 0 && len(part.grouped) == 0 && part.guard == nil {
+		clean = part.unchangedResults(calc.previous)
+		if part.dependencies == nil {
+			part.dependencies = make(map[csvPoint][]worksheetRange)
+		}
+		if calc.inputs == nil {
+			calc.inputs = make(map[worksheetRef][]worksheetRange)
+		}
+	} else {
+		part.dependencies = nil
+	}
 	if len(part.formulas) == 0 {
 		return
 	}
@@ -203,11 +266,15 @@ func (part *workbookSheet) calculate(calc *worksheetCalculation) {
 	for row, values := range part.saved.rows {
 		for col := range values {
 			p := csvPoint{row, col}
-			if _, array := part.spills[p]; array || !part.formulas[p] {
+			if _, array := part.spills[p]; array || !part.formulas[p] || clean[p] {
 				continue
 			}
 			cell, _ := excelize.CoordinatesToCellName(col+1, row+1)
-			shown := calc.result(part.state.Label, cell)
+			shown, success := calc.result(part.state.Label, cell)
+			delete(part.dependencies, p)
+			if deps, ok := calc.inputs[worksheetRef{part.state.Label, cell}]; success && ok && part.dependencies != nil {
+				part.dependencies[p] = deps
+			}
 			if old, ok := part.display[p]; !ok || old != shown {
 				part.invalidateSort(p)
 				part.display[p] = shown
@@ -219,6 +286,8 @@ func (part *workbookSheet) calculate(calc *worksheetCalculation) {
 type worksheetRef struct{ sheet, cell string }
 
 type worksheetCalculation struct {
+	previous        *csvSheet
+	inputs          map[worksheetRef][]worksheetRange
 	spill           *worksheetSpillPlan
 	preservedSpills map[worksheetRef]bool
 	cache           *worksheetCacheCheck
@@ -231,7 +300,7 @@ type worksheetCalculation struct {
 	used            map[string]worksheetAddress
 }
 
-func (calc *worksheetCalculation) result(sheet, cell string) (shown string) {
+func (calc *worksheetCalculation) result(sheet, cell string) (shown string, success bool) {
 	unavailable := theme.Tr("需在 Excel 中计算", "Calculate in Excel")
 	defer func() {
 		if recover() != nil {
@@ -247,16 +316,16 @@ func (calc *worksheetCalculation) result(sheet, cell string) (shown string) {
 		return unavailable
 	}
 	if !calc.local(worksheetRef{sheet, cell}, 0) {
-		return fallback()
+		return fallback(), false
 	}
 	result, err := calc.f.CalcCellValue(sheet, cell)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), "#") {
-			return err.Error()
+			return err.Error(), false
 		}
-		return fallback()
+		return fallback(), false
 	}
-	return result
+	return result, true
 }
 
 // Recalculate only local functions with predictable work on the validated
@@ -352,11 +421,18 @@ func (calc *worksheetCalculation) prepare(ref worksheetRef, expr string, depth i
 			tokens, changed = expanded, true
 		}
 	}
+	// Collect bounded local A1 ranges during the existing validation walk.
+	// Dynamic, expanded and indirect references retain the full calculation path.
+	track := calc.inputs != nil && !changed && !arrays && !strings.ContainsAny(expr, "!#[]")
+	var deps []worksheetRange
 	var functions []string
 	for i, token := range tokens {
 		if token.TType == efp.TokenTypeFunction {
 			if token.TSubType == efp.TokenSubTypeStart {
 				name := functionName(token)
+				if name == "NOW" || name == "TODAY" {
+					track = false
+				}
 				if calc.cache != nil {
 					// Unknown functions may keep their last result only when all
 					// operands are unchanged. Never evaluate them in this pass.
@@ -447,6 +523,12 @@ func (calc *worksheetCalculation) prepare(ref worksheetRef, expr string, depth i
 			}
 			lower = true
 		}
+		if lower || sheet != ref.sheet || len(deps) >= 16 {
+			track = false
+		}
+		if track {
+			deps = append(deps, worksheetRange{csvPoint{span.first.row - 1, span.first.col - 1}, csvPoint{span.last.row - 1, span.last.col - 1}})
+		}
 		if lower {
 			changed = true
 			tokens[i].TValue = span.operand()
@@ -512,6 +594,9 @@ func (calc *worksheetCalculation) prepare(ref worksheetRef, expr string, depth i
 		return lowered, lowered != "" && len(lowered) <= 32768
 	}
 	if !changed {
+		if track && len(deps) > 0 {
+			calc.inputs[ref] = deps
+		}
 		return expr, true
 	}
 	if arrays {

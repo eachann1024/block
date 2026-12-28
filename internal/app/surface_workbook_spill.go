@@ -92,7 +92,12 @@ type spillFormula struct {
 }
 
 func visitSpills(raw []byte, slot string, visit func(spillFormula) error) error {
-	if !bytes.Contains(raw, []byte("<f")) && !bytes.Contains(raw, []byte(":f")) || !worksheetArrayCall.Match(raw) && !bytes.Contains(raw, []byte("#")) {
+	if !bytes.Contains(raw, []byte("<f")) && !bytes.Contains(raw, []byte(":f")) {
+		return nil
+	}
+	// Arithmetic-only sheets cannot contain an array call. Preserve the
+	// XML entity and spill-reference paths even without a literal parenthesis.
+	if !bytes.Contains(raw, []byte("#")) && (bytes.IndexByte(raw, '(') < 0 || !worksheetArrayCall.Match(raw)) {
 		return nil
 	}
 	d := xml.NewDecoder(bytes.NewReader(raw))
@@ -511,6 +516,9 @@ func (part *workbookSheet) showSpills(c *worksheetCalculation) {
 		}
 		// Virtual rows share the end-of-buffer offset until first edited. They
 		// expose the spill without committing blank strings to the document.
+		if len(g.rows) < y+a.rows()-1 || len(g.columns) < x+a.width {
+			g.virtualExtent = true
+		}
 		for len(g.rows) < y+a.rows()-1 {
 			g.rows = append(g.rows, nil)
 			g.starts = append(g.starts, part.state.Buffer.Len())

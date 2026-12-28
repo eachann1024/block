@@ -167,6 +167,29 @@ func (g *csvSheet) encodeField(value string, quoted bool) string {
 	return value
 }
 
+// Share immutable records only. Selection, sorting and search state are
+// rebuilt by csvSnapshot just as they are after a full parse.
+func (g *csvSheet) afterCellEdit(e *csvCellEdit, edit codeed.Edit) *csvSheet {
+	if e.col >= len(g.rows[e.row]) || strings.ContainsRune(edit.Text, '\r') || edit.Start == 0 && strings.HasPrefix(edit.Text, "\ufeff") {
+		return nil
+	}
+	sep := string(g.separator)
+	count := g.delimiters + strings.Count(e.value, sep) - strings.Count(g.value(e.row, e.col), sep)
+	if count >= csvMaxFields {
+		return nil
+	}
+	next := &csvSheet{cursor: -1, separator: g.separator, delimiters: count, rows: slices.Clone(g.rows), starts: g.starts}
+	next.rows[e.row] = slices.Clone(g.rows[e.row])
+	next.rows[e.row][e.col] = e.value
+	if delta := len(edit.Text) - (edit.End - edit.Start); delta != 0 {
+		next.starts = slices.Clone(g.starts)
+		for i := e.row + 1; i < len(next.starts); i++ {
+			next.starts[i] += delta
+		}
+	}
+	return next.withColumns(len(g.columns)-1, 0)
+}
+
 // This step is also used by explicit save, tab close and quit. It never
 // starts a second save while the workspace is already flushing the file.
 func (s *TabSurface) applyCSVEdit() error {
@@ -185,7 +208,18 @@ func (s *TabSurface) applyCSVEdit() error {
 				return worksheetLimit()
 			}
 		}
+		oldLen := v.buffer.Len()
 		v.buffer.Edit(edit)
+		// Spill rows may be virtual. A normalized replacement may also have
+		// different byte offsets. Both require a fresh projection.
+		physical := !v.sheet.virtualExtent
+		current := v.version == e.version && v.ready == nil && v.pending == nil && v.buffer.Version() != e.version
+		if physical && current && int64(v.buffer.Len()) <= files.PreviewLimit &&
+			v.buffer.Len()-oldLen == len(edit.Text)-(edit.End-edit.Start) {
+			if next := v.sheet.afterCellEdit(e, edit); next != nil {
+				v.ready, v.version = next, v.buffer.Version()
+			}
+		}
 	}
 	v.clearEdit()
 	return nil

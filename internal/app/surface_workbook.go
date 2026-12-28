@@ -60,6 +60,7 @@ type workbookSheet struct {
 	inferred        map[csvPoint]worksheetFormat
 	display         map[csvPoint]string
 	formulas        map[csvPoint]bool
+	dependencies    map[csvPoint][]worksheetRange
 	rich            map[csvPoint][]excelize.RichTextRun
 	validations     []worksheetValidation
 }
@@ -471,11 +472,14 @@ func (s *TabSurface) saveWorksheet() error {
 		part.cellRedos = 0
 	}
 	part.refreshValues(f, next)
+	previous := part.saved
 	part.saved = &csvSheet{rows: next.rows}
 	// A prepared formula may be reached from two different sheets. Lower
 	// it only once, including the date epoch of a Mac workbook.
 	calc := newWorksheetCalculation(f)
+	calc.previous = previous
 	part.calculate(calc)
+	calc.previous = nil
 	for _, name := range b.names {
 		if sheet := b.sheets[name]; sheet != nil && sheet != part {
 			sheet.calculate(calc)

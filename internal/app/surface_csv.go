@@ -74,6 +74,8 @@ type csvSheet struct {
 	editHeader       int
 	selectedHeader   int // 1-based table column, zero for body cells
 	rows             [][]string
+	virtualExtent    bool // A spill extended this projection beyond the source.
+	delimiters       int
 	starts           []int // record starts in the normalized source buffer
 	columns          []ui.TableColumn
 	order            []int
@@ -188,13 +190,61 @@ func parseDelimitedSheet(text string, separator byte) *csvSheet {
 	base -= len(text)
 	// An extremely wide record allocates field offsets before Read returns.
 	// Bound that allocation even for a file consisting entirely of delimiters.
-	if strings.Count(text, string(separator)) >= csvMaxFields {
+	delimiters := strings.Count(text, string(separator))
+	if delimiters >= csvMaxFields {
 		return &csvSheet{tooLarge: true}
 	}
+	lines := strings.Count(text, "\n")
+	if !strings.HasSuffix(text, "\n") {
+		lines++
+	}
+	g := &csvSheet{cursor: -1, separator: separator, delimiters: delimiters}
+	if !strings.ContainsAny(text, "\"\r") {
+		// Unquoted fields are immutable slices of the input. Bound each row's
+		// capacity so extending a short record cannot overwrite the next one.
+		if lines > csvMaxRows {
+			return &csvSheet{tooLarge: true}
+		}
+		g.rows = make([][]string, 0, lines)
+		g.starts = make([]int, 0, lines)
+		pool := make([]string, 0, min(csvMaxFields, lines+delimiters))
+		cols := 1
+		for len(text) > 0 {
+			line, rest, _ := strings.Cut(text, "\n")
+			g.starts = append(g.starts, base)
+			base += len(line) + 1
+			text = rest
+			if line == "" {
+				g.rows = append(g.rows, nil)
+				continue
+			}
+			first := len(pool)
+			for {
+				if len(pool)-first >= csvMaxColumns || len(pool) >= csvMaxFields {
+					return &csvSheet{tooLarge: true}
+				}
+				i := strings.IndexByte(line, separator)
+				if i < 0 {
+					pool = append(pool, line)
+					break
+				}
+				pool = append(pool, line[:i])
+				line = line[i+1:]
+			}
+			g.rows = append(g.rows, pool[first:len(pool):len(pool)])
+			cols = max(cols, len(pool)-first)
+		}
+		return g.withColumns(cols, base)
+	}
+	// A quoted field can span many lines. Limit speculative allocation.
+	n := min(lines, 65536)
+	g.rows = make([][]string, 0, n)
+	g.starts = make([]int, 0, n)
 	r := csv.NewReader(strings.NewReader(text))
 	r.Comma = rune(separator)
 	r.FieldsPerRecord = -1
-	g := &csvSheet{cursor: -1, separator: separator}
+	r.ReuseRecord = true
+	var pool []string
 	cols, fields := 0, 0
 	for {
 		offset := r.InputOffset()
@@ -229,8 +279,17 @@ func parseDelimitedSheet(text string, separator byte) *csvSheet {
 			return &csvSheet{tooLarge: true}
 		}
 		g.starts = append(g.starts, base+int(offset))
-		g.rows = append(g.rows, row)
+		if len(pool) < len(row) {
+			pool = make([]string, min(4096, max(len(row), n+delimiters-fields)))
+		}
+		copy(pool, row)
+		g.rows = append(g.rows, pool[:len(row):len(row)])
+		pool = pool[len(row):]
 	}
+	return g.withColumns(cols, base)
+}
+
+func (g *csvSheet) withColumns(cols, base int) *csvSheet {
 	if len(g.rows) == 0 {
 		// A first editable cell for an empty file. Opening it writes nothing.
 		g.starts = []int{base}
