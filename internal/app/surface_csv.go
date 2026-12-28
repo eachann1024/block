@@ -77,6 +77,7 @@ type csvSheet struct {
 	starts           []int // record starts in the normalized source buffer
 	columns          []ui.TableColumn
 	order            []int
+	positions        []int32 // source row to display index, built only for sorted lookups
 	header, expanded bool
 	list             ui.ListState
 	selected         ui.Selection[int]
@@ -344,6 +345,7 @@ func (g *csvSheet) arrange() {
 }
 
 func (g *csvSheet) sortRows(start int) {
+	g.positions = nil
 	n := len(g.rows) - start
 	g.order = slices.Grow(g.order[:0], n)[:n]
 	for i := range g.order {

@@ -357,7 +357,7 @@ func (s *TabSurface) replaceCSV(g *csvSheet, all bool) {
 					lines[last] = strings.Join(fields, string(g.separator))
 				}
 				last = hit.row
-				fields = g.tokens(lines[last])
+				fields = g.appendTokens(fields[:0], lines[last])
 			}
 			value := fields[hit.col]
 			quoted := strings.HasPrefix(value, "\"")
@@ -371,20 +371,32 @@ func (s *TabSurface) replaceCSV(g *csvSheet, all bool) {
 			if literal {
 				value = value[1:]
 			}
+			// Match the same normalized text as Find. Copy unmatched ranges
+			// from the original field so mixed line endings survive a replace.
+			search := g.value(hit.row, hit.col)
+			if literal {
+				search = search[1:]
+			}
 			var b strings.Builder
 			for {
-				loc := f.pattern.FindStringIndex(value)
+				loc := f.pattern.FindStringIndex(search)
 				if loc == nil {
 					break
 				}
-				budget -= len(f.value) + loc[0]
+				start, end := loc[0], loc[1]
+				if len(search) != len(value) {
+					start = csvRawOffset(value, loc[0])
+					end = start + csvRawOffset(value[start:], loc[1]-loc[0])
+				}
+				search = search[loc[1]:]
+				budget -= len(f.value) + start
 				if budget < 0 {
 					s.csvLimit()
 					return nil
 				}
-				b.WriteString(value[:loc[0]])
+				b.WriteString(value[:start])
 				b.WriteString(f.value)
-				value = value[loc[1]:]
+				value = value[end:]
 			}
 			b.WriteString(value)
 			replaced := b.String()
