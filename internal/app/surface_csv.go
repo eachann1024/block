@@ -85,6 +85,7 @@ type csvSheet struct {
 	selected         ui.Selection[int]
 	cursor           int
 	sort, applied    ui.SortOrder
+	numericSort      bool
 	resort           bool
 	tooLarge         bool
 	badLine          int
@@ -382,7 +383,8 @@ func (g *csvSheet) arrange() {
 		return
 	}
 	g.resort = false
-	if len(g.order) == len(g.rows)-start && g.applied == g.sort {
+	ordered := len(g.order) == len(g.rows)-start && g.applied == g.sort
+	if ordered && g.list.Sort != nil {
 		return
 	}
 	g.generation++
@@ -400,7 +402,9 @@ func (g *csvSheet) arrange() {
 		}
 		g.columns[i+1].Title = title
 	}
-	g.sortRows(start)
+	if !ordered {
+		g.sortRows(start)
+	}
 }
 
 func (g *csvSheet) sortRows(start int) {
@@ -440,6 +444,7 @@ func (g *csvSheet) sortRows(start int) {
 		}
 		numbers[r] = v
 	}
+	g.numericSort = keys == nil
 	slices.SortStableFunc(g.order, func(a, b int) int {
 		// Blank rows stay last in either direction, in source order.
 		if blank[a] {
@@ -462,6 +467,63 @@ func (g *csvSheet) sortRows(start int) {
 		}
 		return result
 	})
+}
+
+// Only a plain delimited file has independent columns. In a workbook,
+// even an edit outside the sort column may change its formula results.
+func (g *csvSheet) carryOrder(next *csvSheet, e *csvCellEdit) {
+	if e.header || g.sort.Column == "" || g.applied != g.sort || len(g.order) != len(g.rows)-g.headerCount() {
+		return
+	}
+	next.applied, next.numericSort = g.applied, g.numericSort
+	if g.sort.Column != strconv.Itoa(e.col) {
+		next.order = slices.Clone(g.order)
+		next.positions = g.positions // immutable inverse, discarded on the next sort
+		return
+	}
+	// Removing the last non-number or adding the first one can switch
+	// the comparison mode of every row. Let the normal sort decide then.
+	number, err := strconv.ParseFloat(e.value, 64)
+	if g.numericSort && e.value != "" && err != nil {
+		return
+	}
+	if !g.numericSort && (e.value == "" || err == nil) {
+		old := g.value(e.row, e.col)
+		if _, err := strconv.ParseFloat(old, 64); old != "" && err != nil {
+			return
+		}
+	}
+	// Exclude the changed row before searching. Ties use original record
+	// order in either direction, just like the stable full sort.
+	order := slices.Clone(g.order)
+	i := slices.Index(order, e.row)
+	if i < 0 {
+		return
+	}
+	order = slices.Delete(order, i, i+1)
+	at, _ := slices.BinarySearchFunc(order, e.row, func(r, target int) int {
+		value := g.value(r, e.col)
+		var result int
+		switch {
+		case value == "" && e.value != "":
+			return 1
+		case value != "" && e.value == "":
+			return -1
+		case g.numericSort:
+			n, _ := strconv.ParseFloat(value, 64)
+			result = cmp.Compare(n, number)
+		default:
+			result = strings.Compare(value, e.value)
+		}
+		if result == 0 {
+			return cmp.Compare(r, target)
+		}
+		if g.sort.Descending {
+			return -result
+		}
+		return result
+	})
+	next.order = slices.Insert(order, at, e.row)
 }
 
 func (g *csvSheet) copy(svc ui.Services) string {

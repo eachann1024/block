@@ -217,6 +217,9 @@ func (s *TabSurface) applyCSVEdit() error {
 		if physical && current && int64(v.buffer.Len()) <= files.PreviewLimit &&
 			v.buffer.Len()-oldLen == len(edit.Text)-(edit.End-edit.Start) {
 			if next := v.sheet.afterCellEdit(e, edit); next != nil {
+				if s.book == nil {
+					v.sheet.carryOrder(next, e)
+				}
 				v.ready, v.version = next, v.buffer.Version()
 			}
 		}
