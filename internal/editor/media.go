@@ -239,6 +239,10 @@ func validatedAssetExtension(raw []byte, prefix, ext string) (string, error) {
 // ImportClipboardImageBytes validates the bitmap and names the file using its
 // detected format. The transfer representation's extension is only a hint.
 func (s *Session) ImportClipboardImageBytes(raw []byte, _ string, targetID model.BlockID, replace bool) bool {
+	return s.importImageBytes(raw, targetID, replace, "image", 100)
+}
+
+func (s *Session) importImageBytes(raw []byte, targetID model.BlockID, replace bool, alt string, width float32) bool {
 	if s.doc == nil || s.readOnly {
 		return false
 	}
@@ -259,9 +263,9 @@ func (s *Session) ImportClipboardImageBytes(raw []byte, _ string, targetID model
 		ID:         model.NewBlockID(),
 		Kind:       model.BlockImage,
 		ImageSrc:   src,
-		ImageAlt:   "image",
+		ImageAlt:   alt,
 		ImageAlign: model.ImageAlignLeft,
-		ImageWidth: 100,
+		ImageWidth: width,
 		Dirty:      true,
 	}
 	return s.insertImportedBlocks([]model.Block{blk}, targetID, replace) > 0

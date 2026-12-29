@@ -76,6 +76,7 @@ func shouldVirtualizeLargeBlocks(blocks []model.Block, active bool) bool {
 func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	bui.WithMenuScale(s.zoom(), func() {
 		s.render(c, viewportWidth, readOnly)
+		s.renderWebAction(c)
 	})
 }
 

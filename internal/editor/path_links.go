@@ -2152,7 +2152,7 @@ func (s *Session) contextLinksAt(pt ui.Point) (web webTarget, path string) {
 	}
 	b := &s.doc.Blocks[pos.Block]
 	if link := s.hitExplicitLinkAtPoint(pos.Block, b, pt); s.canEmbedWeb(link) {
-		return webTarget{b.ID, link}, ""
+		return webTargetAt(b, link, pos.Offset), ""
 	}
 	if cand, ok := s.hitInlinePathAtPoint(pos.Block, b, pt); ok {
 		return webTarget{}, cand.raw

@@ -238,7 +238,14 @@ Show the diff against the current note. After approval pass that proposal unchan
 
 Write `[Graph](https://www.desmos.com/calculator)` in the note. On desktop, right-click an HTTPS link in the text or a table and choose **Embed web page**. The page appears below that paragraph or table and scrolls with the note. Drag the bottom edge to resize it or click × to collapse it. No plugin is needed.
 
-Markdown stores only the original link. Block remembers the placement and height on this device. After reopening the note, click **Load web page** to connect. Collapsing the page ends its temporary session. To keep a particular graph, paste the site's share link back into the note.
+Browsing leaves Markdown unchanged. Block remembers placement and height locally and tries to restore the scroll position at the original URL. Click **Load web page** to connect after reopening a note. Up to three recently hidden pages can stay live across tab switches. Closing, collapsing or unloading a page can discard unsaved work.
+
+Open **Page options** at the top right of the embed.
+
+- Sessions are temporary by default. **Remember this site** reloads the page and shares sign-in and storage for the same HTTPS origin across notes on this device. Before macOS 14, this lasts only until you quit. Each site controls what it stores. Save work on the site itself.
+- **Open temporarily** skips saved site data. **Clear site data** closes pages from that origin in Block and clears their storage and reading positions. Links and attachments stay in your notes.
+- Choose **Paste share link** after copying a link from the site, or choose **Use current address**. Check for private parameters before confirming. You can undo the change.
+- **Save page snapshot** previews the visible page. Confirm to insert an ordinary image attachment below the link. You can view it offline, but the image is static.
 
 If a cross-site redirect or sign-in is blocked, open the original link in your browser. Plugin buttons can use `system:open` with `host.system.open_url` to open a link in the system browser. Plugins cannot load or control embedded pages or create native windows.
 

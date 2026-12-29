@@ -17,21 +17,25 @@ import (
 )
 
 const (
-	uiStateFileName        = "ui-state.json"
-	uiStateVersion         = 1
-	uiStateDebounce        = 300 * time.Millisecond
-	maxUIStateNotes        = 800
-	maxUIStateNotebooks    = 64
-	maxUIStateRecentNotes  = 48
-	maxUIStatePluginCards  = 512
-	maxUIStateNavEntries   = 64
-	maxUIStateClosedTabs   = 32
-	maxUIStateRecentMoves  = 16
+	uiStateFileName       = "ui-state.json"
+	uiStateVersion        = 1
+	uiStateDebounce       = 300 * time.Millisecond
+	maxUIStateNotes       = 800
+	maxUIStateNotebooks   = 64
+	maxUIStateRecentNotes = 48
+	maxUIStatePluginCards = 512
+	maxUIStateNavEntries  = 64
+	maxUIStateClosedTabs  = 32
+	maxUIStateRecentMoves = 16
 )
 
 // EmbedViewState stores per-embed UI state (expanded/collapsed, preview height,
-// and inline PDF reading position/zoom) without touching Markdown content.
+// and inline PDF or web reading position) without touching Markdown content.
 type EmbedViewState struct {
+	WebSite   string  `json:"web_site,omitempty"`
+	WebAnchor string  `json:"web_anchor,omitempty"`
+	WebX      int     `json:"web_x,omitempty"`
+	WebY      int     `json:"web_y,omitempty"`
 	Open      bool    `json:"open,omitempty"`
 	Height    float32 `json:"height,omitempty"`
 	PDFPage   int     `json:"pdf_page,omitempty"`
@@ -104,13 +108,14 @@ type NotebookUIState struct {
 
 // UIState is the top-level schema for AppDataDir/ui-state.json.
 type UIState struct {
-	Version     int                        `json:"version,omitempty"`
-	Notes       map[string]NoteViewState   `json:"notes,omitempty"`
-	Notebooks   map[string]NotebookUIState `json:"notebooks,omitempty"`
-	RecentNotes []string                   `json:"recent_notes,omitempty"`
-	PluginCards map[string]bool            `json:"plugin_cards,omitempty"`
-	StoreSort   string                     `json:"store_sort,omitempty"`
-	StoreSource string                     `json:"store_source,omitempty"`
+	RememberSites map[string]bool            `json:"remember_sites,omitempty"`
+	Version       int                        `json:"version,omitempty"`
+	Notes         map[string]NoteViewState   `json:"notes,omitempty"`
+	Notebooks     map[string]NotebookUIState `json:"notebooks,omitempty"`
+	RecentNotes   []string                   `json:"recent_notes,omitempty"`
+	PluginCards   map[string]bool            `json:"plugin_cards,omitempty"`
+	StoreSort     string                     `json:"store_sort,omitempty"`
+	StoreSource   string                     `json:"store_source,omitempty"`
 }
 
 type uiStateCache struct {
@@ -782,6 +787,37 @@ func GetNoteViewState(path string) NoteViewState {
 		return NoteViewState{}
 	}
 	return cloneNoteViewState(st)
+}
+
+func RememberWebSite(site string) bool {
+	uiStateMu.Lock()
+	defer uiStateMu.Unlock()
+	ensureUIStateLoadedLocked()
+	return uiState.data.RememberSites[site]
+}
+
+// Site is an opaque profile identifier, never the navigation or share URL.
+func SetRememberWebSite(site string, remember bool) {
+	uiStateMu.Lock()
+	defer uiStateMu.Unlock()
+	ensureUIStateLoadedLocked()
+	if remember {
+		if uiState.data.RememberSites == nil {
+			uiState.data.RememberSites = make(map[string]bool)
+		}
+		uiState.data.RememberSites[site] = true
+	} else {
+		delete(uiState.data.RememberSites, site)
+		for _, note := range uiState.data.Notes {
+			for k, v := range note.Embeds {
+				if v.WebSite == site {
+					v.WebX, v.WebY = 0, 0
+					note.Embeds[k] = v
+				}
+			}
+		}
+	}
+	markUIStateDirtyLocked()
 }
 
 // UpdateNoteViewState mutates the persisted view state for path and schedules a debounced save.

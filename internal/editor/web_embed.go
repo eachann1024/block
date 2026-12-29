@@ -19,23 +19,31 @@ type WebPreview interface {
 	Render(*ui.Context)
 	Focused(*ui.Context) bool
 	Close()
+	Closed() bool
+	Address() string
+	Capture() ([]byte, error)
 }
 
 type webEmbedHost interface {
-	NewWebPreview(string) WebPreview
+	NewWebPreview(raw, note, key string, temporary bool) WebPreview
+	ClearWebSite(raw string)
+	WebNoteActive(*Session) bool
+	RunOnMain(func()) bool
+	NotifyPathError(string)
 }
 
-type webTarget struct {
-	id   model.BlockID
-	link string
+func WebSiteKey(raw string) string {
+	return fmt.Sprintf("block-web-%x", sha256.Sum256([]byte(files.AppDataDir()+"\x00"+media.ReaderHost(raw))))
 }
 
 type webEmbed struct {
 	webTarget
-	key      string
-	height   float32
-	resizing bool
-	page     WebPreview
+	key, anchor        string
+	menu               bui.DropdownSelectState
+	pending, temporary bool
+	height             float32
+	resizing           bool
+	page               WebPreview
 }
 
 func (e *webEmbed) close() {
@@ -65,32 +73,14 @@ func (s *Session) canEmbedWeb(raw string) bool {
 
 func (s *Session) webEmbedFor(t webTarget) *webEmbed {
 	for _, e := range s.webEmbeds[t.id] {
-		if e.link == t.link {
+		if e.webTarget == t {
 			return e
 		}
 	}
 	return nil
 }
 
-func hasLink(b *model.Block, link string) bool {
-	match := func(sp model.Span) bool { return sp.Link == link && sp.ImageSrc == "" }
-	if slices.ContainsFunc(b.Spans, match) {
-		return true
-	}
-	if b.Table != nil {
-		for _, row := range b.Table.Rows {
-			for _, cell := range row {
-				if slices.ContainsFunc(cell.Spans, match) {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-// Count blocks, not styled runs. Never put the URL (possibly a private
-// share link) into the view-state file, or normalize distinct URLs together.
+// Never persist the URL itself or normalize distinct share links together.
 func webKey(link string, occurrence int) string {
 	return fmt.Sprintf("web:%x:%d", sha256.Sum256([]byte(link)), occurrence)
 }
@@ -100,7 +90,7 @@ func (s *Session) rememberWebEmbed(e *webEmbed, open bool) {
 		return
 	}
 	key := e.key
-	state := files.EmbedViewState{Open: open, Height: clampEmbedHeight(e.height)}
+	site := WebSiteKey(e.link)
 	files.UpdateNoteViewState(s.notePath, func(nv *files.NoteViewState) {
 		if !open {
 			delete(nv.Embeds, key)
@@ -109,6 +99,11 @@ func (s *Session) rememberWebEmbed(e *webEmbed, open bool) {
 		if nv.Embeds == nil {
 			nv.Embeds = make(map[string]files.EmbedViewState)
 		}
+		state := nv.Embeds[key]
+		if state.WebAnchor != e.anchor {
+			state = files.EmbedViewState{}
+		}
+		state.Open, state.Height, state.WebSite, state.WebAnchor = true, clampEmbedHeight(e.height), site, e.anchor
 		nv.Embeds[key] = state
 	})
 }
@@ -129,42 +124,11 @@ func (s *Session) restoreWebEmbeds(saved map[string]files.EmbedViewState) {
 	}
 }
 
-func (s *Session) restoreWebLinks(saved map[string]files.EmbedViewState) {
-	seen := make(map[string]model.BlockID)
-	counts := make(map[string]int)
-	for i := range s.doc.Blocks {
-		b := &s.doc.Blocks[i]
-		visit := func(spans []model.Span) {
-			for _, sp := range spans {
-				link := sp.Link
-				if link == "" || sp.ImageSrc != "" || seen[link] == b.ID || !s.canEmbedWeb(link) {
-					continue
-				}
-				seen[link] = b.ID
-				key := webKey(link, counts[link])
-				counts[link]++
-				t := webTarget{b.ID, link}
-				if v, ok := saved[key]; ok && v.Open && s.webEmbedFor(t) == nil {
-					s.addWebEmbed(&webEmbed{webTarget: t, key: key, height: clampEmbedHeight(v.Height)})
-				}
-			}
-		}
-		visit(b.Spans)
-		if b.Table != nil {
-			for _, row := range b.Table.Rows {
-				for _, cell := range row {
-					visit(cell.Spans)
-				}
-			}
-		}
-	}
-}
-
 func (s *Session) pruneWebEmbeds() {
 	for id, entries := range s.webEmbeds {
 		idx := s.blockIndexByID(id)
 		entries = slices.DeleteFunc(entries, func(e *webEmbed) bool {
-			if idx >= 0 && hasLink(&s.doc.Blocks[idx], e.link) {
+			if idx >= 0 && len(e.spans(&s.doc.Blocks[idx])) > 0 {
 				return false
 			}
 			e.close()
@@ -192,21 +156,20 @@ func (s *Session) toggleWebEmbed(t webTarget) {
 		s.requestRedraw()
 		return
 	}
-	idx := s.blockIndexByID(t.id)
-	if idx < 0 || !s.canEmbedWeb(t.link) || !hasLink(&s.doc.Blocks[idx], t.link) {
-		return
+	if e := s.placeWebEmbed(t, defaultEmbedHeight); e != nil {
+		s.loadWebPage(e, false)
 	}
-	occ := 0
-	for i := 0; i < idx; i++ {
-		if hasLink(&s.doc.Blocks[i], t.link) {
-			occ++
-		}
-	}
-	e := &webEmbed{webTarget: t, height: defaultEmbedHeight, key: webKey(t.link, occ)}
-	s.addWebEmbed(e)
-	s.rememberWebEmbed(e, true)
-	e.page = s.host.(webEmbedHost).NewWebPreview(t.link)
 	s.requestRedraw()
+}
+
+func (s *Session) loadWebPage(e *webEmbed, temporary bool) {
+	e.close()
+	e.temporary = temporary
+	note := ""
+	if s.persistsViewState() {
+		note = s.notePath
+	}
+	e.page = s.host.(webEmbedHost).NewWebPreview(e.link, note, e.key, temporary)
 }
 
 func (s *Session) renderWebEmbeds(c *ui.Context, id model.BlockID) {
@@ -223,6 +186,9 @@ func (s *Session) renderWebEmbeds(c *ui.Context, id model.BlockID) {
 }
 
 func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed) bool {
+	if e.page != nil && e.page.Closed() {
+		e.page = nil
+	}
 	pal := theme.Ocean()
 	radius := theme.RadiusMenuG
 	collapse := false
@@ -241,14 +207,14 @@ func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed) bool {
 			if button("browser", icons.LinkOpen, theme.Tr("在浏览器中打开原链接", "Open original link in browser")) {
 				c.OpenURL(e.link)
 			}
+			s.webMenu(c, e)
 			collapse = button("collapse", icons.Close, theme.Tr("收起网页", "Collapse web page"))
 		})
 		if collapse {
 			return
 		}
 		if load {
-			e.close()
-			e.page = s.host.(webEmbedHost).NewWebPreview(e.link)
+			s.loadWebPage(e, e.page != nil && e.temporary)
 			c.Invalidate()
 		}
 		if e.page == nil {

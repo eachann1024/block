@@ -80,11 +80,16 @@ func (st *fileEmbed) release() {
 }
 
 func (s *Session) releaseEmbeds() {
+	s.webAction = nil
 	for _, pages := range s.webEmbeds {
 		for _, page := range pages {
 			page.close()
 		}
 	}
+	s.releaseFileEmbeds()
+}
+
+func (s *Session) releaseFileEmbeds() {
 	for id, st := range s.fileEmbeds {
 		st.release()
 		// Detach pending loads from a parked or closed session.

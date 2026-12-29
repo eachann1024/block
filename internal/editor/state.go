@@ -166,6 +166,7 @@ type mindMapUndo struct {
 }
 
 type undoSnapshot struct {
+	webLink           *webLinkUndo
 	mindMap           *mindMapUndo
 	text              *textUndo
 	splice            *spliceUndo
@@ -459,6 +460,7 @@ type Session struct {
 	embedPrunedRev   uint64
 	embedPrunedCount int
 	webEmbeds        map[model.BlockID][]*webEmbed
+	webAction        *webAction
 
 	// MindMap block UI
 	mindMapStates              map[model.BlockID]*mindmap.BlockState
@@ -1091,7 +1093,7 @@ func (s *Session) TrimInactiveCaches() {
 		}
 	}
 	s.pauseMindMapTutorials()
-	s.releaseEmbeds()
+	s.releaseFileEmbeds()
 	s.imageMu.Lock()
 	clear(s.imageCache)
 	clear(s.imageLastFrame)
@@ -1685,6 +1687,9 @@ func (s *Session) stepHistory(from, to *[]undoSnapshot) bool {
 	} else {
 		reverse = s.captureUndoSnapshot()
 	}
+	if u := target.webLink; u != nil {
+		reverse.webLink = &webLinkUndo{before: u.after, after: u.before, height: u.height}
+	}
 	if m := target.mindMap; m != nil {
 		if st := s.mindMapStates[m.block]; st != nil {
 			reverse.mindMap = &mindMapUndo{block: m.block, selection: st.HistorySelection()}
@@ -1696,6 +1701,7 @@ func (s *Session) stepHistory(from, to *[]undoSnapshot) bool {
 	(*from)[n-1] = undoSnapshot{}
 	*from = (*from)[:n-1]
 	s.restoreSnapshot(target)
+	s.restoreWebUndo(target.webLink)
 	s.restoreMindMapSelection(target.mindMap)
 	return true
 }
@@ -1848,6 +1854,7 @@ func (s *Session) RevertLastUndo() bool {
 	s.undoStack = s.undoStack[:len(s.undoStack)-1]
 	s.redoStack = nil
 	s.restoreSnapshot(prev)
+	s.restoreWebUndo(prev.webLink)
 	s.activeAnnotID = prev.ActiveAnnotID
 	s.editingAnnotID = prev.EditingAnnotID
 	s.editingAnnotText = prev.EditingAnnotText
