@@ -1294,6 +1294,9 @@ func renderFileMode(c *ui.Context, p TitlebarProps, surface TitlebarSurfaceKind)
 		idx = 1
 	}
 	segment := ui.Row(c.Key("file-mode")).Shrink(0)
+	if !theme.GlassShellEnabled() {
+		segment.PaddingStart(theme.Space6)
+	}
 	p.revealFileTool(segment)
 	segment.Children(func() {
 		if bui.SegmentedControlWithOptions(c, mode, &idx, []bui.SegmentOption{
@@ -1313,6 +1316,7 @@ func renderOpenExternalButton(c *ui.Context, p TitlebarProps, availW float32) bo
 	}
 	opts := bui.IconButtonOptions{
 		ID:          "media-open-external",
+		IconSize:    theme.IconInline,
 		Tooltip:     theme.Tr("用默认应用打开", "Open in default app"),
 		ChromeHover: true,
 	}
@@ -1335,6 +1339,7 @@ func renderOpenInBrowserButton(c *ui.Context, p TitlebarProps, availW float32) b
 	}
 	opts := bui.IconButtonOptions{
 		ID:          "html-browser",
+		IconSize:    theme.IconInline,
 		Tooltip:     theme.Tr("在浏览器中打开", "Open in browser"),
 		ChromeHover: true,
 	}
@@ -1361,6 +1366,7 @@ func renderSourceWrapButton(c *ui.Context, p TitlebarProps, availW float32) bool
 	def, _ := plugins.BuiltinTitlebarSlotDef(plugins.TitlebarSlotWrap)
 	opts := bui.IconButtonOptions{
 		ID:          "tb-source-wrap",
+		IconSize:    theme.IconInline,
 		Tooltip:     def.UIText(),
 		ChromeHover: true,
 		Active:      p.SourceWrap,

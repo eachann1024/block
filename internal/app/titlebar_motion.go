@@ -44,7 +44,13 @@ func renderAnimatedFileTools(c *ui.Context, p TitlebarProps, surface TitlebarSur
 	snap := prev.H == 0 || c.Instant() || c.Preferences().ReduceMotion || testing.Testing()
 	slot.Children(func() {
 		mode := titlebarSurfaceMode(surface, p.SVGShowSource, p.HTMLShowSource, p.HTMLHasSource)
-		tools := ui.Row(c.Key("file-tools:" + string(mode))).AlignItems(ui.Center).Shrink(0).Gap(gap).FillHeight()
+		// Code previews omit Wrap. Measure them separately so the first
+		// switch to source cannot keep the narrower preview viewport.
+		key := "file-tools:" + string(mode)
+		if surface == SurfaceCode && p.filePreview {
+			key += ":preview"
+		}
+		tools := ui.Row(c.Key(key)).AlignItems(ui.Center).Shrink(0).Gap(gap).FillHeight()
 		natural := tools.LayoutBounds()
 		if !snap && natural.W > prev.W {
 			p.fileClipLeft = natural.X + natural.W - prev.W

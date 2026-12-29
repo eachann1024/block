@@ -544,8 +544,8 @@ type SegmentOption struct {
 type SegmentedControlOptions struct {
 	FillWidth   bool
 	TrackHeight float32
-	// InCapsule: frameless pill segments meant to sit directly inside a glass
-	// toolbar capsule without drawing a nested outer border track.
+	// InCapsule uses a transparent toolbar track with a pill in glass
+	// and the same active style as adjacent icon buttons in solid.
 	InCapsule bool
 }
 
@@ -565,10 +565,12 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 		c.Key(id)
 	}
 	glassMode := theme.GlassShellEnabled()
-	inCapsule := glassMode && opts.InCapsule
+	solidToolbar := opts.InCapsule && !glassMode
 	trackH := opts.TrackHeight
 	if trackH <= 0 {
-		if inCapsule {
+		if solidToolbar {
+			trackH = theme.HeightChrome
+		} else if opts.InCapsule {
 			trackH = theme.GlassCapsuleBtnSize
 		} else {
 			trackH = theme.SegmentedControlHeight
@@ -576,19 +578,23 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	}
 	trackPad := theme.Space2
 	trackBG := pal.SegmentedTrackBG()
-	if inCapsule {
+	if opts.InCapsule {
 		trackPad = 0
 		trackBG = ui.Transparent
 	}
 	segH := trackH - 2*trackPad
 	labelSize, labelLine := theme.FontBody, theme.LineBody
-	compact := inCapsule || trackH < theme.SegmentedControlHeight
+	compact := opts.InCapsule || trackH < theme.SegmentedControlHeight
 	if compact {
 		labelSize, labelLine = theme.FontSmall, theme.LineSmall
 	}
+	radius := theme.RadiusPill
+	if solidToolbar {
+		radius = theme.RadiusMD
+	}
 	seg := ui.SegmentedBase(c, active, len(options))
-	track := seg.Track.Height(trackH).Padding(trackPad).AlignItems(ui.Center).Radius(theme.RadiusPill).Background(trackBG)
-	if !inCapsule && theme.GlassUsesOpaqueSurface(c.Preferences()) {
+	track := seg.Track.Height(trackH).Padding(trackPad).AlignItems(ui.Center).Radius(radius).Background(trackBG)
+	if !opts.InCapsule && theme.GlassUsesOpaqueSurface(c.Preferences()) {
 		track.Border(theme.GlassAccessibleBorderWidth, pal.GlassOutlineOn(trackBG))
 		segH -= 2 * theme.GlassAccessibleBorderWidth
 	}
@@ -604,7 +610,7 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 			if opt.Badge != "" {
 				segLabel = opt.Label + " " + opt.Badge
 			}
-			item := seg.Segment(i).Height(segH).Center().Radius(theme.RadiusPill).
+			item := seg.Segment(i).Height(segH).Center().Radius(radius).
 				Disabled(opt.Disabled).Label(segLabel)
 			if opts.FillWidth {
 				item.Grow(1).Basis(0).MinWidth(0)
@@ -620,7 +626,7 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 				item.Cursor(ui.CursorPointer)
 			}
 			isAct := i == *active
-			col, weight := SegmentSurface(item, isAct)
+			col, weight := segmentSurface(item, isAct, solidToolbar)
 			if opt.ID != "" {
 				Probe(item, opt.ID)
 			}
@@ -650,6 +656,10 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 // SegmentSurface styles a segment on either a fixed or wrapping radio
 // track and returns the foreground and weight for its content.
 func SegmentSurface(item ui.Element, isAct bool) (ui.Color, int) {
+	return segmentSurface(item, isAct, false)
+}
+
+func segmentSurface(item ui.Element, isAct, solidToolbar bool) (ui.Color, int) {
 	pal := theme.Ocean()
 	disabled := item.IsDisabled()
 	hovered := item.Hovered() && !disabled
@@ -659,6 +669,9 @@ func SegmentSurface(item ui.Element, isAct bool) (ui.Color, int) {
 	switch {
 	case isAct:
 		bg = pal.SegmentedActiveBG()
+		if solidToolbar {
+			bg = pal.Selected
+		}
 		weight = theme.WeightTitle
 	case pressed:
 		bg = pal.Selected
@@ -668,6 +681,9 @@ func SegmentSurface(item ui.Element, isAct bool) (ui.Color, int) {
 	AnimateSurfaceColors(item, bg, ui.Transparent, false)
 	glassControlFocus(item, pal, bg)
 	TactileCard(item, hovered, pressed, isAct, disabled)
+	if isAct && solidToolbar {
+		return pal.Accent, weight
+	}
 	if isAct || hovered || pressed {
 		return pal.Text, weight
 	}
