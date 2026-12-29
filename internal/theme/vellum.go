@@ -40,14 +40,6 @@ func vellumNight(p Palette) Palette {
 	return p
 }
 
-// VellumGroupBG keeps the section distinct from the surrounding paper.
-func (p Palette) VellumGroupBG() ui.Color {
-	if p.Dark {
-		return p.Card
-	}
-	return p.SettingsBG
-}
-
 func NavigationHeight() float32 {
 	if VellumEnabled() {
 		return HeightCompact
@@ -56,10 +48,3 @@ func NavigationHeight() float32 {
 }
 
 func NavigationPitch() float32 { return NavigationHeight() + (TreeRowPitch - HeightControl) }
-
-func SettingsRowMinHeight() float32 {
-	if VellumEnabled() {
-		return 34
-	}
-	return SettingsRowHeight
-}

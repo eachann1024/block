@@ -34,22 +34,22 @@ func SettingsSection(c *ui.Context, children func()) ui.Element {
 		}
 	}()
 	col := ui.Column(c).FillWidth().MinWidth(0)
-	if !nested && theme.VellumEnabled() {
-		col.Background(theme.Ocean().VellumGroupBG()).Radius(theme.RadiusMD).Padding(theme.Space2, theme.Space12)
-	} else if !nested && theme.GlassShellEnabled() {
+	if !nested && theme.GlassShellEnabled() {
 		GroupCardSurface(col).Padding(theme.Space4, theme.GlassGroupPadX, theme.Space4, theme.GlassGroupPadX)
 	}
 	return col.Children(children)
 }
 
-// SettingsGroup places the heading above the group in Vellum and Glass.
+// SettingsGroup renders a titled settings section: in Liquid Glass mode the
+// heading sits directly on the paper canvas above a soft-paper card; in classic
+// solid mode it renders as a single flat section column.
 func SettingsGroup(c *ui.Context, title string, trailing func(), children func()) ui.Element {
 	return SettingsGroupWithIcon(c, nil, title, trailing, children)
 }
 
 // SettingsGroupWithIcon is SettingsGroup with an optional leading icon slot.
 func SettingsGroupWithIcon(c *ui.Context, leading func(), title string, trailing func(), children func()) ui.Element {
-	if !theme.GlassShellEnabled() && !theme.VellumEnabled() {
+	if !theme.GlassShellEnabled() {
 		return SettingsSection(c, func() {
 			if title != "" || leading != nil || trailing != nil {
 				SettingsSectionTitleWithIcon(c, leading, title, trailing)
@@ -88,10 +88,7 @@ func SettingsSectionTitleWithIcon(c *ui.Context, leading func(), title string, t
 	titleSize, titleLine := theme.FontBody, theme.LineBody
 	titleWeight := theme.WeightTitle
 	titleColor := pal.Text
-	if theme.VellumEnabled() && !inCard {
-		hdr.MinHeight(theme.HeightMicro).Margin(0, 0, theme.Space4, 0)
-		titleWeight = theme.WeightControl
-	} else if theme.GlassShellEnabled() && !inCard {
+	if theme.GlassShellEnabled() && !inCard {
 		hdr.Padding(0, theme.Space4)
 		titleSize, titleLine = theme.FontSmall, theme.LineSmall
 		titleWeight = theme.WeightControl
@@ -117,11 +114,9 @@ func SettingsRowFrame(el ui.Element) ui.Element {
 	if n := len(settingsSectionRows); n > 0 {
 		isFirst := settingsSectionRows[n-1] == 0
 		settingsSectionRows[n-1]++
-		el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowMinHeight()).
+		el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
 			AlignItems(ui.Center).Gap(theme.Space16)
-		if !isFirst && theme.VellumEnabled() {
-			el.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).BorderColor(theme.Ocean().Hairline)
-		} else if !isFirst && theme.GlassShellEnabled() {
+		if !isFirst && theme.GlassShellEnabled() {
 			el.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).
 				BorderColor(theme.Ocean().Glass(false).SettingsRowDivider)
 		}
@@ -130,7 +125,7 @@ func SettingsRowFrame(el ui.Element) ui.Element {
 	if settingsStandaloneHasTitle {
 		settingsStandaloneRows++
 	}
-	el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowMinHeight()).
+	el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
 		AlignItems(ui.Center).Gap(theme.Space16)
 	return el
 }

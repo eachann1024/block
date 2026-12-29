@@ -699,9 +699,6 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 	styleNavRow := func(btn ui.Element, active, hovered, pressed bool) {
 		if glassShell {
 			bui.GlassListRowSurface(btn, active || pressed, hovered)
-		} else if active && theme.VellumEnabled() {
-			btn.Background(pal.Accent.Alpha(.08))
-			bui.NavigationMark(btn, pal.Accent, 1)
 		} else if active {
 			btn.Background(pal.Selected).Border(1, ui.Transparent)
 		} else if pressed || hovered {
@@ -742,7 +739,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 				if child {
 					padLeft = theme.Space24
 				}
-				btn := ui.ButtonBase(c.Key(id)).FillWidth().Height(theme.NavigationHeight()).Padding(0, theme.Space8, 0, padLeft).Gap(theme.Space8).
+				btn := ui.ButtonBase(c.Key(id)).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, padLeft).Gap(theme.Space8).
 					AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(ent.Title).
 					Transition(bui.CascadeRowTransition(len(settingsTabs) + idx))
 				hovered, pressed := btn.Hovered(), btn.Pressed()
@@ -795,7 +792,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 				nav := ui.Column(c.Key("settings-sidebar-content")).FillWidth().Padding(sbPadTop, theme.Space8, theme.Space8, sbPadLeft).Gap(theme.Space2)
 				navHeight = nav.Bounds().H
 				nav.Children(func() {
-					backRow := ui.ButtonBase(c.Key("settings-sidebar-back")).FillWidth().Height(theme.NavigationHeight()).PaddingX(theme.Space8).Gap(theme.Space8).
+					backRow := ui.ButtonBase(c.Key("settings-sidebar-back")).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
 						Margin(0, 0, theme.Space8, 0).AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).
 						Cursor(ui.CursorPointer).Label(theme.Tr("返回", "Back"))
 					backHov := backRow.Hovered()
@@ -825,7 +822,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						active := tab == spec.id
 						navID := "settings-tab-" + spec.id
 						title := theme.Tr(spec.zh, spec.en)
-						btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.NavigationHeight()).PaddingX(theme.Space8).Gap(theme.Space8).
+						btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
 							AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 							Label(title).Transition(bui.CascadeRowTransition(i))
 						hovered := btn.Hovered()
@@ -877,7 +874,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 			// Keep the store reachable even when the installed list fills the sidebar.
 			footerH := theme.Space8
 			if len(stores) > 0 {
-				footerH += float32(len(stores))*theme.NavigationHeight() + theme.Space4
+				footerH += float32(len(stores))*theme.HeightControl + theme.Space4
 			}
 			if !isDrawer && navHeight > 0 {
 				available := col.Bounds().H - navHeight - footerH
@@ -896,7 +893,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 				sbSpec := EffectiveShortcut(st, "toggle_sidebar")
 				ui.Column(c.Key("settings-drawer-footer")).FillWidth().Shrink(0).
 					Padding(theme.Space8, theme.Space8, theme.Space8, footerPadLeft).Gap(theme.Space8).Children(func() {
-					dismissBtn := ui.ButtonBase(c.Key("settings-drawer-dismiss")).FillWidth().Height(theme.NavigationHeight()).
+					dismissBtn := ui.ButtonBase(c.Key("settings-drawer-dismiss")).FillWidth().Height(theme.HeightControl).
 						PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 						Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
 						Label(theme.Tr("收起浮窗导航", "Collapse navigation"))
@@ -939,7 +936,7 @@ func settingsInstalledToggle(c *ui.Context, expanded *bool, count int, style fun
 	const id = "settings-installed-toggle"
 	pal := theme.Ocean()
 	label := theme.Tr("已安装", "Installed")
-	btn := ui.ButtonBase(c.Key(id)).FillWidth().Height(theme.NavigationHeight()).PaddingX(theme.Space8).Gap(theme.Space8).
+	btn := ui.ButtonBase(c.Key(id)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
 		AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label)
 	if btn.Clicked() {
 		*expanded = !*expanded
@@ -1069,9 +1066,6 @@ func (m *Manager) CloseSettingsTitlebarOverlays() bool {
 }
 
 func settingsGroupGap() float32 {
-	if theme.VellumEnabled() {
-		return theme.Space20
-	}
 	if theme.GlassShellEnabled() {
 		return theme.Space20
 	}
@@ -1149,9 +1143,6 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 
 	scrollID, scroll := "settings-scroll", &m.settingsScroll
 	contentWidth, padBottom := theme.SettingsContentMaxWidth, theme.SettingsPagePadBottom
-	if theme.VellumEnabled() && !IsStoreTab(tab) {
-		contentWidth = 760
-	}
 	var choices []theme.SkinChoice
 	var keys [2]string
 	if tab == "appearance" {

@@ -100,11 +100,7 @@ func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
 }
 
 func appearanceTypeSample(c *ui.Context, st model.AppState, lh model.LineHeightMode, pal theme.Palette) {
-	sampleBG := pal.Paper
-	if theme.VellumEnabled() && pal.Paper == theme.Ocean().Paper {
-		sampleBG = pal.VellumGroupBG()
-	}
-	ui.Column(c.Key("type-sample")).FillWidth().MinWidth(0).Background(sampleBG).Radius(theme.RadiusMenuG).Padding(theme.Space8, 0, theme.Space12, 0).Gap(theme.Space6).Children(func() {
+	ui.Column(c.Key("type-sample")).FillWidth().MinWidth(0).Background(pal.Paper).Radius(theme.RadiusMenuG).Padding(theme.Space8, 0, theme.Space12, 0).Gap(theme.Space6).Children(func() {
 		if st.ShowNoteTitleOn() {
 			ui.Text(c.Key("type-sample-title"), theme.Tr("山间手记", "Mountain notes")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 		}
@@ -171,11 +167,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 		}
 	})
 	// Use one column count for every row so a partial last row stays aligned.
-	vellum := theme.VellumEnabled()
 	available := width
-	if vellum {
-		available -= 2 * theme.Space12
-	}
 	if theme.GlassShellEnabled() {
 		available -= 2 * theme.GlassGroupPadX
 	}
@@ -186,13 +178,6 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 	cellWidth := (available+theme.Space8)/float32(cols) - theme.Space8
 	previewWidth := min(float32(112), max(1, cellWidth-14))
 	previewHeight := min(float32(64), previewWidth*44/72)
-	gap := theme.Space8
-	if vellum {
-		gap = theme.Space12
-		cols = max(1, min(len(choices), int((available+gap)/(96+gap))))
-		cellWidth = max(1, min(96, (available+gap)/float32(cols)-gap))
-		previewWidth, previewHeight = cellWidth, cellWidth*54/96
-	}
 	for side, key := range keys {
 		if side == 1 && !split {
 			break
@@ -205,13 +190,10 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 		}
 		ui.Column(c.Key(prefix+"grid")).FillWidth().Gap(theme.Space8).Padding(0, 0, theme.Space8, 0).Children(func() {
 			for start := 0; start < len(choices); start += cols {
-				ui.Row(c).FillWidth().Gap(gap).Children(func() {
+				ui.Row(c).FillWidth().Gap(theme.Space8).Children(func() {
 					for col := 0; col < cols; col++ {
 						i := start + col
 						if i >= len(choices) {
-							if vellum {
-								break
-							}
 							ui.Box(c).Grow(1).Basis(0).MinWidth(0)
 							continue
 						}
@@ -227,27 +209,15 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 						}
 						btn := ui.ButtonBase(c.Key(id)).Grow(1).Basis(0).MinWidth(0).Height(previewHeight + 34).Radius(theme.RadiusMenuG).Cursor(ui.CursorPointer).Label(choice.Label)
 						bui.Probe(btn, id)
-						if vellum {
-							btn.Grow(0).Basis(cellWidth).Height(previewHeight + theme.Space24).Radius(theme.RadiusSM)
-						} else {
-							bui.ChoiceRowSurface(btn, active, btn.Hovered(), btn.Pressed(), false)
-						}
+						bui.ChoiceRowSurface(btn, active, btn.Hovered(), btn.Pressed(), false)
 						sample := theme.PreviewSkin(dark, choice.Skin)
 						if btn.Hovered() {
 							preview = sample
 						}
 						btn.Children(func() {
 							ui.Column(c).Fill().Center().Gap(theme.Space4).Children(func() {
-								hover := btn.Hovered() || btn.Pressed()
 								ui.Box(c).Size(previewWidth, previewHeight).Draw(func(p *ui.Painter, r ui.Rect) {
 									paintThemeWindow(p, r, sample, choice.Skin == nil || choice.Skin.ShellStyle != "solid")
-									if vellum && (active || hover) {
-										outline := pal.TextSecondary
-										if active {
-											outline = pal.Accent
-										}
-										p.Stroke(r, outline, theme.RadiusMD, 1)
-									}
 								})
 								fg := pal.Text
 								if active {
