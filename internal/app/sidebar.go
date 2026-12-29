@@ -16,6 +16,7 @@ import (
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -56,6 +57,8 @@ type SidebarUIState struct {
 	renameInput     ui.Handle
 
 	drop         treeDrop // where the current drag would land
+	dragSource   string   // keep the native source mounted while the tree scrolls
+	dragCount    int
 	TreeDragGate bui.DragGate
 	FileDragOver bool
 
@@ -623,6 +626,9 @@ func splitSidebarFileLabel(entry model.FileEntry) (title, extBadge string) {
 // footer notebook switcher + settings,
 // right-edge resize handle, and anchored switcher/context/cascading-move popups).
 func RenderSidebar(c *ui.Context, p SidebarProps) {
+	// Rows and tabs get first refusal. Never re-import our own drag through
+	// the window's external file handler when it lands elsewhere.
+	ui.Drop[treeDragItem](c.Root())
 	if !p.State.ContextOpen || !p.State.MoveSubmenuOpen {
 		p.State.moveSeeded = false
 	}
@@ -1744,19 +1750,42 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	// Defer even normalizing the selection until a row is actually dragged.
 	// Rebuilding it for every painted row also stalls unrelated editor scrolls.
 	dragCount := 0
-	if p.State.TreeDragGate.Ready(btn, entry.Path, bui.DefaultDragThreshold) {
+	if p.State.dragSource == entry.Path {
+		// The native session owns its snapshot. Don't rescan the selection
+		// on every hover or auto-scroll frame.
+		dragCount = p.State.dragCount
+	} else if p.State.TreeDragGate.Ready(btn, entry.Path, bui.DefaultDragThreshold) {
 		payload := treeDragItem{Path: entry.Path, IsDir: entry.IsDir}
 		if !entry.IsDir {
 			payload.FilePaths = []string{entry.Path}
 		}
 		if multiSelectActive && inSelection {
-			if roots := p.State.SelectedRootPaths(rows); len(roots) > 1 {
+			if roots := p.State.SelectedRootPaths(rows); len(roots) > 0 {
 				dragCount = len(roots)
 				payload.Paths = roots
+				if len(roots) == 1 && roots[0] != cleanEntry {
+					// The pressed row is a descendant of the selected folder.
+					payload.Path, payload.IsDir = roots[0], true
+				}
 				payload.FilePaths = p.State.visibleSelectedFiles(rows)
 			}
 		}
 		btn.Drag(payload)
+		// Keep the typed payload for local moves. Other apps receive real
+		// file URLs with copy as the only allowed filesystem operation.
+		if data, err := transfer.FileData(payload.allPaths()...); err == nil {
+			state, source := p.State, entry.Path
+			btn.DragDataFrom(func() transfer.Data {
+				state.dragSource, state.dragCount = source, dragCount
+				return data
+			}, transfer.DragOptions{
+				Operations: transfer.Copy,
+				Done: func(transfer.Result) {
+					state.dragSource, state.dragCount = "", 0
+					state.TreeDragGate.Reset()
+				},
+			})
+		}
 	}
 	if !entry.IsDir {
 		// Keep the input callback small. It outlives this view pass.

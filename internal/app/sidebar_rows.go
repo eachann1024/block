@@ -307,7 +307,7 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			}
 		}
 	}
-	var pins [4]int
+	var pins [5]int
 	pinCount := 0
 	addPin := func(path string) {
 		if path == "" || pinCount >= len(pins) {
@@ -326,6 +326,7 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 		pinCount++
 	}
 	addPin(p.State.RenamingPath)
+	addPin(p.State.dragSource)
 	addPin(p.State.drop.Row)
 	addPin(p.State.RevealNotePath)
 	if p.State.RevealCursor {
