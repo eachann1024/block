@@ -222,7 +222,7 @@ func (s *Session) replaceEmbed(id model.BlockID, st *fileEmbed) {
 	})
 }
 
-func (s *Session) embedSwitch(c *ui.Context, id model.BlockID, link string, open bool) {
+func embedSwitch(c *ui.Context, open bool, toggle func()) {
 	active := 0
 	if open {
 		active = 1
@@ -230,9 +230,25 @@ func (s *Session) embedSwitch(c *ui.Context, id model.BlockID, link string, open
 	if bui.SegmentedControlWithOptions(c, "embed-mode", &active, []bui.SegmentOption{
 		{ID: "link", Label: theme.Tr("链接", "Link")}, {ID: "expand", Label: theme.Tr("展开", "Expand")},
 	}, bui.SegmentedControlOptions{TrackHeight: theme.HeightCompact}) {
-		s.toggleEmbed(id, link)
+		toggle()
 		c.Invalidate()
 	}
+}
+
+func (s *Session) renderEmbedLink(c *ui.Context, line ui.Element, idx int, b *model.Block, focused, hovered, readOnly, deleteArmed, open bool, toggle func()) {
+	ui.Row(c.Key("file-link")).FillWidth().MinHeight(s.embedLinkRowHeight()).AlignItems(ui.Center).Padding(0, theme.Space8, 0, 0).Gap(theme.Space8).Children(func() {
+		text := ui.Column(c.Key("file-link-text")).Grow(1).Shrink(1).MinWidth(0)
+
+		text.Children(func() {
+			s.renderRichTextBlock(c, line, idx, b, focused, hovered, readOnly, deleteArmed)
+		})
+		// Keep the link's text layout stable while the switch appears.
+		ui.Row(c.Key("embed-actions")).Width(2*theme.HeightCompact*2 + theme.Space4).Shrink(0).Justify(ui.End).Children(func() {
+			if hovered || open || focused {
+				embedSwitch(c, open, toggle)
+			}
+		})
+	})
 }
 
 func (s *Session) renderFileEmbed(c *ui.Context, line ui.Element, idx int, b *model.Block, link string, focused, hovered, readOnly, deleteArmed bool) {
@@ -243,19 +259,7 @@ func (s *Session) renderFileEmbed(c *ui.Context, line ui.Element, idx int, b *mo
 		st = s.fileEmbeds[id]
 	}
 	if st == nil || !st.open {
-		ui.Row(c.Key("file-link")).FillWidth().MinHeight(s.embedLinkRowHeight()).AlignItems(ui.Center).Padding(0, theme.Space8, 0, 0).Gap(theme.Space8).Children(func() {
-			text := ui.Column(c.Key("file-link-text")).Grow(1).Shrink(1).MinWidth(0)
-
-			text.Children(func() {
-				s.renderRichTextBlock(c, line, idx, b, focused, hovered, readOnly, deleteArmed)
-			})
-			// Keep the link's text layout stable while the switch appears.
-			ui.Row(c.Key("embed-actions")).Width(2*theme.HeightCompact*2 + theme.Space4).Shrink(0).Justify(ui.End).Children(func() {
-				if hovered {
-					s.embedSwitch(c, id, link, false)
-				}
-			})
-		})
+		s.renderEmbedLink(c, line, idx, b, focused, hovered, readOnly, deleteArmed, false, func() { s.toggleEmbed(id, link) })
 		return
 	}
 	if st.preview == nil && !st.loading && !st.missing {
@@ -290,7 +294,7 @@ func (s *Session) renderFileEmbed(c *ui.Context, line ui.Element, idx int, b *mo
 					s.openEmbedTab(c.Services(), link)
 				}
 			}
-			s.embedSwitch(c, id, link, true)
+			embedSwitch(c, true, func() { s.toggleEmbed(id, link) })
 		})
 		if st.missing || st != s.fileEmbeds[id] {
 			return

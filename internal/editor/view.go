@@ -1464,6 +1464,7 @@ func (s *Session) renderPlainBlock(c *ui.Context, idx int, b *model.Block, width
 }
 
 func (s *Session) renderBlockBody(c *ui.Context, line ui.Element, idx int, b *model.Block, isFocused, isHovered, readOnly, deleteArmed bool) {
+	var hasWebSwitch bool
 	switch b.Kind {
 	case model.BlockDivider:
 		s.renderDividerBlock(c, idx, isFocused, 0)
@@ -1474,7 +1475,10 @@ func (s *Session) renderBlockBody(c *ui.Context, line ui.Element, idx int, b *mo
 	case model.BlockCode, model.BlockRawHTML:
 		s.renderCodeBlock(c, idx, b, isFocused, isHovered, readOnly)
 	default:
-		if link := s.embedLink(b); link != "" {
+		if target, ok := s.standaloneWebLink(b); ok {
+			hasWebSwitch = true
+			s.renderEmbedLink(c, line, idx, b, isFocused, isHovered, readOnly, deleteArmed, s.webEmbedFor(target) != nil, func() { s.toggleWebEmbed(target) })
+		} else if link := s.embedLink(b); link != "" {
 			s.renderFileEmbed(c, line, idx, b, link, isFocused, isHovered, readOnly, deleteArmed)
 		} else {
 			s.renderRichTextBlock(c, line, idx, b, isFocused, isHovered, readOnly, deleteArmed)
@@ -1486,7 +1490,7 @@ func (s *Session) renderBlockBody(c *ui.Context, line ui.Element, idx int, b *mo
 				s.renderFoldedCollabPeersBar(c, b.ID, hiddenPeers)
 			}
 		}
-		s.renderWebEmbeds(c, b.ID)
+		s.renderWebEmbeds(c, b.ID, hasWebSwitch)
 		s.renderBlockAnnotationsFoot(c, b)
 	}
 }

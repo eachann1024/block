@@ -14,14 +14,13 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// A named profile is shared only by same-origin embeds in one Block data
-// directory. Track pages across windows so a clear cannot leave a writer open.
+// Track pages across windows so clearing the shared profile closes all writers.
 var webProfiles = struct {
 	sync.Mutex
 	live     map[*readerPage]bool
 	hidden   []*readerPage
-	clearing map[string]bool
-}{live: make(map[*readerPage]bool), clearing: make(map[string]bool)}
+	clearing bool
+}{live: make(map[*readerPage]bool)}
 
 func (w *Workspace) WebNoteActive(s *editor.Session) bool {
 	w.mu.RLock()
@@ -32,7 +31,7 @@ func (w *Workspace) WebNoteActive(s *editor.Session) bool {
 func (p *readerPage) register() bool {
 	webProfiles.Lock()
 	defer webProfiles.Unlock()
-	if webProfiles.clearing[p.site] {
+	if webProfiles.clearing {
 		return false
 	}
 	webProfiles.live[p] = true
@@ -80,43 +79,48 @@ func (p *readerPage) setHidden(hidden bool) {
 	}
 }
 
-func (w *Workspace) ClearWebSite(raw string) {
-	if media.ReaderHost(raw) == "" || !mygo.App.IsReady() {
+func (w *Workspace) ClearWebData() {
+	if !mygo.App.IsReady() {
 		return
 	}
-	site := editor.WebSiteKey(raw)
 	webProfiles.Lock()
-	if webProfiles.clearing[site] {
+	if webProfiles.clearing {
 		webProfiles.Unlock()
 		return
 	}
-	webProfiles.clearing[site] = true
+	webProfiles.clearing = true
 	var pages []*readerPage
 	for p := range webProfiles.live {
-		if p.site == site {
-			pages = append(pages, p)
-		}
+		pages = append(pages, p)
 	}
 	webProfiles.Unlock()
 	for _, p := range pages {
 		p.Close()
 	}
-	files.SetRememberWebSite(site, false)
-	w.RequestRedraw()
 	go func() {
-		err := mygo.NewSession(site).ClearData(mygo.SiteDataAll)
-		if saveErr := files.FlushUIState(); err == nil {
-			err = saveErr
+		// Older builds kept opt-in sites in separate stores. Include those
+		// profiles only when the user explicitly clears all browsing data.
+		legacy := files.LegacyWebProfiles()
+		var failed bool
+		for _, name := range append(legacy, webProfileName()) {
+			if err := mygo.NewSession(name).ClearData(mygo.SiteDataAll); err != nil {
+				failed = true
+			}
+		}
+		files.ClearWebViewState(!failed)
+		if files.FlushUIState() != nil {
+			failed = true
 		}
 		webProfiles.Lock()
-		delete(webProfiles.clearing, site)
+		webProfiles.clearing = false
 		webProfiles.Unlock()
 		w.RunOnMain(func() {
-			if err != nil {
-				w.notify(theme.Tr("未能完全清除网站数据，请重试", "Could not clear all site data. Try again."), "error")
+			w.InvalidateAllWindows()
+			if failed {
+				w.notify(theme.Tr("未能完全清除网页数据，请重试", "Could not clear all web data. Try again."), "error")
 				return
 			}
-			w.notify(theme.Tr("已清除此网站的数据和阅读位置", "Site data and reading positions cleared"), "info")
+			w.notify(theme.Tr("已清除网页数据和阅读位置", "Web data and reading positions cleared"), "info")
 		})
 	}()
 }

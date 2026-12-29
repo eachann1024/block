@@ -789,31 +789,32 @@ func GetNoteViewState(path string) NoteViewState {
 	return cloneNoteViewState(st)
 }
 
-func RememberWebSite(site string) bool {
+// LegacyWebProfiles lists only the old opaque, per-site profile names.
+func LegacyWebProfiles() []string {
 	uiStateMu.Lock()
 	defer uiStateMu.Unlock()
 	ensureUIStateLoadedLocked()
-	return uiState.data.RememberSites[site]
+	var names []string
+	for key, enabled := range uiState.data.RememberSites {
+		if enabled && strings.HasPrefix(key, "block-web-") && len(key) == len("block-web-")+64 && strings.Trim(key[len("block-web-"):], "0123456789abcdef") == "" {
+			names = append(names, key)
+		}
+	}
+	return names
 }
 
-// Site is an opaque profile identifier, never the navigation or share URL.
-func SetRememberWebSite(site string, remember bool) {
+func ClearWebViewState(forgetLegacy bool) {
 	uiStateMu.Lock()
 	defer uiStateMu.Unlock()
 	ensureUIStateLoadedLocked()
-	if remember {
-		if uiState.data.RememberSites == nil {
-			uiState.data.RememberSites = make(map[string]bool)
-		}
-		uiState.data.RememberSites[site] = true
-	} else {
-		delete(uiState.data.RememberSites, site)
-		for _, note := range uiState.data.Notes {
-			for k, v := range note.Embeds {
-				if v.WebSite == site {
-					v.WebX, v.WebY = 0, 0
-					note.Embeds[k] = v
-				}
+	if forgetLegacy {
+		uiState.data.RememberSites = nil
+	}
+	for _, note := range uiState.data.Notes {
+		for k, v := range note.Embeds {
+			if v.WebSite != "" {
+				v.WebX, v.WebY = 0, 0
+				note.Embeds[k] = v
 			}
 		}
 	}

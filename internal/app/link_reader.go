@@ -1,6 +1,8 @@
 package app
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"sync/atomic"
 	"time"
 
@@ -20,8 +22,12 @@ func (w *Workspace) webEmbedFocused(c *ui.Context) bool {
 	return s.WebEmbedFocused(c)
 }
 
-// Web storage is temporary unless the user opts in. A parked editor keeps the
-// placeholder and must not load a remote page without another user action.
+// One named browsing profile for the app's embedded websites. WebViews
+// still have separate documents and never share the host or plugin profile.
+func webProfileName() string {
+	return fmt.Sprintf("block-embeds-%x", sha256.Sum256([]byte(files.AppDataDir())))
+}
+
 type readerPage struct {
 	offWindow                      func()
 	raw, site, note, key           string
@@ -41,28 +47,23 @@ func (p *readerPage) Focused(c *ui.Context) bool {
 	return !p.closed.Load() && p.handle.Focused(c)
 }
 
-func (w *Workspace) NewWebPreview(raw, note, key string, temporary bool) editor.WebPreview {
+func (w *Workspace) NewWebPreview(raw, note, key string) editor.WebPreview {
 	win := w.Window()
 	host := media.ReaderHost(raw)
-	if temporary {
-		note = ""
-	}
 	p := &readerPage{raw: raw, note: note, key: key, site: editor.WebSiteKey(raw), started: time.Now(), notify: func() {
 		w.notify(theme.Tr("跨站跳转已停止，可在浏览器中打开原链接", "Cross-site navigation stopped. Open the original link in your browser."), "info")
 	}}
-	if host == "" || win == nil || win.IsDestroyed() || !mygo.App.IsReady() || !p.register() {
+	if host == "" || win == nil || win.IsDestroyed() || !mygo.App.IsReady() {
 		p.failed.Store(true)
 		return p
+	}
+	if !p.register() {
+		return nil
 	}
 	p.offWindow = win.OnClosed(p.Close)
 	// Never reuse the HTML file preview server, its preload scripts, the
 	// plugin bridge or the application's default website data store.
-	var profile *mygo.Session
-	if !temporary && files.RememberWebSite(p.site) {
-		profile = mygo.NewSession(p.site)
-	} else {
-		profile = mygo.NewEphemeralSession()
-	}
+	profile := mygo.NewSession(webProfileName())
 	web, err := win.NewWebView(mygo.WebViewOptions{
 		BackgroundColor: stagePaletteHex(theme.Ocean().Paper),
 		Page:            mygo.PageOptions{Untrusted: true, Session: profile, DevTools: mygo.DevToolsDisabled},

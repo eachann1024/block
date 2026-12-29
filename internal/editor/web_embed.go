@@ -25,8 +25,8 @@ type WebPreview interface {
 }
 
 type webEmbedHost interface {
-	NewWebPreview(raw, note, key string, temporary bool) WebPreview
-	ClearWebSite(raw string)
+	NewWebPreview(raw, note, key string) WebPreview
+	ClearWebData()
 	WebNoteActive(*Session) bool
 	RunOnMain(func()) bool
 	NotifyPathError(string)
@@ -38,12 +38,12 @@ func WebSiteKey(raw string) string {
 
 type webEmbed struct {
 	webTarget
-	key, anchor        string
-	menu               bui.DropdownSelectState
-	pending, temporary bool
-	height             float32
-	resizing           bool
-	page               WebPreview
+	key, anchor string
+	menu        bui.DropdownSelectState
+	pending     bool
+	height      float32
+	resizing    bool
+	page        WebPreview
 }
 
 func (e *webEmbed) close() {
@@ -69,6 +69,19 @@ func (s *Session) WebEmbedFocused(c *ui.Context) bool {
 func (s *Session) canEmbedWeb(raw string) bool {
 	_, ok := s.host.(webEmbedHost)
 	return ok && !s.minimal && !s.notePreview && !s.embedded && s.previewMedia == nil && media.ReaderHost(raw) != ""
+}
+
+func (s *Session) standaloneWebLink(b *model.Block) (webTarget, bool) {
+	if b == nil || b.Kind != model.BlockParagraph || b.QuoteDepth != 0 || len(b.Spans) == 0 || b.Spans[0].Link == "" {
+		return webTarget{}, false
+	}
+	first := b.Spans[0]
+	for _, sp := range b.Spans {
+		if sp.Link != first.Link || sp.LinkTitle != first.LinkTitle || sp.LinkRef != first.LinkRef || sp.ImageSrc != "" || strings.Contains(sp.Text, "\n") {
+			return webTarget{}, false
+		}
+	}
+	return webTarget{id: b.ID, link: first.Link, row: -1, col: -1}, s.canEmbedWeb(first.Link)
 }
 
 func (s *Session) webEmbedFor(t webTarget) *webEmbed {
@@ -156,28 +169,25 @@ func (s *Session) toggleWebEmbed(t webTarget) {
 		s.requestRedraw()
 		return
 	}
-	if e := s.placeWebEmbed(t, defaultEmbedHeight); e != nil {
-		s.loadWebPage(e, false)
-	}
+	s.placeWebEmbed(t, defaultEmbedHeight)
 	s.requestRedraw()
 }
 
-func (s *Session) loadWebPage(e *webEmbed, temporary bool) {
+func (s *Session) loadWebPage(e *webEmbed) {
 	e.close()
-	e.temporary = temporary
 	note := ""
 	if s.persistsViewState() {
 		note = s.notePath
 	}
-	e.page = s.host.(webEmbedHost).NewWebPreview(e.link, note, e.key, temporary)
+	e.page = s.host.(webEmbedHost).NewWebPreview(e.link, note, e.key)
 }
 
-func (s *Session) renderWebEmbeds(c *ui.Context, id model.BlockID) {
+func (s *Session) renderWebEmbeds(c *ui.Context, id model.BlockID, hasSwitch bool) {
 	if s.notePreview || s.embedded || s.previewMedia != nil {
 		return
 	}
 	for _, e := range s.webEmbeds[id] {
-		if s.renderWebEmbed(c, e) {
+		if s.renderWebEmbed(c, e, hasSwitch) {
 			s.toggleWebEmbed(e.webTarget)
 			c.Invalidate()
 			return
@@ -185,7 +195,7 @@ func (s *Session) renderWebEmbeds(c *ui.Context, id model.BlockID) {
 	}
 }
 
-func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed) bool {
+func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed, hasSwitch bool) bool {
 	if e.page != nil && e.page.Closed() {
 		e.page = nil
 	}
@@ -199,30 +209,32 @@ func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed) bool {
 		load := false
 		ui.Row(c.Key("web-title")).FillWidth().Height(embedTitleHeight).Padding(0, theme.Space8, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			bui.FadeText(c.Key("host"), media.ReaderHost(e.link)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).Shrink(1)
-			if e.page == nil {
-				load = bui.ActionButton(c, "load", theme.Tr("加载网页", "Load web page"), nil, bui.ButtonSecondary, false).Clicked()
-			} else {
-				load = button("reload", icons.Refresh, theme.Tr("重新加载原链接", "Reload original link"))
-			}
+			load = button("reload", icons.Refresh, theme.Tr("重新加载原链接", "Reload original link"))
 			if button("browser", icons.LinkOpen, theme.Tr("在浏览器中打开原链接", "Open original link in browser")) {
 				c.OpenURL(e.link)
 			}
 			s.webMenu(c, e)
-			collapse = button("collapse", icons.Close, theme.Tr("收起网页", "Collapse web page"))
+			if !hasSwitch {
+				collapse = button("collapse", icons.Close, theme.Tr("收起网页", "Collapse web page"))
+			}
 		})
 		if collapse {
 			return
 		}
-		if load {
-			s.loadWebPage(e, e.page != nil && e.temporary)
+		// Restore from local view state only. Reserve the full height during
+		// layout so a long note doesn't start every browser at once.
+		body := ui.Column(c.Key("page")).FillWidth().Height(s.scale(e.height)).Clip().AlignItems(ui.Center).Justify(ui.Center)
+		r, vp := body.Bounds(), s.scrollRect
+		if r.W <= 0 || vp.H <= 0 {
 			c.Invalidate()
+		} else if load || (r.Y+r.H >= vp.Y && r.Y <= vp.Y+vp.H) {
+			if (load || e.page == nil) && s.host.(webEmbedHost).WebNoteActive(s) {
+				s.loadWebPage(e)
+			}
+			if e.page != nil {
+				body.Children(func() { e.page.Render(c) })
+			}
 		}
-		if e.page == nil {
-			return
-		}
-		ui.Column(c.Key("page")).FillWidth().Height(s.scale(e.height)).Clip().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			e.page.Render(c)
-		})
 		s.renderEmbedGrip(c, &e.height, &e.resizing, func() { s.rememberWebEmbed(e, true) })
 	})
 	return collapse

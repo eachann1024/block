@@ -1,12 +1,9 @@
 package editor
 
 import (
-	"fmt"
 	"strings"
 
-	"block/internal/files"
 	"block/internal/icons"
-	"block/internal/media"
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
@@ -51,12 +48,7 @@ func (s *Session) webMenu(c *ui.Context, e *webEmbed) {
 		}
 		add("paste", "粘贴分享链接…", "Paste share link…")
 	}
-	if !files.RememberWebSite(WebSiteKey(e.link)) {
-		add("remember", "记住此网站…", "Remember this site…")
-	} else {
-		add("temporary", "临时打开一次…", "Open temporarily…")
-	}
-	add("forget", "清除此网站数据…", "Clear site data…")
+	add("forget", "清除所有网页数据…", "Clear all web data…")
 	pick := bui.SelectMenu(c, "web-options", options, &e.menu, "")
 	if pick < 0 {
 		return
@@ -135,7 +127,6 @@ func (s *Session) renderWebAction(c *ui.Context) {
 	}
 	e := a.entry
 	host := s.host.(webEmbedHost)
-	name := media.ReaderHost(e.link)
 	opts := bui.ConfirmDialogOptions{ID: "web-confirm", Width: 500}
 	switch a.kind {
 	case "capture":
@@ -144,20 +135,9 @@ func (s *Session) renderWebAction(c *ui.Context) {
 		opts.Title = theme.Tr("更新笔记中的链接？", "Update the link in the note?")
 		opts.Description = theme.Tr("新地址将写入 Markdown，原网页会关闭。请检查地址中是否含有私人信息或临时凭证。", "The new URL will be written to Markdown and the page will close. Check for private information or temporary credentials.") + "\n\n" + a.url
 		opts.ConfirmLabel = theme.Tr("更新链接", "Update link")
-	case "remember":
-		opts.Title = fmt.Sprintf(theme.Tr("记住 %s？", "Remember %s?"), name)
-		opts.Description = theme.Tr("将重新加载网页，未保存的编辑可能丢失。此设备的笔记将共享该网站的登录和存储。作品仍需在网站内保存。", "Reloading can discard unsaved changes. Notes on this device will share this site's sign-in and storage. Save your work on the site.")
-		if theme.IsMacOS() {
-			opts.Description += theme.Tr("macOS 14 以前仅保留到退出。", " Before macOS 14, storage lasts until you quit.")
-		}
-		opts.ConfirmLabel = theme.Tr("记住并加载", "Remember and load")
-	case "temporary":
-		opts.Title = theme.Tr("在临时会话中重新加载？", "Reload in a temporary session?")
-		opts.Description = theme.Tr("未保存的编辑可能丢失。此次加载不使用已保存的网站数据。", "Unsaved edits may be lost. This load won't use saved site data.")
-		opts.ConfirmLabel = theme.Tr("临时加载", "Load temporarily")
 	case "forget":
-		opts.Title = fmt.Sprintf(theme.Tr("清除 %s 的数据？", "Clear data for %s?"), name)
-		opts.Description = theme.Tr("将关闭本机所有笔记中该网站的网页，清除登录、本地存储和阅读位置。未保存的编辑可能丢失。笔记链接和快照会保留。", "This closes this site's pages across notes and clears sign-ins, storage and reading positions. Unsaved edits may be lost. Links and snapshots stay in the notes.")
+		opts.Title = theme.Tr("清除所有网页数据？", "Clear all web data?")
+		opts.Description = theme.Tr("这会清除本机 Block 中所有嵌入网站的登录、存储和阅读位置。已展开的网页会重新加载，未保存的编辑可能丢失。笔记和附件不变。", "This clears sign-ins, storage and reading positions for all embedded sites in Block on this device. Expanded pages will reload and may lose unsaved edits. Notes and attachments stay intact.")
 		opts.ConfirmLabel = theme.Tr("清除数据", "Clear data")
 		opts.Danger = true
 	}
@@ -197,12 +177,7 @@ func (s *Session) renderWebAction(c *ui.Context) {
 		if !s.importImageBytes(a.png, e.id, false, theme.Tr("网页快照", "Web snapshot"), 0) {
 			host.NotifyPathError(theme.Tr("无法保存网页快照", "Could not save snapshot"))
 		}
-	case "remember":
-		files.SetRememberWebSite(WebSiteKey(e.link), true)
-		s.loadWebPage(e, false)
-	case "temporary":
-		s.loadWebPage(e, true)
 	case "forget":
-		host.ClearWebSite(e.link)
+		host.ClearWebData()
 	}
 }

@@ -128,7 +128,7 @@ func (s *Session) blockFirstLineCenter(idx int, b *model.Block) float32 {
 		}
 		return s.scale(theme.Space6 + theme.HeightMicro/2)
 	}
-	if s.embedLink(b) != "" {
+	if _, web := s.standaloneWebLink(b); web || s.embedLink(b) != "" {
 		if st := s.fileEmbeds[b.ID]; st != nil && st.open {
 			return cardBorder + embedTitleHeight/2
 		}
