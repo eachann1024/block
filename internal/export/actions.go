@@ -129,14 +129,14 @@ func (c *Controller) exportBytesContext(ctx context.Context, req exportRequest, 
 	}
 	var raw []byte
 	var err error
-	if page != nil {
-		raw, err = page.PNGWithProgress(ctx, key.small, req.progress)
-	} else if key.small {
-		raw, err = markdown.ExportSmallPNGContext(ctx, req.doc, req.notePath, prefs)
-	} else if format == model.ExportPNG {
-		page, err = markdown.NewExportRaster(ctx, req.doc, req.notePath, prefs)
+	if format == model.ExportPNG {
+		if page == nil {
+			page, err = markdown.NewExportRaster(ctx, req.doc, req.notePath, prefs)
+		}
 		if err == nil {
-			raw, err = page.PNGWithProgress(ctx, false, req.progress)
+			raw, err = page.EncodePNG(ctx, key.small, markdown.PNGOptions{
+				Progress: req.progress, BeforeBand: c.waitForInteraction, TrackBuffer: c.TrackPNGBuffer,
+			})
 		}
 	} else {
 		raw, err = markdown.ExportDocument(req.doc, req.notePath, format, prefs)
@@ -323,6 +323,28 @@ func (c *Controller) isCurrentRequestLocked(req exportRequest) bool {
 	return c.open && c.exportDataRev == req.exportDataRev && c.format == req.format && (req.format != model.ExportPNG || c.pngSave.small == req.smallPNG)
 }
 
+// A confirmed action owns the encoder. Let a reusable original finish
+// for Copy; otherwise interrupt speculative work and resume it on redraw.
+// Wait only on the action goroutine, never in a native window callback.
+func (c *Controller) yieldSizing(req exportRequest, copying bool) {
+	if req.format != model.ExportPNG {
+		return
+	}
+	reusable := copying && !hasExportMedia(req.doc)
+	c.mu.Lock()
+	done := c.sizeDone
+	if done != nil && (!reusable || c.sizeLabel != "" || c.exportDataRev != req.exportDataRev) {
+		c.sizeCancel()
+		if c.sizeLabel == "" {
+			c.sizeProgress = 0
+		}
+	}
+	c.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
 func (c *Controller) triggerCopy() {
 	c.mu.Lock()
 	if !c.open || c.actionRunning || c.pngSave.pending {
@@ -345,6 +367,7 @@ func (c *Controller) triggerCopy() {
 
 	go func() {
 		defer c.finishAction()
+		c.yieldSizing(req, true)
 		_ = c.copyRequest(req, services)
 	}()
 }
@@ -392,6 +415,7 @@ func (c *Controller) triggerSave() {
 
 	go func() {
 		defer c.finishAction()
+		c.yieldSizing(req, false)
 		chosen, rerr := files.ReserveUniqueFile(filepath.Join(downloadsDir(dir), name))
 		if rerr != nil {
 			c.mu.Lock()
@@ -467,6 +491,7 @@ func (c *Controller) triggerPrint() {
 
 	go func() {
 		defer c.finishAction()
+		c.yieldSizing(req, false)
 		_ = c.printRequest(req, title)
 	}()
 }

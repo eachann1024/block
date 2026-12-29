@@ -16,6 +16,7 @@ const largePNGBytes = 10_000_000
 // These choices belong to a single measured export, not to the next note.
 type pngSaveState struct {
 	large, small, menu, pending bool
+	originalBytes               int
 	smallLabel                  string
 	smallFailed                 bool
 	savedSize                   string

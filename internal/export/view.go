@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"block/internal/files"
@@ -87,6 +88,9 @@ type Controller struct {
 
 	preview        *paperPreview
 	previewScroll  ui.ScrollState
+	lastX, lastY   float32
+	interaction    atomic.Int64
+	TrackPNGBuffer func([]byte)
 	previewErr     string
 	previewRev     uint64
 	previewCancel  context.CancelFunc
@@ -103,6 +107,7 @@ type Controller struct {
 	wordCount        int
 	sizeKey          exportSizeKey
 	sizeRunning      bool
+	sizeDone         chan struct{}
 	sizeCancel       context.CancelFunc
 	sizeLabel        string
 	sizeProgress     int
@@ -282,6 +287,7 @@ func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc 
 	c.previewDocRev++
 	c.preview = nil
 	c.previewScroll = ui.ScrollState{}
+	c.lastX, c.lastY = 0, 0
 	theme.EnsureBuiltinCodeFonts()
 	c.previewFontEpoch = theme.FontEpoch()
 	c.notice = ""
@@ -737,6 +743,10 @@ func (c *Controller) Render(ctx *ui.Context) {
 		root.Gap(theme.GlassShellPad)
 	}
 	bui.Probe(root, "export-view")
+	if root.PressedInside() || c.lastX != c.previewScroll.X || c.lastY != c.previewScroll.Y {
+		c.NoteInteraction()
+		c.lastX, c.lastY = c.previewScroll.X, c.previewScroll.Y
+	}
 
 	root.Children(func() {
 		if !glassShell {
@@ -1576,7 +1586,8 @@ func (c *Controller) metricsLocked() exportMetrics {
 	c.syncSizeKeyLocked()
 	key := c.sizeKey
 	// The encoder and live preview share the immutable layout.
-	if c.sizeLabel == "" && !c.sizeRunning && !c.watermarkPendingSave && !c.actionRunning && c.activeDocLocked() != nil &&
+	needSmall := c.pngSave.originalBytes > 0 && c.pngSave.smallLabel == "" && !c.pngSave.smallFailed
+	if (c.sizeLabel == "" || needSmall) && !c.sizeRunning && !c.watermarkPendingSave && !c.actionRunning && c.activeDocLocked() != nil &&
 		(!c.previewRunning || c.format == model.ExportPNG && c.currentPNGPageLocked() != nil) {
 		c.sizeRunning = true
 		if c.format == model.ExportPNG {
@@ -1607,6 +1618,72 @@ func (c *Controller) metricsLocked() exportMetrics {
 	return exportMetrics{words, fmt.Sprintf(theme.Tr("阅读约 %d 分钟", "~%d min read"), minutes), size, c.format == model.ExportPNG}
 }
 
+var interactionClock = time.Now()
+
+// NoteInteraction is safe in native move/resize callbacks, including while
+// the window is in a nested event loop. Never wait on controller state.
+func (c *Controller) NoteInteraction() {
+	c.interaction.Store(int64(time.Since(interactionClock) + 120*time.Millisecond))
+}
+
+func (c *Controller) interactionRemaining() time.Duration {
+	return time.Duration(c.interaction.Load()) - time.Since(interactionClock)
+}
+
+// Let one ordered strip through every 300 ms even during a long drag.
+func (c *Controller) waitForInteraction(ctx context.Context) error {
+	left := c.interactionRemaining()
+	if left <= 0 {
+		return ctx.Err()
+	}
+	deadline := time.Now().Add(300 * time.Millisecond)
+	timer := time.NewTimer(left)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			left = min(c.interactionRemaining(), time.Until(deadline))
+			if left <= 0 {
+				return ctx.Err()
+			}
+			timer.Reset(left)
+		}
+	}
+}
+
+func (c *Controller) measureBytes(ctx context.Context, req exportRequest) (int, error) {
+	if req.format != model.ExportPNG || !hasExportMedia(req.doc) {
+		data, err := c.exportBytesContext(ctx, req, req.format)
+		return len(data), err
+	}
+	// Measure the visible snapshot without retaining a second copy of its
+	// media or a full PNG. Save and Copy still resolve media afresh.
+	c.mu.Lock()
+	page := c.currentPNGPageLocked()
+	current := c.exportDataRev == req.exportDataRev && c.previewFontEpoch == theme.FontEpoch()
+	c.mu.Unlock()
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	if !current {
+		page = nil
+	}
+	if page == nil {
+		var err error
+		page, err = markdown.NewExportRaster(ctx, req.doc, req.notePath, req.prefs)
+		if err != nil {
+			return 0, err
+		}
+	}
+	var n int
+	_, err := page.EncodePNG(ctx, req.smallPNG, markdown.PNGOptions{
+		Progress: req.progress, BeforeBand: c.waitForInteraction, CountOnly: &n,
+	})
+	return n, err
+}
+
 // Only one background encode may run at a time. Discard stale results and
 // let the next redraw schedule the latest options after rapid edits.
 func (c *Controller) measureExportSize(key exportSizeKey) {
@@ -1614,6 +1691,10 @@ func (c *Controller) measureExportSize(key exportSizeKey) {
 	defer func() {
 		c.sizeRunning = false
 		c.sizeCancel = nil
+		if c.sizeDone != nil {
+			close(c.sizeDone)
+			c.sizeDone = nil
+		}
 		c.mu.Unlock()
 		c.notifyRedraw()
 	}()
@@ -1625,51 +1706,65 @@ func (c *Controller) measureExportSize(key exportSizeKey) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c.sizeCancel = cancel
-	if req.format == model.ExportPNG {
-		req.progress = func(percent int) {
-			c.mu.Lock()
-			if !current() || ctx.Err() != nil || percent <= c.sizeProgress {
+	c.sizeDone = make(chan struct{})
+	n := c.pngSave.originalBytes
+	if n == 0 {
+		if req.format == model.ExportPNG {
+			lastRedraw := time.Now()
+			req.progress = func(percent int) {
+				c.mu.Lock()
+				if !current() || ctx.Err() != nil || percent <= c.sizeProgress {
+					c.mu.Unlock()
+					return
+				}
+				c.sizeProgress = percent
 				c.mu.Unlock()
-				return
+				if c.interactionRemaining() > 0 || time.Since(lastRedraw) < 100*time.Millisecond {
+					return
+				}
+				lastRedraw = time.Now()
+				c.notifyRedraw()
 			}
-			c.sizeProgress = percent
-			c.mu.Unlock()
-			c.notifyRedraw()
 		}
-	}
-	c.mu.Unlock()
-	data, err := c.exportBytesContext(ctx, req, req.format)
-	c.mu.Lock()
-	if !current() || ctx.Err() != nil {
-		return
-	}
-	if err != nil {
-		c.sizeLabel = "—"
-		return
-	}
-	n := len(data)
-	c.sizeLabel = exportSizeLabel(req.format, n)
-	if req.format != model.ExportPNG || n <= largePNGBytes {
-		return
-	}
+		c.mu.Unlock()
+		var err error
+		n, err = c.measureBytes(ctx, req)
+		c.mu.Lock()
+		if !current() || ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			c.sizeLabel = "—"
+			return
+		}
+		c.sizeLabel = exportSizeLabel(req.format, n)
+		if req.format != model.ExportPNG || n <= largePNGBytes {
+			return
+		}
 
-	// Publish the original immediately. Its encoded bytes can already be
-	// saved while the smaller alternative is rendered in the background.
-	c.pngSave.large = true
-	c.mu.Unlock()
-	c.notifyRedraw()
+		// Publish the original size before working on the optional small PNG.
+		c.pngSave.large = true
+		c.pngSave.originalBytes = n
+		if c.actionRunning {
+			return
+		}
+		c.mu.Unlock()
+		c.notifyRedraw()
+	} else {
+		c.mu.Unlock()
+	}
 	req.progress = nil
 	req.smallPNG = true
-	small, err := c.exportBytesContext(ctx, req, req.format)
+	small, err := c.measureBytes(ctx, req)
 	c.mu.Lock()
 	if !current() || ctx.Err() != nil {
 		return
 	}
-	if err != nil || len(small) >= n {
+	if err != nil || small >= n {
 		c.pngSave.smallFailed = true
 		return
 	}
-	c.pngSave.smallLabel = exportSizeLabel(req.format, len(small))
+	c.pngSave.smallLabel = exportSizeLabel(req.format, small)
 }
 
 // Reserve the same slot for every percentage and the final file size.

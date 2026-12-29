@@ -19,9 +19,17 @@ import (
 )
 
 // A single PNG contains one zlib stream across all IDAT chunks.
-type pngStream struct{ bytes.Buffer }
+type pngStream struct {
+	bytes.Buffer
+	options PNGOptions
+}
 
 func (s *pngStream) chunk(kind string, data []byte) {
+	if n := s.options.CountOnly; n != nil {
+		*n += 12 + len(data) // length, chunk type, data, CRC
+		return
+	}
+	oldCap := s.Cap()
 	var field [4]byte
 	binary.BigEndian.PutUint32(field[:], uint32(len(data)))
 	s.Buffer.Write(field[:])
@@ -30,6 +38,9 @@ func (s *pngStream) chunk(kind string, data []byte) {
 	s.Buffer.Write(data)
 	binary.BigEndian.PutUint32(field[:], crc32.ChecksumIEEE(s.Bytes()[start:]))
 	s.Buffer.Write(field[:])
+	if s.Cap() != oldCap && s.options.TrackBuffer != nil {
+		s.options.TrackBuffer(s.Bytes())
+	}
 }
 
 // PNGScale reserves two source pixels per display pixel for a 16 px label
@@ -75,19 +86,30 @@ func encodePNG(ctx context.Context, doc *model.Doc, notePath string, prefs model
 // PNG reuses the preview's immutable layout. Set density and strip height
 // on a private copy, since the preview may be scrolling at the same time.
 func (r ExportRaster) PNG(ctx context.Context, small bool) ([]byte, error) {
-	return r.PNGWithProgress(ctx, small, nil)
+	return r.EncodePNG(ctx, small, PNGOptions{})
 }
 
-// PNGWithProgress reports completed image rows. Reserve 100% for the final byte count.
-func (r ExportRaster) PNGWithProgress(ctx context.Context, small bool, progress func(int)) ([]byte, error) {
+// PNGOptions controls scheduling and output without changing the raster.
+// Callbacks run serially on the encoder goroutine, never on a paint worker.
+type PNGOptions struct {
+	Progress    func(int)
+	BeforeBand  func(context.Context) error
+	TrackBuffer func([]byte)
+	CountOnly   *int // when set, return the exact byte count here instead of collecting bytes
+}
+
+func (r ExportRaster) EncodePNG(ctx context.Context, small bool, options PNGOptions) ([]byte, error) {
 	r.Scale = r.PNGScale()
 	if small {
 		r.Scale = (r.Scale + 1) / 2
 	}
 	// Keep the working set comparable to a normal 4x band, regardless of density.
 	r.BandHeight = max(1, 816*512*exportScale*exportScale/(r.Width*r.Scale*r.Scale))
-	var out pngStream
+	out := pngStream{options: options}
 	out.WriteString("\x89PNG\r\n\x1a\n")
+	if options.CountOnly != nil {
+		*options.CountOnly = out.Len()
+	}
 	var header [13]byte
 	width := r.Width * r.Scale
 	binary.BigEndian.PutUint32(header[:4], uint32(width))
@@ -101,10 +123,13 @@ func (r ExportRaster) PNGWithProgress(ctx context.Context, small bool, progress 
 		header[9] = 2
 	}
 	out.chunk("IHDR", header[:])
-	if err := writePNGBands(ctx, &r, &out, channels, progress); err != nil {
+	if err := writePNGBands(ctx, &r, &out, channels); err != nil {
 		return nil, err
 	}
 	out.chunk("IEND", nil)
+	if options.CountOnly != nil {
+		return nil, nil
+	}
 	return out.Bytes(), nil
 }
 
@@ -115,7 +140,7 @@ type pngBand struct {
 	err        error
 }
 
-func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channels int, progress func(int)) error {
+func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channels int) error {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -131,8 +156,12 @@ func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channel
 		limit = min(5, max(1, runtime.GOMAXPROCS(0)/2))
 	}
 	workers := min(limit, runtime.GOMAXPROCS(0), count)
+	// Dispatch in image order. A worker can reuse its compressed buffer
+	// only after the previous bytes have been consumed by the coordinator.
+	start := make([]chan struct{}, workers)
 	bands := make([]chan pngBand, workers)
 	for i := range bands {
+		start[i] = make(chan struct{}, 1)
 		ch := make(chan pngBand)
 		bands[i] = ch
 		wg.Go(func() {
@@ -151,12 +180,17 @@ func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channel
 				return
 			}
 			for index := i; index < count; index += workers {
+				select {
+				case <-start[i]:
+				case <-ctx.Done():
+					return
+				}
 				buf.Reset()
 				z.Reset(&buf)
 				part := pngBand{}
 				band, err := r.drawBand(ctx, index*r.BandHeight, renderer)
 				if err == nil {
-					part, err = compressPNGBand(ctx, band, channels, index == count-1, z, &buf)
+					part, err = compressPNGBand(ctx, band, channels, index == count-1, z, &buf, out.options.CountOnly != nil)
 				}
 				part.err = err
 				select {
@@ -175,7 +209,18 @@ func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channel
 	// with an empty dictionary. Only the last strip ends the stream.
 	out.chunk("IDAT", []byte{0x78, 0x01})
 	var sum uint32 = 1
+	progress := out.options.Progress
+	next := 0
 	for index := range count {
+		for next < min(count, index+workers) {
+			if wait := out.options.BeforeBand; wait != nil {
+				if err := wait(ctx); err != nil {
+					return err
+				}
+			}
+			start[next%workers] <- struct{}{}
+			next++
+		}
 		select {
 		case part := <-bands[index%workers]:
 			if part.err != nil {
@@ -206,7 +251,7 @@ func appendAdler32(prefix, suffix uint32, n int) uint32 {
 	return uint32(b<<16 | a)
 }
 
-func compressPNGBand(ctx context.Context, band paperBand, channels int, last bool, z *flate.Writer, buf *bytes.Buffer) (pngBand, error) {
+func compressPNGBand(ctx context.Context, band paperBand, channels int, last bool, z *flate.Writer, buf *bytes.Buffer, countOnly bool) (pngBand, error) {
 	var img *image.RGBA
 	var straight *image.NRGBA
 	red, blue := 0, 2
@@ -219,7 +264,10 @@ func compressPNGBand(ctx context.Context, band paperBand, channels int, last boo
 		}
 	}
 	sum := adler32.New()
-	w := io.MultiWriter(z, sum)
+	var w io.Writer = z
+	if !countOnly {
+		w = io.MultiWriter(z, sum)
+	}
 	sub := []byte{1}
 	width, stride := channels*band.width, 4*band.width
 	for y := range band.height {
@@ -252,7 +300,7 @@ func compressPNGBand(ctx context.Context, band paperBand, channels int, last boo
 	if err != nil {
 		return pngBand{}, err
 	}
-	return pngBand{compressed: bytes.Clone(buf.Bytes()), checksum: sum.Sum32(), size: (width + 1) * band.height}, nil
+	return pngBand{compressed: buf.Bytes(), checksum: sum.Sum32(), size: (width + 1) * band.height}, nil
 }
 
 // Optional native BGRA to RGB Sub filter. Other widths and formats use the scalar path.

@@ -342,6 +342,9 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 		_ = files.WarmNotebookSnapshotIn(actualDir)
 	}
 	w.exportCtrl = export.NewController(actualDir, w.RequestRedraw)
+	if managedMemory.Load() {
+		w.exportCtrl.TrackPNGBuffer = trackPNGBuffer
+	}
 	w.modals = modals.NewManager(actualDir, w)
 	w.modals.DiagnosticSummaryFn = w.diagnosticSummary
 	if !opts.DeferredStartup {
@@ -1713,8 +1716,12 @@ func (w *Workspace) AttachWindow(win *mygo.Window) {
 			w.ReconcileExternalChanges("startup")
 			w.offerRecoveryCopy()
 		}
-		win.OnMove(func() { w.scheduleSaveMainBounds() })
-		win.OnResize(func() { w.scheduleSaveMainBounds() })
+		geometryChanged := func() {
+			w.exportCtrl.NoteInteraction()
+			w.scheduleSaveMainBounds()
+		}
+		win.OnMove(geometryChanged)
+		win.OnResize(geometryChanged)
 		win.OnMaximize(func() { w.scheduleSaveMainBounds() })
 		win.OnUnmaximize(func() { w.scheduleSaveMainBounds() })
 		win.OnEnterFullScreen(func() {
