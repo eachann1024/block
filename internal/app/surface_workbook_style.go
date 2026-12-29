@@ -84,6 +84,24 @@ func worksheetFaceAt(f *excelize.File, id int) worksheetFace {
 	return face
 }
 
+// Workbooks often define styles without using any on this sheet. Only
+// rule out a second XML walk when none of the attributes it reads occur.
+func worksheetHasStyles(raw []byte) bool {
+	if bytes.Contains(raw, []byte("hidden")) || bytes.Contains(raw, []byte("style")) {
+		return true
+	}
+	for {
+		i := bytes.IndexByte(raw, 's')
+		if i < 0 {
+			return false
+		}
+		if i > 0 && raw[i-1] <= ' ' && i+1 < len(raw) && (raw[i+1] == '=' || raw[i+1] <= ' ') {
+			return true
+		}
+		raw = raw[i+1:]
+	}
+}
+
 // Rows.Columns omits trailing empty cells, even when they have a fill. Read
 // only actual cell references and row/column defaults. Probing the entire
 // rectangle through GetCellStyle would materialize each missing cell.
@@ -103,7 +121,7 @@ func (part *workbookSheet) readCellStyles(raw []byte, f *excelize.File) error {
 			custom = true
 		}
 	}
-	if !custom {
+	if !custom || part.guard == nil && !worksheetHasStyles(raw) {
 		return nil
 	}
 	recordInput := func(id uint16) {

@@ -60,7 +60,7 @@ func guardXML(raw []byte) (workbookGuardXML, error) {
 }
 
 // Large sheets can live outside the XML cache.
-func (b *workbookView) readProtection(f *excelize.File, links map[string]workbookLink) error {
+func (b *workbookView) readProtection(f *excelize.File, links map[string]workbookLink, active string) error {
 	b.guards = make(map[string][]byte)
 	add := func(key string, data []byte) error {
 		span, err := guardXML(data)
@@ -87,6 +87,11 @@ func (b *workbookView) readProtection(f *excelize.File, links map[string]workboo
 			raw, err = worksheetXML(b.data, f, sheet.Name)
 			if err != nil {
 				return err
+			}
+			// Reading the active worksheet will immediately need the same
+			// bytes. Leave all other oversized sheets on disk.
+			if sheet.Name == active {
+				f.Pkg.Store(link.Target, raw)
 			}
 		}
 		if err := add(link.Target, raw); err != nil {

@@ -165,9 +165,6 @@ func (s *TabSurface) loadWorkbook() error {
 	if err != nil {
 		return err
 	}
-	if err = b.readProtection(f, links); err != nil {
-		return err
-	}
 	for i, name := range f.GetSheetList() {
 		// A chart sheet may be active, but it has no editable grid.
 		if !strings.HasSuffix(links[f.WorkBook.Sheets.Sheet[i].ID].Type, "/worksheet") {
@@ -195,6 +192,9 @@ func (s *TabSurface) loadWorkbook() error {
 	name := f.GetSheetName(f.GetActiveSheetIndex())
 	if !slices.Contains(b.names, name) {
 		name = b.names[0]
+	}
+	if err = b.readProtection(f, links, name); err != nil {
+		return err
 	}
 	s.book = b
 	s.DiskFingerprint = files.TextFingerprint(string(s.PreviewBytes), false)
@@ -251,30 +251,34 @@ func readWorksheet(data []byte, f *excelize.File, name string) (*workbookSheet, 
 	if err := rows.Error(); err != nil {
 		return nil, err
 	}
-	raw, err := worksheetXML(data, f, name)
-	if err != nil {
-		return nil, err
-	}
 	part := &workbookSheet{
 		inputs:     make([][]worksheetInput, len(records)),
 		hiddenRows: make(map[int]bool),
 		display:    make(map[csvPoint]string),
 		formulas:   make(map[csvPoint]bool),
 	}
+	// Keep worksheet addresses stable while excluding hidden values from
+	// the grid, clipboard and search, including blank cells reached by paste.
+	var letters [csvMaxColumns]string
+	for col := range part.hiddenCols {
+		letters[col] = csvLetter(col)
+		visible, err := f.GetColVisible(name, letters[col])
+		if err != nil {
+			return nil, err
+		}
+		part.hiddenCols[col] = !visible
+	}
+	// GetColVisible also brings a disk-backed sheet into Excelize's XML
+	// cache. Reuse it for sheet switches as well as the initial load.
+	raw, err := worksheetXML(data, f, name)
+	if err != nil {
+		return nil, err
+	}
 	if err = part.readGuard(raw); err != nil {
 		return nil, err
 	}
 	if err = part.readCellStyles(raw, f); err != nil {
 		return nil, err
-	}
-	// Keep worksheet addresses stable while excluding hidden values from
-	// the grid, clipboard and search, including blank cells reached by paste.
-	for col := range part.hiddenCols {
-		visible, err := f.GetColVisible(name, csvLetter(col))
-		if err != nil {
-			return nil, err
-		}
-		part.hiddenCols[col] = !visible
 	}
 	merges, err := f.GetMergeCells(name, true)
 	if err != nil {
@@ -295,6 +299,9 @@ func readWorksheet(data []byte, f *excelize.File, name string) (*workbookSheet, 
 	if err := part.readSpillCells(data, f, name, records); err != nil {
 		return nil, err
 	}
+	// An expression requires an f element, possibly namespace-qualified.
+	// False positives only cost an extra lookup in Excelize.
+	hasFormulas := bytes.Contains(raw, []byte("<f")) || bytes.Contains(raw, []byte(":f"))
 	for r := 0; r < max(height, len(records)); r++ {
 		var row []string
 		if r < len(records) {
@@ -311,15 +318,19 @@ func readWorksheet(data []byte, f *excelize.File, name string) (*workbookSheet, 
 		if len(row) > 0 {
 			part.inputs[r] = make([]worksheetInput, len(row))
 		}
+		number := strconv.Itoa(r + 1)
 		for c := range row {
 			if part.hiddenCols[c] {
 				row[c] = ""
 				continue
 			}
-			address, _ := excelize.CoordinatesToCellName(c+1, r+1)
-			formula, err := f.GetCellFormula(name, address)
-			if err != nil {
-				return nil, err
+			address := letters[c] + number
+			var formula string
+			if hasFormulas {
+				formula, err = f.GetCellFormula(name, address)
+				if err != nil {
+					return nil, err
+				}
 			}
 			if formula != "" {
 				row[c] = "=" + formula
