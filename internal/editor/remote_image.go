@@ -51,7 +51,9 @@ func isRemoteImageSource(src string) bool {
 
 func parseRemoteImageURL(raw string) (*url.URL, bool) {
 	s := strings.TrimSpace(raw)
-	if s == "" || len(s) > 16*1024 {
+	// Most images in a local notebook are relative paths. Avoid building a
+	// URL for them on every cache hit. Keep full validation for HTTP(S).
+	if len(s) > 16*1024 || !strings.Contains(s, "://") {
 		return nil, false
 	}
 	u, err := url.Parse(s)

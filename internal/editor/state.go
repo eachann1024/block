@@ -455,8 +455,10 @@ type Session struct {
 	renderMarkdownCodeBlocks         bool
 	OnRenderMarkdownCodeBlocksChange func(bool)
 
-	fileEmbeds map[model.BlockID]*fileEmbed
-	webEmbeds  map[model.BlockID][]*webEmbed
+	fileEmbeds       map[model.BlockID]*fileEmbed
+	embedPrunedRev   uint64
+	embedPrunedCount int
+	webEmbeds        map[model.BlockID][]*webEmbed
 
 	// MindMap block UI
 	mindMapStates              map[model.BlockID]*mindmap.BlockState
@@ -1096,6 +1098,8 @@ func (s *Session) TrimInactiveCaches() {
 	s.imageOrder = nil
 	s.imageMu.Unlock()
 	s.resetVideoLoader()
+	clear(s.videoPosterCache)
+	clear(s.videoPosterLoading)
 	clear(s.videoLastFrame)
 	clear(s.textLayoutCache)
 	s.tablePointerLayout = cachedCellLayout{}

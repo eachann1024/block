@@ -39,6 +39,8 @@ func (s *Session) embedLinkRowHeight() float32 {
 
 type fileEmbed struct {
 	link                                     string
+	key                                      string
+	keyRev                                   uint64
 	height                                   float32
 	open, active, loading, missing, resizing bool
 	preview                                  FilePreview
@@ -86,11 +88,20 @@ func (s *Session) releaseEmbeds() {
 	for id, st := range s.fileEmbeds {
 		st.release()
 		// Detach pending loads from a parked or closed session.
-		s.fileEmbeds[id] = &fileEmbed{link: st.link, height: st.height, open: st.open}
+		s.fileEmbeds[id] = &fileEmbed{link: st.link, key: st.key, keyRev: st.keyRev, height: st.height, open: st.open}
 	}
 }
 
 func (s *Session) pruneEmbeds() {
+	if len(s.fileEmbeds) == 0 {
+		return
+	}
+	// Scrolling doesn't change link targets. Recheck saved embeds only after
+	// the document changes or a mode switch disables file previews.
+	_, supported := s.host.(fileEmbedHost)
+	if supported && !s.minimal && s.previewMedia == nil && s.embedPrunedRev == s.docRev && s.embedPrunedCount == len(s.fileEmbeds) {
+		return
+	}
 	for id, st := range s.fileEmbeds {
 		i := s.blockIndexByID(id)
 		if i < 0 || s.embedLink(&s.doc.Blocks[i]) != st.link {
@@ -98,6 +109,7 @@ func (s *Session) pruneEmbeds() {
 			delete(s.fileEmbeds, id)
 		}
 	}
+	s.embedPrunedRev, s.embedPrunedCount = s.docRev, len(s.fileEmbeds)
 }
 
 func (s *Session) toggleEmbed(id model.BlockID, link string) {
@@ -110,6 +122,7 @@ func (s *Session) toggleEmbed(id model.BlockID, link string) {
 		old.release()
 		if old.link == link {
 			st.height = old.height
+			st.key, st.keyRev = old.key, old.keyRev
 			st.open = !old.open
 		}
 	}

@@ -10,6 +10,7 @@ import (
 
 	"block/internal/media"
 	"block/internal/model"
+	"github.com/egoist/mygo/ui"
 )
 
 const (
@@ -28,10 +29,11 @@ type videoLoadResult struct {
 }
 
 type videoPosterLoadResult struct {
-	img    image.Image
-	width  int
-	height int
-	err    error
+	deferred bool // A scrolling preview skipped full-size decoding and video extraction.
+	img      image.Image
+	width    int
+	height   int
+	err      error
 }
 
 // mediaLoaderState holds async video loading and orphan-pruning cache state for a Session.
@@ -41,8 +43,10 @@ type mediaLoaderState struct {
 	loading           map[string]bool
 	ready             map[string]videoLoadResult
 	sizes             map[string]int64 // videos read once but turned away for lack of budget
-	posterLoading     map[string]bool
+	posterLoading     map[string]bool  // false marks an invalidated job until it releases its slot
 	posterReady       map[string]videoPosterLoadResult
+	posterFrame       map[string]uint64 // UI thread, includes pending requests
+	posterOverBudget  bool
 	openFrameGen      uint64
 	orphanChecked     bool
 	orphanDocRev      uint64
@@ -60,6 +64,7 @@ func (s *Session) ensureMediaLoader() *mediaLoaderState {
 			sizes:         make(map[string]int64),
 			posterLoading: make(map[string]bool),
 			posterReady:   make(map[string]videoPosterLoadResult),
+			posterFrame:   make(map[string]uint64),
 		}
 	}
 	return s.mediaLoader
@@ -77,6 +82,8 @@ func (s *Session) resetVideoLoader() {
 	clear(m.sizes)
 	clear(m.posterLoading)
 	clear(m.posterReady)
+	clear(m.posterFrame)
+	m.posterOverBudget = false
 	m.openFrameGen = 0
 	m.orphanChecked = false
 	m.orphanDocRev = 0
@@ -100,7 +107,50 @@ func (s *Session) dropStaleReadyVideos() {
 			delete(m.ready, src)
 		}
 	}
+	for key := range m.posterReady {
+		if m.posterFrame[key]+2 < s.imageFrameGen {
+			delete(m.posterReady, key)
+			delete(s.videoPosterLoading, key)
+			delete(m.posterFrame, key)
+		}
+	}
 	m.mu.Unlock()
+	if m.posterOverBudget {
+		s.trimVideoPosters()
+	}
+}
+
+// Apply the image cache budgets to posters too. Retain the aspect ratio
+// independently so revisiting an evicted poster doesn't resize its row.
+func (s *Session) trimVideoPosters() {
+	m := s.mediaLoader
+	m.posterOverBudget = false
+	var pixels int64
+	for _, img := range s.videoPosterCache {
+		w, h := ui.ImageSize(img)
+		pixels += int64(w) * int64(h)
+	}
+	for len(s.videoPosterCache) > maxSessionCachedImages || pixels > maxSessionImagePixels {
+		var oldest string
+		for key := range s.videoPosterCache {
+			last := m.posterFrame[key]
+			if last+1 >= s.imageFrameGen {
+				continue
+			}
+			if oldest == "" || last < m.posterFrame[oldest] {
+				oldest = key
+			}
+		}
+		if oldest == "" {
+			// Recheck next frame once the visible working set has changed.
+			m.posterOverBudget = true
+			break
+		}
+		w, h := ui.ImageSize(s.videoPosterCache[oldest])
+		pixels -= int64(w) * int64(h)
+		delete(s.videoPosterCache, oldest)
+		delete(m.posterFrame, oldest)
+	}
 }
 
 func (s *Session) forgetLoadedVideo(src string) {
@@ -111,6 +161,11 @@ func (s *Session) forgetLoadedVideo(src string) {
 	m.mu.Lock()
 	delete(m.ready, src)
 	delete(m.sizes, src)
+	for k := range m.posterLoading {
+		if videoPosterKeyMatches(k, src) {
+			m.posterLoading[k] = false
+		}
+	}
 	for k := range m.posterReady {
 		if videoPosterKeyMatches(k, src) {
 			delete(m.posterReady, k)
@@ -238,13 +293,22 @@ func videoPosterKeyMatches(key, src string) bool {
 	return key == src || strings.HasPrefix(key, src+"\x00") || strings.HasSuffix(key, "\x00"+src)
 }
 
-func (s *Session) takeReadyVideoPoster(key string) (videoPosterLoadResult, bool) {
+func (s *Session) takeReadyVideoPoster(key string, allowLoad bool) (videoPosterLoadResult, bool) {
 	if s.mediaLoader == nil || key == "" {
 		return videoPosterLoadResult{}, false
 	}
 	m := s.mediaLoader
 	m.mu.Lock()
 	res, ok := m.posterReady[key]
+	if ok && res.deferred {
+		// Avoid retrying a missing or oversized image on each scroll frame.
+		if allowLoad {
+			delete(m.posterReady, key)
+			delete(s.videoPosterLoading, key)
+			delete(m.posterFrame, key)
+		}
+		ok = false
+	}
 	if ok {
 		delete(m.posterReady, key)
 	}
@@ -252,19 +316,7 @@ func (s *Session) takeReadyVideoPoster(key string) (videoPosterLoadResult, bool)
 	return res, ok
 }
 
-func (s *Session) isVideoPosterQueued(key string) bool {
-	if s.mediaLoader == nil || key == "" {
-		return false
-	}
-	m := s.mediaLoader
-	m.mu.Lock()
-	_, ready := m.posterReady[key]
-	loading := m.posterLoading[key]
-	m.mu.Unlock()
-	return loading || ready
-}
-
-func (s *Session) enqueueVideoPosterLoad(src, explicitPoster string) bool {
+func (s *Session) enqueueVideoPosterLoad(src, explicitPoster string, allowLoad bool) bool {
 	key := videoPosterKey(src, explicitPoster)
 	if key == "" {
 		return false
@@ -273,9 +325,9 @@ func (s *Session) enqueueVideoPosterLoad(src, explicitPoster string) bool {
 	projectRoot := s.projectRootDir()
 	m := s.ensureMediaLoader()
 	m.mu.Lock()
-	if m.posterLoading[key] {
+	if valid, pending := m.posterLoading[key]; pending {
 		m.mu.Unlock()
-		return true
+		return valid
 	}
 	if _, ready := m.posterReady[key]; ready {
 		m.mu.Unlock()
@@ -292,26 +344,40 @@ func (s *Session) enqueueVideoPosterLoad(src, explicitPoster string) bool {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), videoPosterTimeout)
 		defer cancel()
-		res := loadVideoPosterImage(ctx, dir, projectRoot, src, explicitPoster)
+		res := loadVideoPosterImage(ctx, dir, projectRoot, src, explicitPoster, allowLoad)
 		m.mu.Lock()
 		if m.epoch != epoch {
 			m.mu.Unlock()
 			return
 		}
+		if m.posterLoading[key] {
+			m.posterReady[key] = res
+		}
 		delete(m.posterLoading, key)
-		m.posterReady[key] = res
 		m.mu.Unlock()
 		s.requestRedraw()
 	}()
 	return true
 }
 
-func loadVideoPosterImage(ctx context.Context, dir, projectRoot, src, explicitPoster string) videoPosterLoadResult {
+func loadVideoPosterImage(ctx context.Context, dir, projectRoot, src, explicitPoster string, allowLoad bool) videoPosterLoadResult {
+	// During a drag only decode a small, explicit, local thumbnail. Larger
+	// images and extracting a frame from the video wait for scrolling to stop.
+	limit := int64(media.MaxImageBytes)
+	if !allowLoad {
+		limit = min(limit, 2<<20)
+	}
 	if ep := strings.TrimSpace(explicitPoster); ep != "" {
-		if f, err := openLocalImageFile(dir, projectRoot, ep, media.MaxImageBytes); err == nil {
-			raw, readErr := media.ReadFile(f, media.MaxImageBytes)
+		if f, err := openLocalImageFile(dir, projectRoot, ep, limit); err == nil {
+			raw, readErr := media.ReadFile(f, limit)
 			_ = f.Close()
 			if readErr == nil && len(raw) > 0 {
+				if !allowLoad {
+					cfg, format, err := media.ImageConfig(raw)
+					if err != nil || format == "gif" || cfg.Width*cfg.Height > 4_000_000 {
+						return videoPosterLoadResult{deferred: true}
+					}
+				}
 				if img, _, _, decErr := media.DecodeRaster(raw); decErr == nil && img != nil {
 					b := img.Bounds()
 					if b.Dx() > 0 && b.Dy() > 0 {
@@ -320,6 +386,10 @@ func loadVideoPosterImage(ctx context.Context, dir, projectRoot, src, explicitPo
 				}
 			}
 		}
+	}
+
+	if !allowLoad {
+		return videoPosterLoadResult{deferred: true}
 	}
 
 	// Never download remote HTTP videos to extract a poster frame.

@@ -26,6 +26,9 @@ const maxImportedFiles = 64
 
 // IsSupportedVideoPath reports whether path has a video file extension Block can embed and play.
 func IsSupportedVideoPath(path string) bool {
+	if isDataImageURI(path) {
+		return false
+	}
 	switch strings.ToLower(filepath.Ext(stripMediaQueryFragment(path))) {
 	case ".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".ogv":
 		return true
@@ -279,11 +282,17 @@ func (s *Session) clearVideoPosterForSrc(src string) {
 	for k := range s.videoPosterCache {
 		if videoPosterKeyMatches(k, src) {
 			delete(s.videoPosterCache, k)
+			if s.mediaLoader != nil {
+				delete(s.mediaLoader.posterFrame, k)
+			}
 		}
 	}
 	for k := range s.videoPosterLoading {
 		if videoPosterKeyMatches(k, src) {
 			delete(s.videoPosterLoading, k)
+			if s.mediaLoader != nil {
+				delete(s.mediaLoader.posterFrame, k)
+			}
 		}
 	}
 	for k := range s.videoPosterFailed {
@@ -1005,20 +1014,25 @@ func (s *Session) resolveVideoPoster(src, explicitPoster string, allowLoad bool)
 		s.videoPosterFailed = make(map[string]bool)
 	}
 	key := videoPosterKey(src, explicitPoster)
+	m := s.ensureMediaLoader()
 	if img, ok := s.videoPosterCache[key]; ok && img != nil {
+		m.posterFrame[key] = s.imageFrameGen
 		return img, true, false
 	}
 	if s.videoPosterFailed[key] {
 		return nil, false, true
 	}
-	if res, ready := s.takeReadyVideoPoster(key); ready {
+	if res, ready := s.takeReadyVideoPoster(key, allowLoad); ready {
 		delete(s.videoPosterLoading, key)
 		if res.err != nil || res.img == nil {
+			delete(m.posterFrame, key)
 			s.videoPosterFailed[key] = true
 			return nil, false, true
 		}
 		bm := ui.NewBitmap(res.img)
 		s.videoPosterCache[key] = bm
+		m.posterFrame[key] = s.imageFrameGen
+		s.trimVideoPosters()
 		if res.width > 0 && res.height > 0 {
 			if s.videoAspect == nil {
 				s.videoAspect = make(map[string]float32)
@@ -1027,10 +1041,13 @@ func (s *Session) resolveVideoPoster(src, explicitPoster string, allowLoad bool)
 		}
 		return bm, true, false
 	}
-	if allowLoad && !s.videoPosterLoading[key] && !s.isVideoPosterQueued(key) {
-		if s.enqueueVideoPosterLoad(src, explicitPoster) {
+	if !s.videoPosterLoading[key] && (allowLoad || strings.TrimSpace(explicitPoster) != "") {
+		if s.enqueueVideoPosterLoad(src, explicitPoster, allowLoad) {
 			s.videoPosterLoading[key] = true
 		}
+	}
+	if s.videoPosterLoading[key] {
+		m.posterFrame[key] = s.imageFrameGen
 	}
 	return nil, false, false
 }
@@ -1178,7 +1195,8 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 	playRequested := s.videoPlayRequested[b.ImageSrc]
 	if !playRequested {
 		if posterOK {
-			ctrlState := s.videoCtrlState(b.ImageSrc)
+			// Don't retain a full set of controls for every poster scrolled past.
+			ctrlState := s.videoCtrlStates[b.ImageSrc]
 			thisExpanded, _ := s.mediaExpandedState(b.ImageSrc)
 			opts := bui.VideoPlayerOptions{
 				ID:                fmt.Sprintf("video-stage-%d", id),
@@ -1196,7 +1214,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 						s.videoPlayRequested = make(map[string]bool)
 					}
 					s.videoPlayRequested[b.ImageSrc] = true
-					ctrlState.PendingPlay = true
+					s.videoCtrlState(b.ImageSrc).PendingPlay = true
 					s.resolveVideoPlayerWithOptions(b.ImageSrc, true, true)
 					c.Invalidate()
 				},

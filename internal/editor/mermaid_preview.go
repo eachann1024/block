@@ -26,6 +26,7 @@ type nativeMermaidNode struct {
 type nativeMermaidEdge struct {
 	edge      codepreview.MermaidEdge
 	points    []ui.Point
+	bounds    ui.Rect
 	layout    *ui.TextLayout
 	labelRect ui.Rect
 	back      bool
@@ -365,6 +366,13 @@ func buildNativeMermaid(g codepreview.MermaidGraph, font string, zoom float32) *
 		for j := range e.points {
 			e.points[j].X += dx
 			e.points[j].Y += dy
+			p := e.points[j]
+			if j == 0 {
+				e.bounds.X, e.bounds.Y = p.X, p.Y
+			} else {
+				x, y := min(e.bounds.X, p.X), min(e.bounds.Y, p.Y)
+				e.bounds = ui.Rect{X: x, Y: y, W: max(e.bounds.X+e.bounds.W, p.X) - x, H: max(e.bounds.Y+e.bounds.H, p.Y) - y}
+			}
 		}
 		if e.layout != nil {
 			shift(&e.labelRect)
@@ -506,17 +514,29 @@ func drawMermaidArrow(p *ui.Painter, a, b ui.Point, kind codepreview.MermaidArro
 func (d *nativeMermaidLayout) draw(p *ui.Painter, r ui.Rect, pal theme.Palette, edgePeers map[int][]CollabPeerOverlay, nodePeers map[string][]CollabPeerOverlay, now time.Time) {
 	ox, oy := r.X, r.Y
 	z := d.zoom
+	// Test in diagram coordinates before constructing paths. Include arrow
+	// heads, the widest allowed stroke and antialiasing beyond the geometry.
+	clip := p.Visible()
+	pad := 12*z + 2
+	left, top := clip.X-ox-pad, clip.Y-oy-pad
+	right, bottom := clip.X+clip.W-ox+pad, clip.Y+clip.H-oy+pad
+	visible := func(b ui.Rect) bool {
+		return b.X <= right && b.X+b.W >= left && b.Y <= bottom && b.Y+b.H >= top
+	}
 	at := func(rr ui.Rect) ui.Rect { rr.X += ox; rr.Y += oy; return rr }
 	point := func(pp ui.Point) ui.Point { pp.X += ox; pp.Y += oy; return pp }
 	for i := len(d.groups) - 1; i >= 0; i-- {
 		gr := d.groups[i]
+		if !visible(gr.rect) {
+			continue
+		}
 		rr := at(gr.rect)
 		p.Fill(rr, pal.Hover, theme.RadiusMD*z)
 		p.Stroke(rr, pal.Hairline, theme.RadiusMD*z, z)
 		p.TextLayout(gr.layout, rr.X+10*z, rr.Y+5*z, pal.TextSecondary)
 	}
 	for i, e := range d.edges {
-		if len(e.points) < 2 {
+		if len(e.points) < 2 || !visible(e.bounds) {
 			continue
 		}
 		col := pal.TextSecondary
@@ -550,7 +570,7 @@ func (d *nativeMermaidLayout) draw(p *ui.Painter, r ui.Rect, pal theme.Palette, 
 		}
 	}
 	for _, e := range d.edges {
-		if e.layout == nil {
+		if e.layout == nil || !visible(e.labelRect) {
 			continue
 		}
 		rr := at(e.labelRect)
@@ -562,6 +582,9 @@ func (d *nativeMermaidLayout) draw(p *ui.Painter, r ui.Rect, pal theme.Palette, 
 		p.TextLayout(e.layout, rr.X+5*z, rr.Y+2*z, mermaidContrastText(fg, pal.Paper))
 	}
 	for _, n := range d.nodes {
+		if !visible(n.rect) && len(nodePeers[n.id]) == 0 {
+			continue
+		}
 		rr := at(n.rect)
 		fill := pal.Paper
 		stroke := pal.Hairline

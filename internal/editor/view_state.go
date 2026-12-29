@@ -101,8 +101,19 @@ func (s *Session) embedStateKeys(fn func(idx int, id model.BlockID, link, key st
 }
 
 func (s *Session) embedStateKeyForBlock(targetID model.BlockID) string {
+	if s == nil || s.doc == nil || s.minimal || s.previewMedia != nil {
+		return ""
+	}
+	if st := s.fileEmbeds[targetID]; st != nil && st.key != "" && st.keyRev == s.docRev {
+		return st.key
+	}
+	// Collapsed duplicates count too. Number all restored previews once
+	// per revision and reuse their keys for loading and resizing.
 	var found string
-	s.embedStateKeys(func(_ int, id model.BlockID, _, key string) {
+	s.embedStateKeys(func(_ int, id model.BlockID, link, key string) {
+		if st := s.fileEmbeds[id]; st != nil && st.link == link {
+			st.key, st.keyRev = key, s.docRev
+		}
 		if id == targetID {
 			found = key
 		}
@@ -132,6 +143,7 @@ func (s *Session) restoreEmbedStates() {
 			return
 		}
 		if cur := s.fileEmbeds[id]; cur != nil && cur.link == link {
+			cur.key, cur.keyRev = key, s.docRev
 			cur.height = h
 			if cur.open != ev.Open {
 				if !ev.Open {
@@ -143,6 +155,8 @@ func (s *Session) restoreEmbedStates() {
 		}
 		s.fileEmbeds[id] = &fileEmbed{
 			link:   link,
+			key:    key,
+			keyRev: s.docRev,
 			height: h,
 			open:   ev.Open,
 		}
