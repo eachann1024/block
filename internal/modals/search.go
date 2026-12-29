@@ -1872,17 +1872,16 @@ func renderSearchListResizeHandle(
 	onPersist func(float32),
 ) {
 	wasResizing := st.listResizing
-	// 玻璃沿预览卡片左缘拖动，其他主题在栏间留白中央显示双刻度。
+	// 两种样式都在栏间居中，玻璃短柄与主侧栏共用动效和热区宽度。
 	glass := theme.GlassShellEnabled()
 	slot := ui.Box(c.Key("search-list-resize-slot")).Width(0).FillHeight().Shrink(0).Margin(0, -searchPanelPad, 0, 0).ZIndex(1)
 	slot.Children(func() {
 		hitW := theme.ResizeHitWidth
-		left := -(searchPanelPad + hitW) / 2
 		if glass {
-			left = -hitW / 2
+			hitW = theme.GlassShellPad + 4
 		}
 		h := ui.Box(c.Key("search-list-resize")).
-			Absolute().Left(left).Top(0).Bottom(0).Width(hitW).
+			Absolute().Left(-(searchPanelPad + hitW) / 2).Top(0).Bottom(0).Width(hitW).
 			Cursor(ui.CursorResizeColumn)
 
 		dx, _, held := h.Dragged()
@@ -1910,34 +1909,34 @@ func renderSearchListResizeHandle(
 			}
 		}
 
+		bui.Probe(h, "search-list-resize")
+		if glass {
+			bui.GlassResizeGrip(h, held, pal)
+			return
+		}
 		hovered := h.Hovered()
 		h.Draw(func(p *ui.Painter, r ui.Rect) {
 			edge := r.X + r.W*0.5
-			color := pal.Text.Alpha(0.68)
-			if held {
-				color = pal.Accent
-			}
-			if glass {
-				if held || hovered {
-					inset := theme.RadiusLG
-					p.Fill(ui.Rect{X: edge - theme.ResizeLineWidth/2, Y: r.Y + inset, W: theme.ResizeLineWidth, H: r.H - 2*inset}, color, theme.ResizeLineWidth/2)
-				}
-				return
-			}
+			color := pal.Text.Alpha(0.32)
 			height := float32(24)
 			if held {
 				height = 40
+				color = pal.Accent
 			} else if hovered {
 				height = 32
-			} else {
-				color = pal.Text.Alpha(0.32)
+				color = pal.Text.Alpha(0.68)
+			}
+			// 竖线在短柄上下断开，避免中间叠出第三根刻度。
+			if length := (r.H-height)/2 - theme.Space4; length > 0 {
+				for _, y := range [...]float32{r.Y, r.Y + r.H - length} {
+					p.Fill(ui.Rect{X: edge - 0.5, Y: y, W: 1, H: length}, pal.SidebarBorder, 0)
+				}
 			}
 			const stroke = 1.5
 			for _, x := range [...]float32{edge - 2, edge + 2} {
 				p.Fill(ui.Rect{X: x - stroke/2, Y: r.Y + (r.H-height)/2, W: stroke, H: height}, color, stroke/2)
 			}
 		})
-		bui.Probe(h, "search-list-resize")
 	})
 }
 

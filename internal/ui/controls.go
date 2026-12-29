@@ -1252,6 +1252,22 @@ func SeamlessInvertResizeHandle(c *ui.Context, id string, width *float32, minW, 
 	return resizeHandle(c, id, width, minW, maxW, true, reset, false)
 }
 
+// GlassResizeGrip shares the sidebar grip animation with custom split layouts.
+func GlassResizeGrip(h ui.Element, held bool, pal theme.Palette) {
+	var showT, holdT float32
+	if h.Hovered() || held {
+		showT = 1
+	}
+	if held {
+		holdT = 1
+	}
+	show := RevealTo(h, "grip-show", showT)
+	hold := RevealTo(h, "grip-hold", holdT)
+	h.Draw(func(p *ui.Painter, r ui.Rect) {
+		drawGlassResizeGrip(p, r, show, hold, pal)
+	})
+}
+
 // drawGlassResizeGrip paints the Liquid Glass splitter: a vertically centred
 // pill centred in the inter-card gap. show (0–1) grows it in from a dot on
 // hover; hold (0–1) stretches it and tints it accent while dragged.
@@ -1318,18 +1334,7 @@ func resizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, 
 		}
 		hovered := h.Hovered()
 		if glassGrip {
-			var showT, holdT float32
-			if hovered || held {
-				showT = 1
-			}
-			if held {
-				holdT = 1
-			}
-			show := RevealTo(h, "grip-show", showT)
-			hold := RevealTo(h, "grip-hold", holdT)
-			h.Draw(func(p *ui.Painter, r ui.Rect) {
-				drawGlassResizeGrip(p, r, show, hold, pal)
-			})
+			GlassResizeGrip(h, held, pal)
 			if id != "" {
 				Probe(h, id)
 			}
