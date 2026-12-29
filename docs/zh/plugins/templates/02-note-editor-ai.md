@@ -12,6 +12,8 @@
 - **调用宿主已配置 AI 模型**：先调 `host.ai.status` 检查就绪态，再调 `host.ai.complete` 生成结果（不可用时提示用户前往 AI 设置或用 `host.ai.open_with_prompt` 打开面板）；
 - **保存自动触发钩子**：订阅 `events:note_saved` 接收 `note.saved` / `note.deleted`（宿主不会把插件自己写入的事件回投给插件，天然防死循环）。
 
+菜单需要多步选择时，把 `editor_menu` 绑定到命令。用户点击后，在 `plugin.command` 中调用 `host.ui.open_dialog` 打开已声明的 `dialogs` 表单。经常使用的操作也可放在 `panels` 里。用 `get_plugin_guide` 分别查这三个扩展点的完整示例。
+
 ## 1. 完整可运行代码（多文件直接粘贴安装）
 
 > 多文件代码使用 `=== FILE: 相对路径 ===` 分隔，用户整段复制到 Block「粘贴代码安装」即可自动拆盘安装。

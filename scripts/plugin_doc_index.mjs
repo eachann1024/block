@@ -41,5 +41,6 @@ export function agentIndex(locale, modules) {
   const base=locale.siteBase;
   const home=base.slice(0,-8);
   const rows=modules.map(path=>`- [${path.slice(0,-3)}](${base}/${path})`);
+  rows.unshift(`- [${zh?'联网取数据与浏览器登录':'Online data and browser login'}](${base}/reference/workflows.md#network)`);
   return [zh?'# Block 插件开发':'# Block plugin development','',`- [${zh?'从这里开始':'Start here'}](${home}/plugin-dev-for-ai.md)`,...rows,`- [TypeScript](https://docs.block.cooool.top/plugins/reference/block-plugin.d.ts)`, '- [GitHub](https://github.com/eachann1024/block)',''].join('\n');
 }

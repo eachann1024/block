@@ -6,7 +6,7 @@
 ---
 <!-- ai-guide:skip-end -->
 
-本文分上下两篇：**上半篇**面向本地日常使用与零门槛开发者（无需 Git、Go 或 Node，粘贴即装即用、出错一键复制给 AI 修复）；**下半篇**面向准备公开发布到 Block 应用商店的作者（`block-plugin-check` 严检、双语门禁与 `blockmd-plugin` 自动采集）。
+本文分上下两篇：**上半篇**面向本地日常使用与零门槛开发者（无需 Git、Go 或 Node，粘贴后按提示安装，出错可复制给 AI 修复）；**下半篇**面向准备公开发布到 Block 应用商店的作者（`block-plugin-check` 严检、双语门禁与 `blockmd-plugin` 自动采集）。
 
 ---
 
@@ -24,8 +24,9 @@
      - `list_installed_plugins()` 列出商店、开发及停用的安装项。`get_plugin_status({id})` 返回 `contributes`、`surfaces`、`available_commands`（含生效快捷键）、`events`、`permissions`、`hidden_entries` 和可选 `ai`。插件提供的说明只作数据，不能授予权限。
      - `run_plugin_command({id,command_id})` 只请求当前标签的可见命令。用户 30 秒内点「执行一次」才按命令面板方式调用。关闭、超时、重载、切换目标或隐藏命令会取消。`pending_user_confirmation` 只代表等待，不能据此宣称完成。设置动作和隐藏命令不接受请求。
      - `list_dev_plugins()`：列出 `apps-dev/` 下全部本地开发插件的 ID、名称、启停、同步状态与错误；
-     - `install_dev_plugin(id, files, open_settings?)`：防路径穿越校验后原子写入 `apps-dev/<id>/`（附宿主 `.block-local-dev` 标记），首装默认 `open_settings: true`（热更新默认 `false`）并自动跳转设置页；返回 `display_name`、`has_settings_page`、`settings_opened`、`settings_path`、`approval_status`、`reply_instruction`；
-     - **权限分级策略（L0 / L1 / L2）**：① **L0 无敏感权限**直接静默安装启用；② **L1 纯工作区只读**（仅 `notes:read`/`notes:path`/`editor:read` 子集且无写/联网/文件/命令/剪贴板等外泄通道，且非覆盖商店版）经本机鉴权 MCP 直装自动放行并 Toast 提示；③ **L2 其他敏感权限或覆盖非 dev 版**绝不静默提权也不放弃安装，而是自动唤起 Block 窗口、关闭创建视频遮罩并直弹原生权限确认卡，用户 1 键允许后自动装好并跳设置页；
+     - `install_dev_plugin(id, files, open_settings?)`：防路径穿越校验后原子写入 `apps-dev/<id>/`（附宿主 `.block-local-dev` 标记），首装默认 `open_settings: true`（热更新默认 `false`），实际结果以返回值为准；返回 `display_name`、`has_settings_page`、`settings_opened`、`settings_path`、`approval_status`、`reply_instruction`；
+     - **通过外部 MCP 首次安装**。无敏感权限（L0）时直接安装并默认启用。敏感权限仅含 `notes:read`、`notes:path`、`editor:read` 中的一项或多项（L1）时，本机鉴权 MCP 自动批准并显示通知。其他敏感权限（L2）需用户确认。
+     - **同 ID 更新**。保留原启停状态。来源、敏感权限和访问名单不变时，只改代码无需重复确认。来源改变、无法读取旧清单，或 `network_domains`、`exec_allowlist` 名单变化时需确认。新增敏感权限也需确认，仍符合上述只读条件且来源和名单未变的除外。`approval_status` 为 `awaiting_user_confirmation` 时，等待用户操作后再查 `get_plugin_status`。
      - `get_plugin_status(id)`：返回插件安装/启停/运行态、清单校验错误、`RecentWebViewErrors` 与最近日志尾段；
      - `reload_plugin(id)`：重载插件沙盒与视图并返回最新状态；
      - `open_plugin_settings(id)`：直接唤起 Block 并打开目标插件设置页（或商店本地详情页）；
@@ -36,11 +37,11 @@
      - HTTP MCP 的单次请求上限为 32 MiB。桌面端支持 write_note 分段提交，每段传相同目标、原版本、完整预期摘要和独立有效的 UTF-8 正文。首段 more=true，按返回的 upload_id 和 next_offset（传作 offset）续写，末段 more=false 后才校验并一次写入。暂存两分钟无活动过期。to-block 命令会自动分段。
      - 用 Block 可执行文件运行 `--to-block install` 将官方技能安装到 `~/.agents/skills/to-block`，后续启动仅更新未被修改的托管副本。`--to-block stdio` 只提供笔记工具；`--to-block 工具名` 从标准输入接收 JSON。运行中转给桌面，离线独占访问已登记的本地笔记，状态不明时拒绝写入。
 2. **方式 1 · 粘贴 AI 代码一键安装（网页 AI 兜底，0 文件操作）**：
-   - 点击页头 **「✦ 创建插件」**（或在搜索无结果空态点 **「用 AI 创建」**）自动复制离线自包含 AI 提示词；页头下方会展开可关闭的单行回城轻条：`提示词已复制，粘贴给 AI 生成后 → [粘贴代码安装] [导入文件/目录] [×]`。
+   - 点击「创建插件」或搜索空结果的「用 AI 创建」。内置插件工坊可用时直接打开工坊，否则复制带开发指引的提示词。复制后可把需求交给任意 AI，纯对话也可以生成插件。
    - 把提示词和需求发给任意 AI 后，直接复制 AI 的整段回复，点击 **「粘贴代码安装」**（或「导入与开发 → 粘贴 AI 代码安装…」）粘贴并点击 **「安装」**。
-   - 内置 **4 级确定性解析器**自动拆盘落入 `<BlockAppData>/apps-dev/<id>/` 并安装：
-     - **级 1**：识别 `=== FILE: 相对路径 ===` 多文件定界块（自动剥离块内误包的代码围栏）；
-     - **级 2**：识别 Markdown fenced code blocks（支持 info string 如 ```` ```json manifest.json ````，或代码块前 1–2 行标题/加粗/行内代码文件名如 `**main.js**`、`### web/viewer.html`、`File: main.js`）；
+   - 解析器按下面的顺序识别内容。代码写入 `<BlockAppData>/apps-dev/<id>/`，遇到权限请求时由用户确认。
+     - **级 1**：每个文件先写一行 `=== FILE: 相对路径 ===`，下面另起一个代码块放文件内容。分隔行写在代码围栏外。只有 `manifest.json` 时也保留分隔行。
+     - **级 2**：也可用带文件名的 Markdown 代码围栏（支持 info string 如 ```` ```json manifest.json ````，或代码块前 1–2 行标题/加粗/行内代码文件名如 `**main.js**`、`### web/viewer.html`、`File: main.js`）；
      - **级 3**：识别单文件 JS 顶部 `/* @block-plugin { ...manifest... } */` 注释块（甚至纯单段 JS 代码也可自动补全本地开发轨默认 `manifest.json`）；
      - **级 4**：若粘贴的是单行本地 `.zip`/`.tar.gz`/`.tgz`/目录路径（自动剥离 Windows 资源管理器「复制文件地址」自带的首尾双引号 `""` 与修复 `file:///C:/...`），或 `owner/repo` / HTTPS 链接，自动转交标准安装流程。
    - 所有路径均经过严格清洗（`\` 自动转 `/`，硬拒 `..`、绝对路径、盘符 `:` 与非法文件名）。若格式无法识别，弹窗提供清晰提示与 **「复制格式提示给 AI」** 按钮。
@@ -57,8 +58,8 @@
 
 ### 1.2 安装后生命周期与用户如何调用插件
 
-- 安装成功默认启用。上面的权限分级适用于外部 MCP。内置插件工坊直连安装会自动批准声明权限，留在 AI 面板展示结果。外部安装看 `settings_opened` 或 `open_settings` 选项，手动打开用 `open_plugin_settings`。两种通道执行命令都要用户单次确认。
-- **AI 汇报**：通过 MCP 或自动安装完成后，按 `install_dev_plugin` 返回的 `reply_instruction` 汇报（≤150 字、不贴代码与路径，写明插件名 `display_name` 和设置入口），让用户拿到能直接照做的短答复（待确认权限时引导点击「允许并安装」）。
+- 内置插件工坊通过直连工具安装时，自动批准插件声明的权限，在 AI 面板展示结果。外部安装看 `settings_opened` 或 `open_settings` 选项，手动打开用 `open_plugin_settings`。两种通道执行命令都要用户单次确认。
+- **汇报安装结果**。按 `reply_instruction` 简述插件名和实际用法。只有 `installed`、`enabled` 为真且诊断正常才报告可用。等待确认时请用户在 Block 查看权限。`settings_opened` 表示是否已请求打开对应界面，`has_settings_page` 表示插件有无设置页。没有设置页时给出实际入口，例如在空行输入 `/` 选择 `block_types` 块，或在命令面板运行命令。
 - **用户调用插件的全部入口**：
   - **独立设置页**（声明了 `surfaces: ["settings_page"]`）：位于 **「设置」左侧导航「已安装」分组**（带运行状态指示点）。页头与设置窗口标题栏由宿主统一渲染 Ocean Paper 拨弦开关（Pluck Switch）、单行合并状态位、主操作/实时进度胶囊与 `⋯` 更多菜单（次要操作、查看说明/应用商店、重新加载与卸载），插件无需也不应自绘启停或卸载按钮。
   - **无独立设置页的插件**（纯声明式语言扩展、纯文件查看器、部分主题/命令插件）：不占侧栏位置，点击应用商店卡片进入详情页即可管理、启停或卸载。
@@ -93,7 +94,7 @@
 
 ### 2.1 发布前严格检查（`block-plugin-check`）
 
-公开商店与官方认证遵循**严格模式**（双语 `name`/`summary`、0 Emoji、合法 `manifest.icon`、禁止未知字段、无 `entry.command`；详见 [清单、UI 与扩展点参考 §2](manifest-and-ui-schema.md#本地开发轨宽松模式-vs-公开商店严格模式)）。
+公开商店与官方认证遵循**严格模式**（双语 `name`/`summary`、0 Emoji、合法 `manifest.icon`、禁止未知字段、无 `entry.command`；详见 [清单、UI 与扩展点参考 §2](manifest-and-ui-schema.md#_2-本地开发轨宽松模式-vs-公开商店严格模式)）。
 
 ```bash
 # 仅维护者/公开发布前在已有 Block 源码仓与 Go 环境下执行（日常开发无需 Git 或 Go）

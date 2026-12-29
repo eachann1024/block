@@ -17,7 +17,7 @@
 - 扩展名与内置语言重名时**插件优先**；
 - 启用后自动同步扩展名到 macOS / Windows / Linux 系统「打开方式」菜单，卸载/停用实时生效。
 
-> 完整 25 个合法 `token` 名称、`GrammarRule` 扫描器规则与内置语言列表，见 [清单、UI 与扩展点参考](../reference/manifest-and-ui-schema.md#声明式语言语法-grammarsjson)。
+> 完整 25 个合法 `token` 名称、`GrammarRule` 扫描器规则与内置语言列表，见 [清单、UI 与扩展点参考](../reference/manifest-and-ui-schema.md#_6-声明式语言语法-grammars-json)。
 
 ### 完整可运行代码（`.logfmt` 日志语言扩展）
 
@@ -105,7 +105,7 @@
 
 主题皮肤通过 `contributes.themes` 声明一份或多份 JSON 皮肤文件，支持覆盖 `shell_style`（`"glass"` 液态玻璃浮动外壳 / `"solid"` 经典实心 Ocean Paper 外壳）以及 `light`、`dark`、`surfaces`、`fonts`、`chrome_dark`、`quick_note`、`ai_indicator`。
 
-> 注意：`contributes.themes` **不属于纯声明式扩展，必须在 `manifest.json` 填写 `entry`**（否则校验直接报错）；且皮肤 JSON 中的调色板键名**严格区分大小写（必须 PascalCase）**，写小写键名（如 `"paper"`/`"muted"`）会被静默忽略。`ui:appearance` 属于默认放行权限，全系统免显式声明；完整 100 个合法 Token 键名见 [清单、UI 与扩展点参考 §4.5](../reference/manifest-and-ui-schema.md#45-主题皮肤完整规范-themesjson)。
+> 注意：`contributes.themes` **不属于纯声明式扩展，必须在 `manifest.json` 填写 `entry`**（否则校验直接报错）；且皮肤 JSON 中的调色板键名**严格区分大小写（必须 PascalCase）**，写小写键名（如 `"paper"`/`"muted"`）会被静默忽略。`ui:appearance` 属于默认放行权限，全系统免显式声明；完整 100 个合法 Token 键名见 [清单、UI 与扩展点参考 §4.5](../reference/manifest-and-ui-schema.md#_4-5-主题皮肤完整规范-themes-json)。
 
 ### 完整可运行代码（暖纸护眼主题皮肤 + 命令快速切换）
 

@@ -6,7 +6,7 @@
 ---
 <!-- ai-guide:skip-end -->
 
-This template demonstrates the fastest way to ship a Block plugin: **one `main.js` file** with an embedded `/* @block-plugin { ... } */` header block. No Git, no folder setup, and no build step are required. Users click **Paste Code to Install** in Block's App Store, and Block splits out `manifest.json` + `main.js` and **enables the plugin automatically**.
+This template demonstrates the fastest way to ship a Block plugin: **one `main.js` file** with an embedded `/* @block-plugin { ... } */` header block. No Git, no folder setup, and no build step are required. Users click **Paste Code to Install** in Block's App Store, and Block splits out `manifest.json` + `main.js` then prompts for permissions if needed. Check the enabled state after installation.
 
 What it covers:
 - Single-file embedded manifest (`/* @block-plugin {...} */`);

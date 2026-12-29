@@ -1,6 +1,7 @@
 # Block plugin development
 
 - [Start here](https://docs.block.cooool.top/plugin-dev-for-ai.md)
+- [Online data and browser login](https://docs.block.cooool.top/plugins/reference/workflows.md#network)
 - [README](https://docs.block.cooool.top/plugins/README.md)
 - [catalog](https://docs.block.cooool.top/plugins/catalog.md)
 - [00-architecture-and-router](https://docs.block.cooool.top/plugins/00-architecture-and-router.md)

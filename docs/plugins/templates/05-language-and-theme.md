@@ -17,7 +17,7 @@ When `manifest.category` is `"language"`, `permissions` is `[]`, `surfaces` is `
 - Takes precedence over built-in grammars on matching extensions, filenames, or aliases;
 - Automatically registers file extensions into macOS, Windows, and Linux "Open With" menus and removes them cleanly on disable/uninstall.
 
-> For all 25 valid `token` names, `GrammarRule` scanner semantics, and the built-in language list, see [Manifest, UI & Contributions Reference](../reference/manifest-and-ui-schema.md#declarative-language-grammars-grammarsjson).
+> For all 25 valid `token` names, `GrammarRule` scanner semantics, and the built-in language list, see [Manifest, UI & Contributions Reference](../reference/manifest-and-ui-schema.md#_6-declarative-language-grammars-grammars-json).
 
 ### Complete Runnable Code (`.logfmt` Structured Log Language)
 
@@ -105,7 +105,7 @@ When `manifest.category` is `"language"`, `permissions` is `[]`, `surfaces` is `
 
 Theme skins declare one or more JSON skin files under `contributes.themes`. A skin JSON can set `shell_style` (`"glass"` Liquid Glass floating shell or `"solid"` classic Ocean Paper shell) alongside optional `light`, `dark`, `surfaces`, `fonts`, `chrome_dark`, `quick_note`, and `ai_indicator` tokens.
 
-> Note: `contributes.themes` **is NOT pure declarative—`manifest.json` must provide `entry`** (omitting `entry` fails validation). Palette token keys in skin JSONs are **strictly case-sensitive PascalCase** (lowercase keys like `"paper"`/`"muted"` are silently ignored). `ui:appearance` is default-allowed and exempted system-wide; see [Manifest, UI & Contributions Reference §4.5](../reference/manifest-and-ui-schema.md#45-theme-skin-specification-themesjson) for all 100 valid token keys.
+> Note: `contributes.themes` **is NOT pure declarative—`manifest.json` must provide `entry`** (omitting `entry` fails validation). Palette token keys in skin JSONs are **strictly case-sensitive PascalCase** (lowercase keys like `"paper"`/`"muted"` are silently ignored). `ui:appearance` is default-allowed and exempted system-wide; see [Manifest, UI & Contributions Reference §4.5](../reference/manifest-and-ui-schema.md#_4-5-theme-skin-specification-themes-json) for all 100 valid token keys.
 
 ### Complete Runnable Code (Warm Paper Theme + Quick Command Toggle)
 

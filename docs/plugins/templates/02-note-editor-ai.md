@@ -12,6 +12,8 @@ This template covers the core "note + AI assistant" workflow:
 - **Host AI integration**: Check `host.ai.status`, generate with `host.ai.complete`, and guide users clearly if no model is configured;
 - **Save event hook**: Subscribe to `events:note_saved` for `note.saved` / `note.deleted` (Block excludes a plugin's own writes to prevent feedback loops).
 
+For multi-step actions, bind `editor_menu` to a command. When the user clicks it, call `host.ui.open_dialog` from `plugin.command` to show a form declared in `dialogs`. Put frequent actions in `panels`. Look up each contribution with `get_plugin_guide` for runnable examples.
+
 ## 1. Complete Runnable Code (Multi-File Paste-to-Install)
 
 > Copy the entire block below (including `=== FILE: ... ===` markers) into Block's **Paste AI Code to Install…** dialog.

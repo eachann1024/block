@@ -171,7 +171,7 @@ function formatContributesWithGlossary(keys, lang) {
   return keys.map((k) => `${k}(${CONTRIBUTES_GLOSSARY[k][lang]})`).join("|");
 }
 
-function buildUnifiedPromptTemplates(facts) {
+function buildUnifiedPromptTemplates(facts, blockExample) {
   const sensitivePerms = facts.permissions.sensitive.join("|");
   const eventPerms = facts.permissions.events.join("|");
   const uiKinds = facts.ui_item_kinds.join("|");
@@ -180,20 +180,22 @@ function buildUnifiedPromptTemplates(facts) {
   const fvMethods = formatBlockViewList(facts.block_view_methods.file_viewers);
   const stageMethods = formatBlockViewList(facts.block_view_methods.stages);
   const methodCount = facts.host_methods.length;
+  const docs = (base) => ["reference/workflows", "reference/host-api-reference", "reference/manifest-and-ui-schema", "reference/install-debug-and-store", "templates/06-contributes-recipes"]
+    .map((path) => base + "/" + path + ".md").join("\n");
 
-  const mcpHeaderZh = `[本机 Block MCP 运行中] 走通道 ① 或 ②（读 {{MCP_INFO_PATH}}）自动安装并开设置，用户零手动。\n\n`;
-  const mcpHeaderEn = `[Local Block MCP Running] Use Channel 1 or 2 (read {{MCP_INFO_PATH}}) to auto-install and open Settings.\n\n`;
+  const mcpHeaderZh = `[本机 Block MCP 运行中] 有本机工具时先查能力与已安装项，按实际返回值处理安装。\n\n`;
+  const mcpHeaderEn = `[Local Block MCP running] If local tools are available, check capabilities and installed plugins. Follow the install result.\n\n`;
 
   const promptTemplateZh = `你是 Block 插件助手。Block 打开时优先走自动通道，尽量零手动。
 
 ## 1. 执行通道（按序选用）
-① 已连 block MCP：按需调 get_plugin_guide(topic) -> 写完调 install_dev_plugin(id,files) 直装并自动开设置 -> 调 get_plugin_status(id) 查错修复并 reload_plugin(id)；定位设置调 open_plugin_settings(id)。
+① 已连 block MCP：用 get_plugin_guide(topic) 查对应示例。install_dev_plugin(id,files) 后核对 get_plugin_status(id)，修复后 reload_plugin(id)。需要时用 open_plugin_settings(id)。
 ② 未连 MCP 但能读本机文件+发 HTTP/跑命令：读 {{MCP_INFO_PATH}}（不要在回复中输出 token：它能直接操控本机插件），running=true 时带 Authorization: Bearer <token> 向 url 发 JSON-RPC tools/call 执行 ① 工具；无法发 HTTP 则直接写入 {{DEV_ROOT}}/<id>/ 由 Block 自动接管。
 ③ 仅纯网页对话 AI：用户多半没有开发工具，不要求装工具/跑命令，按下方协议输出完整代码，文末仅附 3 步：① 复制回复 ② 应用商店「粘贴代码安装」③ 使用方式。
 
 ## 2. 协议与骨架（serve 同步/async 通吃）
-单文件：main.js 顶注 /* @block-plugin {"id":"my-tool","name":{"zh":"工具","en":"Tool"},"summary":{"zh":"简介","en":"Summary"},"permissions":[]} */
-多文件/web/：=== FILE: manifest.json === / === FILE: main.js === / === FILE: web/viewer.html ===（纯声明式 file_viewers/languages 和独立代码块渲染器可省 main.js）。
+单文件粘贴：未指定 surfaces 或 contributes 的运行时插件默认提供设置页。main.js 顶注 /* @block-plugin {"id":"my-tool","name":{"zh":"工具","en":"Tool"},"summary":{"zh":"简介","en":"Summary"},"permissions":[]} */
+按文件输出时，把 === FILE: 相对路径 === 单独放在每个代码块上方、围栏外。每份文件有自己的代码块，不能用一个代码块包住整条回复。纯 block_types 只需 manifest.json，格式见第 4 节。只读 file_viewers、languages 和独立代码块渲染器也可省 main.js。
 import { serve, callHost } from '/runtime/block-sdk.js';
 let loc='zh'; const tr=(z,e)=>String(loc).startsWith('en')?e:z;
 serve(async(m,p)=>{
@@ -203,7 +205,7 @@ serve(async(m,p)=>{
   return m==='plugin.shutdown'?{ok:true}:{handled:false};
 });
 
-## 3. 精确词表（AST 注入，词表外的名字会被拒绝，共 ${methodCount} 个 host.*）
+## 3. 权限、控件与扩展点（另有 ${methodCount} 个 host.* 方法，见接口字典）
 - 敏权(${facts.permissions.sensitive.length})：${sensitivePerms}
 - 事件(${facts.permissions.events.length})：${eventPerms}（storage/ui:*/system:notify/system:badge 免声明）
 - UIItem(${facts.ui_item_kinds.length})：${uiKinds}
@@ -211,38 +213,45 @@ serve(async(m,p)=>{
 - blockView(file_viewers)：${fvMethods}
 - blockView(stages)：${stageMethods}
 
-## 4. 六条宿主约束（不遵守会安装失败或功能失效）
-1. 没有 plugin.change 回调：表单改动走 plugin.render，保存走 plugin.action。
-2. 交互式系统 API 须在 plugin.action/command/stage_action 中调用（需要用户手势）。
-3. menubar_items 图标须含 stroke_paths。
-4. themes 须带 entry 且配色键用 PascalCase。
-5. 设置页启停开关与卸载由宿主绘制，插件不要再画一份。
-6. WebView 离线运行、CSP 拦截外网 CDN（资产放 web/）；大文件/PDF 走 await getFileUrl()/create_asset_url；严格 JSON，id 仅 [a-z0-9-]。
+## 4. 从实际目标选路径
+- 笔记内的清单、卡片和字段可以只交付 manifest.json，保留文件分隔行。下面是已校验的清单示例，按需求改写。style 可用 card、checklist、fields。
+=== FILE: manifest.json ===
+~~~json
+${blockExample}
+~~~
 
-## 5. 从用户需求选实现
-- 先查 list_installed_plugins、get_plugin_status 和 get_plugin_guide("catalog") 确认已有入口。run_plugin_command 只请求可见命令，用户确认后才运行。
-- 开发前用 get_plugin_guide("patterns") 对比能做的部分和限制。用 patterns/撤销 或 patterns/Zotero 按标题查，无 MCP 读 reference/workflows.md。参考工具名不代表 Block 已上架。
-- 挂载点菜谱（MCP 首选）：任一 contributes 键名即 topic，如 get_plugin_guide("panels") 返回该挂载点的最小可跑插件（manifest+main.js），照抄再改。
+- 请求 JSON 或本机 API：manifest 顶层声明 "permissions":["network"]，可选但推荐 "network_domains":["api.example.com"] 限制请求和重定向。入口脚本用 host.http.request，默认 GET。先检查状态码再解析正文。
+  const r=callHost("host.http.request",{url:"https://api.example.com/status"}); if(r.status===200){const data=JSON.parse(r.body);}
+  本机示例用 127.0.0.1:11434 并同步修改 URL。直接传文件用 body_file_path 或 save_to_path，另需 system:fs 和路径授权。
+- 自制界面展示在线数据：stages 的 HTML 和脚本随包放 web/。页面 await window.blockView.invoke("refresh",{})，入口在 plugin.stage_action 核对 p.stage_id 和 p.action，向固定服务请求，只返回所需数据。file_viewers 也离线加载资源，没有舞台 invoke，读大文件用 await window.blockView.getFileUrl()，舞台用 host.fs.create_asset_url。
+- 系统浏览器：窗口聚焦时由用户点击，以 system:open 调用 callHost("host.system.open_url",{url:"https://example.com"})，仅打开链接无需 network。想边看网页边写笔记，可把浏览器和 Block 并排放置。插件 API 不支持在正文嵌入第三方网站或创建原生窗口。回调用 uri_handlers + events:uri 和 plugin.uri。
+- 跨笔记查询：在清单声明 notes:read，用 host.notes.list、host.notes.read，在 panels 展示。静态代码块渲染器只画当前围栏。多步菜单用命令打开 dialogs。定时任务用 events:system + host.scheduler.register，后台可 host.system.notify，等用户操作再打开交互界面。
+- 表单更新走 plugin.render，保存走 plugin.action。host.ui.toast 的 message 必填，tone 可省。宿主绘制启停与卸载。menubar_items 图标需 stroke_paths。themes 需要 entry 和 PascalCase 配色键。
+- 清单用严格 JSON。顶层插件 id 匹配 ^[a-z0-9][a-z0-9-]{1,47}$，命令等挂载项 id 匹配 ^[a-z][a-z0-9_-]{0,31}$，例如 show_status。
+
+## 5. 查证 API 和可运行示例
+- 有 MCP 时，先用 list_installed_plugins、get_plugin_status 和 get_plugin_guide("catalog") 查已有入口。run_plugin_command 只请求可见命令，等用户确认。
+- 用 get_plugin_guide("patterns") 选方案，联网查 patterns/network、本机服务查 patterns/local-ai。若某种界面受限，检查入口脚本、原生块与其他界面的可行路线。挂载点名（如 panels、block_types）直接返回该插件的必要文件示例。
 - 完整场景（get_plugin_guide）：设置页/表单/存储→templates/01-single-file-tool；笔记读写/选区/AI→templates/02-note-editor-ai；文件树右键/内外部打开→templates/03-file-tree-and-open；让 Block 打开任意格式(docx/xlsx/epub/PDF/媒体)→templates/04-large-file-viewer；语法高亮/主题→templates/05-language-and-theme；全部挂载点菜谱→templates/06-contributes-recipes。
-- 查准字段（写调用/页面前必做）：接口名即 topic，如 get_plugin_guide("host.notes.write") / ("host.fs") / ("UIPage") / ("kv") 只返回那一条（权限、全部字段、返回类型、坑）；用逗号一次查多个，如 get_plugin_guide("host.notes.read, host.ui.toast, kv")；没列出的字段就不存在，会被拒绝；全量 TS 类型→types。
-- 整份字典：host.*→reference/host-api-reference；manifest/控件→reference/manifest-and-ui-schema；安装排错→reference/install-debug-and-store；总览→router。
-- 无 MCP 直链：基址 https://docs.block.cooool.top/zh/plugins/ + <topic>.md（如 .../templates/04-large-file-viewer.md）；总入口 https://docs.block.cooool.top/zh/plugin-dev-for-ai.md ；全量菜谱 https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md
+- API 名就是 MCP topic。get_plugin_guide("host.notes.read, host.ui.toast, kv") 可合查，types 给完整类型。用当前版本契约核对权限、字段和返回值，额外字段可能被忽略或拒绝。
+- 没有 MCP 时用下列实际文档，按接口或主题名在正文查找。无读网工具时按上面的签名和示例实现可确认的功能，标明还需核对的接口。无需用户安装工具。
+${docs(LOCALES.find((l) => l.lang === "zh").siteBase)}
 
-## 6. 最终汇报（通道 ①/② 完成后）
-按 install_dev_plugin 返回的 reply_instruction 汇报（≤150字、零代码、大白话，写明插件名 display_name 与设置入口）；待敏权确认时请用户在 Block 弹窗点允许。
+## 6. 安装结果
+遵循 reply_instruction。检查 installed、enabled、approval_status、errors。待确认时请用户查看 Block 的权限请求，确认后再查状态。同 ID 更新保留原启停状态。settings_opened 仅表示已请求打开界面。has_settings_page 为 false 时打开的是商店详情，需说明实际挂载点。纯 block_types 在空行输入 / 选择块。没有实际安装时只给操作步骤。
 
 需求：`;
 
   const promptTemplateEn = `You are a Block plugin assistant. While Block is open, prefer automated channels for zero manual steps.
 
 ## 1. Execution Channels (Priority Order)
-1) Local "block" MCP connected: call get_plugin_guide(topic) -> install_dev_plugin(id,files) (hot-installs & opens Settings) -> get_plugin_status(id) to check/fix & reload_plugin(id); open_plugin_settings(id) focuses settings.
+1) Connected to Block MCP: look up get_plugin_guide(topic), call install_dev_plugin(id,files), verify with get_plugin_status(id) and reload_plugin(id) after fixes. Use open_plugin_settings(id) when needed.
 2) No MCP, local file-read + HTTP/shell: read {{MCP_INFO_PATH}} (do not print its token: it controls local plugins). If running=true, POST JSON-RPC tools/call to url with Authorization: Bearer <token> using (1) tools. Else write to {{DEV_ROOT}}/<id>/ for auto-install.
 3) Pure web AI: users may lack dev tools, so don't require Git/Go/Node/CLI; output complete code via protocol below, ending with 3 brief steps: (1) Copy reply (2) App Store "Paste Code to Install" (3) How to use.
 
 ## 2. Protocol & Skeleton (sync/async serve)
-Single file: main.js top /* @block-plugin {"id":"my-tool","name":{"zh":"工具","en":"Tool"},"summary":{"zh":"简介","en":"Summary"},"permissions":[]} */
-Multi-file/web/: === FILE: manifest.json === / === FILE: main.js === / === FILE: web/viewer.html === (declarative file_viewers/languages and standalone code renderers may omit main.js).
+Single-file paste: a runtime plugin without surfaces or contributes gets a settings page by default. Start main.js with /* @block-plugin {"id":"my-tool","name":{"zh":"工具","en":"Tool"},"summary":{"zh":"简介","en":"Summary"},"permissions":[]} */
+For named files, put === FILE: relative/path === on its own line ABOVE and OUTSIDE each code fence. Fence the contents of each file separately. Never wrap the whole answer in a code block. Pure block_types need only manifest.json as shown in section 4. Read-only file_viewers, languages and standalone code renderers can also omit main.js.
 import { serve, callHost } from '/runtime/block-sdk.js';
 let loc='en'; const tr=(z,e)=>String(loc).startsWith('en')?e:z;
 serve(async(m,p)=>{
@@ -252,7 +261,7 @@ serve(async(m,p)=>{
   return m==='plugin.shutdown'?{ok:true}:{handled:false};
 });
 
-## 3. Exact Vocabularies (AST-Injected; other names are rejected; ${methodCount} host.* methods)
+## 3. Permissions, controls and extensions (see the API reference for ${methodCount} host.* methods)
 - Sensitive(${facts.permissions.sensitive.length}): ${sensitivePerms}
 - Events(${facts.permissions.events.length}): ${eventPerms} (storage/ui:*/system:notify/system:badge auto-granted)
 - UIItem(${facts.ui_item_kinds.length}): ${uiKinds}
@@ -260,25 +269,32 @@ serve(async(m,p)=>{
 - blockView(file_viewers): ${fvMethods}
 - blockView(stages): ${stageMethods}
 
-## 4. Six Host Constraints (breaking them fails install or the feature)
-1. There is no plugin.change callback: form updates use plugin.render; saving uses plugin.action.
-2. Interactive OS APIs must run in plugin.action/command/stage_action (they need a user gesture).
-3. menubar_items icons require stroke_paths.
-4. themes require entry and PascalCase color token keys.
-5. Host draws enable/disable & uninstall in Settings; don't draw a second copy.
-6. WebViews run offline and CSP blocks CDNs (assets in web/); large files/PDFs via await getFileUrl()/create_asset_url; strict JSON, id [a-z0-9-].
+## 4. Choose a path by goal
+- To insert checklists, cards or fields in notes, adapt this validated manifest-only example. Keep the file delimiter. Supported styles are card, checklist and fields.
+=== FILE: manifest.json ===
+~~~json
+${blockExample}
+~~~
 
-## 5. Choose an approach for the user's goal
-- Check list_installed_plugins, get_plugin_status and get_plugin_guide("catalog") for existing entry points. run_plugin_command requires a visible command and user approval.
-- Before development compare support and limits with get_plugin_guide("patterns"). Search titles via patterns/undo or patterns/Zotero. Without MCP read reference/workflows.md. Reference names do not imply store availability.
-- Mount-point recipe (MCP first): any contributes key is a topic, e.g. get_plugin_guide("panels") returns a minimal runnable plugin (manifest + main.js) to adapt.
+- Fetch JSON or call a local API: declare "permissions":["network"] in the manifest. Optional "network_domains":["api.example.com"] is recommended to restrict requests and redirects. In the entry script use host.http.request (defaults to GET). Check the status before parsing the body.
+  const r=callHost("host.http.request",{url:"https://api.example.com/status"}); if(r.status===200){const data=JSON.parse(r.body);}
+  For local services use e.g. 127.0.0.1:11434 and change the URL too. For direct file transfers use body_file_path or save_to_path with system:fs and path access.
+- Live data in custom UI: bundle offline Stage HTML and scripts under web/. Call await window.blockView.invoke("refresh",{}) in the page. In plugin.stage_action check p.stage_id and p.action, fetch from a fixed service and return only the data needed. Offline file_viewers lack Stage invoke. Use await window.blockView.getFileUrl() for large files in viewers and host.fs.create_asset_url for stages.
+- System browser: a click in a focused window can use system:open with callHost("host.system.open_url",{url:"https://example.com"}). Opening a link alone needs no network permission. Users can place the browser beside Block. Plugins cannot embed live sites in notes or create native windows. For callbacks use uri_handlers, events:uri and plugin.uri.
+- Cross-note queries: declare notes:read and call host.notes.list and host.notes.read, display in panels. Static renderers only draw one fence. Open dialogs from menu commands for multiple steps. Schedule with events:system and host.scheduler.register. Use host.system.notify in background and wait for a user action for interactive UI.
+- Forms update via plugin.render and save via plugin.action. host.ui.toast requires message and accepts an optional tone. Block provides enable and uninstall controls. menubar_items icons need stroke_paths. themes require entry and PascalCase color keys.
+- Write strict JSON. Top-level plugin IDs match ^[a-z0-9][a-z0-9-]{1,47}$ and command IDs match ^[a-z][a-z0-9_-]{0,31}$, e.g. show_status.
+
+## 5. Check APIs and runnable recipes
+- With MCP check list_installed_plugins, get_plugin_status and get_plugin_guide("catalog") for existing entries. run_plugin_command requests visible commands and awaits approval.
+- Use get_plugin_guide("patterns") to choose an approach, patterns/network for HTTP and patterns/local-ai for local services. If a surface has limits, check the plugin entry, native blocks and other surfaces. Mount names such as panels and block_types return recipes with the files required for that plugin.
 - Full scenarios (get_plugin_guide): settings/forms/storage -> templates/01-single-file-tool; note edit/selection/AI -> templates/02-note-editor-ai; file-tree menu/native or OS open -> templates/03-file-tree-and-open; open any file format in Block (docx/xlsx/epub/PDF/media) -> templates/04-large-file-viewer; syntax/themes -> templates/05-language-and-theme; all mount-point recipes -> templates/06-contributes-recipes.
-- Exact fields (do this before writing any call or page): any API name is a topic, e.g. get_plugin_guide("host.notes.write") / ("host.fs") / ("UIPage") / ("kv") returns just that entry (permission, every field, return type, caveats); batch with commas, e.g. get_plugin_guide("host.notes.read, host.ui.toast, kv"); fields not listed do not exist and are rejected; full TS types -> types.
-- Full references: host.* -> reference/host-api-reference; manifest/UI -> reference/manifest-and-ui-schema; install/debug -> reference/install-debug-and-store; overview -> router.
-- No-MCP direct URLs: base https://docs.block.cooool.top/plugins/ + <topic>.md (e.g. .../templates/04-large-file-viewer.md); router spec https://docs.block.cooool.top/plugin-dev-for-ai.md ; full recipes https://docs.block.cooool.top/plugins/templates/06-contributes-recipes.md
+- Look up MCP topics by API name or batch them, e.g. get_plugin_guide("host.notes.read, host.ui.toast, kv"). Use types for full types. Check permissions, parameters and return values against the current contract. Extra fields may be ignored or rejected.
+- Without MCP, find topics and method names inside these documents. Offline, use the signatures and examples above and flag APIs needing verification. Users need no dev tools.
+${docs(LOCALES.find((l) => l.lang === "en").siteBase)}
 
-## 6. Final Reply (Channels 1 & 2)
-Follow reply_instruction from install_dev_plugin (<=150 chars, no code, plain words, plugin display_name + where it is in Settings); when awaiting approval, ask the user to click Allow in Block's popup.
+## 6. Installation result
+Follow reply_instruction. Inspect installed, enabled, approval_status and errors. If pending, ask the user to review the permission request in Block and recheck the status afterward. Updates preserve the enabled state. settings_opened records a request to open the UI. If has_settings_page is false, this is the store detail page. Explain how to use the actual contribution. For block_types type / on a blank line. If installation has not been verified, give instructions only.
 
 Idea: `;
 
@@ -794,6 +810,8 @@ async function validateContributesRecipes(facts, dispatchedSet, errors) {
         errors.push(`[recipe-gate][${err.locale}][${err.key}][${err.rule}] ${err.message}`);
       }
     }
+    const manifest = enRecipes?.get("block_types")?.files.get("manifest.json");
+    return manifest ? JSON.stringify(JSON.parse(manifest.content)) : "";
   } finally {
     await rm(tmpRoot, { recursive: true, force: true });
   }
@@ -877,7 +895,7 @@ async function main() {
     const source = (await readFile(resolve(ROOT,catalogPath),'utf8')).split(marker)[0].trimEnd();
     const index = await pluginIndex(ROOT, locale, facts);
     await syncOrCheckFile(catalogPath, `${source}\n\n${marker}\n${index}`, checkOnly, errors);
-    const aiGuide = l0Raw.replace(/\]\(((?:templates\/|reference\/)?[\w./-]+\.md)\)/g, `](${locale.siteBase}/$1)`);
+    const aiGuide = l0Raw.replace(/\]\(((?:templates\/|reference\/)?[\w./-]+\.md(?:#[^)\s]+)?)\)/g, `](${locale.siteBase}/$1)`);
     const llms = agentIndex(locale, MODULE_FILES);
     await syncOrCheckFile(locale.aiGuideOutput, aiGuide, checkOnly, errors);
     await syncOrCheckFile(locale.llmsOutput, llms, checkOnly, errors);
@@ -885,17 +903,15 @@ async function main() {
   // Bundle docs/{,zh/}plugins -> internal/plugins/docs_embed.json.br
   await syncOrCheckEmbedBundle(LOCALES, checkOnly, errors);
 
-  // 3. Generate unified SSOT AI prompts (Go + VitePress TypeScript from the exact same source)
-  const prompts = buildUnifiedPromptTemplates(facts);
+  // 3. Reuse the checked bilingual recipe in both versions of the offline prompt.
+  const blockExample = await validateContributesRecipes(facts, dispatched, errors);
+  const prompts = buildUnifiedPromptTemplates(facts, blockExample);
   const goPromptContent = renderGoPromptFile(prompts);
   const tsPromptContent = renderDocsPromptTsFile(prompts);
   await syncOrCheckFile("internal/plugins/ai_prompt_gen.go", goPromptContent, checkOnly, errors);
   await syncOrCheckFile("docs/.vitepress/theme/aiPrompt.ts", tsPromptContent, checkOnly, errors);
 
-  // 4. Recipe gate: validate EN/ZH templates/06-contributes-recipes.md in both sync and --check modes
-  await validateContributesRecipes(facts, dispatched, errors);
-
-  // 5. Anti-hallucination gate: forbid known falsified identifiers across docs/
+  // 4. Anti-hallucination gate: forbid known falsified identifiers across docs/
   await scanDocsForForbiddenIdentifiers(errors);
 
   if (errors.length > 0) {

@@ -50,7 +50,7 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.fs.save_download` | `system:fs` (`reveal: true` also requires `system:open`) | Save text, Base64, or a granted file to downloads_dir with automatic deduplication. | [Details](#host-fs-save-download) |
 | `host.fs.stat` | `system:fs` | Inspect metadata, root_identity, and iCloud placeholder status of a granted path. | [Details](#host-fs-stat) |
 | `host.fs.write` | `system:fs` | Write UTF-8 or Base64 data to a granted path with atomic, offset, or append modes. | [Details](#host-fs-write) |
-| `host.http.request` | `network` (`network_domains`; file I/O also needs `system:fs`) | Send an HTTP(S) request via the host with optional file streaming. | [Details](#host-http-request) |
+| `host.http.request` | `network` (optional `network_domains`, file I/O also needs `system:fs`) | Send an HTTP(S) request via the host with optional file streaming. | [Details](#host-http-request) |
 | `host.log` | None | Append structured diagnostic log entries to the host logs/block.log. | [Details](#host-log) |
 | `host.menubar.set` | `ui:menubar` (default-allowed) + `contributes.menubar_items` | Update a system menu bar item's title, tooltip, and dynamic menu entries. | [Details](#host-menubar-set) |
 | `host.mindmap.layout` | `editor:read` + `editor:write` + foreground user action | Change the active sheet layout, record an undo step and return a fresh snapshot. | [Details](#host-mindmap-layout) |
@@ -946,7 +946,7 @@ callHost("host.fs.write", { path: outPath, content: "hello\n", append: true, mkd
 
 Send an HTTP(S) request via the host with optional file streaming.
 
-Permission / preconditions: `network` (`network_domains`; file I/O also needs `system:fs`)
+Permission / preconditions: `network` (optional `network_domains`, file I/O also needs `system:fs`)
 
 Params:
 
@@ -966,7 +966,8 @@ Params:
 
 Returns: `{ status: number; headers: Record<string, string>; bytes: number; final_url: string; body?: string; body_base64?: string; saved_path?: string }`
 
-- Follows up to 9 redirects (10th fails), stripping Authorization/Proxy-Authorization/Cookie cross-origin; non-2xx returns normally with lowercased header keys; buffers full responses with no SSE streaming (pass stream: false to local models).
+- Fetch in the plugin entry. Optional network_domains restricts the initial URL and redirects. *.example.com matches all subdomain levels, excluding the apex. From a Stage use window.blockView.invoke and plugin.stage_action. See patterns/network.
+- Follows up to 9 redirects (10th fails), stripping Authorization/Proxy-Authorization/Cookie cross-origin; non-2xx returns normally with lowercased header keys; returns the body to JS at once, or streams to disk with save_to_path and response_encoding: none. No SSE streaming (pass stream: false to local models).
 - SSRF guards always block unspecified/link-local IPs; with network_domains set, external hostnames resolving to private or loopback IPs are blocked, while explicitly listed localhost / *.localhost and literal IPs (e.g. 127.0.0.1:11434) are allowed for local or LAN services; body_file_path and save_to_path also require system:fs.
 
 ```js

@@ -155,7 +155,10 @@ func lookupFocusedGuide(name, lang string) (string, bool) {
 				text += "\n\n" + strings.Join(methods, ", ")
 			}
 			if p == PermNetwork {
-				text += "\n\nnetwork_domains"
+				text += "\n\n" + LocalizedText{
+					Zh: "入口脚本调用 host.http.request 需要 network 权限。network_domains 可选，用于限制请求和重定向的主机。舞台展示在线数据的示例见 patterns/network。",
+					En: "The entry script needs network to call host.http.request. Optional network_domains restricts request and redirect hosts. See patterns/network for a Stage displaying live data.",
+				}.Resolve(lang)
 			}
 			if p == PermSystemExec {
 				text += "\n\nexec_allowlist"

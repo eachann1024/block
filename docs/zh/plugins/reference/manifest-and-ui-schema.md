@@ -61,9 +61,9 @@
 | `entry` | 非纯声明式必填 | `{"js": "main.js"}`（`.js`/`.mjs`，内置 `quickjs-ng` ES module + `/runtime/block-sdk.js`）或 `{"wasm": "plugin.wasm"}`（WASI Preview 1，`.wasm <= 32 MiB`），二选一。**已废弃并拒绝 `entry.command`（含 `null`）**。路径须插件内相对路径、无首尾空白、无任意 `..` 子串、无 `\`/`:`/符号链接。仅声明原生内容块、语言扩展、离线或表格 `file_viewers` 与独立代码块渲染器时可省略（`themes` 必填 `entry`） |
 | `surfaces` | 否 | 仅允许 `["settings_page"]` 或 `[]`（省略等同 `[]`）；其余表面由 `contributes` 自动派生 |
 | `permissions` | 否 | 去重字符串数组，共 **31 项**合法权限（见 §1.2） |
-| `network_domains` | 否 | `<= 64` 项（大小写不敏感去重），约束 `host.http.request` 目标主机与重定向：精确主机（`"api.example.com"`）、显式端口（`"127.0.0.1:8080"`）或单前缀通配（`"*.example.com"`，不含裸域），禁协议前缀/路径/空白。运行时始终拦截未指定/链路本地/`0.0.0.0/8`；配置本字段后普通域名解析到私网/回环 IP 也会被拒（显式 IP 与 `localhost`/`*.localhost` 除外） |
+| `network_domains` | 否 | `<= 64` 项（大小写不敏感去重），约束 `host.http.request` 目标主机与重定向：精确主机（`"api.example.com"`）、显式端口（`"127.0.0.1:8080"`）或子域通配（`"*.example.com"` 匹配一层或多层子域，不含裸域）。仅写主机不限定端口，禁协议前缀/路径/空白。运行时始终拦截未指定/链路本地/`0.0.0.0/8`；配置本字段后普通域名解析到私网/回环 IP 也会被拒（显式 IP 与 `localhost`/`*.localhost` 除外） |
 | `exec_allowlist` | 否 | `<= 8` 项（区分大小写），限制 `host.exec.run` 从宿主 `PATH` 无 Shell 启动的裸程序名（匹配 `^[a-zA-Z0-9._-]+$`，禁 `.`/`..`/路径分隔符）。硬禁解释器与 Shell（剥 `.exe`/`.cmd`/`.bat`/`.com` 按小写比对）：`sh`、`bash`、`zsh`、`dash`、`fish`、`cmd`、`powershell`、`pwsh`、`python`、`pythonw`、`py`、`pyw`、`node`、`perl`、`ruby`、`osascript` 及 `^(pythonw?\|pyw?)[0-9]+(\.[0-9]+)*$` |
-| `contributes` | 否 | 宿主 UI、入站链接路由、文件查看器与语法扩展贡献对象（共 **23 类**，见 §4） |
+| `contributes` | 否 | 宿主 UI、入站链接路由、文件查看器与语法扩展贡献对象（见 §4） |
 | `icon` | 是 | `DuoIconSpec`：`view_box` 固定 `"0 0 24 24"`，`stroke_paths` 至少 1 条，可选 `fill_paths`、`accent_paths` 与 `accent_fill_paths`（**4 层合计 `<= 16` 条**、`<= 4096` 字节，每条 path `<= 256` 段且须以 `M`/`m` 开头；注：`UIIcon` 仅前 3 层无 `accent_fill_paths`） |
 | `repo` | 否 | GitHub 仓库 `"owner/repo"`（`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`），上架商店时须与实际仓库一致 |
 | `permission_reasons` | 否 | `map<Permission, LocalizedText>`，键须已声明在 `permissions` 中；每项 `zh <= 80`、`en <= 140` 字符、禁 Emoji；在权限确认卡与商店权限胶囊悬停中展示 |
@@ -84,7 +84,7 @@
    - **系统凭据（1 项）**：`system:secrets`（系统钥匙串/凭据管理器中插件隔离凭据）
    - **剪贴板（2 项）**：`system:clipboard_read`、`system:clipboard_write`
    - **系统文件与外部操作（8 项）**：`commands:execute`（调用内置或其他插件的命令）、`system:trash`（经原生确认移入回收站）、`system:open`（打开链接、定位文件或经安全白名单外部打开文档）、`system:dialogs`（系统打开/保存文件与目录选择框）、`system:fs`（`host.fs.*` 授权路径读写与 `create_asset_url`）、`system:exec`（无 Shell 运行 `exec_allowlist` 程序）、`ai:complete`（调用宿主 AI 或打开 AI 面板）、`events:uri`（允许外部网页或应用经 `blockmd://plugin/<id>/<action>` 链接唤起插件并传入参数）
-   - **网络访问（1 项）**：`network`（调用 `host.http.request`，配合 `network_domains` 限域）
+   - **网络访问（1 项）**：`network`（调用 `host.http.request`，推荐用可选的 `network_domains` 限域）
 2. **静默事件订阅（共 3 项，按需声明、不弹确认卡）**：
    - `events:note_saved`（订阅 `note.saved` / `note.deleted` / `note.renamed`）
    - `events:system`（订阅 `system.wake` / `network.changed` / `app.focus` / `notebook.renamed` / `notebook.removed` 及 `host.scheduler.*`）
@@ -939,7 +939,7 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `status_items` | 底部状态栏（`text <= 40` 禁 Emoji、`tooltip <= 200`，空 `text` 隐藏，**不支持自绘复杂图标组合**）：`id`、可选 `text`（`LocalizedText`）、`command`、`icon`；经 `host.status.set` 动态更新 |
 | `dialogs` | 模态弹窗：`id`、`title`、可选 `width`（`320`–`720`，默认 `460`）、`icon`；表面 `dialog:<id>`，经 `host.ui.open_dialog` 打开并返回 `dialog_token` |
 | `menubar_items` | 系统菜单栏图标（**仅绘制 `stroke_paths`/`accent_paths`，只写 `fill_paths` 会隐形！**）：`id`、`icon`、`tooltip` 及 `command`/`menu`（互斥，`menu <= 16`，支持 `separator: true` 与 `input: "clipboard"` 需 `system:clipboard_read`；动态 `host.menubar.set <= 20` 项、`title <= 16`、`payload <= 4096B` 仅内存态）/`drop`（`command`、`accept`、`extensions <= 32`，**拖放仅 macOS 支持**）至少其一。命令触发显 `…`，结束短显 `status` **4 秒**（后台发系统通知，macOS 裸二进制无法发系统通知） |
-| `block_types` | 最多 8 种原生块。用 `id`、`language`、`title` 声明，可选 `style`、`template`、`icon`、`keywords`、`order`。[会议清单示例](../templates/06-contributes-recipes.md#block-types-会议清单) |
+| `block_types` | 最多 8 种原生块。用 `id`、`language`、`title` 声明，可选 `style`、`template`、`icon`、`keywords`、`order`。[会议清单示例](../templates/06-contributes-recipes.md#block-types-会议清单)。`style` 可用 `card`（默认）、`checklist` 和 `fields`。 |
 | `block_decorators` | `block_kind: "code"` 用 `id`、`language`、`renderer` 注册代码块，下文有示例。普通装饰用`id`、`signature_prefix`（`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`）、`default_callout`（`note`\|`tip`\|`important`\|`warning`\|`caution`）、可选 `block_kind`（`quote`\|`paragraph`\|`callout`）、`legacy_tag_prefix`、`callout_by_kind`、`empty_placeholder` |
 | `themes` | 外部 JSON 主题皮肤（**必须搭配 `entry`**，全局单活互斥）：`id`、`title`、`file`（相对 `.json <= 512 KiB`，严格解码禁未知字段，规范见 §4.5）；经 `host.ui.set_theme_skin` 切换 |
 | `stages` | 离线 WebView 舞台（全局单活，不随 `appZoom` 缩放，`Esc` 可关闭）：`id`、`title`、`entry`（`web/` 内 HTML）、`full_window`（`true` 时 `:root` 注入 `--stage-titlebar-height`/`--stage-inset-left`/`--stage-inset-right`，顶栏写 `--app-region: drag`、按钮 `no-drag`） |
@@ -991,6 +991,7 @@ export default function render({code, language}) {
   - 当用户在编辑器内调整正文缩放（`70%–130%`）时，**`editor_menu` 与 `slash_menu` 会随正文自动同步缩放**，插件无需任何适配。
   - **3 个不随 `appZoom` 缩放的例外**：① `stages` WebView（独立于 `appZoom`，`full_window: true` 时注入 DIP 尺寸 CSS 变量）；② `file_viewers` WebView（按标签页保存独立缩放 `0.25..4.0` + 双指捏合）；③ `menubar_items`（OS 原生系统菜单）。
   - **应用内菜单硬性限制**：不支持多级子菜单、分组分隔线（仅 `menubar_items` 支持 `separator: true`）、禁用态或自定义材质/字号/颜色样式；`page_menu`/`editor_menu`/`slash_menu`/`sidebar_menu`/`tab_menu` 均**不显示快捷键提示**（`titlebar_buttons[].menu` 附加菜单可以显示快捷键）。
+  - 多步选择可让菜单命令打开 `dialogs`，常驻操作放在 `panels`，复杂自绘用 `stages`。
 - **宿主保留快捷键黑名单**（命中以下组合键时插件 `commands[].shortcut` 运行期直接被忽略）：
   - 固定应用键：`cmd-,`/`o`/`q`/`s`/`w`、`cmd-shift-p`/`t`、macOS `cmd-alt-f`、非 mac `cmd-h`/`ctrl-f4`；
   - 编辑器与窗口保留键：`f2`、非 mac `f1`/`f3`/`f11`/`shift-f3`、`cmd-a/b/c/d/e/f/g/i/u/v/x/y/z/1..9/=/−/0/\ /[/]`、`cmd-shift-s/v/x/z/=/−/[/]/g`、`cmd-shift-alt-v`、`cmd-alt-c/left/right`、`ctrl-tab`、`ctrl-shift-tab`、`ctrl-pageup/pagedown`。
@@ -1057,6 +1058,7 @@ export default function render({code, language}) {
 - **现代离线安全策略**：
   - 已移除误杀 SVG 命名空间与库注释的源码 `https?://` 正则扫描；
   - WebView `ContentRules` + 导航锁（`OnWillNavigate` / 禁弹窗）+ 严格离线 CSP：死锁 **`connect-src 'self' data: blob:`**（彻底封死 Windows WebView2 WebSocket 外泄），放开 `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'self' blob:; media-src 'self' data: blob:`；
+  - 舞台需要联网数据时，从 `window.blockView.invoke` 到 `plugin.stage_action`，再由入口以 `network` 权限调用 `host.http.request`。文件查看器没有 `invoke`。用户点击外部链接可由前台插件用 `system:open` 调用 `host.system.open_url`。见 [联网示例](workflows.md#network)（`patterns/network`）。
   - 同源流响应（`/__block_file__`、`/web/*`、`/__asset/<token>/<name>`）采用 `http.ServeContent` 原生支持 HTTP `Range`，严禁加 `Content-Disposition: attachment`；
   - 自动采集前端 `window.onerror`、`unhandledrejection` 与 `console.error`（每页最多 30 条）上报宿主供「复制报错给 AI」使用；`apps-dev` 插件自动开启 DevTools。
   - `stages` 在 `full_window: true` 时自动往 `:root` 注入 `--stage-titlebar-height`、`--stage-inset-left`、`--stage-inset-right` 三个 CSS 变量（顶栏拖动手柄写 `--app-region: drag`、按钮 `no-drag`）；`Esc` 在无弹窗时直接关闭 Stage。注意 `stages` 不会自动注入 `palette` 或 `dataset.theme`，需自行通过 `getInitState()` 与 `onEvent("theme.changed")` 适配主题。

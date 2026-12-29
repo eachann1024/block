@@ -1,6 +1,7 @@
 # Block 插件开发
 
 - [从这里开始](https://docs.block.cooool.top/zh/plugin-dev-for-ai.md)
+- [联网取数据与浏览器登录](https://docs.block.cooool.top/zh/plugins/reference/workflows.md#network)
 - [README](https://docs.block.cooool.top/zh/plugins/README.md)
 - [catalog](https://docs.block.cooool.top/zh/plugins/catalog.md)
 - [00-architecture-and-router](https://docs.block.cooool.top/zh/plugins/00-architecture-and-router.md)

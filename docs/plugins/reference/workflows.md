@@ -2,19 +2,21 @@
 
 Use the first word of a section heading as a `get_plugin_guide` topic. These are implementation options for Block. Names in parentheses refer to other tools. Check `catalog` for store entries and `list_installed_plugins` for local availability.
 
-## Work with the active file or mind map
+## patterns/editor Edit the current file, table or mind map and call commands
+
+> Read the selection to edit the active file, update table data or adjust the mind map. Check that a command accepts calls from other plugins before invoking it.
 
 - Add a context menu via `contributes.editor_menu`. Check `kind`, `read_only` and `selection_token` from `host.editor.selection`. Pass literal source, one cell string or matching TSV to `host.editor.insert`, with the token as `expected_selection`. Ask the user to reselect on `-32006`.
-- For formulas, edit values or structural changes use `host.table.read` and `host.table.edit` from a user command. One-based coordinates include the header and keep file order after sorting. In XLSX, `values` uses a leading apostrophe to escape text starting with an equals sign or apostrophe; `display` shows the original text. Pass the escaped value back to preserve its type. In workbooks with formulas, merges or other complex structures, update editable cells in place and use Excel to insert or delete rows and columns.
+- For formulas, edit values or structural changes use `host.table.read` and `host.table.edit` from a user command. One-based coordinates include the header and keep file order after sorting. In XLSX, `values` uses a leading apostrophe to escape text starting with an equals sign or apostrophe; `display` shows the original text. Pass the escaped value back to preserve its type. In workbooks with formulas, merges or other complex structures, update editable cells in place and use Excel to insert or delete rows and columns. Use `table:read` to read and both `table:read` and `table:write` to edit from a foreground action.
 - With `events:workspace`, running plugins receive `plugin.event` after a successful source or grid save. A sample payload is `{"event":"file.saved","kind":"table","extension":".csv","path":"orders/prices.csv"}` plus `timestamp`. Paths are omitted outside notebooks. No contents or echoes of the plugin’s own writes are sent. Use `events:note_saved` for note saves.
-- Read a canvas with `host.mindmap.selection` and supply the token to `host.mindmap.select` or `host.mindmap.layout`. Use `host.commands.list` for available commands. A visible command opts in to `host.commands.execute` via `allow_plugin_calls: true`. The recipient sees `context.source` set to `plugin` and a `caller_plugin_id`.
+- Read a canvas with `host.mindmap.selection` and supply the token to `host.mindmap.select` or `host.mindmap.layout`. Use `host.commands.list` for available commands. A visible command opts in to `host.commands.execute` via `allow_plugin_calls: true`. The recipient sees `context.source` set to `plugin` and a `caller_plugin_id`. Read selections with `editor:read`. Changes also require `editor:write` and a foreground user action. Plugin command calls need `commands:execute` and a foreground user action. AI requests through `run_plugin_command` require separate confirmation.
 
 ## lifecycle Runtime and recovery
 
 1. Check `installed`, `enabled`, `needs_update`. Declarative assets can work without a runtime. Plugins may warm up or start on a command, view or event. Handle `plugin.initialize` on each new sandbox, return `{ready:true}` and check `host_version` and `ui_capabilities` before offering features.
-2. `plugin.render` returns a page. Buttons and autosave use `plugin.action`, autosave adds `trigger:"autosave"`. Match `dialog_token` to the instance. Open views or edit selections only on user interaction. Never open dialogs during rendering or background events.
+2. `plugin.render` returns a page. Buttons and autosave use `plugin.action`, autosave adds `trigger:"autosave"`. Match `dialog_token` to the instance. Open views or edit selections only on user interaction. Never open dialogs during rendering or background events. Use `host.system.notify` for a background alert and resume via `plugin.action` when the user returns.
 3. Notebook RPCs for one plugin queue. Other plugins can edit the same file. Save events can coalesce or repeat. Own writes do not echo, other plugins can trigger another cycle. Workspace events only reach running sandboxes. Notebook changes clear transient UI and close old dialogs. Use the event's `notebook_root` and partition storage by stable IDs from `host.notebooks.list`.
-4. Closing a page does not immediately stop a sandbox. Ordinary idle runtimes become eligible for eviction after about 50 seconds. Workspace subscriptions and memory affect eviction. Timeouts, reload and exit can lose globals. The QuickJS WASI sandbox lacks `fetch`, `setTimeout`, `setInterval`, `crypto`, `TextEncoder`, `URL` and `Intl`. `plugin.shutdown` is best effort. Persist important changes immediately via `host.storage.set`. Migrate versioned data into new keys, keep a backup and record the new version last.
+4. Closing a page does not immediately stop a sandbox. Ordinary idle runtimes become eligible for eviction after about 50 seconds. Workspace subscriptions and memory affect eviction. Timeouts, reload and exit can lose globals. The QuickJS WASI sandbox lacks `fetch`, `setTimeout`, `setInterval`, `crypto`, `TextEncoder`, `URL` and `Intl`. `plugin.shutdown` is best effort. Persist important changes immediately via `host.storage.set`. Migrate versioned data into new keys, keep a backup and record the new version last. For requests use `network` and `host.http.request`. For timers use `events:system` and `host.scheduler.register` (minimum 60 seconds). Use the methods under `host.crypto` for operations such as hashing and `system:secrets` with `host.secrets.set` for credentials.
 5. Disabling or uninstalling clears scheduled jobs. Normal uninstall retains private data. Restore configured jobs by ID when enabled. Jobs cannot run while Block is closed. Reconcile the last success on resume. Exact scheduling after exit requires a separate system service.
 
 ## patterns/capture Quick capture, daily templates and meetings (QuickAdd, Templater)
@@ -70,7 +72,7 @@ On `refresh`, `-32006` or `-32008`, refresh and ask for a new selection. Update 
 
 ## patterns/query Project dashboards, backlinks and orphan notes (Dataview)
 
-> Query from a sidebar or stage. Live queries in the native editor need a new extension point.
+> Declare `notes:read` in the manifest and query from the plugin entry. Display results in a sidebar, panel or Stage. A static renderer only sees its own block.
 
 - Read selected notebooks via `host.notes.list` and `host.notes.read`. Parse YAML, inline fields and links in the plugin. Key fields and outgoing edges by notebook ID and path. Retain ambiguous short-name matches and flag uncertain orphans. Show coverage when scans fail or are incomplete.
 - Replace outgoing edges on save, remove descendants by path segment on folder deletion and resolve referring links again after renames. Show filtered lists in `sidebar_sections` or graphs in `stages`. Validate AI filters against known fields, types and operators.
@@ -226,11 +228,74 @@ Show the diff against the current note. After approval pass that proposal unchan
 - Registering `.pdf` supplies no parser. Automatic matching caps plugins at 85, below native PDF at 100. Only a matching user-preferred viewer plugin gets 1000. Use `host.workspace.open_file` for native preview, or bundle an offline rendering library for a custom reader. Respect streaming and CSP constraints. Use `host.system.open_file` for external viewing.
 - Index `host.notes.list` results in batches. Cache by notebook, path and revision. Apply save and delete events incrementally. Reconcile on startup, debounce typing and discard stale results. Avoid a full scan on each keystroke. Block owns native tree sorting and clicks. There is no tree sort API. Sort your own list inside `contributes.sidebar_sections`.
 
-## patterns/network Login and external requests
+<a id="network"></a>
 
-> Call service APIs, device authorization and `blockmd://plugin/<id>/<action>` inbound callbacks. Localhost HTTP port redirect callbacks still need an external receiver.
+## patterns/network HTTP requests, live data in a Stage and browser login
 
-Declare `network` and necessary `network_domains`. Offline stages call their plugin via `window.blockView.invoke`. The entry uses `host.http.request`. For services supporting device authorization open the system browser via `host.system.open_url` on user action, respect polling intervals and expire requests. For services supporting custom-scheme callbacks, declare `contributes.uri_handlers` with sensitive permission `events:uri` and handle `plugin.uri` from `blockmd://plugin/<id>/<action>?...` (`plugin.uri` is non-interactive and rejects `user@` or URLs > 32 KiB; validate `state`/PKCE generated via `host.crypto.random_bytes`). Providers that accept only `http://localhost` redirect callbacks still need a separate approved receiver. Use `system:secrets` and `host.secrets.set` for credentials. Keep them out of pages, logs and ordinary settings. Keep offline features available when denied. Back off on read failures and reconcile server state before retrying writes.
+> Plugins can call online and local services through `host.http.request`. A Stage can show the response. Use the system browser to interact with a third-party site.
+
+**Keep a site beside your notes**
+
+For example, a button can open `https://www.desmos.com/calculator` via `host.system.open_url` so the user can arrange the browser beside Block. A Stage covers the note. The current plugin API cannot run an external site inside a note or create a separate native window.
+
+**Call a service**
+
+Declare `network` in `permissions` and use `callHost("host.http.request", {url:"https://api.example.com/status"})` in the plugin entry. Check `status` before parsing `body`. Non-2xx responses also return normally. The optional `network_domains` list is recommended to restrict targets and redirects. Omitting it skips domain filtering while address checks still apply. `api.example.com` matches any port, `127.0.0.1:8787` specifies a port and `*.example.com` includes `a.b.example.com` and `b.example.com` but excludes `example.com`.
+
+**Display live data in your own UI**
+
+Bundle Stage and file viewer HTML, scripts and assets under `web/`. The Stage calls `window.blockView.invoke`. Its plugin handles `plugin.stage_action`, requests a predefined endpoint and returns only display data. File viewers lack this call. Use a Stage or panel for interactive queries. This example expects `{"status":"ok"}` at `http://127.0.0.1:8787/status`. You can change both the URL and the manifest host for your own HTTPS service. After installing and allowing network access, run **Check service status** and click Refresh.
+
+File: `manifest.json`
+```json
+{
+  "app":"blockmd","schema_version":1,"id":"service-status","version":"1.0.0","author":"Block","category":"tools",
+  "name":{"zh":"服务状态","en":"Service status"},"summary":{"zh":"在舞台上刷新状态。","en":"Refresh the status in a stage."},
+  "permissions":["network"],"network_domains":["127.0.0.1:8787"],"entry":{"js":"main.js"},
+  "contributes":{
+    "commands":[{"id":"show_status","title":{"zh":"查看服务状态","en":"Check service status"}}],
+    "stages":[{"id":"status","title":{"zh":"服务状态","en":"Service status"},"entry":"web/status.html"}]
+  },
+  "icon":{"view_box":"0 0 24 24","stroke_paths":["M4 12h4l4-8 4 16 2-8h3"]}
+}
+```
+
+File: `main.js`
+```js
+import {serve, callHost} from "/runtime/block-sdk.js";
+serve((method, p) => {
+  if (method === "plugin.initialize") return {ready:true};
+  if (method === "plugin.command" && p.command_id === "show_status") {
+    callHost("host.stage.open", {id:"status"});
+    return {ok:true};
+  }
+  if (method === "plugin.stage_action" && p.stage_id === "status" && p.action === "refresh") {
+    const r = callHost("host.http.request", {url:"http://127.0.0.1:8787/status", timeout_ms:5000});
+    if (r.status !== 200) return {text:"HTTP " + r.status};
+    const data = JSON.parse(r.body);
+    return {text: typeof data.status === "string" ? data.status.slice(0, 120) : "?"};
+  }
+  return method === "plugin.shutdown" ? {ok:true} : {handled:false};
+});
+```
+
+File: `web/status.html`
+```html
+<!doctype html><meta charset="utf-8">
+<button id="refresh">Refresh</button> <output id="result" aria-live="polite"></output>
+<script>
+const button = document.getElementById("refresh");
+const result = document.getElementById("result");
+button.onclick = async () => {
+  button.disabled = true;
+  try { result.textContent = (await window.blockView.invoke("refresh", {})).text; }
+  catch { result.textContent = "Unavailable"; }
+  finally { button.disabled = false; }
+};
+</script>
+```
+
+**Browse and sign in**. In a focused window a user action can call `host.system.open_url` with `system:open` to launch the system browser. Opening a URL alone needs no `network` permission. For device authorization respect polling intervals and expire requests. For services supporting custom-scheme callbacks, declare `contributes.uri_handlers` with sensitive permission `events:uri` and handle `plugin.uri` from `blockmd://plugin/<id>/<action>?...` (`plugin.uri` is non-interactive and rejects `user@` or URLs > 32 KiB; validate `state`/PKCE generated via `host.crypto.random_bytes`). Providers that accept only `http://localhost` redirect callbacks still need a separate approved receiver. Use `system:secrets` and `host.secrets.set` for credentials. Keep them out of pages, logs and ordinary settings. Keep offline features available when denied. Back off on read failures and reconcile server state before retrying writes.
 
 ## patterns/calendar Calendar, periodic notes, Pomodoro and time blocking (Calendar, Periodic Notes, Day Planner, Pomodoro)
 
@@ -253,7 +318,7 @@ Persist `state: "done"` before notifying. Before appending a session log to toda
 
 ## patterns/blocks Inline charts, Gantt, formulas and interactive cards (Charts, Advanced Tables, Tracker)
 
-> Render custom fenced blocks inline across desktop and collab guests. Cross-note queries, arbitrary inline HTML and table cell navigation need host changes.
+> For cross-note queries use `notes:read` with `host.notes.list` and `host.notes.read` from the entry and show results in a panel or Stage, see `patterns/query`. Static renderers draw the current fence and can share that view with guests. For editable checklists or fields use `block_types` without `main.js`. Arbitrary inline HTML and table cell navigation shortcuts remain unavailable. For grid edits see `patterns/editor`.
 
 - Declare `block_kind: "code"`, `language` and `renderer` under `contributes.block_decorators` (standalone renderers need no `entry` or permissions). `language` must match `^[a-z][a-z0-9_-]{0,47}$` and avoid `mermaid`, `latex`, `csv`, `mindmap`, `plaintext`, `yaml-frontmatter*` and built-in aliases (`js`, `py`, `math`, `mmd`). Note that `markdown` fences also have an optional built-in lightweight single-layer Block preview (toggled globally in the language menu, capped at 64 KiB / 600 lines / 80 blocks / 30×10 tables, degrading nested fences and raw HTML to static syntax-highlighted code without invoking nested previews); prefer distinct custom language tags rather than overriding `markdown`.
 - Each render runs in a fresh stateless QuickJS sandbox (32 MiB memory, 3s timeout, 2 MiB output cap) receiving only `{code, language}` with no `callHost`, storage, notes or theme access.
@@ -342,7 +407,7 @@ function findUnusedAssets(entries, notes, incomplete) {
 > Call local and LAN HTTP services outbound, receive external triggers via `blockmd://plugin/...`, and let external agents read/write notes over local MCP. Listening on a local HTTP port or registering custom plugin MCP tools needs host changes.
 
 - `manifest.network_domains` accepts `localhost:11434`, `127.0.0.1:11434`, `127.0.0.1:23119` and LAN IPs. With `network_domains` set, the host blocks external hostnames from DNS-rebinding to private or loopback IPs while allowing explicitly listed `localhost` / `*.localhost` and literal IPs—enabling Ollama, LM Studio, local embeddings or Zotero Better BibTeX without opening public internet access.
-- `host.http.request` buffers the full response (no SSE streaming, max 120s, max 64 MiB). Always send `stream: false` to local model APIs and run slow requests from a panel button's `plugin.action` (120s) rather than a 30s `plugin.command`.
+- `host.http.request` returns the whole body to JS (no SSE streaming, max 120s, max 64 MiB). Always send `stream: false` to local model APIs and run slow requests from a panel button's `plugin.action` (120s) rather than a 30s `plugin.command`. Use `body_file_path` or `save_to_path` with `system:fs` for authorized files. To stream a download to disk use `response_encoding:"none"`.
 - External tools (Raycast, Shortcuts, browser extensions) can invoke plugins declaring `contributes.uri_handlers` and `events:uri` via `blockmd://plugin/<id>/<action>?...`. External AI agents connected to Block's loopback MCP server (`http://127.0.0.1:27182/mcp` + Bearer token) can directly call `block_capabilities`, `patch_note`, `list_notebooks`, `list_notes`, `search_notes`, `read_note`, `write_note` (requires `expected_revision` and dirty-editor checks when updating existing notes) and `open_note`. The WASI sandbox itself cannot bind listening sockets to host a Local REST API server.
 
 ## patterns/privacy Note encryption, secret redaction and leak checks (Meld Encrypt)

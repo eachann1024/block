@@ -18,7 +18,7 @@
 本插件演示：
 - 文件树右键菜单（`sidebar_menu`，含笔记/文件与文件夹）与标签页右键菜单（`tab_menu`），通过 `context.file`（需 `notes:path`）拿到目标绝对路径；
 - 一键 **「在 Block 内打开」**（`host.workspace.open_file`）、**「用外部默认软件打开」**（`host.system.open_file`）与 **「在文件夹中显示」**（`host.system.reveal`）；
-- 在设置页通过 `host.system.open_dialog` 选择任意本地目录（自动授予 `system:fs`），并用 `host.fs.list` 分页（`cursor`/`limit`）扫描目录中的 `.pdf`/`.docx`/`.xlsx` 文档列表，点击条目直接打开。
+- 在设置页通过 `host.system.open_dialog` 选择任意本地目录（`system:dialogs`，用户选择后授权该路径，枚举还需声明 `system:fs`），并用 `host.fs.list` 分页（`cursor`/`limit`）扫描目录中的 `.pdf`/`.docx`/`.xlsx` 文档列表，点击条目直接打开。
 
 ```text
 === FILE: manifest.json ===

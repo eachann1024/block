@@ -956,14 +956,14 @@ func formatPluginSettingsPath(locale, displayName string, hasSettingsPage bool) 
 func mcpReplyInstructionWithOptions(locale string, suppressOpenSettings bool) string {
 	if suppressOpenSettings {
 		if normalizeLocale(locale) == "en" {
-			return "Reply in plain words (<=150 chars, no code or paths): give display_name and how to use it, and tell the user to click \"View Plugin\" on the card below (settings_opened is false)."
+			return "In 150 characters or fewer, give display_name, actual status and how to use it. Mention View Plugin on the card if available. With no settings page, explain its actual entry point. Omit code and paths."
 		}
-		return "用大白话简短汇报（总字数≤150字，不贴代码或路径）：写明插件名 display_name 与用法，并提醒用户点击下方卡片的「查看插件」打开设置（settings_opened 为 false）。"
+		return "用 150 字以内说明 display_name、实际状态和用法，不贴代码或路径。若有「查看插件」卡片，可提示查看。没有设置页时指明实际入口。"
 	}
 	if normalizeLocale(locale) == "en" {
-		return "Reply in plain words (<=150 chars, no code or paths): give display_name and tell the user where to find it in Block Settings."
+		return "In 150 characters or fewer, give display_name and actual status. If pending, explain the next step. Otherwise use has_settings_page and settings_opened to explain how to use it. Omit code and paths."
 	}
-	return "用大白话简短汇报（总字数≤150字，不贴代码或路径）：写明插件名 display_name，并告诉用户去 Block 设置哪里查看。"
+	return "用 150 字以内说明 display_name 和实际状态，不贴代码或路径。待确认时只说明下一步。安装完成后，按 has_settings_page 和 settings_opened 说明用法。没有设置页时指明实际入口。"
 }
 
 func (s *Supervisor) acquireMCPInstallLock(pluginID string) error {
@@ -1213,7 +1213,7 @@ func (s *Supervisor) toolInstallDevPlugin(rawArgs json.RawMessage, opts PluginTo
 
 		nextStep := "Ask the user to open Block Settings -> App Store -> Import & Develop and click the plugin to confirm permissions and finish installation."
 		if promptShown {
-			nextStep = "Block has already popped up the native permission confirmation card. Ask the user to click Allow in Block; once confirmed, Block will install and open Settings automatically."
+			nextStep = "Ask the user to review the permission request shown in Block. Check get_plugin_status after confirmation."
 		}
 		return marshalPrettyJSON(map[string]any{
 			"ok":                            true,

@@ -2,19 +2,21 @@
 
 用二级标题的首个词查 `get_plugin_guide`。下列方案说明在 Block 里能做到哪一步。括号内是参考工具，已上架和本机安装情况分别查 `catalog` 和 `list_installed_plugins`。
 
-## 操作当前文件和导图
+## patterns/editor 编辑当前文件、表格、导图与调用命令
+
+> 读取选区后可编辑当前文件、修改表格数据或调整导图布局。调用其他插件的命令前，先确认对方允许调用。
 
 - 用 `contributes.editor_menu` 注册右键入口。先调 `host.editor.selection`，检查 `kind`、`read_only`、`selection_token`。`source` 写入原文，`table` 单格写字符串，多格写同形 TSV。调用 `host.editor.insert` 时把令牌传给 `expected_selection`。遇到 `-32006` 让用户重选。
-- 需要公式、编辑值或行列操作时，在用户命令里调 `host.table.read` 和 `host.table.edit`。坐标从 1 开始，包含表头，排序不改变文件坐标。XLSX 的 `values` 用前置单引号标记以等号或单引号开头的纯文本，`display` 显示原文。写回时保留前置单引号以维持文本类型。含公式、合并区域等复杂结构的工作簿仍可修改可编辑的单元格，增删行列请用 Excel。
+- 需要公式、编辑值或行列操作时，在用户命令里用 `table:read` 读取，编辑还需 `table:write`。调用 `host.table.read` 和 `host.table.edit`。坐标从 1 开始，包含表头，排序不改变文件坐标。XLSX 的 `values` 用前置单引号标记以等号或单引号开头的纯文本，`display` 显示原文。写回时保留前置单引号以维持文本类型。含公式、合并区域等复杂结构的工作簿仍可修改可编辑的单元格，增删行列请用 Excel。
 - 声明 `events:workspace` 后，已运行的插件在源码或表格成功保存时收到 `plugin.event`。例如 `{"event":"file.saved","kind":"table","extension":".csv","path":"订单/报价.csv"}`。另有 `timestamp`。笔记本外不传路径，不附文件内容，插件自己发起的写入不回送。正文保存继续使用 `events:note_saved`。
-- 用 `host.mindmap.selection` 读取画布，`host.mindmap.select` 或 `host.mindmap.layout` 传回令牌。用 `host.commands.list` 查看当前可调用项。其他插件的可见命令需声明 `allow_plugin_calls: true` 才能接受 `host.commands.execute`。被调用方通过 `context.source` 为 `plugin` 和 `caller_plugin_id` 识别来源。
+- 用 `host.mindmap.selection` 读取画布，`host.mindmap.select` 或 `host.mindmap.layout` 传回令牌。用 `host.commands.list` 查看当前可调用项。其他插件的可见命令需声明 `allow_plugin_calls: true` 才能接受 `host.commands.execute`。被调用方通过 `context.source` 为 `plugin` 和 `caller_plugin_id` 识别来源。读取导图选择需 `editor:read`，写回另需 `editor:write` 和前台用户动作。插件执行命令需 `commands:execute` 和前台用户动作，AI 用 `run_plugin_command` 时另等用户确认。
 
 ## lifecycle 运行与恢复
 
 1. 安装后先看 `installed`、`enabled`、`needs_update`。声明式资源可以没有运行时。带入口的插件可预热或按命令、页面和事件启动，每次新建沙盒都要重新处理 `plugin.initialize`，返回 `{ready:true}`。检查 `host_version`、`ui_capabilities`，缺能力就隐藏对应操作。
-2. `plugin.render` 读状态、返回页面。按钮用 `plugin.action`，自动保存也用它并携带 `trigger:"autosave"`。弹窗按 `dialog_token` 区分实例。用户操作才能打开页面或修改选区。渲染和后台事件不要弹窗。
+2. `plugin.render` 读状态、返回页面。按钮用 `plugin.action`，自动保存也用它并携带 `trigger:"autosave"`。弹窗按 `dialog_token` 区分实例。用户操作才能打开页面或修改选区。渲染和后台事件不要弹窗。 后台可用 `host.system.notify` 提醒用户，等用户回到面板再通过 `plugin.action` 继续。
 3. 同一插件的笔记本 RPC 会排队，不同插件可能同时写同一文件。保存事件可能合并、重投，自己的写入不回送自己，其他插件仍可触发新一轮。工作区事件仅送达在运行的沙盒。切本会清临时 UI、关闭旧弹窗、更新作用域。用事件的 `notebook_root` 访问目标，跨本状态按 `host.notebooks.list` 的稳定 ID 分组。
-4. 关页面不等于立即退出。普通空闲运行时默认约 50 秒后可回收，工作区订阅和内存占用影响回收。超时、重载和退出都可能丢掉 JS 全局变量。QuickJS WASI 沙盒没有 `fetch`、`setTimeout`、`setInterval`、`crypto`、`TextEncoder`、`URL` 和 `Intl`。`plugin.shutdown` 仅尽力通知。重要变化立即写 `host.storage.set`。升级先读取版本，逐版迁移到新键，成功后写版本号，保留可恢复旧值。
+4. 关页面不等于立即退出。普通空闲运行时默认约 50 秒后可回收，工作区订阅和内存占用影响回收。超时、重载和退出都可能丢掉 JS 全局变量。QuickJS WASI 沙盒没有 `fetch`、`setTimeout`、`setInterval`、`crypto`、`TextEncoder`、`URL` 和 `Intl`。`plugin.shutdown` 仅尽力通知。重要变化立即写 `host.storage.set`。升级先读取版本，逐版迁移到新键，成功后写版本号，保留可恢复旧值。 用 `network` + `host.http.request` 发请求，`events:system` + `host.scheduler.register` 做定时任务（最短 60 秒）。用 `host.crypto` 的具体方法处理摘要等操作，凭据用 `system:secrets` 和 `host.secrets.set` 存储。
 5. 禁用和卸载清除调度任务，常规卸载保留私有数据。启用后按配置用同一任务 ID 恢复。Block 退出期间任务不运行，恢复时比较最后成功时间并补做一次。需要退出后也准点执行的任务须另有系统服务。
 
 ## patterns/capture 随手记、日记模板与会议记录（QuickAdd、Templater）
@@ -70,7 +72,7 @@ function completeTask(book, row) {
 
 ## patterns/query 项目仪表盘、反向链接和孤立笔记（Dataview）
 
-> 可在侧栏和舞台查询。原生正文内实时执行查询块需扩展宿主。
+> 在清单声明 `notes:read`，入口用 `host.notes.list` 和 `host.notes.read` 查询后在侧栏、面板或舞台展示。静态围栏渲染器只接收当前块，不能自行查库。
 
 - 用 `host.notes.list`、`host.notes.read` 读取选定笔记本。插件解析 YAML、行内字段与链接，按笔记本 ID 和路径存每篇的字段和出边。相同短标题保留所有候选，歧义边不能拿来判定孤立。未读完或有失败时标出覆盖范围。
 - 保存时移除旧边再建新边，删目录按路径段清理，重命名后重算指向它的链接。用 `sidebar_sections` 展示筛选结果，复杂图谱用 `stages`。AI 生成筛选条件时只接受已定义的字段、类型和操作符。
@@ -226,11 +228,76 @@ function undoPreview(book, edit) {
 - 声明 `.pdf` 不会提供 PDF 解析器。自动匹配时插件最高 85，低于内置 PDF 的 100。仅用户选为首选的匹配插件提升到 1000。仅查看优先 `host.workspace.open_file` 走原生预览。自定义阅读器随包带离线渲染库，遵守文件流与 CSP 限制，不依赖 CDN。系统打开用 `host.system.open_file`。
 - 搜索先 `host.notes.list`，分批读正文。按笔记本、路径和版本缓存，保存/删除时增量更新，启动时补扫。输入防抖，丢弃过时结果，别逐键全盘扫描。文件树原生排序和单击由主程序管理，没有排序 API。可在 `contributes.sidebar_sections` 里给自己的列表排序。
 
-## patterns/network 登录与外部请求
+<a id="network"></a>
 
-> 可调用服务接口、设备授权与 `blockmd://plugin/<id>/<action>` 入站回调。需本地 HTTP 端口监听的回调仍需另有接收端。
+## patterns/network 联网、请求 API、在舞台展示数据和浏览器登录
 
-声明 `network` 和必需的 `network_domains`。离线舞台通过 `window.blockView.invoke` 请求插件，入口用 `host.http.request` 联网。支持设备授权的服务可由用户点击后 `host.system.open_url` 打开系统浏览器，按服务要求轮询并设过期时间。支持自定义协议回调的服务，可在清单声明 `contributes.uri_handlers` 并申请敏感权限 `events:uri`，用 `blockmd://plugin/<id>/<action>?...` 接收 `plugin.uri` 回调（`plugin.uri` 保持非交互式且拒绝 `user@` 与超 32 KiB 链接；务必用 `host.crypto.random_bytes` 校验 `state`/PKCE 防伪造）。仅允许 `http://localhost` 重定向的服务仍需另有服务认可的回调接收端。凭据用 `system:secrets` 与 `host.secrets.set`，不进网页、日志或普通配置。拒权时保留离线功能。读取失败退避重试，写入先核对服务端结果。
+> 插件能用 `host.http.request` 请求线上或本机服务。舞台可展示返回的数据。要直接操作第三方网站，用系统浏览器打开。
+
+**边看网页边记笔记**
+
+例如在 Desmos 里调整曲线时想继续写笔记，可点击插件按钮，用 `host.system.open_url` 打开 `https://www.desmos.com/calculator`，再把浏览器和 Block 并排放置。舞台会覆盖当前笔记。现有插件 API 无法在正文里运行第三方网页，也无法创建独立的原生窗口。
+
+**请求接口**
+
+在清单的 `permissions` 中声明 `network`，通过入口脚本的 `callHost("host.http.request", {url:"https://api.example.com/status"})` 取数据。先检查 `status`，再解析 `body`。非 2xx 也会返回响应。推荐用可选的 `network_domains` 限制目标和每次重定向。省略时没有这层域名过滤，地址安全检查仍生效。`api.example.com` 不限端口，`127.0.0.1:8787` 指定端口，`*.example.com` 匹配 `a.b.example.com` 和 `b.example.com`，不含 `example.com`。
+
+**自制页面取在线数据**
+
+舞台和文件查看器的 HTML、脚本与资源放在 `web/`。舞台调用 `window.blockView.invoke`，入口在 `plugin.stage_action` 请求预定的接口，只把要显示的数据返回。文件查看器没有这个调用，交互查询可改用舞台或面板。下例需要一个在 `http://127.0.0.1:8787/status` 返回 `{"status":"ok"}` 的服务。也可把 URL 和清单中的主机一起换成自己的 HTTPS 服务。安装并允许网络访问后，运行「查看服务状态」，点击 Refresh。
+
+File: `manifest.json`
+```json
+{
+  "app":"blockmd","schema_version":1,"id":"service-status","version":"1.0.0","author":"Block","category":"tools",
+  "name":{"zh":"服务状态","en":"Service status"},"summary":{"zh":"在舞台上刷新状态。","en":"Refresh the status in a stage."},
+  "permissions":["network"],"network_domains":["127.0.0.1:8787"],"entry":{"js":"main.js"},
+  "contributes":{
+    "commands":[{"id":"show_status","title":{"zh":"查看服务状态","en":"Check service status"}}],
+    "stages":[{"id":"status","title":{"zh":"服务状态","en":"Service status"},"entry":"web/status.html"}]
+  },
+  "icon":{"view_box":"0 0 24 24","stroke_paths":["M4 12h4l4-8 4 16 2-8h3"]}
+}
+```
+
+File: `main.js`
+```js
+import {serve, callHost} from "/runtime/block-sdk.js";
+serve((method, p) => {
+  if (method === "plugin.initialize") return {ready:true};
+  if (method === "plugin.command" && p.command_id === "show_status") {
+    callHost("host.stage.open", {id:"status"});
+    return {ok:true};
+  }
+  if (method === "plugin.stage_action" && p.stage_id === "status" && p.action === "refresh") {
+    const r = callHost("host.http.request", {url:"http://127.0.0.1:8787/status", timeout_ms:5000});
+    if (r.status !== 200) return {text:"HTTP " + r.status};
+    const data = JSON.parse(r.body);
+    return {text: typeof data.status === "string" ? data.status.slice(0, 120) : "?"};
+  }
+  return method === "plugin.shutdown" ? {ok:true} : {handled:false};
+});
+```
+
+File: `web/status.html`
+```html
+<!doctype html><meta charset="utf-8">
+<button id="refresh">Refresh</button> <output id="result" aria-live="polite"></output>
+<script>
+const button = document.getElementById("refresh");
+const result = document.getElementById("result");
+button.onclick = async () => {
+  button.disabled = true;
+  try { result.textContent = (await window.blockView.invoke("refresh", {})).text; }
+  catch { result.textContent = "Unavailable"; }
+  finally { button.disabled = false; }
+};
+</script>
+```
+
+**浏览器与登录**
+
+用户在聚焦窗口中点击时，声明 `system:open` 的插件可调用 `host.system.open_url`，用系统浏览器打开网页。只打开链接不需要 `network`。设备授权流程按服务要求轮询并设过期时间。支持自定义协议回调的服务，可在清单声明 `contributes.uri_handlers` 并申请敏感权限 `events:uri`，用 `blockmd://plugin/<id>/<action>?...` 接收 `plugin.uri` 回调（`plugin.uri` 保持非交互式且拒绝 `user@` 与超 32 KiB 链接；务必用 `host.crypto.random_bytes` 校验 `state`/PKCE 防伪造）。仅允许 `http://localhost` 重定向的服务仍需另有服务认可的回调接收端。凭据用 `system:secrets` 与 `host.secrets.set`，不进网页、日志或普通配置。拒权时保留离线功能。读取失败退避重试，写入先核对服务端结果。
 
 ## patterns/calendar 日历、周期笔记、番茄钟与时间块（Calendar、Periodic Notes、Day Planner、Pomodoro）
 
@@ -253,7 +320,7 @@ function reconcileTimer(timer, now) {
 
 ## patterns/blocks 内联图表、甘特图、公式计算与交互卡片（Charts、Advanced Tables、Tracker）
 
-> 可用独立代码块渲染器把自定义围栏画进正文并同步给协同访客。跨笔记查询、正文内嵌 HTML 与表格单元格快捷键导航需扩展宿主。
+> 在入口用 `notes:read` 和 `host.notes.list`、`host.notes.read` 跨笔记查询，结果放面板或舞台，见 `patterns/query`。静态渲染器只画当前围栏，并可同步给访客。需要可勾选的清单或字段时用 `block_types`，无需 `main.js`。任意内联 HTML 和原生表格的单元格快捷键导航仍不开放，编辑表格数据见 `patterns/editor`。
 
 - 在 `contributes.block_decorators` 声明 `block_kind: "code"`、`language` 和 `renderer`（纯声明可省 `entry` 和权限）。`language` 匹配 `^[a-z][a-z0-9_-]{0,47}$`，必须避开 `mermaid`、`latex`、`csv`、`mindmap`、`plaintext`、`yaml-frontmatter*` 及内置别名（如 `js`、`py`、`math`、`mmd`）。此外，`markdown` 代码块提供可选的内置轻量单层 Block 预览（在代码块语言菜单中全局切换，按 64 KiB / 600 行 / 80 块 / 30×10 表格限流，内嵌围栏和原始 HTML 降级为静态代码高亮且不递归触发子预览），自定义渲染器仍建议使用独立语言标签。
 - 渲染器每次在全新无状态 QuickJS 实例中运行（32 MiB 内存、3 秒超时、结果 ≤ 2 MiB），只收到 `{code, language}`，没有 `callHost`、存储、笔记或主题访问。
@@ -342,7 +409,7 @@ function findUnusedAssets(entries, notes, incomplete) {
 > 插件可出站调本机/局域网 HTTP、用 `blockmd://plugin/...` 接收外部唤醒，外部 Agent 也可直连本机 MCP 读写笔记。让插件自建本地 HTTP 监听端口或自定义新 MCP 工具需扩展宿主。
 
 - `manifest.network_domains` 支持 `localhost:11434`、`127.0.0.1:11434`、`127.0.0.1:23119` 或局域网 IP。配置 `network_domains` 时，宿主仅阻断外部域名 DNS 重绑定到回环或私网 IP，显式声明的 `localhost` / `*.localhost` 与字面 IP 均放行，可用于 Ollama、LM Studio、本地嵌入服务或 Zotero Better BibTeX，且不敞开公网访问。
-- `host.http.request` 整包缓冲响应（无 SSE 流式回调，最长 120 秒、响应 ≤ 64 MiB）。调用本机模型务必传 `stream: false`，并在面板按钮 `plugin.action`（120 秒）中发起，避免在 30 秒的 `plugin.command` 里超时。
+- `host.http.request` 将正文一次返回给 JS（无 SSE 流式回调，最长 120 秒、响应 ≤ 64 MiB）。调用本机模型务必传 `stream: false`，并在面板按钮 `plugin.action`（120 秒）中发起，避免在 30 秒的 `plugin.command` 里超时。 经授权路径上传或下载可用 `body_file_path` 或 `save_to_path`，另需 `system:fs`。下载时设置 `response_encoding:"none"` 可直接写盘。
 - 外部工具（Raycast、快捷指令、浏览器扩展）可通过 `blockmd://plugin/<id>/<action>?...` 唤醒已声明 `contributes.uri_handlers` 与 `events:uri` 的插件。外部 AI Agent 连接本机回环 MCP（`http://127.0.0.1:27182/mcp` + Bearer Token）已可直接调用 `block_capabilities`、`patch_note`、`list_notebooks`、`list_notes`、`search_notes`、`read_note`、`write_note`（覆盖已有笔记强制校验 `expected_revision` 与脏缓冲）和 `open_note`。WASI 沙盒本身不能绑定监听端口，无法在插件内自建 Local REST API 服务端。
 
 ## patterns/privacy 笔记加密、隐私脱敏与防误发检查（Meld Encrypt）

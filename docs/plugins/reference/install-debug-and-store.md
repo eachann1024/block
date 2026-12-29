@@ -25,7 +25,8 @@ All entry points live in **Settings → App Store** at the top-right header cont
      - `run_plugin_command({id,command_id})` requests a visible palette command for the active tab. The user must click Run once within 30 seconds. Dismissal, expiry, reload, target changes or hiding the command cancel the request. `pending_user_confirmation` never proves execution. Settings actions and hidden commands are ineligible.
      - `list_dev_plugins()`: Lists all local dev plugins in `apps-dev/` with id, name, enabled state, sync status, and errors;
      - `install_dev_plugin(id, files, open_settings?)`: Sanitizes paths, writes atomically to `apps-dev/<id>/` (with unforgeable `.block-local-dev`), hot-reloads, and defaults `open_settings` to `true` on first install (`false` on updates); returns `display_name`, `has_settings_page`, `settings_opened`, `settings_path`, `approval_status`, and `reply_instruction`;
-     - **3-Tier Permission Policy (L0 / L1 / L2)**: (1) **L0 (no sensitive perms)**: silent install & enable; (2) **L1 (pure workspace read-only via authenticated local MCP**: subset of `notes:read`/`notes:path`/`editor:read` with no exfiltration/write perms and not replacing a Store install): auto-approved with Toast notice; (3) **L2 (other sensitive perms or replacing non-dev install)**: never silently elevates and never abandons—automatically reveals Block, closes the create-video overlay, and pops the native 1-click permission confirmation card, opening Settings once confirmed;
+     - **First installation via external MCP**. With no sensitive permissions (L0), the plugin installs and starts enabled. If all sensitive permissions are drawn from `notes:read`, `notes:path` and `editor:read` (L1), authenticated local MCP grants them with a notification. Other sensitive permissions (L2) require confirmation.
+     - **Updates with the same ID** preserve the enabled state. A code-only update keeps existing approvals. A change of source, an unavailable previous manifest, or a change to `network_domains` or `exec_allowlist` requires confirmation. New sensitive permissions also require confirmation unless the read-only exception above still applies and the source and lists are unchanged. When `approval_status` is `awaiting_user_confirmation`, wait for the user, then check `get_plugin_status`.
      - `get_plugin_status(id)`: Returns runtime/enabled state, manifest errors, `RecentWebViewErrors`, and recent log tail;
      - `reload_plugin(id)`: Restarts the plugin sandbox/view and returns fresh diagnostics;
      - `open_plugin_settings(id)`: Reveals Block and navigates directly to the target plugin's Settings or Store detail page;
@@ -36,11 +37,11 @@ All entry points live in **Settings → App Store** at the top-right header cont
      - HTTP MCP accepts up to 32 MiB per request. For desktop write_note, repeat the target, original revision and full expected_sha256 with each UTF-8 chunk. Start with more=true, carry upload_id and next_offset as offset, then send more=false to verify and commit once. Inactive uploads expire after two minutes. The to-block command chunks large writes automatically.
      - Run the Block executable with `--to-block install` to install the skill under `~/.agents/skills/to-block`. Desktop startup only refreshes untouched managed copies. Use `--to-block stdio` for note-only MCP or `--to-block TOOL` with JSON on stdin. Calls use the running desktop or exclusive offline access to registered local notebooks. Uncertain state blocks writes.
 2. **Path 1 · Paste AI Code to Install (Web AI Fallback, Zero File Setup)**:
-   - Click **✦ Create Plugin** in the Store header (or **Create with AI** in the empty search state) to copy the offline self-contained AI prompt. A dismissible single-line bar appears right below the header: `Prompt copied — paste to any AI, then → [Paste Code to Install] [Import File/Folder] [×]`.
+   - **Create Plugin** or **Create with AI** in empty search results opens the built-in Workshop if available. Otherwise Block copies a self-contained prompt for any external AI, including a chat with no local tools.
    - Paste the prompt + your idea into any AI assistant, copy its full reply, click **Paste Code to Install** (or **Import & Develop → Paste AI Code to Install…**), paste, and click **Install**.
-   - Block's **4-tier deterministic parser** unpacks files safely into `<BlockAppData>/apps-dev/<id>/` and installs immediately:
-     - **Tier 1**: Multi-file `=== FILE: relative/path ===` blocks (automatically strips accidental inner code fences);
-     - **Tier 2**: Markdown fenced code blocks (supports info strings like ```` ```json manifest.json ```` or preceding 1–2 line headings/bold/inline-code filenames like `**main.js**`, `### web/viewer.html`, `File: main.js`);
+   - The parser tries these formats in order. Code goes into `<BlockAppData>/apps-dev/<id>/`. Installation may require user confirmation.
+     - **Tier 1**: Put `=== FILE: relative/path ===` above and outside each file’s code block. Keep the delimiter even for a single `manifest.json`.
+     - **Tier 2**: Markdown code fences with filenames (supports info strings like ```` ```json manifest.json ```` or preceding 1–2 line headings/bold/inline-code filenames like `**main.js**`, `### web/viewer.html`, `File: main.js`);
      - **Tier 3**: Single-file JS with top `/* @block-plugin { ...manifest... } */` header (or even a bare JS snippet, synthesizing a local-dev default `manifest.json`);
      - **Tier 4**: Single-line local `.zip`/`.tar.gz`/`.tgz`/folder path (automatically strips Windows Explorer's surrounding double quotes `""`, fixes `file:///C:/...`, and strips a single wrapper folder) or `owner/repo` / HTTPS URL forwarded to standard staging.
    - All paths are strictly sanitized (`\` normalized to `/`; `..`, absolute paths, drive colons `:`, and invalid names rejected). If parsing fails, the dialog offers a clear explanation and a **Copy Format Hint for AI** button.
@@ -57,8 +58,8 @@ All entry points live in **Settings → App Store** at the top-right header cont
 
 ### 1.2 Post-Install Lifecycle & How Users Invoke Plugins
 
-- Successful first installs enable by default. The tiers above apply to external MCP. Direct installation in the built-in Workshop auto-approves declared permissions and stays in the AI panel. External tools can select `open_settings` or use `open_plugin_settings` later. Both channels require individual command approval.
-- **AI reply**: After auto-install or triggering confirmation, follow the `reply_instruction` field returned by `install_dev_plugin` (`<= 150` characters, no code or file paths, with the plugin's `display_name` and Settings location) so users get a short answer they can act on.
+- Direct installation in the built-in Workshop auto-approves declared permissions and stays in the AI panel. External tools can select `open_settings` or use `open_plugin_settings` later. Both channels require individual command approval.
+- **Report installation**. Follow `reply_instruction` and describe the actual entry point. Check `installed`, `enabled` and diagnostics before reporting success. For pending confirmation, ask the user to review permissions in Block. `settings_opened` reports a request to open the appropriate UI. `has_settings_page` indicates whether a settings page exists. Without one, explain how to use the plugin, e.g. type `/` on an empty line for `block_types` or use the Command Palette.
 - **Where users invoke plugins**:
   - **Dedicated Settings Page** (`surfaces: ["settings_page"]`): Appears under **Settings → Installed** with a live status dot. The host renders the Ocean Paper Pluck Switch, single-line status, primary action / live progress pill, and `⋯` menu (secondary actions, details, reload, uninstall)—never draw your own toggle or uninstall button.
   - **Headless / Declarative Plugins** (language packs, pure `file_viewers`, surface-less themes/commands): Managed and uninstalled directly from their Store detail card without cluttering the Settings sidebar.
@@ -93,7 +94,7 @@ Follow this section only when publishing a plugin publicly to the Block App Stor
 
 ### 2.1 Local Protocol Checker (`block-plugin-check`)
 
-Public Store distribution uses **strict validation** (bilingual `name`/`summary`, zero Emoji, valid `manifest.icon`, `DisallowUnknownFields`, no `entry.command`; see [Manifest & UI Schema §2](manifest-and-ui-schema.md#local-dev-lenient-mode-vs-public-store-strict-mode)).
+Public Store distribution uses **strict validation** (bilingual `name`/`summary`, zero Emoji, valid `manifest.icon`, `DisallowUnknownFields`, no `entry.command`; see [Manifest & UI Schema §2](manifest-and-ui-schema.md#_2-local-dev-lenient-mode-vs-public-store-strict-mode)).
 
 ```bash
 # Maintainer / pre-Store release check using a local Block source checkout + Go toolchain (never needed for local dev)

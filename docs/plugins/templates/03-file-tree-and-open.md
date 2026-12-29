@@ -18,7 +18,7 @@ Keep these three host rules clear:
 This plugin demonstrates:
 - File tree (`sidebar_menu`) and tab (`tab_menu`) context menu actions using `context.file` (requires `notes:path`);
 - One-click **Preview in New Block Tab** (`host.workspace.open_file`), **Open in Default External App** (`host.system.open_file`), and **Reveal in File Manager** (`host.system.reveal`);
-- Picking any local directory via `host.system.open_dialog` (auto-grants `system:fs`) and paginating with `host.fs.list({ path, recursive: true, limit, cursor })` to render clickable document rows.
+- Picking any local directory via `host.system.open_dialog` (`system:dialogs` grants access to the chosen path on selection, listing also requires declaring `system:fs`) and paginating with `host.fs.list({ path, recursive: true, limit, cursor })` to render clickable document rows.
 
 ```text
 === FILE: manifest.json ===

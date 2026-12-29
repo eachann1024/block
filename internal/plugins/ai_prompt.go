@@ -99,7 +99,7 @@ func BuildBuiltinPluginSystemPrompt(locale string, withLocalTools, directTools b
 	if directTools {
 		channel = LocalizedText{Zh: "使用直连工具。安装自动批准声明权限，留在 AI 面板。仅申请必需权限。", En: "Use connected tools. Installation grants declared permissions in the AI pane. Minimize permissions."}
 	}
-	end := LocalizedText{Zh: "先查对应挂载点和方法。修改开发版先查 list_dev_plugins。检查安装状态和错误，必要时修复后 reload_plugin，按 reply_instruction 汇报。", En: "Look up the mount point and methods. Inspect list_dev_plugins before editing. Check install status and errors, fix and reload_plugin if needed, then follow reply_instruction."}
+	end := LocalizedText{Zh: "先查对应挂载点和方法，联网查 patterns/network。修改开发版先查 list_dev_plugins。检查安装状态和错误，必要时修复后 reload_plugin。按 reply_instruction 说明结果，等待确认时说明下一步。没有设置页时给出实际入口。", En: "Check the contribution and methods. For online data, see patterns/network. Inspect list_dev_plugins before editing. Check status and errors, fix and reload_plugin if needed, then follow reply_instruction. If pending, give the next step. Without a settings page, explain the actual entry point."}
 	return channel.Resolve(lang) + "\n" + guide + "\n" + end.Resolve(lang)
 }
 
@@ -107,21 +107,23 @@ func BuildBuiltinPluginSystemPrompt(locale string, withLocalTools, directTools b
 // AI when its output could not be parsed by the paste installer.
 func BuildAIFormatFixPrompt(locale string) string {
 	if normalizeLocale(locale) == "en" {
-		return `Block's paste installer could not parse your previous reply. Please re-output the complete plugin using strict file delimiters (no extra commentary inside code):
+		return `Block's paste installer could not parse your previous reply. Please re-output the complete plugin using strict file delimiters with one file per code block. Put each delimiter line outside and above its code block. Keep all explanations outside the files.
 
 === FILE: manifest.json ===
-{ ...strict valid JSON... }
-=== FILE: main.js ===
-...
-(Or for a single-file tool, output one main.js with /* @block-plugin { ...manifest... } */ at the top.)`
+~~~json
+{ ...replace with the complete manifest in strict JSON... }
+~~~
+
+For declarative block_types, stop after the manifest. If the plugin needs scripts or assets, start each file with its own delimiter line, e.g. === FILE: main.js ===. A single-file tool can instead start main.js with /* @block-plugin { ...manifest... } */.`
 	}
-	return `Block 的「粘贴代码安装」无法识别刚才的回复格式。请按下面的严格格式重新输出完整插件（每个文件前保留分隔行，JSON 不要写注释或尾逗号）：
+	return `Block 的「粘贴代码安装」无法识别刚才的回复格式。请按下面的严格格式重新输出完整插件。每个文件使用单独的代码块，分隔行独占一行，写在代码块外面、开始标记上方。JSON 不要写注释或尾逗号。
 
 === FILE: manifest.json ===
-{ ...严格合法的 JSON... }
-=== FILE: main.js ===
-...
-（如果是单文件小工具，也可以只输出 1 个 main.js，并在顶部写 /* @block-plugin { ...manifest... } */。）`
+~~~json
+{ ...替换为完整的 JSON 清单... }
+~~~
+
+纯声明的 block_types 只需上述清单。需要脚本或资源时，每个文件都要有单独一行分隔符，例如 === FILE: main.js ===。单文件工具也可以只输出 main.js，并在顶部写 /* @block-plugin { ...manifest... } */。`
 }
 
 // AIErrorReportOptions bundles diagnostic context for "Copy Error for AI".

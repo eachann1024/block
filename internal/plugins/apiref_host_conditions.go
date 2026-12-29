@@ -39,7 +39,7 @@ var hostMethodConditions = map[string]APIText{
 	"host.fs.save_download":          {Zh: "`system:fs`（传 `reveal: true` 另需 `system:open`）", En: "`system:fs` (`reveal: true` also requires `system:open`)"},
 	"host.fs.stat":                   {Zh: "`system:fs`", En: "`system:fs`"},
 	"host.fs.write":                  {Zh: "`system:fs`", En: "`system:fs`"},
-	"host.http.request":              {Zh: "`network`（受 `network_domains` 约束；文件流转另需 `system:fs`）", En: "`network` (`network_domains`; file I/O also needs `system:fs`)"},
+	"host.http.request":              {Zh: "`network`（可用 `network_domains` 限域；文件流转另需 `system:fs`）", En: "`network` (optional `network_domains`, file I/O also needs `system:fs`)"},
 	"host.log":                       {Zh: "无需权限", En: "None"},
 	"host.menubar.set":               {Zh: "`ui:menubar`（默认放行，免声明）+ `contributes.menubar_items`", En: "`ui:menubar` (default-allowed) + `contributes.menubar_items`"},
 	"host.mindmap.layout":            {Zh: "`editor:read` + `editor:write` + 前台用户操作", En: "`editor:read` + `editor:write` + foreground user action"},

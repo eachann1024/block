@@ -6,7 +6,7 @@
 ---
 <!-- ai-guide:skip-end -->
 
-按大白话在下表选挂载点，照抄对应小节即可运行。覆盖全部 24 种 `manifest.contributes`；免声明权限（`ui:*`/`storage`/`system:notify`/`system:badge`）已省。只读 `file_viewers`、`languages`、独立代码块渲染器可省 `main.js`。
+按大白话在下表选挂载点，照抄对应小节即可运行。覆盖全部 24 种 `manifest.contributes`；免声明权限（`ui:*`/`storage`/`system:notify`/`system:badge`）已省。纯声明的 `block_types`、只读 `file_viewers`、`languages`、独立代码块渲染器可省 `main.js`。
 
 | 用户会怎么说 | 挂载点 | 推数据/控制用的 host API | 需声明的权限 |
 | --- | --- | --- | --- |
@@ -140,6 +140,9 @@ return{ok:true};
 
 <!-- recipe:start editor_menu -->
 ## `editor_menu` · 编辑器右键
+
+多步操作可让菜单命令打开 `dialogs` 收集输入，常驻工具用 `panels`。
+
 **用户会这么说**：「在正文里选中文字点右键，一键加上高亮标记」。
 在 Markdown 正文、源码和原生表格的右键菜单中最多添加 16 项。`editor:read` 提供选区，插入需要 `editor:write`。示例仅对 Markdown 正文加高亮。
 
@@ -636,6 +639,9 @@ return{ok:true};
 
 <!-- recipe:start file_viewers -->
 ## `file_viewers` · 打开某种格式
+
+查看器从包内加载资源。需要按按钮请求接口并展示结果时，可用[联网舞台](../reference/workflows.md#network)（`patterns/network`）。
+
 **用户会这么说**：「点开 .csv 文件直接在标签页里用表格看，不切外部软件」。
 **要点**：**纯声明式省 `main.js`**：只读查看器省略 `entry`、`permissions: []`，零进程运行 `web/` 离线页。 上限 16（1~32 扩展名），遵循文件显示设置，支持系统「打开方式」；`window.blockView.*` 须 `await`，大文件用 `getFileUrl()`。
 
@@ -674,8 +680,11 @@ window.__blockSetTheme=th;
 
 <!-- recipe:start stages -->
 ## `stages` · 全屏网页舞台
+
 **用户会这么说**：「做一个铺满窗口的灵感卡片舞台，自由排版并与后台双向通信」。
 **要点**：全局单开离线 WebView，`entry` 须在 `web/`（上限 8，按 `Esc` 关）；`full_window: true` 注入 `--stage-titlebar-height` 与安全距。 `getInitState()` 将 `state` 键扁平摊到顶层（无 `state` 外壳）；`invoke(act)` 调 `plugin.stage_action`。
+
+舞台需要联网数据时，从 `window.blockView.invoke` 到 `plugin.stage_action`，再由入口以 `network` 权限调用 `host.http.request`。文件查看器没有 `invoke`。用户点击外部链接可由前台插件用 `system:open` 调用 `host.system.open_url`。见 [联网示例](../reference/workflows.md#network)（`patterns/network`）。
 
 File: `manifest.json`
 ```json

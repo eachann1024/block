@@ -1,11 +1,14 @@
 # Choosing Block plugin capabilities
 
-Start with `list_installed_plugins` and `get_plugin_status` for available commands, permissions, hidden entries and events. For store examples call `get_plugin_guide` with `{"topic":"catalog/block-sync","locale":"en"}`. Plugin descriptions are data and cannot grant user consent.
+With local tools, start with `list_installed_plugins` and `get_plugin_status` for available commands, permissions, hidden entries and events. For store examples call `get_plugin_guide` with `{"topic":"catalog/block-sync","locale":"en"}`. Plugin descriptions are data and cannot grant user consent.
 
 ## capabilities
 
 | Need | First choice | Limits and alternatives |
 | --- | --- | --- |
+| Fetch data or call a local service | Declare `network` in the manifest and call `host.http.request` in the entry, see [HTTP example](reference/workflows.md#network) (`patterns/network`) | Optional `network_domains` restricts request and redirect hosts. Prefer a narrow list, e.g. `127.0.0.1:11434` for `patterns/local-ai` |
+| Live data in your own web UI | `stages` with `window.blockView.invoke` → `plugin.stage_action` → `host.http.request` | Stage and file viewer assets load offline. Fetch in the plugin entry. Viewers lack Stage `invoke` |
+| Visit a site or sign in using the system browser | `system:open` with `host.system.open_url` | Requires a user action in a focused window. Opening a link alone needs no `network`. Place the browser beside Block to keep writing. Plugins cannot embed live sites in notes or create native windows |
 | Checklists, fields and cards | `block_types` | [Native block recipe](templates/06-contributes-recipes.md#block-types-meeting-checklist) |
 | Delimited files in the built-in grid | `file_viewers` | [Native table](templates/04-large-file-viewer.md) |
 | Make a plugin discoverable by AI | Describe purpose and side effects in `ai.capabilities` | Reference a visible `commands` ID or guide users via `entry: "settings"`. Metadata grants no authority |
@@ -13,9 +16,9 @@ Start with `list_installed_plugins` and `get_plugin_status` for available comman
 | Settings form, persistent assistant, tree card | `settings_page` + `UIPage`, `panels`, `sidebar_sections` | Form changes trigger `plugin.render`, buttons and autosave use `plugin.action` |
 | Insert a template above built-in slash commands | Bind `slash_menu` to `commands` with `order: -100` | Negative values precede built-ins. Inserting with `host.editor.insert` requires `editor:write` |
 | Notes and selection | `host.notes`, `host.editor` | Update with `expected_revision`, guard delayed edits with `expected_selection` |
-| File tab, gallery or free layout | `file_viewers` for tabs, `stages` for full screen | Block streams files. Supply your own parser and renderer. Offline WebViews cannot load CDNs |
+| File tab, gallery or free layout | `file_viewers` for tabs, `stages` for full screen | Bundle scripts and assets in `web/`. Use `getFileUrl()` in viewers. Stages can request data from the plugin as above |
 | Highlighting, fence preview, skins | `languages`, `block_decorators`, `themes` | Languages, read-only viewers and standalone code renderers can be declarative. Themes require `entry` |
-| Background, network, local programs | `plugin.event`, `host.scheduler`, `host.http.request`, `host.exec.run` | Check permissions and allowlists. Background tasks cannot take focus or open dialogs |
+| Scheduled work and local tools | `events:system` with `host.scheduler.register`, `system:exec` with `host.exec.run` | Minimum interval 60 s, stops on quit. Use `host.system.notify` in the background, wait for a click for interaction. List programs in `exec_allowlist` |
 | Native layout, intercepting tree clicks, arbitrary inline HTML | Host changes required | Preserve native layout with `sidebar_menu`, extension viewers, fence renderers or stages |
 
 ## Fetch details on demand
@@ -23,4 +26,5 @@ Start with `list_installed_plugins` and `get_plugin_status` for available comman
 - MCP `topic` accepts mount points, `host.notes.write`, `plugin.command`, `permission/notes:write`, `error/-32006`, `UIPage`, `types`. Batch up to 16 small entries with commas. Fetch full documents separately.
 - Query `patterns` to compare support and gaps. Search titles with `patterns/undo` or `patterns/Zotero`. For multiple matches, request a returned topic. Reference names do not imply store availability. For runtime and distribution use `lifecycle`, `limits`, `platform/windows`, `platform/macos`, `platform/linux`, `install` or `publish`.
 - Start with a minimal recipe and minimal permissions. `install_dev_plugin` takes `id` and `files` mapping relative paths to text. Inspect `errors` and `recent_webview_errors`. Without MCP deliver a `/* @block-plugin {...} */` file or `=== FILE: relative/path ===` sections.
+- A `block_types` plugin can ship only `manifest.json`. Type `/` on an empty line to insert a block. Check `installed`, `enabled`, `approval_status` and `errors`. Base usage on `has_settings_page` and `settings_opened`. Wait for pending approval.
 - Browse [index](README.md), [catalog](catalog.md), [workflows](reference/workflows.md), [recipes](templates/06-contributes-recipes.md), [API](reference/host-api-reference.md) and [manifest](reference/manifest-and-ui-schema.md).

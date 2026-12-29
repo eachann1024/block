@@ -6,7 +6,7 @@
 ---
 <!-- ai-guide:skip-end -->
 
-Match what the user asks for below, then copy that section as a minimal runnable plugin. All 24 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
+Match what the user asks for below, then copy that section as a minimal runnable plugin. All 24 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Declarative `block_types`, read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
 
 | What Users Say | Mount Point | Host API to Push Data / Control | Required Permissions |
 | --- | --- | --- | --- |
@@ -140,6 +140,9 @@ return{ok:true};
 
 <!-- recipe:start editor_menu -->
 ## `editor_menu` · Editor Context Menu
+
+Menu commands can open `dialogs` to collect more input. Use `panels` for tools that stay open.
+
 **Users say**: "Right-click selected text in the editor to highlight it."
 Add up to 16 entries to the context menus of Markdown, source and grid editors. Reading the selection requires `editor:read` and inserting requires `editor:write`. This example only highlights Markdown.
 
@@ -636,6 +639,9 @@ return{ok:true};
 
 <!-- recipe:start file_viewers -->
 ## `file_viewers` · Custom File Viewers
+
+Viewers load bundled resources. For a button that fetches live data, see the [Stage example](../reference/workflows.md#network) (`patterns/network`).
+
 **Users say**: "Preview .csv files as a clean table directly in a Block tab."
 **Key points**: **Zero `main.js` (read-only)**: omit `entry` with `permissions: []` for a pure offline `web/` WebView. Cap: 16 (1–32 exts); respects file visibility and supports OS "Open With"; `await` all `blockView.*` (use `getFileUrl()` for large files).
 
@@ -674,8 +680,11 @@ Large-file streaming: [Template 04](04-large-file-viewer.md).
 
 <!-- recipe:start stages -->
 ## `stages` · Full-Window WebView Stages
+
 **Users say**: "Open a full-window HTML prompt-card stage with two-way RPC."
 **Key points**: Globally single-active offline WebView (`entry` in `web/`; cap: 8; `Esc` closes); `full_window: true` injects titlebar/inset vars. `getInitState()` flattens `state` keys to top level; `invoke(act)` calls `plugin.stage_action`.
+
+For online data in a Stage, route `window.blockView.invoke` to `plugin.stage_action` and call `host.http.request` with `network` in the entry. File viewers have no `invoke`. A focused user action can open a browser using `system:open` and `host.system.open_url`. See the [network example](../reference/workflows.md#network) (`patterns/network`).
 
 File: `manifest.json`
 ```json
