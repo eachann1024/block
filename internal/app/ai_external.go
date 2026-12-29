@@ -36,7 +36,7 @@ func (w *Workspace) ActiveExternalFile() ai.ExternalFile {
 		f.Unavailable = theme.Tr("文件加载中", "File loading")
 		return f
 	case !surf.hasTextSource() || surf.uncertainEncoding || surf.Source.BinaryPlist || surf.IsPluginViewer() || surf.book != nil || surf.office != nil:
-		f.Unavailable = theme.Tr("无法附上正文，可手动添加附件", "No text available. Attach a file manually.")
+		// Keep Path to suppress stale note selections, without offering a file action.
 		return f
 	default:
 		f.Instance, f.Read = weak.Make(surf), surf.CurrentText

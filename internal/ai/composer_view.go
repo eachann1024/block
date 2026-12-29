@@ -820,7 +820,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					chipOrActionPressed = true
 				}
 			}
-			if file.Path != "" {
+			if file.Path != "" && (file.Read != nil || file.Unavailable != "") {
 				row := ui.Column(cUI.Key("ai-external-file")).FillWidth().Gap(theme.Space6)
 				row.Children(func() {
 					c.renderExternalFile(cUI, pal, file, choice, !busy && (strings.TrimSpace(draft) != "" || len(atts) > 0))
@@ -1037,6 +1037,12 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				if attChanged {
 					c.requestRedraw()
 				}
+			}
+
+			// MyGo shares the input font with its placeholder. Keep the original
+			// line box when the last character or inline attachment disappears.
+			if draft == "" && !composingNow {
+				inputEl.FontSize(m.font - 1).FixedLineHeight(m.font * (theme.LineBody / theme.AIChatFont))
 			}
 
 			selA, selB := inputEl.TextSelection()
