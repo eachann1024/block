@@ -638,6 +638,7 @@ type csvGridFont struct {
 	font     ui.Font
 	baseline float32
 	glyphs   map[rune]ui.Glyph
+	ascii    [utf8.RuneSelf]float32
 	scratch  []ui.Glyph
 }
 
@@ -657,46 +658,91 @@ func (f *csvGridFont) glyph(ch rune) (ui.Glyph, bool) {
 		return ui.Glyph{}, false
 	}
 	f.glyphs[ch] = gs[0]
+	if ch < utf8.RuneSelf {
+		f.ascii[ch] = gs[0].Advance
+	}
 	return gs[0], true
 }
 
-func (f *csvGridFont) cell(c *ui.Context, value string, size float32, color ui.Color) bool {
-	if f.glyphs == nil || f.font.Family != c.Theme().Font {
+func (f *csvGridFont) cell(c *ui.Context, value string, size float32, color ui.Color, align ui.Align, framed bool) ui.Element {
+	if f.glyphs == nil || f.font.Family != c.Theme().Font || f.font.Size != size {
 		f.font = ui.Font{Family: c.Theme().Font, Size: size}
 		m := f.font.Metrics()
 		f.baseline = (m.Ascent - m.Descent) / 2
 		f.glyphs = make(map[rune]ui.Glyph)
+		clear(f.ascii[:])
 	}
 	dots, ok := f.glyph('…')
 	if !ok {
-		return false
+		return ui.Element{}
 	}
 	var width float32
 	for _, ch := range value {
+		if ch < utf8.RuneSelf && f.ascii[ch] > 0 {
+			width += f.ascii[ch]
+			continue
+		}
 		gl, ok := f.glyph(ch)
 		if !ok {
-			return false
+			return ui.Element{}
 		}
 		width += gl.Advance
 	}
-	ui.Box(c).Width(width).MinWidth(0).Shrink(1).Height(theme.LineBody).Role(ui.RoleText).Label(value).Draw(func(p *ui.Painter, r ui.Rect) {
-		line := f.scratch[:0]
+	line := ui.Box(c).Width(width).MinWidth(0).Height(theme.LineBody).Role(ui.RoleText).Label(value)
+	var inset float32
+	if framed {
+		// Span the Table's horizontal padding so the text and grid lines share
+		// a single node. Keep the natural content width for double-click fit.
+		inset = c.Theme().Space(2.5)
+		line.MarginX(-inset).Width(width + 2*inset).Grow(1).Height(theme.HeightControl)
+	} else if align != ui.Start {
+		line.Grow(1)
+	}
+	return line.Draw(func(p *ui.Painter, r ui.Rect) {
+		room := r.W - 2*inset
+		run := f.scratch[:0]
 		var x float32
 		for _, ch := range value {
 			gl := f.glyphs[ch]
-			if width > r.W+0.01 && x+gl.Advance+dots.Advance > r.W {
+			if width > room+0.01 && x+gl.Advance+dots.Advance > room {
 				dots.X = x
-				line = append(line, dots)
+				run = append(run, dots)
+				x += dots.Advance
 				break
 			}
 			gl.X = x
-			line = append(line, gl)
+			run = append(run, gl)
 			x += gl.Advance
 		}
-		p.Glyphs(line, r.X, r.Y+r.H/2+f.baseline, color)
-		f.scratch = line
+		left := r.X + inset
+		switch align {
+		case ui.End:
+			left += max(0, room-x)
+		case ui.Center:
+			left += max(0, room-x) / 2
+		}
+		p.Glyphs(run, left, r.Y+r.H/2+f.baseline, color)
+		f.scratch = run
 	})
-	return true
+}
+
+// Styled worksheet cells still use the native text element so that fills,
+// emphasis, text decorations and alignment stay with the original workbook.
+func (s *TabSurface) plainGridCell(c *ui.Context, g *csvSheet, row, col int, value string, pal *theme.Palette) ui.Element {
+	align := ui.Start
+	if s.book != nil {
+		part, pos := s.book.current(), csvPoint{g.order[row], col - 1}
+		face := part.styles.face(pos)
+		if face != (worksheetFace{}) || part.hiddenRows[pos.row] || part.hiddenCols[pos.col] {
+			return ui.Element{}
+		}
+		align = part.cellAlignment(pos, face, value)
+	}
+	color := pal.Text
+	if g.list.CellSelected(row, col) {
+		color = pal.SelectionFG
+	}
+	return s.csv.gridFont.cell(c, value, theme.FontBody, color, align, g.list.RowHeight > 0)
 }
 
 func (s *TabSurface) renderCSV(c *ui.Context) {
@@ -793,7 +839,19 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		}
 		table := s.csvGrid(c, g, func(row, col int) {
 			rec := g.order[row]
-			box := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).BorderWidth(0, 1, 1, 0).BorderColor(pal.Hairline).IgnoreInput(true)
+			e := grid.edit
+			editing := e != nil && e.row == rec && e.col == col-1
+			var value string
+			var line ui.Element
+			if col > 0 && !editing {
+				value = csvLine(g.displayValue(rec, col-1))
+				line = s.plainGridCell(c, g, row, col, value, &pal)
+			}
+			box := line
+			if !box.Valid() || g.list.RowHeight == 0 {
+				box = ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true)
+			}
+			box.BorderWidth(0, 1, 1, 0).BorderColor(pal.Hairline)
 			if canDrag && rec == g.dragTarget {
 				box.Background(pal.Accent.Alpha(0.15))
 			}
@@ -808,7 +866,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 					}
 				}
 				number := strconv.Itoa(rec + 1)
-				if s.book != nil || !grid.rowFont.cell(c, number, theme.FontSmall, pal.TextSecondary) {
+				if !grid.rowFont.cell(c, number, theme.FontSmall, pal.TextSecondary, ui.Start, false).Valid() {
 					ui.Text(c, number).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 				}
 				return
@@ -823,20 +881,13 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 				box.ScrollIntoView(ui.ScrollIntoViewOptions{Animation: &bui.SpringTactile})
 				g.reveal = false
 			}
-			if e := s.csv.edit; e != nil && e.row == rec && e.col == col-1 {
+			if editing {
 				e.render(c, box.LayoutBounds().W)
 				s.csv.dirty.Store(e.value != e.original)
 				return
 			}
-			value := csvLine(g.displayValue(rec, col-1))
-			if s.book == nil {
-				color := pal.Text
-				if g.list.CellSelected(row, col) {
-					color = pal.SelectionFG
-				}
-				if grid.gridFont.cell(c, value, theme.FontBody, color) {
-					return
-				}
+			if line.Valid() {
+				return
 			}
 			text := ui.Text(c, value).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).SingleLine().Ellipsis("…").MinWidth(0)
 			if s.book != nil {

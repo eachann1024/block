@@ -332,6 +332,13 @@ func (part *workbookSheet) paintCell(g *csvSheet, row, col int, value string, bo
 	case "bottom":
 		text.AlignSelf(ui.End)
 	}
+	align := part.cellAlignment(p, face, value)
+	if align != ui.Start {
+		text.Grow(1).TextAlign(align)
+	}
+}
+
+func (part *workbookSheet) cellAlignment(p csvPoint, face worksheetFace, value string) ui.Align {
 	align := ui.Start
 	switch face.horizontal {
 	case "center", "centerContinuous":
@@ -350,7 +357,5 @@ func (part *workbookSheet) paintCell(g *csvSheet, row, col int, value string, bo
 			}
 		}
 	}
-	if align != ui.Start {
-		text.Grow(1).TextAlign(align)
-	}
+	return align
 }
