@@ -56,10 +56,23 @@ func (g *csvSheet) choose(p csvPoint) {
 		return
 	}
 	row := min(max(p.row, g.headerCount()), len(g.rows)-1)
+	i := g.displayRow(row)
+	if i < 0 {
+		return
+	}
+	g.cursor = i
+	g.selectedHeader = 0
+	g.selected.Clear()
+	g.selected.Add(i)
+	g.list.ScrollIntoView(i)
+	g.reveal = true
+}
+
+func (g *csvSheet) displayRow(row int) int {
 	// In source order, jumping to a search result needs no linear scan.
 	i := row - g.headerCount()
 	if i < 0 || i >= len(g.order) {
-		return
+		return -1
 	}
 	if g.order[i] != row {
 		if g.positions == nil {
@@ -70,12 +83,7 @@ func (g *csvSheet) choose(p csvPoint) {
 		}
 		i = int(g.positions[row])
 	}
-	g.cursor = i
-	g.selectedHeader = 0
-	g.selected.Clear()
-	g.selected.Add(i)
-	g.list.ScrollIntoView(i)
-	g.reveal = true
+	return i
 }
 
 func (g *csvSheet) point() csvPoint {

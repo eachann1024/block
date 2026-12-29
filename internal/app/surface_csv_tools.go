@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -215,6 +216,9 @@ func (s *TabSurface) renderCSVTools(c *ui.Context, g *csvSheet) {
 		}
 		if f.step != 0 {
 			if n := len(f.matches); n > 0 {
+				if f.index < 0 && f.step < 0 {
+					f.index = 0
+				}
 				f.index = (f.index + f.step + n) % n
 				g.choose(f.matches[f.index])
 			}
@@ -226,7 +230,8 @@ func (s *TabSurface) renderCSVTools(c *ui.Context, g *csvSheet) {
 			frame, in := bui.TextInput(c, &f.value, bui.TextInputOptions{ID: "csv-replacement", Label: theme.Tr("替换为", "Replace with"), Placeholder: theme.Tr("替换为", "Replace with")})
 			frame.Grow(1).MinWidth(0)
 			disabled := len(f.matches) == 0 || s.csv.edit != nil
-			if bui.ActionButton(c, "csv-replace-one", theme.Tr("替换当前", "Replace current"), nil, bui.ButtonSecondary, disabled).Clicked() || in.Submitted() && !disabled {
+			noCurrent := disabled || f.index < 0
+			if bui.ActionButton(c, "csv-replace-one", theme.Tr("替换当前", "Replace current"), nil, bui.ButtonSecondary, noCurrent).Clicked() || in.Submitted() && !noCurrent {
 				s.replaceCSV(g, false)
 			}
 			if bui.ActionButton(c, "csv-replace-all", theme.Tr("全部替换", "Replace all"), nil, bui.ButtonSecondary, disabled).Clicked() {
@@ -248,9 +253,34 @@ type csvFind struct {
 	index, step           int
 }
 
+// Matches follow the displayed row order, but store source addresses.
+// Follow manual selection without scanning all hits on each frame.
+func (f *csvFind) followSelection(g *csvSheet) {
+	row, col, ok := g.activeCell()
+	if !ok || !g.singleCell() && !g.headerSelected() {
+		f.index = -1
+		return
+	}
+	p := csvPoint{row, col}
+	if f.index >= 0 && f.index < len(f.matches) && f.matches[f.index] == p {
+		return
+	}
+	i, found := slices.BinarySearchFunc(f.matches, p, func(a, b csvPoint) int {
+		if a.row != b.row {
+			return cmp.Compare(g.displayRow(a.row), g.displayRow(b.row))
+		}
+		return cmp.Compare(a.col, b.col)
+	})
+	if !found {
+		i = -1
+	}
+	f.index = i
+}
+
 func (f *csvFind) scan(g *csvSheet) {
 	same := f.sheet == g && f.generation == g.generation && (g.display == nil || f.replace == f.scannedReplace)
 	if same && f.scanned == f.query {
+		f.followSelection(g)
 		return
 	}
 	// A replacement or a mode switch invalidates the scan. The selected
@@ -340,10 +370,14 @@ func (f *csvFind) scan(g *csvSheet) {
 
 func (s *TabSurface) replaceCSV(g *csvSheet, all bool) {
 	f := &s.csv.find
-	if f.sheet != g || f.index < 0 || f.index >= len(f.matches) {
+	if f.sheet != g || len(f.matches) == 0 || s.csv.edit != nil {
 		return
 	}
-	p := f.matches[f.index]
+	f.followSelection(g)
+	if !all && f.index < 0 {
+		return
+	}
+	p := f.matches[max(0, f.index)]
 	hits := f.matches
 	if !all {
 		hits = []csvPoint{p}

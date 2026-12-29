@@ -213,14 +213,16 @@ func (w *slideDeck) render(c *ui.Context, s *TabSurface) {
 		})
 	}
 	bui.Divider(c)
-	ui.Row(c.Key("slides-controls")).FillWidth().Shrink(0).Padding(theme.Space4, theme.Space8).
-		Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+	controls := ui.Row(c.Key("slides-controls")).FillWidth().Shrink(0).Padding(theme.Space4, theme.Space8).
+		Gap(theme.Space4).AlignItems(ui.Center)
+	controls.Children(func() {
+		width := controls.LayoutBounds().W
 		if bui.IconButton(c, icons.ChevronLeft, bui.IconButtonOptions{
 			ID: "slides-prev", Tooltip: theme.Tr("上一张", "Previous slide"), Disabled: w.current == 0 || s.office.playing && w.visiblePage(w.current-1, -1) < 0,
 		}).Clicked() {
 			w.navigate(c, s, w.current-1)
 		}
-		ui.Text(c, fmt.Sprintf("%d / %d", w.current+1, len(w.pages))).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+		ui.Text(c, fmt.Sprintf("%d / %d", w.current+1, len(w.pages))).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 		if bui.IconButton(c, icons.ChevronRight, bui.IconButtonOptions{
 			ID: "slides-next", Tooltip: theme.Tr("下一张", "Next slide"), Disabled: w.current+1 == len(w.pages) || s.office.playing && w.visiblePage(w.current+1, 1) < 0,
 		}).Clicked() {
@@ -231,13 +233,31 @@ func (w *slideDeck) render(c *ui.Context, s *TabSurface) {
 			return
 		}
 		if w.editEnabled(s) {
-			if bui.ActionButton(c, "ppt-toggle-animations", theme.Tr("动画", "Animations"), nil, bui.ButtonGhost, false).KeepFocus().Clicked() {
+			label := theme.Tr("动画", "Animations")
+			var toggle ui.Element
+			if width < 360 {
+				toggle = bui.IconButton(c, icons.Sparkles, bui.IconButtonOptions{ID: "ppt-toggle-animations", Tooltip: label, Active: showPanel})
+			} else {
+				toggle = bui.ActionButton(c, "ppt-toggle-animations", label, nil, bui.ButtonGhost, false)
+			}
+			if toggle.KeepFocus().Clicked() {
 				w.panel.open = !showPanel
 				w.mode = 0
 				c.Invalidate()
 			}
 		}
 		mode := w.mode
+		if width < 290 {
+			label := theme.Tr("大纲", "Outline")
+			if mode == 1 {
+				label = theme.Tr("幻灯片", "Slide")
+			}
+			if bui.ActionButton(c, "slides-mode", label, nil, bui.ButtonGhost, false).Clicked() && s.finishOfficeEdit() {
+				w.mode = 1 - mode
+				c.Invalidate()
+			}
+			return
+		}
 		if bui.SegmentedControl(c, "slides-mode", &mode, []bui.SegmentOption{
 			{ID: "slides-canvas", Label: theme.Tr("幻灯片", "Slide")},
 			{ID: "slides-outline", Label: theme.Tr("大纲", "Outline")},

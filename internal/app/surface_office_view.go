@@ -309,15 +309,18 @@ func (v *officeView) renderFind(c *ui.Context, width float32) {
 	}
 	find.Width(c, width, width, 0)
 	find.Render(c, true, max(0, width-2*theme.Space8))
-	if f.scanned != f.query {
-		v.scanText()
-		if p := f.match(); p != nil {
-			v.content.reveal(p)
+	if f.scanned != f.query || f.step != 0 {
+		if f.scanned != f.query {
+			v.scanText()
+		} else if n := len(f.hits); n > 0 {
+			f.index = (f.index + f.step + n) % n
 		}
-		c.Invalidate()
-	} else if n := len(f.hits); n > 0 && f.step != 0 {
-		f.index = (f.index + f.step + n) % n
-		v.content.reveal(f.match())
+		// Closing Find must not leave formatting bound to a previous page.
+		v.selected = f.match()
+		v.format.start, v.format.end = 0, 0
+		if v.selected != nil {
+			v.content.reveal(v.selected)
+		}
 		c.Invalidate()
 	}
 	f.step = 0

@@ -306,7 +306,12 @@ func (w *wordDocument) render(c *ui.Context, s *TabSurface) {
 				c.Invalidate()
 			}
 		}
+		// Let the virtual list position the page before revealing a line inside it.
+		w.revealingPage = w.pending != nil
 		w.locate(s)
+		if w.revealingPage && w.scrollTarget != nil {
+			c.AnimationFrame()
+		}
 		first, last := w.list.Visible()
 		if len(w.cache) > 240 {
 			// A single row can span many sheets. Keep the exact fragments
@@ -414,10 +419,11 @@ func (w *wordDocument) drawPiece(c *ui.Context, s *TabSurface, sheet ui.Element,
 		if s.office.find.open && s.office.find.match() == p && idx == w.targetPage && index == w.targetPiece {
 			marks = w.match
 		}
-		if w.scrollTarget == p && w.targetPage == idx && w.targetPiece == index {
+		if !w.revealingPage && w.scrollTarget == p && w.targetPage == idx && w.targetPiece == index {
 			if len(marks) > 0 {
 				r := marks[0]
-				ui.Box(c).Absolute().Left(x).Top(y-offset+t.format.before+r.Y).Size(1, r.H).IgnoreInput(true).ScrollIntoView()
+				ui.Box(c.Key("word-find-hit")).Absolute().Left(x).Top(y-offset+t.format.before+r.Y).
+					Size(1, r.H).IgnoreInput(true).ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
 			} else {
 				el.ScrollIntoView()
 			}

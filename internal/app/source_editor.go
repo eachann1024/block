@@ -435,10 +435,13 @@ func (s *TabSurface) JumpToLine(line, col int) {
 // Search returns a zero-based byte offset in the source file. Other jump
 // commands take a one-based rune column. Neither needs a full buffer copy.
 func (s *TabSurface) jumpToSourceLine(line, col int, searchHit bool) {
-	if s == nil || !s.HasSource || s.Kind != model.OpenKindSource || line <= 0 {
+	if line <= 0 || !s.hasTextSource() {
 		return
 	}
-	if s.IsHTML && !s.HTMLShowSource {
+	if s.IsSVG {
+		s.SVGShowSource = true
+	}
+	if s.IsHTML {
 		s.HTMLShowSource = true
 	}
 	if s.hasFilePreview() {

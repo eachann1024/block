@@ -484,10 +484,12 @@ func (s *TabSurface) TitlebarSurface() TitlebarSurfaceKind {
 
 // IsEditableSource reports whether this surface carries editable text source.
 func (s *TabSurface) IsEditableSource() bool {
-	if s == nil || s.Source.ReadOnly {
-		return false
-	}
-	return s.HasSource && (s.Kind == model.OpenKindSource || (s.Kind == model.OpenKindPreview && (s.IsSVG || s.IsHTML)))
+	return s.hasTextSource() && !s.Source.ReadOnly
+}
+
+func (s *TabSurface) hasTextSource() bool {
+	return s != nil && s.HasSource && (s.Kind == model.OpenKindSource ||
+		s.Kind == model.OpenKindPreview && (s.IsSVG || s.IsHTML))
 }
 
 // ShowsSource reports whether the surface currently displays its code editor

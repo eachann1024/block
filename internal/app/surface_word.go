@@ -40,6 +40,7 @@ type wordDocument struct {
 	width, zoom            float32
 	ink                    ui.Color
 	scrollTarget           *office.Node
+	revealingPage          bool
 	match                  []ui.Rect
 	targetPage             int
 	epoch                  uint64
