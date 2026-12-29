@@ -26,8 +26,10 @@ func (w *Workspace) ActiveExternalFile() ai.ExternalFile {
 	switch {
 	case source:
 		st = w.noteSource.st
+		f.ReadOnly = st.ReadOnly || sess == nil || sess.IsCollabReadOnly()
 		f.Instance, f.Read = weak.Make(st), w.noteSourceCurrentText
 	case sess != nil:
+		f.ReadOnly = sess.IsCollabReadOnly()
 		f.Instance, f.Read, f.RichText = weak.Make(sess), sess.Markdown, true
 		return f
 	case surf == nil:
@@ -38,6 +40,8 @@ func (w *Workspace) ActiveExternalFile() ai.ExternalFile {
 		return f
 	default:
 		f.Instance, f.Read = weak.Make(surf), surf.CurrentText
+		f.Full = surf.CurrentText
+		f.ReadOnly = surf.Source.ReadOnly
 		if surf.ShowsSource() {
 			st = surf.code
 		} else if v := surf.csv; v != nil {
@@ -46,11 +50,18 @@ func (w *Workspace) ActiveExternalFile() ai.ExternalFile {
 				f.Read = nil
 			} else if g := v.sheet; g != nil && (g.headerSelected() || g.selected.Len() > 0) {
 				f.Selection = fmt.Sprintf("%v/%d/%d/%d/%v", g.list.Cells, g.cursor, g.selectedHeader, g.selected.Len(), g.sort)
-				f.Read = func() string { return g.selectionText(g.selectedCells()) }
+				f.Read = func() string {
+					rows, cols := g.selectedCells()
+					if len(rows) == 1 && len(cols) == 1 {
+						return g.displayValue(rows[0], cols[0])
+					}
+					return g.selectionText(rows, cols)
+				}
 			}
 		}
 	}
 	if st != nil && st.Buffer != nil {
+		f.Full = f.Read
 		selections := st.Selections()
 		for _, s := range selections {
 			if s.Anchor != s.Head {

@@ -688,6 +688,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	c.mu.Lock()
 	file := c.externalFileLocked()
 	choice := c.external
+	review := c.lastExternalReviewLocked()
 	draft := c.draftText
 	refs := append([]string(nil), c.draftRefs...)
 	skills := append([]string(nil), c.draftSkills...)
@@ -820,10 +821,15 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					chipOrActionPressed = true
 				}
 			}
-			if file.Path != "" {
+			if file.Path != "" || review != nil {
 				row := ui.Column(cUI.Key("ai-external-file")).FillWidth().Gap(theme.Space6)
 				row.Children(func() {
-					c.renderExternalFile(cUI, pal, file, choice, !busy && (strings.TrimSpace(draft) != "" || len(atts) > 0))
+					if review != nil {
+						c.renderExternalReview(cUI, pal, review)
+					}
+					if file.Path != "" {
+						c.renderExternalFile(cUI, pal, file, choice, !busy && (strings.TrimSpace(draft) != "" || len(atts) > 0))
+					}
 				})
 				if row.PressedInside() {
 					chipOrActionPressed = true
@@ -1118,6 +1124,10 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 						if file.Path != "" && !pluginMode {
 							switch choice.mode {
 							case externalInclude:
+								if file.Editable {
+									scope = theme.Tr("随消息附上外部文件，可直接修改", "Include and edit the external file")
+									break
+								}
 								scope = theme.Tr("随消息发送当前外部文件的只读快照", "Includes a read-only snapshot of the external file")
 							case externalSkip:
 								scope = theme.Tr("不附上外部文件", "Excludes the external file")
@@ -1406,7 +1416,9 @@ func (c *Controller) renderExternalFile(u *ui.Context, pal theme.Palette, f Exte
 	if f.Selection != "" {
 		label = theme.Tr("仅选区", "Selection only")
 	}
-	if included {
+	if included && f.Editable {
+		label += theme.Tr("（可编辑）", " (editable)")
+	} else if included {
 		label += theme.Tr("（只读）", " (read-only)")
 	}
 	if choice.mode == externalSkip {
@@ -1415,6 +1427,9 @@ func (c *Controller) renderExternalFile(u *ui.Context, pal theme.Palette, f Exte
 	chip := bui.ChipSurface(ui.Row(u.Key("ai-external-chip")), included).MaxWidthPercent(100).MinWidth(0).Gap(theme.Space6)
 	bui.Probe(chip, "ai-external-chip")
 	tip := theme.Tr("附上后，每次发送都会将最新文本交给当前模型。只读，不会添加到笔记本。", "When included, the latest text goes to the selected model with each message. Read-only. No notebook is added.")
+	if f.Editable {
+		tip = theme.Tr("发送时附上最新文本，AI 可直接编辑、新建同目录文件或将当前文件移到废纸篓。", "Includes the latest text. AI can edit, create a sibling file or move the current file to Trash.")
+	}
 	bui.Tooltip(u, chip, name+"\n"+tip)
 	chip.Children(func() {
 		icons.Draw(u, icons.FileIconOrDefault(name), theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)).Shrink(0)

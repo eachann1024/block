@@ -85,9 +85,11 @@ ICO preview and copy use the largest decodable image and support common PNG and 
 
 ### Built-in AI and local agents
 
-Open a text file outside your notebook and ask a question in the AI sidebar. Choose **Include & send** or **Skip file**. If you select text, only that selection is included. Follow-ups in the same conversation reuse your choice and capture the latest text, including unsaved edits. Click × to exclude the file or + to include it again. Changing the file, model or selection prompts a new choice.
+Open an external text file and use the AI sidebar. When the file is marked **editable**, each message includes the latest text, including unsaved edits. A selection limits both the text sent and the range edited. Click × to exclude the file or + to include it again. Check the label after changing files, selections, chats or models.
 
-The snapshot is read-only. Its folder stays outside the notebook. Chat history records the file name, scope and size. It does not store the snapshot itself, though replies may quote it. Existing local agent permissions are unchanged. Models with the turn-specific `readCurrentFile` tool can follow `nextByte` and `revision` to read up to 24 KiB at a time. For other models, select a shorter passage.
+Try “Change Friday to Saturday”, “Create handover.txt alongside this file” or “Move this file to Trash”. Edits save immediately. Choose **Keep** to dismiss the diff or **Revert** to restore an unchanged result. Editor undo also works. Creation never overwrites a namesake. Clear the selection before deleting the entire file. Recovery depends on system Trash support. If a conflict occurs, review the latest text and send again.
+
+Editing works with built-in AI and full-access agents that support Block’s per-turn tools. Restricted modes retain their permissions. The folder stays outside the notebook. Models can use `readCurrentFile` to fetch up to 24 KiB at a time. Select less text if paging is unavailable. Chat history records file name, scope and size. Replies and tool calls may quote text.
 
 The custom prompt and MCP servers in Settings → AI Agent → Built-in AI apply only to built-in chats. Paste a Streamable HTTP URL such as `https://example.com/mcp`. Expand Headers to add `Authorization` or `X-API-Key` when required. Headers go in the OS keychain. URLs go in local settings, so keep secrets out of URLs. Enabled servers expose all their tools without further prompts. Tool arguments go to the server and results go to the model provider.
 

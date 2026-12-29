@@ -2258,6 +2258,8 @@ func processToolTitles(name string) (zh, en string) {
 		return "扫描笔记本目录", "List notebook files"
 	case "searchNotes":
 		return "搜索笔记", "Search notes"
+	case "editCurrentFile":
+		return "编辑外部文件", "Edit external file"
 	case "readCurrentFile":
 		return "读取外部文件", "Read external file"
 	case "readPage", "readNote":
@@ -2462,7 +2464,7 @@ func processStepForTool(name string, args map[string]any) model.ProcessStep {
 			ToolName: name,
 			Done:     true,
 		}
-	case "executeBatchPlan":
+	case "executeBatchPlan", "editCurrentFile":
 		sum, _ := args["summary"].(string)
 		if sum == "" {
 			sum, _ = args["title"].(string)
@@ -2542,6 +2544,9 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 		return fail(theme.Tr("无效的工具参数", "Invalid tool arguments"))
 	}
 	args := input.args
+	if !pluginMode && name == "editCurrentFile" {
+		return c.editExternal(ctx, scope, args), nil, nil
+	}
 	if !pluginMode && name == "readCurrentFile" {
 		return scope.external.read(args), nil, nil
 	}

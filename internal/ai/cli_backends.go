@@ -1878,7 +1878,19 @@ func startMCPBridge(ctrl *Controller, turn *assistantTurn) (*mcpBridgeServer, er
 				return
 			}
 			st := ctrl.ensureRunStateLocked(turn.convID)
-			st.partialSteps = append(st.partialSteps, processStepForTool(name, args))
+			// Codex also streams MCP call events. Keep its in-flight row instead of counting a second write.
+			reported := false
+			if name == "readCurrentFile" || name == "editCurrentFile" {
+				for _, step := range st.partialSteps {
+					if step.ToolName == name && !step.Done {
+						reported = true
+						break
+					}
+				}
+			}
+			if !reported {
+				st.partialSteps = append(st.partialSteps, processStepForTool(name, args))
+			}
 			if pluginCard != nil {
 				ctrl.pushMessageToConvLocked(turn.convID, model.ChatMessage{
 					Role:       "tool",
@@ -2381,7 +2393,7 @@ func trimBlockMCPToolPrefix(name string) (string, bool) {
 		}
 	}
 	switch name {
-	case "loadSkill", "listPages", "searchNotes", "readCurrentFile", "readPage", "executeBatchPlan", "webSearch", "webFetch":
+	case "loadSkill", "listPages", "searchNotes", "readCurrentFile", "editCurrentFile", "readPage", "executeBatchPlan", "webSearch", "webFetch":
 		return name, true
 	}
 	if isKnownPluginToolName(name) {

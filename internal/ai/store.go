@@ -264,6 +264,7 @@ type Controller struct {
 	draftSkills      []string
 	draftAttachments []model.Attachment
 	external         externalChoice
+	externalReviews  []*externalReview
 	draftSelection   *EditorSelection
 	dismissedSel     *selectionIdentity
 	retryDraft       *model.SentDraft
@@ -2410,6 +2411,7 @@ func (c *Controller) OnNotebookSwitched(newRoot string) {
 	}
 	c.draftSelection = nil
 	c.external = externalChoice{}
+	c.externalReviews = nil
 	c.dismissedSel = nil
 	c.historyOpen = false
 	c.lightboxOpen = false
@@ -2873,6 +2875,7 @@ func (c *Controller) SendPrompt(text string) {
 	c.persistActiveDraftLocked()
 
 	c.external.key.conv = c.currentID
+	scope.externalConv, scope.externalKey = c.currentID, c.external.key
 	c.external.retry = nil
 	isMock := c.mockResponder
 	convID := c.currentID
