@@ -701,7 +701,9 @@ func PreferSourceEditor(text string) bool {
 		return true
 	}
 	for len(text) > RichLineBytes {
-		end := strings.IndexAny(text[:RichLineBytes+1], "\r\n")
+		// Every line up to any break inside this window fits. Taking the
+		// last one skips whole runs of short lines in a single probe.
+		end := strings.LastIndexAny(text[:RichLineBytes+1], "\r\n")
 		if end < 0 {
 			return true
 		}

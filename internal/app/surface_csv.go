@@ -205,7 +205,8 @@ func parseDelimitedSheet(text string, separator byte) *csvSheet {
 		lines++
 	}
 	g := &csvSheet{cursor: -1, separator: separator, delimiters: delimiters}
-	if !strings.ContainsAny(text, "\"\r") {
+	normalized := strings.IndexByte(text, '\r') < 0
+	if normalized && strings.IndexByte(text, '"') < 0 {
 		// Unquoted fields are immutable slices of the input. Bound each row's
 		// capacity so extending a short record cannot overwrite the next one.
 		if lines > csvMaxRows {
@@ -241,6 +242,11 @@ func parseDelimitedSheet(text string, separator byte) *csvSheet {
 			cols = max(cols, len(pool)-first)
 		}
 		return g.withColumns(cols, base)
+	}
+	if normalized && separator > 0 && separator < utf8.RuneSelf && separator != '"' && separator != '\n' && separator != '\r' {
+		if sheet := quotedCSVSheet(text, separator, base, lines, delimiters); sheet != nil {
+			return sheet
+		}
 	}
 	// A quoted field can span many lines. Limit speculative allocation.
 	n := min(lines, 65536)
@@ -291,6 +297,82 @@ func parseDelimitedSheet(text string, separator byte) *csvSheet {
 		copy(pool, row)
 		g.rows = append(g.rows, pool[:len(row):len(row)])
 		pool = pool[len(row):]
+	}
+	return g.withColumns(cols, base)
+}
+
+// Quoted records can contain many physical lines. Slice the immutable LF
+// snapshot directly, unescaping only fields with doubled quotes. On malformed
+// or ambiguous input defer to encoding/csv for its exact error and line.
+func quotedCSVSheet(text string, sep byte, base, lines, delimiters int) *csvSheet {
+	n := min(lines, 8192)
+	g := &csvSheet{cursor: -1, separator: sep, delimiters: delimiters,
+		rows: make([][]string, 0, n), starts: make([]int, 0, n)}
+	var row []string
+	cols, fields := 1, 0
+	for i := 0; i < len(text); {
+		if len(g.rows) == csvMaxRows {
+			return nil
+		}
+		g.starts = append(g.starts, base+i)
+		if text[i] == '\n' {
+			g.rows = append(g.rows, nil)
+			i++
+			continue
+		}
+		// Keep each record in a single chunk even at a pool boundary.
+		remaining := lines + delimiters - fields
+		if cap(row) < min(csvMaxColumns, remaining) {
+			row = make([]string, 0, min(8192, remaining))
+		}
+		for {
+			if len(row) == csvMaxColumns || fields == csvMaxFields {
+				return nil
+			}
+			var value string
+			if i < len(text) && text[i] == '"' {
+				i++
+				start, escaped := i, false
+				for {
+					end := strings.IndexByte(text[i:], '"')
+					if end < 0 {
+						return nil
+					}
+					i += end + 1
+					if i == len(text) || text[i] != '"' {
+						break
+					}
+					i++
+					escaped = true
+				}
+				value = text[start : i-1]
+				if escaped {
+					value = strings.ReplaceAll(value, "\"\"", "\"")
+				}
+			} else {
+				start := i
+				for i < len(text) && text[i] != sep && text[i] != '\n' {
+					if text[i] == '"' {
+						return nil
+					}
+					i++
+				}
+				value = text[start:i]
+			}
+			fields++
+			row = append(row, value)
+			if i == len(text) || text[i] == '\n' {
+				i++
+				break
+			}
+			if text[i] != sep {
+				return nil
+			}
+			i++
+		}
+		cols = max(cols, len(row))
+		g.rows = append(g.rows, row[:len(row):len(row)])
+		row = row[len(row):]
 	}
 	return g.withColumns(cols, base)
 }
