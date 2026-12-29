@@ -304,34 +304,42 @@ func worksheetInk(ink, bg ui.Color) ui.Color {
 	return end
 }
 
+// Keep contrast, cell fills and selection identical in the table and
+// when a horizontal jump first exposes an off-screen column.
+func (face worksheetFace) colors(pal *theme.Palette, selected bool) (ui.Color, ui.Color) {
+	ink, bg := face.ink, face.fill
+	if bg.A != 0 {
+		if selected {
+			bg = bg.Mix(pal.Accent, .19)
+		}
+		if ink.A == 0 {
+			ink = pal.Text
+		}
+		return worksheetInk(ink, bg), bg
+	}
+	if selected {
+		return pal.SelectionFG, bg
+	}
+	if ink.A != 0 {
+		return worksheetInk(ink, pal.Paper), bg
+	}
+	return pal.Text, bg
+}
+
 func (part *workbookSheet) paintCell(g *csvSheet, row, col int, value string, box, text ui.Element, pal *theme.Palette) {
 	p := csvPoint{g.order[row], col - 1}
 	if part.hiddenRows[p.row] || part.hiddenCols[p.col] {
 		return
 	}
 	face := part.styles.face(p)
-	if face.fill.A != 0 || value != "" {
-		selected := g.cellSelected(row, col)
-		if face.fill.A != 0 {
-			bg := face.fill
-			if selected {
-				bg = bg.Mix(pal.Accent, .19)
-			}
-			box.Background(bg).ZIndex(-1)
-			ink := face.ink
-			if ink.A == 0 {
-				ink = pal.Text
-			}
-			text.TextColor(worksheetInk(ink, bg))
-		} else if !selected && face.ink.A != 0 {
-			text.TextColor(worksheetInk(face.ink, pal.Paper))
-		} else if !selected {
-			text.TextColor(pal.Text)
-		}
+	ink, bg := face.colors(pal, g.cellSelected(row, col))
+	if bg.A != 0 {
+		box.Background(bg).ZIndex(-1)
 	}
 	if value == "" {
 		return
 	}
+	text.TextColor(ink)
 	if face.bold {
 		text.FontWeight(theme.WeightTitle)
 	}

@@ -16,6 +16,7 @@ type csvColumnWindow struct {
 	columns []ui.TableColumn
 	starts  []int // slot -> source table column (including row header), plus sentinel
 	edges   []float32
+	widths  []float32
 	part    *workbookSheet
 }
 
@@ -37,15 +38,11 @@ func (g *csvSheet) cellSelected(row, col int) bool {
 	return g.list.CellSelected(row, col)
 }
 
-// The unstyled worksheet uses the same single-line grid as CSV when its
-// intrinsic row height matches. Keep custom styles, hidden cells and sheet
-// protection on their existing path.
-func (part *workbookSheet) plainRows(t *ui.Theme) bool {
-	st := &part.styles
-	return t.Space(8) == theme.HeightControl && theme.LineBody+2*t.Space(1.5) <= theme.HeightControl &&
-		part.guard == nil && len(part.hiddenRows) == 0 && part.hiddenCols == [csvMaxColumns]bool{} &&
-		len(st.cells) == 0 && len(st.rows) == 0 && st.columns == [csvMaxColumns]uint16{} &&
-		(len(st.faces) == 0 || st.faces[0] == (worksheetFace{}))
+// A single line fills the padded row exactly, so vertical alignment has
+// no room to move it. Keep protection and custom row sizes on native cells.
+func (part *workbookSheet) fixedRows(t *ui.Theme) bool {
+	return part.guard == nil && t.Space(8) == theme.HeightControl &&
+		theme.LineBody+2*t.Space(1.5) == theme.HeightControl
 }
 
 func (g *csvSheet) prepareColumns(c *ui.Context, enabled bool, part *workbookSheet, edit *csvCellEdit) {
@@ -69,7 +66,10 @@ func (g *csvSheet) prepareColumns(c *ui.Context, enabled bool, part *workbookShe
 	pad := max(160, width/5)
 	anchor, _ := strconv.Atoi(g.list.Cells.Anchor)
 	cursor, _ := strconv.Atoi(g.list.Cells.Cursor)
-	w := &csvColumnWindow{columns: make([]ui.TableColumn, 0, 24), starts: make([]int, 0, 25), edges: make([]float32, len(g.columns)+1), part: part}
+	w := &csvColumnWindow{
+		columns: make([]ui.TableColumn, 0, 24), starts: make([]int, 0, 25),
+		edges: make([]float32, len(g.columns)+1), widths: make([]float32, len(g.columns)), part: part,
+	}
 	var left, startX float32
 	start := 0
 	emit := func(end int) {
@@ -92,7 +92,8 @@ func (g *csvSheet) prepareColumns(c *ui.Context, enabled bool, part *workbookShe
 		if size <= 0 || col.MaxWidth > 0 {
 			return
 		}
-		right := left + max(size, col.MinWidth, 16)
+		w.widths[i] = max(size, col.MinWidth, 16)
+		right := left + w.widths[i]
 		w.edges[i+1] = right
 		// Pin the cursor's neighbors for keyboard navigation, even when
 		// panning away from a selection. Fitting and moving use the full grid.
@@ -120,10 +121,7 @@ func (g *csvSheet) prepareColumns(c *ui.Context, enabled bool, part *workbookShe
 // same frame. Native cells take over on the following build.
 func (w *csvColumnWindow) paint(v *csvView, g *csvSheet, pal *theme.Palette, row, slot int) func(*ui.Painter, ui.Rect) {
 	lo, hi := w.span(slot)
-	ink := pal.Text
-	if row >= 0 && g.list.CellSelected(row, slot) {
-		ink = pal.SelectionFG
-	}
+	selected := row >= 0 && g.list.CellSelected(row, slot)
 	return func(p *ui.Painter, r ui.Rect) {
 		clip := p.Visible()
 		if r.X+r.W <= clip.X || r.X >= clip.X+clip.W || r.Y+r.H <= clip.Y || r.Y >= clip.Y+clip.H {
@@ -140,31 +138,55 @@ func (w *csvColumnWindow) paint(v *csvView, g *csvSheet, pal *theme.Palette, row
 			if left >= clip.X+clip.W {
 				break
 			}
-			cell := ui.Rect{X: left, Y: r.Y, W: right - left, H: r.H}
+			// Subtracting distant float32 edges loses enough precision to
+			// move centered digits by a subpixel on the first frame.
+			cell := ui.Rect{X: left, Y: r.Y, W: w.widths[i], H: r.H}
 			value, color := g.columns[i].Title, t.TextMuted
 			font := ui.Font{Family: t.Font, Size: t.FontSize, Weight: 600}
-			if row < 0 {
-				p.Fill(ui.Rect{X: right - 1, Y: r.Y, W: 1, H: r.H}, pal.Hairline, 0)
-			} else {
-				// Match the native cells' bottom and right borders, including
-				// compositing over alternating row colors.
-				p.Clip(cell, 0, func() {
-					p.Stroke(ui.Rect{X: left - 1, Y: r.Y - 1, W: cell.W + 1, H: r.H + 1}, pal.Hairline, 0, 1)
-				})
-				value, color = csvLine(g.displayValue(g.order[row], i-1)), ink
-				align := ui.Start
-				if w.part != nil {
-					align = w.part.cellAlignment(csvPoint{g.order[row], i - 1}, worksheetFace{}, value)
+			// Stroke snaps its width to whole device pixels like a native
+			// border. Move unused edges well outside the clip so rounding at
+			// fractional zoom cannot leave a second line in the cell.
+			border := func() {
+				b := ui.Rect{X: left - 4, Y: r.Y - 4, W: cell.W + 4, H: r.H + 4}
+				if row < 0 {
+					b.H += 4
 				}
-				if width, ok := v.gridFont.measure(value, t.Font, theme.FontBody); ok {
-					v.gridFont.draw(p, cell, value, width, inset, color, align)
+				p.Stroke(b, pal.Hairline, 0, 1)
+			}
+			if row < 0 {
+				p.Clip(cell, 0, border)
+			} else {
+				pos := csvPoint{g.order[row], i - 1}
+				value = csvLine(g.displayValue(pos.row, pos.col))
+				align := ui.Start
+				var face worksheetFace
+				if w.part != nil && (w.part.hiddenRows[pos.row] || w.part.hiddenCols[pos.col]) {
+					value = ""
+				} else if w.part != nil {
+					face = w.part.styles.face(pos)
+					align = w.part.cellAlignment(pos, face, value)
+				}
+				ink, bg := face.colors(pal, selected)
+				color = ink
+				if bg.A != 0 {
+					p.Fill(cell, bg, 0)
+				}
+				p.Clip(cell, 0, border)
+				f := v.cellFont(face)
+				if face != (worksheetFace{}) {
+					f.prepare(t.Font, theme.FontBody)
+					p.Clip(cell, 0, func() { f.drawWorksheetText(p, cell, value, inset, color, align, face) })
+					continue
+				}
+				if width, ok := f.measure(value, t.Font, theme.FontBody); ok {
+					f.draw(p, cell, value, width, inset, color, align)
 					continue
 				}
 				if dir, ok := csvTextDirection(value); ok && align == ui.Start {
-					p.Clip(cell, 0, func() { v.gridFont.drawShaped(p, cell, value, dir, inset, color) })
+					p.Clip(cell, 0, func() { f.drawShaped(p, cell, value, dir, inset, color) })
 					continue
 				}
-				font.Size, font.Weight = theme.FontBody, 0
+				font = f.font
 			}
 			text := ui.ShapeText(value, font, 0)
 			_, h := text.Size()
@@ -178,12 +200,13 @@ func (w *csvColumnWindow) paint(v *csvView, g *csvSheet, pal *theme.Palette, row
 func (s *TabSurface) prepareCSVTable(c *ui.Context, g *csvSheet, pal *theme.Palette) *csvColumnWindow {
 	if f := &s.csv.gridFont; f.font.Lang != c.Locale() {
 		*f = csvGridFont{font: ui.Font{Lang: c.Locale()}}
+		clear(s.csv.styledFonts[:])
 	}
 	var part *workbookSheet
 	if s.book != nil {
 		part = s.book.current()
 	}
-	plain := part == nil || part.plainRows(c.Theme())
+	plain := part == nil || part.fixedRows(c.Theme())
 	// Only the multiline editor or a styled workbook can expand a row.
 	g.list.RowHeight = 0
 	if plain && s.csv.edit == nil {

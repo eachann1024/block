@@ -25,6 +25,7 @@ import (
 // immutable snapshot, including edits that have not finished saving.
 type csvView struct {
 	gridFont, rowFont csvGridFont
+	styledFonts       [3]*csvGridFont
 	separator         byte
 	fixedSeparator    bool // A plugin-declared separator takes precedence over file preferences.
 	manualSeparator   bool
@@ -435,7 +436,13 @@ func csvLine(value string) string {
 		}
 		value = value[:end] + "…"
 	}
-	return strings.ReplaceAll(strings.ReplaceAll(value, "\r", " "), "\n", " ↵ ")
+	if strings.IndexByte(value, '\r') >= 0 {
+		value = strings.ReplaceAll(value, "\r", " ")
+	}
+	if strings.IndexByte(value, '\n') >= 0 {
+		value = strings.ReplaceAll(value, "\n", " ↵ ")
+	}
+	return value
 }
 
 func (g *csvSheet) headerCount() int {
@@ -724,8 +731,9 @@ type csvGridFont struct {
 	baseline float32
 	glyphs   map[rune]ui.Glyph
 	ascii    [utf8.RuneSelf]float32
+	digits   [100]float32
 	scratch  []ui.Glyph
-	runs     map[string]*csvTextRun
+	runs     map[csvTextKey]*csvTextRun
 	runBytes int
 }
 
@@ -752,12 +760,7 @@ func (f *csvGridFont) glyph(ch rune) (ui.Glyph, bool) {
 }
 
 func (f *csvGridFont) measure(value, family string, size float32) (float32, bool) {
-	if f.glyphs == nil || f.font.Family != family || f.font.Size != size {
-		*f = csvGridFont{font: ui.Font{Family: family, Size: size, Lang: f.font.Lang}}
-		m := f.font.Metrics()
-		f.baseline = (m.Ascent - m.Descent) / 2
-		f.glyphs = make(map[rune]ui.Glyph)
-	}
+	f.prepare(family, size)
 	if _, ok := f.glyph('…'); !ok {
 		return 0, false
 	}
@@ -774,6 +777,17 @@ func (f *csvGridFont) measure(value, family string, size float32) (float32, bool
 		width += gl.Advance
 	}
 	return width, true
+}
+
+func (f *csvGridFont) prepare(family string, size float32) {
+	if f.glyphs == nil || f.font.Family != family || f.font.Size != size {
+		font := f.font
+		font.Family, font.Size = family, size
+		*f = csvGridFont{font: font}
+		m := f.font.Metrics()
+		f.baseline = (m.Ascent - m.Descent) / 2
+		f.glyphs = make(map[rune]ui.Glyph)
+	}
 }
 
 func (f *csvGridFont) cell(c *ui.Context, value string, size float32, color ui.Color, align ui.Align, framed bool) ui.Element {
@@ -824,39 +838,69 @@ func (f *csvGridFont) draw(p *ui.Painter, r ui.Rect, value string, width, inset 
 	f.scratch = run
 }
 
-// Styled worksheet cells still use the native text element so that fills,
-// emphasis, text decorations and alignment stay with the original workbook.
-func (s *TabSurface) plainGridCell(c *ui.Context, g *csvSheet, row, col int, value string, pal *theme.Palette) ui.Element {
+// Font metrics and shaping depend on emphasis, but not on cell colors.
+func (v *csvView) cellFont(face worksheetFace) *csvGridFont {
+	if !face.bold && !face.italic {
+		return &v.gridFont
+	}
+	key := 0
+	if face.bold {
+		key++
+	}
+	if face.italic {
+		key += 2
+	}
+	slot := &v.styledFonts[key-1]
+	if *slot == nil {
+		font := ui.Font{Italic: face.italic, Lang: v.gridFont.font.Lang}
+		if face.bold {
+			font.Weight = theme.WeightTitle
+		}
+		*slot = &csvGridFont{font: font}
+	}
+	return *slot
+}
+
+func (s *TabSurface) gridCell(c *ui.Context, g *csvSheet, row, col int, value string, pal *theme.Palette) ui.Element {
 	align := ui.Start
+	var face worksheetFace
 	if s.book != nil {
 		part, pos := s.book.current(), csvPoint{g.order[row], col - 1}
-		face := part.styles.face(pos)
-		if face != (worksheetFace{}) || part.hiddenRows[pos.row] || part.hiddenCols[pos.col] {
+		face = part.styles.face(pos)
+		if part.hiddenRows[pos.row] || part.hiddenCols[pos.col] || (face != (worksheetFace{}) && g.list.RowHeight == 0) {
 			return ui.Element{}
 		}
 		align = part.cellAlignment(pos, face, value)
 	}
-	color := pal.Text
-	if g.cellSelected(row, col) {
-		color = pal.SelectionFG
-	}
-	f := &s.csv.gridFont
-	line := f.cell(c, value, theme.FontBody, color, align, g.list.RowHeight > 0)
-	// Only fixed-height cells can defer shaping until paint. A header
-	// double-click needs the intrinsic width of every built cell for auto-fit.
-	if line.Valid() || g.list.RowHeight == 0 || align != ui.Start || c.Direction() == ui.RightToLeft {
-		return line
+	color, bg := face.colors(pal, g.cellSelected(row, col))
+	f := s.csv.cellFont(face)
+	styled := face != (worksheetFace{})
+	if !styled {
+		line := f.cell(c, value, theme.FontBody, color, align, g.list.RowHeight > 0)
+		if line.Valid() || g.list.RowHeight == 0 || align != ui.Start || c.Direction() == ui.RightToLeft {
+			return line
+		}
+	} else {
+		f.prepare(c.Theme().Font, theme.FontBody)
 	}
 	dir, ok := csvTextDirection(value)
-	if !ok {
+	if (!ok && value != "") || c.Direction() == ui.RightToLeft {
 		return ui.Element{}
 	}
 	inset := c.Theme().Space(2.5)
-	line = ui.Box(c).Grow(1).MinWidth(0).MarginX(-inset).Height(theme.HeightControl).Role(ui.RoleText).Label(value)
-	if g.fitColumn == col {
+	line := ui.Box(c).Grow(1).MinWidth(0).MarginX(-inset).Height(theme.HeightControl).Role(ui.RoleText).Label(value)
+	if bg.A != 0 {
+		line.Background(bg)
+	}
+	// A header double-click needs the natural width even for clipped rows.
+	if g.fitColumn == col && value != "" {
 		line.Width(f.shapedRun(value).line.Rect.W + 2*inset)
 	}
 	return line.Draw(func(p *ui.Painter, r ui.Rect) {
+		if styled {
+			f.drawWorksheetText(p, r, value, inset, color, align, face)
+			return
+		}
 		f.drawShaped(p, r, value, dir, inset, color)
 	})
 }
@@ -951,7 +995,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 			var line ui.Element
 			if col > 0 && !editing {
 				value = csvLine(g.displayValue(rec, col-1))
-				line = s.plainGridCell(c, g, row, col, value, &pal)
+				line = s.gridCell(c, g, row, col, value, &pal)
 			}
 			box := line
 			if !box.Valid() || g.list.RowHeight == 0 {
