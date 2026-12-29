@@ -87,7 +87,7 @@ ICO preview and copy use the largest decodable image and support common PNG and 
 
 Open an external text file and use the AI sidebar. When the file is marked **editable**, each message includes the latest text, including unsaved edits. A selection limits both the text sent and the range edited. Click × to exclude the file or + to include it again. Check the label after changing files, selections, chats or models.
 
-Try “Change Friday to Saturday”, “Create handover.txt alongside this file” or “Move this file to Trash”. Edits save immediately. Choose **Keep** to dismiss the diff or **Revert** to restore an unchanged result. Editor undo also works. Creation never overwrites a namesake. Clear the selection before deleting the entire file. Recovery depends on system Trash support. If a conflict occurs, review the latest text and send again.
+Try “Change Friday to Saturday”, “Create handover.txt alongside this file” or “Move this file to Trash”. Edits save immediately and the chat reports the result. The AI sidebar has no undo controls. Normal editor undo still works. Creation never overwrites a namesake. Clear the selection before deleting the entire file. Recovery depends on system Trash support. If a conflict occurs, review the latest text and send again.
 
 Editing works with built-in AI and full-access agents that support Block’s per-turn tools. Restricted modes retain their permissions. The folder stays outside the notebook. Models can use `readCurrentFile` to fetch up to 24 KiB at a time. Select less text if paging is unavailable. Chat history records file name, scope and size. Replies and tool calls may quote text.
 

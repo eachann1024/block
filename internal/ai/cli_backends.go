@@ -2015,6 +2015,9 @@ func (c *Controller) startExternalTurn(turn *assistantTurn, kind model.BackendKi
 			}
 		}
 	}
+	if usesMCPBridge(kind) && !turn.pluginMode && turn.acpAccess != "chat" {
+		prompt += "\nBlock applies edits immediately. Report executeBatchPlan writes only for status=applied and verified=true. For editCurrentFile, report the returned status only when ok=true. Report tool errors truthfully."
+	}
 	prompt += turn.external.prompt()
 	selectedModel := c.effectiveBackendModelLocked(kind)
 	st := c.ensureRunStateLocked(turn.convID)
@@ -2214,7 +2217,7 @@ func (c *Controller) runCLIAdapterProcess(turn *assistantTurn, kind model.Backen
 		}
 
 	case model.BackendCodex:
-		// This per-turn bridge enforces notebook access and keeps edits in Block's review flow.
+		// The per-turn bridge routes edits through Block's direct write tools.
 		config := fmt.Sprintf("mcp_servers={block={url=%q,bearer_token_env_var=%q,default_tools_approval_mode=\"approve\"}}", bridge.addr, "BLOCK_MCP_TOKEN")
 		args = []string{"-c", config, "-c", fmt.Sprintf("features.shell_tool=%t", turn.nativeTools), "app-server"}
 

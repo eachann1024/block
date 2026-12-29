@@ -688,7 +688,6 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	c.mu.Lock()
 	file := c.externalFileLocked()
 	choice := c.external
-	review := c.lastExternalReviewLocked()
 	draft := c.draftText
 	refs := append([]string(nil), c.draftRefs...)
 	skills := append([]string(nil), c.draftSkills...)
@@ -821,15 +820,10 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					chipOrActionPressed = true
 				}
 			}
-			if file.Path != "" || review != nil {
+			if file.Path != "" {
 				row := ui.Column(cUI.Key("ai-external-file")).FillWidth().Gap(theme.Space6)
 				row.Children(func() {
-					if review != nil {
-						c.renderExternalReview(cUI, pal, review)
-					}
-					if file.Path != "" {
-						c.renderExternalFile(cUI, pal, file, choice, !busy && (strings.TrimSpace(draft) != "" || len(atts) > 0))
-					}
+					c.renderExternalFile(cUI, pal, file, choice, !busy && (strings.TrimSpace(draft) != "" || len(atts) > 0))
 				})
 				if row.PressedInside() {
 					chipOrActionPressed = true

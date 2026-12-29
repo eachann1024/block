@@ -68,8 +68,8 @@ func (w *Workspace) externalEditBuffer(t ai.ExternalTarget) (*TabSurface, error)
 	return surf, files.CheckTextVersion(t.Path, fp)
 }
 
-func (w *Workspace) ApplyExternalChange(t ai.ExternalTarget, action, name, text string) (ai.ExternalChange, error) {
-	var change ai.ExternalChange
+func (w *Workspace) ApplyExternalChange(t ai.ExternalTarget, action, name, text string) (ai.ExternalWriteResult, error) {
+	var change ai.ExternalWriteResult
 	surf, err := w.externalEditBuffer(t)
 	if err != nil {
 		return change, err
@@ -77,7 +77,7 @@ func (w *Workspace) ApplyExternalChange(t ai.ExternalTarget, action, name, text 
 	defer w.RequestRedraw()
 	path := t.Path
 	change.Name = filepath.Base(path)
-	change.Before = t.Full
+
 	switch action {
 	case "create":
 		if !filepath.IsLocal(name) || name != filepath.Base(name) || name == "." {
@@ -87,18 +87,7 @@ func (w *Workspace) ApplyExternalChange(t ai.ExternalTarget, action, name, text 
 		if err := files.WriteRecoveryCopy(dest, strings.NewReader(text)); err != nil {
 			return change, err
 		}
-		change.Name, change.Label, change.Before, change.After = name, theme.Tr("已新建", "Created"), "", text
-		info, _ := os.Lstat(dest)
-		change.Undo = func() error {
-			current, err := os.Lstat(dest)
-			if err != nil || info == nil || !os.SameFile(info, current) || w.SessionFor(dest) != nil || w.SurfaceFor(dest) != nil {
-				return externalChanged()
-			}
-			if err = files.CheckTextVersion(dest, files.TextFingerprint(text, false)); err != nil {
-				return err
-			}
-			return w.TrashWorkspaceItem(dest)
-		}
+		change.Name, change.Label, change.Bytes = name, theme.Tr("已新建", "Created"), len(text)
 		w.RescanNotebook()
 		return change, nil
 	case "delete":
@@ -113,25 +102,10 @@ func (w *Workspace) ApplyExternalChange(t ai.ExternalTarget, action, name, text 
 		if w.noteSourceActive(path) {
 			w.syncNoteSourceBuffer()
 		}
-		if err := w.TrashWorkspaceItem(path); err != nil {
+		if err := w.trashWorkspaceItems([]string{path}, false); err != nil {
 			return change, err
 		}
 		change.Label = theme.Tr("已移到废纸篓", "Moved to Trash")
-		w.mu.RLock()
-		trash := w.trashUndoLast
-		w.mu.RUnlock()
-		if trash != nil && len(trash.items) == 1 && trash.items[0].original == path {
-			change.Undo = func() error {
-				w.mu.RLock()
-				same := w.trashUndoLast == trash
-				w.mu.RUnlock()
-				if !same || !w.undoLastTrash(false) {
-					return externalChanged()
-				}
-				_, err := os.Stat(path)
-				return err
-			}
-		}
 		return change, nil
 	case "replace", "write", "append", "prepend":
 	default:
@@ -139,7 +113,7 @@ func (w *Workspace) ApplyExternalChange(t ai.ExternalTarget, action, name, text 
 	}
 	if t.Selection == "" && t.Full == text {
 		change.Label = theme.Tr("内容未变", "Unchanged")
-		change.After = t.Full
+		change.Bytes = len(t.Full)
 		return change, nil
 	}
 	var st *codeed.State
@@ -149,8 +123,7 @@ func (w *Workspace) ApplyExternalChange(t ai.ExternalTarget, action, name, text 
 		st = w.noteSource.st
 	}
 	sess := w.SessionFor(path)
-	var undo func() error
-	var after string
+
 	if st != nil {
 		if st.ReadOnly {
 			return change, errors.New("Read-only buffer")
@@ -211,27 +184,10 @@ func (w *Workspace) ApplyExternalChange(t ai.ExternalTarget, action, name, text 
 		if b.Version() == version {
 			return change, errors.New("No edit applied")
 		}
-		rev := b.Version()
 		if surf != nil {
-			after = surf.CurrentText()
+			change.Bytes = len(surf.CurrentText())
 		} else {
-			after = w.noteSourceCurrentText()
-		}
-		undo = func() error {
-			if b.Version() != rev || !b.Undo() {
-				return externalChanged()
-			}
-			if err := save(); err != nil {
-				b.Redo()
-				if surf == nil {
-					w.syncNoteSourceBuffer()
-				} else {
-					surf.syncBufferToSource()
-				}
-				return err
-			}
-			st.SetSelections(sels...)
-			return nil
+			change.Bytes = len(w.noteSourceCurrentText())
 		}
 	} else {
 		if t.Rich != nil {
@@ -248,31 +204,12 @@ func (w *Workspace) ApplyExternalChange(t ai.ExternalTarget, action, name, text 
 			doc := w.codec.Parse(text)
 			sess.ApplySourceDoc(doc, true, true)
 		}
-		after = sess.Markdown()
+		change.Bytes = len(sess.Markdown())
 		if err := w.flushSingleSessionNoRecovery(path, sess.DocRev()); err != nil {
 			sess.RevertLastUndo()
 			return change, err
 		}
-		rev := sess.DocRev()
-		undo = func() error {
-			if rev != sess.DocRev() || !sess.Undo() {
-				return externalChanged()
-			}
-			if err := w.flushSingleSessionNoRecovery(path, sess.DocRev()); err != nil {
-				sess.Redo()
-				return err
-			}
-			return nil
-		}
 	}
-	change.Label, change.After = theme.Tr("已修改", "Edited"), after
-	t.Full, t.Selection, t.SelectedText, t.Rich = after, "", "", nil
-	change.Undo = func() error {
-		if _, err := w.externalEditBuffer(t); err != nil {
-			return err
-		}
-		defer w.RequestRedraw()
-		return undo()
-	}
+	change.Label = theme.Tr("已修改", "Edited")
 	return change, nil
 }

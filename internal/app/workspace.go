@@ -6057,6 +6057,12 @@ func (w *Workspace) TrashWorkspaceItem(path string) error {
 // TrashWorkspaceItems moves one or more items to Trash in a single batch,
 // pruning nested descendants and grouping all trashed items under one undo action.
 func (w *Workspace) TrashWorkspaceItems(paths []string) error {
+	return w.trashWorkspaceItems(paths, true)
+}
+
+// Agent deletions use the same filesystem and tab cleanup without taking
+// over the user's last manual Trash action or showing an undo banner.
+func (w *Workspace) trashWorkspaceItems(paths []string, offerUndo bool) error {
 	roots := pruneDescendantPaths(paths)
 	if len(roots) == 0 {
 		return nil
@@ -6098,7 +6104,7 @@ func (w *Workspace) TrashWorkspaceItems(paths []string) error {
 		trashedAny = true
 		files.LogInfof("note trashed by user: path=%s", clean)
 		wasActive := activeBefore != "" && (activeBefore == clean || (isDir && isStrictDescendant(activeBefore, clean)))
-		if landed != "" {
+		if offerUndo && landed != "" {
 			undoItems = append(undoItems, trashUndoItem{
 				original:  clean,
 				landed:    landed,

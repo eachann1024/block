@@ -3,18 +3,9 @@ package ai
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"block/internal/files"
-	"block/internal/icons"
-	"block/internal/model"
-	"block/internal/theme"
-	bui "block/internal/ui"
-	"github.com/egoist/mygo/ui"
 )
 
 // ExternalTarget is local only. No path, editor pointer or unselected text
@@ -25,21 +16,13 @@ type ExternalTarget struct {
 	Rich                                *EditorSelection
 }
 
-type ExternalChange struct {
-	Name, Before, After, Label string
-	Undo                       func() error
+type ExternalWriteResult struct {
+	Name, Label string
+	Bytes       int
 }
 
 type externalEditor interface {
-	ApplyExternalChange(ExternalTarget, string, string, string) (ExternalChange, error)
-}
-
-type externalReview struct {
-	ExternalChange
-	conv    uint64
-	lines   []model.DiffLine
-	warning string
-	page    int
+	ApplyExternalChange(ExternalTarget, string, string, string) (ExternalWriteResult, error)
 }
 
 func externalTool() any {
@@ -134,101 +117,12 @@ func (c *Controller) editExternal(ctx context.Context, scope notebookScope, args
 			done <- fail(err)
 			return
 		}
-		if change.Undo != nil {
-			c.mu.Lock()
-			c.externalReviews = append(c.externalReviews, &externalReview{ExternalChange: change, conv: scope.externalConv})
-			if len(c.externalReviews) > 8 {
-				c.externalReviews[0] = nil
-				c.externalReviews = c.externalReviews[1:]
-			}
-			c.mu.Unlock()
-			c.requestRedraw()
-		}
-		done <- marshalJSON(map[string]any{"ok": true, "action": action, "name": change.Name, "status": change.Label, "bytes": len(change.After)})
+		done <- marshalJSON(map[string]any{"ok": true, "action": action, "name": change.Name, "status": change.Label, "bytes": change.Bytes})
 	})
 	select {
 	case result := <-done:
 		return result
 	case <-ctx.Done():
 		return fail(ctx.Err())
-	}
-}
-
-func (c *Controller) lastExternalReviewLocked() *externalReview {
-	for i := len(c.externalReviews) - 1; i >= 0; i-- {
-		if r := c.externalReviews[i]; r.conv == c.currentID {
-			return r
-		}
-	}
-	return nil
-}
-
-func (c *Controller) renderExternalReview(u *ui.Context, pal theme.Palette, r *externalReview) {
-	if r.lines == nil {
-		r.lines = []model.DiffLine{}
-		for _, line := range files.DiffLines(r.Before, r.After) {
-			if line.Kind != model.DiffEqual {
-				// Wrap very long single-line changes into bounded UTF-8 chunks.
-				for len(line.Text) > 2048 {
-					n := 2048
-					for !utf8.RuneStart(line.Text[n]) {
-						n--
-					}
-					part := line
-					part.Text, line.Text = line.Text[:n], line.Text[n:]
-					r.lines = append(r.lines, part)
-				}
-				r.lines = append(r.lines, line)
-			}
-		}
-	}
-	ui.Row(u).FillWidth().AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
-		bui.FadeText(u, r.Label+" "+r.Name).FontSize(theme.FontSmall).TextColor(pal.Text)
-		keep, undo := bui.InlineConfirm(u, bui.InlineConfirmOptions{ID: "external-change", ConfirmLabel: theme.Tr("保留", "Keep"), CancelLabel: theme.Tr("撤回", "Revert")})
-		if undo {
-			if err := r.Undo(); err != nil {
-				r.warning = err.Error()
-				return
-			}
-		}
-		if keep || undo {
-			c.mu.Lock()
-			for i, item := range c.externalReviews {
-				if item == r {
-					c.externalReviews = slices.Delete(c.externalReviews, i, i+1)
-					break
-				}
-			}
-			c.mu.Unlock()
-			c.requestRedraw()
-		}
-	})
-	if r.warning != "" {
-		ui.Text(u, r.warning).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
-	}
-	if len(r.lines) > 0 {
-		const pageSize = 32
-		pages := (len(r.lines) + pageSize - 1) / pageSize
-		if pages > 1 {
-			ui.Row(u).FillWidth().AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
-				if bui.IconButton(u, icons.ChevronLeft, bui.IconButtonOptions{ID: "external-prev", Label: theme.Tr("上一页差异", "Previous changes"), Variant: bui.IconPlain}).Clicked() {
-					r.page = max(0, r.page-1)
-				}
-				ui.Text(u, fmt.Sprintf("%d / %d", r.page+1, pages)).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
-				if bui.IconButton(u, icons.ChevronRight, bui.IconButtonOptions{ID: "external-next", Label: theme.Tr("下一页差异", "Next changes"), Variant: bui.IconPlain}).Clicked() {
-					r.page = min(pages-1, r.page+1)
-				}
-			})
-		}
-		start := r.page * pageSize
-		bui.Scroll(u.Key(fmt.Sprintf("external-changes-%d", r.page))).Column().FillWidth().MaxHeight(5 * theme.LineSmall).Children(func() {
-			for _, line := range r.lines[start:min(len(r.lines), start+pageSize)] {
-				prefix, color := "+ ", pal.Accent
-				if line.Kind == model.DiffDelete {
-					prefix, color = "− ", pal.TextSecondary
-				}
-				ui.Text(u, prefix+line.Text).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(color)
-			}
-		})
 	}
 }
