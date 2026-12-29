@@ -462,7 +462,9 @@ func (f *richFlow) finishWhole() {
 
 func (f *richFlow) extend() { f.extendTo(-1) }
 
-func (f *richFlow) extendTo(pos int) {
+func (f *richFlow) extendTo(pos int) { f.extendWindow(pos, flowWindow) }
+
+func (f *richFlow) extendWindow(pos, windowSize int) {
 	if f.end == 0 && len(f.spanEnds) > 0 && f.indexHanRows() {
 		return
 	}
@@ -480,7 +482,7 @@ func (f *richFlow) extendTo(pos int) {
 	// UTF-16 units. Shape a window on the same side of that boundary,
 	// including the last one, without altering the font or the text.
 	remaining := f.total - f.units
-	window := min(flowWindow, remaining)
+	window := min(windowSize, remaining)
 	if f.mixed {
 		// Include a screenful in the first sample and keep the final
 		// window small for typing at the end of a paragraph.
@@ -762,6 +764,24 @@ type readRow struct {
 	linkStart             int
 }
 
+// Small windows only pay off when the native layouts can be reused.
+// Probe bounded portions of the paragraph before splitting it. This is
+// only a cost estimate: shapeWindow checks the entire styled sample,
+// including the rows after the break, before reusing any geometry.
+func repeatedFlowText(text string) bool {
+	const sample = 320
+	if len(text) <= coreTextLong {
+		return false
+	}
+	for _, start := range []int{len(text) / 4, len(text) / 2, len(text) * 3 / 4} {
+		part := text[start:min(start+2048, len(text))]
+		if !strings.Contains(part[sample:], part[:sample]) {
+			return false
+		}
+	}
+	return true
+}
+
 func canReadInParts(text string, spans []ui.Span, font ui.Font) bool {
 	if runtime.GOOS != "darwin" || font.Family != theme.DefaultEditorFontStack() || font.Weight != theme.WeightRegular ||
 		font.Features != "" || font.Italic || font.Lang != "" || (len(text) < 8192 && len(spans) <= denseSpanCount) || !flowSpansMatch(text, spans) {
@@ -779,7 +799,26 @@ func canReadInParts(text string, spans []ui.Span, font ui.Font) bool {
 			simple, _ := flowScript(text)
 			return simple
 		}
-		if len(spans) != 1 || strings.Trim(text, " ") == "" {
+	}
+	for _, sp := range spans {
+		if sp.Font != "" || sp.Features != "" || sp.Lang != "" || sp.LetterSpacing != 0 || sp.Size != 0 || sp.BaselineShift != 0 || sp.PaddingX != 0 ||
+			sp.PaddingY != 0 || sp.Italic || sp.Weight != 0 && sp.Weight != 600 {
+			return false
+		}
+	}
+	if len(spans) <= denseSpanCount {
+		// Core Text suppresses pair kerning above this length. Only
+		// scripts the input can restart at native soft wraps are eligible.
+		if strings.Trim(text, " ") == "" {
+			return false
+		}
+		// Only non-ASCII text has fewer UTF-16 units than UTF-8 bytes.
+		if units := ui.UTF16Len(text); units > coreTextLong && units < len(text) {
+			if simple, _ := flowScript(text); simple {
+				return true
+			}
+		}
+		if len(spans) != 1 {
 			return false
 		}
 	}
@@ -788,12 +827,6 @@ func canReadInParts(text string, spans []ui.Span, font ui.Font) bool {
 			continue
 		}
 		if r < 0x4e00 || r > 0x9fff {
-			return false
-		}
-	}
-	for _, sp := range spans {
-		if sp.Font != "" || sp.Features != "" || sp.Lang != "" || sp.LetterSpacing != 0 || sp.Size != 0 || sp.BaselineShift != 0 || sp.PaddingX != 0 ||
-			sp.PaddingY != 0 || sp.Italic || sp.Weight != 0 && sp.Weight != 600 {
 			return false
 		}
 	}
@@ -927,8 +960,19 @@ func (q *ParagraphLayout) layout(text string, spans []ui.Span, font ui.Font, wid
 		}
 	}
 	if len(spans) <= denseSpanCount {
+		window := flowWindow
+		if f.noKern && f.total < len(text) {
+			// Varying text is cheaper to shape in one pass. Retain the
+			// result for hit testing and focus just like the windowed path.
+			if !repeatedFlowText(text) {
+				f.finishWhole()
+				return
+			}
+			// Keep enough rows for native wrap lookahead on wide pages.
+			window = min(window, max(320, int(6*width/max(font.Size, 1))))
+		}
 		for f.end < len(text) {
-			f.extend()
+			f.extendWindow(-1, window)
 		}
 		return
 	}
@@ -1271,11 +1315,17 @@ func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor Ri
 	f.sync(s.displayText, s.displaySpans, s.font, width)
 	// The reading surface and the input can share immutable runs on
 	// focus. IME, a changed style or a resize takes the ordinary path.
-	if q := opts.InitialParagraph; f.end == 0 && q != nil && len(f.spanEnds) > 0 &&
-		len(q.rows) > 0 && q.rows[0].baseline > 0 && q.Matches(f.text, f.font, width) &&
-		len(q.flow.spans) == len(f.spans) && &q.flow.spans[0] == &f.spans[0] {
-		f.useHanRows(q.rows, q.flow.height)
-		f.recent = slices.Clone(q.flow.recent)
+	if q := opts.InitialParagraph; f.end == 0 && q != nil && q.Matches(f.text, f.font, width) &&
+		len(f.spans) > 0 && len(q.flow.spans) == len(f.spans) && &q.flow.spans[0] == &f.spans[0] {
+		if len(f.spanEnds) > 0 && len(q.rows) > 0 && q.rows[0].baseline > 0 {
+			f.useHanRows(q.rows, q.flow.height)
+			f.recent = slices.Clone(q.flow.recent)
+		} else if len(q.rows) == 0 && q.flow.end == len(f.text) && f.noKern {
+			// Edits truncate the part slice. Keep the reader's copy intact.
+			f.parts = slices.Clone(q.flow.parts)
+			f.recent = slices.Clone(q.flow.recent)
+			f.end, f.units, f.height = q.flow.end, q.flow.units, q.flow.height
+		}
 	}
 	_, wh := c.Size()
 	u := -1

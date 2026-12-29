@@ -1784,7 +1784,10 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 					}
 					var cache richDisplaySpanCache
 					if runs.plain {
-						cache = richDisplaySpanCache{source: []model.Span{{Text: plain}}, runs: runs}
+						cache.style = newDisplaySpanStyle(fontSize, weight, edFont, &pal)
+						cache.source = []model.Span{{Text: plain}}
+						cache.runs = runs
+						cache.runs.pure = runs.render
 					} else {
 						cache = *displaySpanCache(wrap)
 					}
@@ -2113,7 +2116,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 	pal := theme.Ocean()
 	var mounted mountedParagraph
 	var reuse bool
-	if len(b.Spans) >= cacheJoinedTextAt {
+	if _, mountedBefore := s.readLayouts[b.ID]; mountedBefore {
 		if tr, ok := s.blockTextRect(b.ID); ok {
 			mounted, reuse = s.paragraphAt(b, tr.W)
 			reuse = reuse && mounted.style == newDisplaySpanStyle(fontSize, weight, resolvedEditorFont(), &pal)
