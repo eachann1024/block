@@ -268,10 +268,14 @@ func (s *Session) frameBlockMetaAt(idx int, frameMeta []frameBlockMeta) frameBlo
 	if idx > 0 && s.doc != nil && idx < len(s.doc.Blocks) {
 		prev = &s.doc.Blocks[idx-1]
 	}
-	return frameBlockMeta{
-		PrevVisible: prev,
-		List:        s.computeListCtx(idx),
+	// A nested item can look back through hundreds of siblings. Reuse
+	// the previous frame's result only within the same unfolded revision.
+	if v := s.virtIndex; v != nil && v.renderedRev == s.docRev && s.doc != nil && idx >= 0 && idx < len(s.doc.Blocks) {
+		if list, ok := v.rendered[s.doc.Blocks[idx].ID]; ok {
+			return frameBlockMeta{PrevVisible: prev, List: list}
+		}
 	}
+	return frameBlockMeta{PrevVisible: prev, List: s.computeListCtx(idx)}
 }
 
 func (s *Session) hasVisibleListDescendant(ancIdx, fromIdx int, anc listAncestor) bool {

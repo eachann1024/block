@@ -58,8 +58,9 @@ type tableGridGeom struct {
 	screenY        float32
 	hasScreenY     bool
 	h              float32
-	rowH           []float32
-	colX           []float32 // fixed-width column starts, including a final end position
+	rowHeights     *virtHeightIndex // row height including the following rule
+	mountedRows    []tableHandleRow // first-column anchors in the current grid build
+	colX           []float32        // fixed-width column starts, including a final end position
 	cellOffsetsRev uint64
 	cellOffsets    [][]int
 	textRunes      int
@@ -88,9 +89,15 @@ func tableCellTextAlign(tbl *model.TableData, row, col int) ui.Align {
 func (t *cachedTableCols) updateEditedWidth(edit tableCellKey, limit float32, measure func(int, int, tableCellWidth) tableCellWidth) {
 	cols := len(t.wantW)
 	slot := edit.Row*cols + edit.Col
+	if t.wantW[edit.Col] == 0 {
+		// A resize can retain single-line measurements for pinned columns.
+		// The edited cell may now wrap, so let the grid lay it out.
+		t.measured[slot] = tableCellWidth{}
+		return
+	}
 	prev := t.measured[slot]
 	if prev.width == 0 {
-		// A fixed width or an earlier cell already determines this column.
+		// An earlier cell already determines this column.
 		return
 	}
 	next := measure(edit.Row, edit.Col, prev)
@@ -109,6 +116,27 @@ func (t *cachedTableCols) updateEditedWidth(edit tableCellKey, limit float32, me
 		}
 	}
 	t.wantW[edit.Col] = max(best, next.width)
+}
+
+// Pinning widths changes neither the text offsets nor the intrinsic
+// measurements. Keep them so the grid can still skip offscreen cells
+// whose text fits the new width on one line.
+func (s *Session) markTableResizeDirty(id model.BlockID, tbl *model.TableData) {
+	rev := s.docRev
+	s.markDirty()
+	if g, ok := s.tableGridGeoms[id]; ok && g.cellOffsetsRev == rev {
+		g.cellOffsetsRev = s.docRev
+		s.tableGridGeoms[id] = g
+	}
+	if cache, ok := s.tableColCache[id]; ok && cache.docRev == rev && cache.tblPtr == tbl {
+		for col, w := range tbl.Widths {
+			if w > 0 && col < len(cache.wantW) {
+				cache.wantW[col] = 0
+			}
+		}
+		cache.docRev = s.docRev
+		s.tableColCache[id] = cache
+	}
 }
 
 // resolveTableColWidths computes shared column widths across all rows of tbl so every row

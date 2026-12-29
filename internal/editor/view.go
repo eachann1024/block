@@ -404,10 +404,10 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 							}
 							return
 						}
-						if canVirt {
-							s.virtIndex.drawing[s.doc.Blocks[i].ID] = struct{}{}
-						}
 						meta := s.frameBlockMetaAt(i, frameMeta)
+						if canVirt {
+							s.virtIndex.drawing[s.doc.Blocks[i].ID] = meta.List
+						}
 						hovered := s.renderBlockRowMeta(c, i, readOnly, meta, &pal)
 						if hovered {
 							nextHover = i
@@ -417,6 +417,10 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					if canVirt {
 						vi := s.ensureVirtIndex(virtSig, frameMeta)
 						vi.beginFrame()
+						listRev := s.docRev
+						if frameMeta != nil {
+							listRev = 0
+						}
 						vi.flowTop = topPad + s.inlineTitleHeight
 						if fb := flow.Bounds(); fb.W > 0 {
 							vi.flowW = fb.W
@@ -579,7 +583,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						if cursor < nBlocks {
 							emitGap(cursor, nBlocks)
 						}
-						vi.endFrame()
+						vi.endFrame(listRev)
 					} else {
 						for i := 0; i < nBlocks; i++ {
 							renderIdx(i)
@@ -627,6 +631,11 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		} else {
 			scroll := bui.Scroll(c.Key("editor-scroll"), &s.bodyScroll).Fill().
 				ObserveInput(s.onScrollObserveInput)
+			// A single table or code block can span thousands of lines.
+			// Keep the thumb available for a direct jump even while idle.
+			if s.bodyScroll.MaxY >= 1000*theme.LineTitle {
+				scroll.Scrollbars(true).KeepScrollbars(true)
+			}
 			if sb := scroll.Bounds(); sb.W > 0 && sb.H > 0 {
 				s.scrollRect = sb
 			}
@@ -1387,7 +1396,16 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 			// The gutter is fixed and the body is the row's only flexible child.
 			// Start at its cap and shrink to fit. An auto width makes MyGo shape
 			// every new paragraph twice more for min/max-content measurements.
-			body := ui.Column(c.Key("body")).Width(bodyMaxW).Grow(1).Shrink(1).MinWidth(0).MaxWidth(bodyMaxW)
+			if !isCollapsedDrag && len(s.frameAnnotations.below[id]) == 0 {
+				if b.Kind == model.BlockDivider {
+					s.renderDividerBlock(c, idx, isFocused, bodyMaxW)
+					return
+				}
+				if !isFocused && s.renderPlainBlock(c, idx, b, bodyMaxW, pal) {
+					return
+				}
+			}
+			body := sizeBlockBody(ui.Column(c.Key("body")), bodyMaxW)
 			body.Children(func() {
 				if isCollapsedDrag {
 					s.renderCollapsedDragBlock(c, idx, b)
@@ -1405,10 +1423,43 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 	return isHovered
 }
 
+func sizeBlockBody(body ui.Element, width float32) ui.Element {
+	return body.Width(width).Grow(1).Shrink(1).MinWidth(0).MaxWidth(width)
+}
+
+// A single unstyled run can be the flexible child itself. Keep the body
+// and text wrappers for editable, decorated or independently laid out content.
+func (s *Session) renderPlainBlock(c *ui.Context, idx int, b *model.Block, width float32, pal *theme.Palette) bool {
+	if !(b.Kind == model.BlockParagraph || b.Kind.IsList() || b.Kind.IsHeading()) ||
+		b.QuoteDepth > 0 || len(b.Spans) != 1 || s.folded[b.ID] {
+		return false
+	}
+	text := b.Spans[0].Text
+	if text == "" || len(text) >= readParagraphThreshold || b.Spans[0] != (model.Span{Text: text}) ||
+		len(s.annotations) != 0 || s.findOpen || len(s.collabPeersSnapshot()) != 0 {
+		return false
+	}
+	if _, _, _, selected := s.blockSelectionSpanRange(idx); selected {
+		return false
+	}
+	if _, _, decorated := s.matchBlockDecorator(b); decorated {
+		return false
+	}
+	col := pal.Text
+	if b.Kind == model.BlockHeading6 {
+		col = pal.TextSecondary
+	}
+	size, weight, lh := s.textMetrics(b.Kind)
+	rt := ui.Text(c.Key("plain"), text).PreserveSpaces().FontSize(size).FontWeight(weight).
+		LineHeight(lh).MinHeight(size * lh).TextColor(col)
+	s.finishDisplayText(sizeBlockBody(rt, width), b.ID, resolvedEditorFont(), false)
+	return true
+}
+
 func (s *Session) renderBlockBody(c *ui.Context, line ui.Element, idx int, b *model.Block, isFocused, isHovered, readOnly, deleteArmed bool) {
 	switch b.Kind {
 	case model.BlockDivider:
-		s.renderDividerBlock(c, idx, isFocused)
+		s.renderDividerBlock(c, idx, isFocused, 0)
 	case model.BlockImage:
 		s.renderImageBlock(c, idx, b, isFocused, readOnly)
 	case model.BlockTable:
@@ -1432,10 +1483,15 @@ func (s *Session) renderBlockBody(c *ui.Context, line ui.Element, idx int, b *mo
 	}
 }
 
-func (s *Session) renderDividerBlock(c *ui.Context, idx int, isFocused bool) {
+func (s *Session) renderDividerBlock(c *ui.Context, idx int, isFocused bool, width float32) {
 	pal := theme.Ocean()
 	_, _, _, isSel := s.blockSelectionSpanRange(idx)
-	box := ui.Row(c.Key("divider")).FillWidth().Height(s.scale(18)).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	box := ui.Row(c.Key("divider")).Height(s.scale(18)).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	if width > 0 {
+		sizeBlockBody(box, width)
+	} else {
+		box.FillWidth()
+	}
 	bui.DisableContextMenu(box)
 	lineColor := pal.Hairline
 	lineH := float32(1)
@@ -1446,13 +1502,15 @@ func (s *Session) renderDividerBlock(c *ui.Context, idx int, isFocused bool) {
 	if isSel {
 		box.Background(pal.SelectionBG.Alpha(0.45)).Radius(theme.RadiusXS)
 	}
-	box.Children(func() {
-		ui.Box(c.Key("hr-line")).FillWidth().Height(lineH).Background(lineColor)
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y + (r.H-lineH)/2, W: r.W, H: lineH}, lineColor, 0)
 	})
 	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		s.paintCollabObject(p, r, idx, theme.RadiusXS, pal)
 	})
-	bui.Probe(box, fmt.Sprintf("divider-%d", s.doc.Blocks[idx].ID))
+	if bui.IsProbeEnabled() {
+		bui.Probe(box, fmt.Sprintf("divider-%d", s.doc.Blocks[idx].ID))
+	}
 }
 
 func resolvedEditorFont() string {
@@ -1683,7 +1741,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 			interactiveLinks := isHovered && !s.IsScrollingForHover(c.Now()) && blockHasLink(b)
 			bands := s.blockHighlightBands(idx, b, pal, true)
 			var rows *bui.ParagraphLayout
-			if (len(plain) >= 8192 || len(runs.links) > 0) && b.Kind == model.BlockParagraph && !isDecorated && len(runs.code) == 0 {
+			if (len(plain) >= readParagraphThreshold || len(runs.links) > 0) && b.Kind == model.BlockParagraph && !isDecorated && len(runs.code) == 0 {
 				font := ui.Font{Family: edFont, Size: fontSize, Weight: weight, LineHeight: lh}
 				var hover *bui.ReadLinkHover
 				if interactiveLinks {
@@ -1771,24 +1829,28 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 				})
 			}
 		}
-		if edFont != "" {
-			rt.Font(edFont)
-		}
-		// Keep non-editable text solid when swapping back from RichInput on blur
-		// so moving focus between blocks never triggers a 180ms arrival flash.
-		rt.Opacity(1)
-		if pathCursor {
-			rt.Cursor(ui.CursorPointer)
-		} else {
-			rt.Cursor(ui.CursorText)
-		}
-		s.recordBlockTextLayoutBounds(b.ID, rt)
-		rt.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-			s.recordBlockTextWinRect(b.ID, r)
-		})
+		s.finishDisplayText(rt, b.ID, edFont, pathCursor)
 		if runs.render == nil || runs.hasImage {
 			s.renderInlineSpanImages(c, b, readOnly)
 		}
+	})
+}
+
+func (s *Session) finishDisplayText(rt ui.Element, id model.BlockID, edFont string, pathCursor bool) {
+	if edFont != "" {
+		rt.Font(edFont)
+	}
+	// Keep non-editable text solid when swapping back from RichInput on blur
+	// so moving focus between blocks never triggers a 180ms arrival flash.
+	rt.Opacity(1)
+	if pathCursor {
+		rt.Cursor(ui.CursorPointer)
+	} else {
+		rt.Cursor(ui.CursorText)
+	}
+	s.recordBlockTextLayoutBounds(id, rt)
+	rt.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+		s.recordBlockTextWinRect(id, r)
 	})
 }
 
@@ -2499,6 +2561,7 @@ func blockHasLink(b *model.Block) bool {
 type plainDisplaySpanKey struct{}
 
 const cacheJoinedTextAt = 512
+const readParagraphThreshold = 8192
 
 type displaySpans struct {
 	text         string
@@ -3879,16 +3942,17 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					numRows := len(tbl.Rows)
 					virtualize := (!s.embedded || s.readOnly) && numRows > 40 && (!bui.IsProbeEnabled() || forceVirtInTests)
 
-					rowHeightAt := func(r int) float32 {
-						if r < len(geom.rowH) && geom.rowH[r] > 0 {
-							return geom.rowH[r]
-						}
-						return tMinRowH
-					}
-
-					var mountRow []bool
+					// The same height index used for blocks also locates table rows.
+					// Keep the header, active cell, jump target and selection endpoints.
+					first, end := 0, numRows
+					pinned := [5]int{0, -1, -1, -1, -1}
+					heights := geom.rowHeights
 					if virtualize {
-						mountRow = make([]bool, numRows)
+						pitch := tMinRowH + bui.TableGridRuleWidth
+						if heights == nil || heights.n != numRows || heights.defaultH != float64(pitch) {
+							heights = &virtHeightIndex{}
+							heights.reset(numRows, 0, 0, 0, 0, pitch)
+						}
 						var relTop, relBot float32
 						if s.embedded {
 							_, winH := c.Size()
@@ -3929,71 +3993,37 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 							relTop = s.bodyScroll.Y - tableDocY
 							relBot = s.bodyScroll.Y + viewH - tableDocY
 						}
-						visStart := numRows
-						visEnd := -1
-						var y float32
-						for r := 0; r < numRows; r++ {
-							rh := rowHeightAt(r)
-							if y+rh >= relTop && visStart == numRows {
-								visStart = r
-							}
-							if y <= relBot {
-								visEnd = r
-							}
-							y += rh + bui.TableGridRuleWidth
-						}
-						if visStart >= numRows {
-							visStart = numRows - 1
-						}
-						if visEnd < 0 {
-							visEnd = 0
-						}
 						// At the document top we know the leading edge. Once scrolling
 						// starts, keep the full margin on both sides.
 						tableRowOverscan := 8
 						if !s.embedded && s.bodyScroll.Y == 0 {
 							tableRowOverscan = 1
 						}
-						visStart = max(0, visStart-tableRowOverscan)
-						visEnd = min(numRows-1, visEnd+tableRowOverscan)
-
-						mountRow[0] = true
-						for r := visStart; r <= visEnd; r++ {
-							mountRow[r] = true
+						first = max(0, heights.findIndexAtY(relTop)-tableRowOverscan)
+						end = min(numRows, heights.findIndexAtY(relBot)+1+tableRowOverscan)
+						if s.tableActiveBlock == id {
+							pinned[1] = s.tableActiveRow
 						}
-						if s.tableActiveBlock == id && s.tableActiveRow >= 0 && s.tableActiveRow < numRows {
-							mountRow[s.tableActiveRow] = true
-						}
-						if s.jump.block == id && s.jump.row >= 0 && s.jump.row < numRows {
-							mountRow[s.jump.row] = true
+						if s.jump.block == id {
+							pinned[2] = s.jump.row
 						}
 						if frame.selected && len(cellOffsets) == numRows {
-							mountRow[tableRowForOffset(cellOffsets, frame.selLo)] = true
-							mountRow[tableRowForOffset(cellOffsets, frame.selHi)] = true
+							pinned[3] = tableRowForOffset(cellOffsets, frame.selLo)
+							pinned[4] = tableRowForOffset(cellOffsets, frame.selHi)
 						}
 					}
 
+					anchors := geom.mountedRows[:0]
 					renderRow := func(rIdx int) {
 						row := tbl.Rows[rIdx]
 						rowEl := bui.TableGridRow(c.Key(tableRowUIKey{row: rIdx})).MinHeight(tMinRowH)
-						if numRows > 40 {
-							rowIdx := rIdx
+						if virtualize {
+							if showChrome && !s.embedded {
+								anchors = append(anchors, tableHandleRow{index: rIdx})
+							}
 							rowEl.DrawOver(func(_ *ui.Painter, rr ui.Rect) {
-								if rr.H <= 0 {
-									return
-								}
-								if s.tableGridGeoms == nil {
-									s.tableGridGeoms = make(map[model.BlockID]tableGridGeom)
-								}
-								g := s.tableGridGeoms[id]
-								if len(g.rowH) < numRows {
-									grown := make([]float32, numRows)
-									copy(grown, g.rowH)
-									g.rowH = grown
-								}
-								if math.Abs(float64(g.rowH[rowIdx]-rr.H)) > 0.5 {
-									g.rowH[rowIdx] = rr.H
-									s.tableGridGeoms[id] = g
+								if rr.H > 0 {
+									heights.setHeight(rIdx, rr.H+bui.TableGridRuleWidth, true)
 								}
 							})
 						}
@@ -4037,33 +4067,31 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						})
 					}
 
-					if !virtualize {
-						for rIdx := range tbl.Rows {
-							renderRow(rIdx)
+					for i := 0; i < numRows; {
+						next := numRows
+						if i < end {
+							next = max(i, first)
 						}
-						return
-					}
-					for rIdx := 0; rIdx < numRows; {
-						if mountRow[rIdx] {
-							renderRow(rIdx)
-							rIdx++
+						if next > i {
+							for _, row := range pinned {
+								if row >= i {
+									next = min(next, row)
+								}
+							}
+						}
+						if next == i {
+							renderRow(i)
+							i++
 							continue
 						}
-						skipStart := rIdx
-						var skippedH float32
-						skippedCount := 0
-						for rIdx < numRows && !mountRow[rIdx] {
-							skippedH += rowHeightAt(rIdx)
-							skippedCount++
-							rIdx++
-						}
-						if skippedCount > 1 {
-							skippedH += float32(skippedCount-1) * bui.TableGridRuleWidth
-						}
-						if skippedH > 0 {
-							ui.Box(c.Key(tableRowSkipUIKey{start: skipStart})).FillWidth().Height(skippedH).Background(pal.Paper)
-						}
+						h := heights.rangeHeight(i, next) - bui.TableGridRuleWidth
+						ui.Box(c.Key(tableRowSkipUIKey{start: i})).FillWidth().Height(h).Background(pal.Paper)
+						i = next
 					}
+					g := s.tableGridGeoms[id]
+					g.mountedRows = anchors
+					g.rowHeights = heights
+					s.tableGridGeoms[id] = g
 				})
 			}
 			var clip ui.Rect

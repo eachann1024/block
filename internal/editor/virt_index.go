@@ -35,11 +35,13 @@ type virtHeightIndex struct {
 	ids       []model.BlockID // block identity per slot, to carry heights across edits
 	numbers   []int           // computed up through the last requested numbered item
 	markers   model.NumberedListMarkers
-	rendered  map[model.BlockID]struct{} // rows drawn last frame: only their recorded rects are live
-	drawing   map[model.BlockID]struct{}
-	flowTop   float32
-	flowX     float32
-	flowW     float32
+
+	rendered    map[model.BlockID]listCtx // rows drawn last frame: only their recorded rects are live
+	drawing     map[model.BlockID]listCtx
+	renderedRev uint64
+	flowTop     float32
+	flowX       float32
+	flowW       float32
 
 	// debt is how much shorter than the index the page is laid out from block
 	// debtFrom on: a block above the viewport that measures taller (or shorter)
@@ -266,12 +268,13 @@ func (s *Session) rescaleVirtIndex(defaultH float32) {
 
 func (v *virtHeightIndex) beginFrame() {
 	if v.drawing == nil {
-		v.drawing = make(map[model.BlockID]struct{}, 64)
+		v.drawing = make(map[model.BlockID]listCtx, 64)
 	}
 	clear(v.drawing)
 }
 
-func (v *virtHeightIndex) endFrame() {
+func (v *virtHeightIndex) endFrame(listRev uint64) {
+	v.renderedRev = listRev
 	v.rendered, v.drawing = v.drawing, v.rendered
 }
 
@@ -722,12 +725,12 @@ func (s *Session) recordVirtMeasuredHeight(idx int, h float32) {
 		return
 	}
 	oldH := s.virtIndex.heightAt(idx)
-	topY := s.virtIndex.flowTop + s.virtIndex.offsetY(idx)
 	delta, changed := s.virtIndex.setHeight(idx, h, true)
 	if !changed {
 		return
 	}
-	if s.bodyScroll.Y > 0 && topY-s.virtDebtAt(idx)+oldH <= s.bodyScroll.Y+1 {
+	// The prefix excludes idx, so only query it when the height changes.
+	if s.bodyScroll.Y > 0 && s.virtIndex.flowTop+s.virtIndex.offsetY(idx)-s.virtDebtAt(idx)+oldH <= s.bodyScroll.Y+1 {
 		v := s.virtIndex
 		if v.gapped && idx >= v.debtFrom && delta <= v.debtRoom {
 			// Absorbed by the gap above: the page stays put and a wheel glide

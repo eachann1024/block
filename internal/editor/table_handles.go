@@ -904,6 +904,45 @@ func drawPillSixDots(p *ui.Painter, r ui.Rect, horizontal bool, dotR, stepA, ste
 	}
 }
 
+type tableHandleRow struct {
+	index       int
+	top, height float32
+}
+
+// Rectangles from earlier frames can outlive their rows. Only mounted
+// anchors can be hovered. A drag can reach beyond the viewport, and a
+// row menu can remain open after its anchor scrolls away.
+func (s *Session) tableHandleRows(id model.BlockID, rows int, gridWinTop, minHeight float32, hasFirst, hasPtr bool) ([]tableHandleRow, float32) {
+	geom := s.tableGridGeoms[id]
+	pinned := (s.tableMenuBlock == id && s.tableMenuKind == "row") ||
+		(s.tableDragBlock == id && s.tableDragKind == "row")
+	if !pinned && !hasPtr && geom.h > 0 {
+		return nil, geom.h
+	}
+	bounds := geom.mountedRows
+	mountedOnly := !pinned && !s.embedded && hasFirst && geom.h > 0 && len(bounds) > 0
+	if !mountedOnly {
+		bounds = make([]tableHandleRow, rows)
+	}
+	y := bui.TableGridRuleWidth
+	for i := range bounds {
+		row := &bounds[i]
+		if !mountedOnly {
+			*row = tableHandleRow{index: i, top: y, height: minHeight}
+		}
+		if hasFirst {
+			if cr, ok := s.tableCellRect(id, row.index, 0); ok {
+				row.top, row.height = cr.Y-gridWinTop, cr.H
+			}
+		}
+		y = row.top + row.height + bui.TableGridRuleWidth
+	}
+	if geom.h > 0 {
+		return bounds, geom.h
+	}
+	return bounds, y
+}
+
 func (s *Session) renderTableBorderChrome(
 	c *ui.Context,
 	idx int,
@@ -953,32 +992,7 @@ func (s *Session) renderTableBorderChrome(
 	}
 
 	ptrWin, hasPtr := s.windowPointerStatus()
-	gridH := s.tableGridGeoms[id].h
-	// A focused table still draws resize seams while typing, even with the
-	// pointer outside the editor. The grid already knows their height.
-	if !hasPtr && gridH > 0 && !(s.tableMenuBlock == id && s.tableMenuKind == "row") &&
-		!(s.tableDragBlock == id && s.tableDragKind == "row") {
-		rows = 0
-	}
-	rowTops := make([]float32, rows)
-	rowHeights := make([]float32, rows)
-	var curY float32 = ruleW
-	for ri := 0; ri < rows; ri++ {
-		if hasFirst {
-			if cr, ok := s.tableCellRect(id, ri, 0); ok && cr.H > 0 {
-				rowTops[ri] = cr.Y - gridWinTop
-				rowHeights[ri] = cr.H
-				curY = rowTops[ri] + cr.H + ruleW
-				continue
-			}
-		}
-		rowTops[ri] = curY
-		rowHeights[ri] = tMinRowH
-		curY += tMinRowH + ruleW
-	}
-	if gridH <= 0 {
-		gridH = curY
-	}
+	bounds, gridH := s.tableHandleRows(id, rows, gridWinTop, tMinRowH, hasFirst, hasPtr)
 
 	// Pointer hit-testing in window space (expanded by TableHandleHoverBand so moving onto edge pills never flickers).
 	hoverBand := s.scale(theme.TableHandleHoverBand)
@@ -996,9 +1010,9 @@ func (s *Session) renderTableBorderChrome(
 					break
 				}
 			}
-			for ri := 0; ri < rows; ri++ {
-				if relY >= rowTops[ri]-ruleW && relY <= rowTops[ri]+rowHeights[ri]+ruleW {
-					hoverRow = ri
+			for _, row := range bounds {
+				if row.height > 0 && relY >= row.top-ruleW && relY <= row.top+row.height+ruleW {
+					hoverRow = row.index
 					break
 				}
 			}
@@ -1154,13 +1168,17 @@ func (s *Session) renderTableBorderChrome(
 	// 2. Row left-border centered pill handles (click -> row menu, drag -> reorder rows).
 	anyRowDragHeld := false
 	hoverReach := rowH*0.5 + s.scale(theme.Space4)
-	for ri := 0; ri < rows; ri++ {
-		rIdx := ri
+	for _, row := range bounds {
+		rIdx := row.index
 		pos, draggingThis := s.tableHandlePosition(id, "row", rIdx, rows)
-		if pos < 0 {
+		if pos < 0 || row.height <= 0 {
 			continue
 		}
-		centerY := rowTops[pos] + rowHeights[pos]*0.5
+		if draggingThis {
+			// While held, bounds includes every row in document order.
+			row = bounds[pos]
+		}
+		centerY := row.top + row.height*0.5
 		selected := s.isTableRowSelected(id, rIdx)
 		// Only a pill under the pointer can retain hover. Avoid allocating
 		// string keys for every offscreen row, and ignore stale positions
@@ -1233,9 +1251,13 @@ func (s *Session) renderTableBorderChrome(
 				if tbl.NoHeaderRow || s.tableDragIndex == 0 {
 					minTarget = 0
 				}
-				for targetR := minTarget; targetR < rows; targetR++ {
-					mid := rowTops[targetR] + rowHeights[targetR]*0.5
-					half := rowHeights[targetR] * 0.45
+				for _, row := range bounds {
+					targetR := row.index
+					if targetR < minTarget || row.height <= 0 {
+						continue
+					}
+					mid := row.top + row.height*0.5
+					half := row.height * 0.45
 					if targetR != s.tableDragIndex && relY >= mid-half && relY <= mid+half {
 						s.tableMoveRow(id, s.tableDragIndex, targetR)
 						s.tableDragIndex = targetR
@@ -1362,7 +1384,7 @@ func (s *Session) renderTableBorderChrome(
 			tbl.Widths[rc] = finalW
 			s.doc.Blocks[idx].Dirty = true
 			s.doc.Blocks[idx].CleanSource = ""
-			s.markDirty()
+			s.markTableResizeDirty(id, tbl)
 		}
 	}
 }

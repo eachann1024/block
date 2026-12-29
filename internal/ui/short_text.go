@@ -1,6 +1,9 @@
 package ui
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // ShortTextAdvances is scoped to a single pass, font, weight and size.
 // Only use with the default macOS fonts for integer-ceiled widths. Core
@@ -9,9 +12,13 @@ import "math"
 type ShortTextAdvances map[[2]rune]struct{ width, height float32 }
 
 func (a ShortTextAdvances) Measure(text string, minText, maxText float32, shape func(string) (float32, float32)) (float32, float32, bool) {
-	if len(text) > 48 || text == "" {
+	if len(text) > 96 || text == "" {
 		return 0, 0, false
 	}
+	// Dates and upper-case identifiers are common in large tables. Avoid
+	// extending the pair approximation across word spacing: the native
+	// font also kerns the character before a space at some zoom levels.
+	compact := !strings.Contains(text, " ")
 	var w, h float32
 	var prev rune
 	for _, ch := range text {
@@ -24,10 +31,13 @@ func (a ShortTextAdvances) Measure(text string, minText, maxText float32, shape 
 			prev = ch
 			continue
 		}
+		if !(ch >= '0' && ch <= '9' || ch >= 0x4e00 && ch <= 0x9fff || compact && (ch >= 'A' && ch <= 'Z' || ch >= ',' && ch <= '/')) {
+			return 0, 0, false
+		}
 		key := [2]rune{prev, ch}
 		v, ok := a[key]
 		if !ok {
-			if len(a) >= 512 || !(ch >= '0' && ch <= '9' || ch >= 0x4e00 && ch <= 0x9fff) {
+			if len(a) >= 512 {
 				return 0, 0, false
 			}
 			if prev == 0 {
