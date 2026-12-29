@@ -149,7 +149,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 		if host == nil {
 			return
 		}
-		label := theme.Tr("分别设置浅色和深色", "Separate light and dark themes")
+		label := theme.Tr("独立设置", "Separate themes")
 		bui.FadeText(c, label).MinWidth(0).Shrink(1).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 		next := split
 		if bui.Switch(c, "settings-theme-split", label, &next) {
@@ -165,6 +165,15 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 			m.requestRedraw()
 		}
 	})
+	// Use one column count for every row so a partial last row stays aligned.
+	available := width - 2*theme.GlassGroupPadX
+	if width <= 0 {
+		available = 6*(86+theme.Space8) - theme.Space8
+	}
+	cols := max(1, min(len(choices), int((available+theme.Space8)/(86+theme.Space8))))
+	cellWidth := (available+theme.Space8)/float32(cols) - theme.Space8
+	previewWidth := min(float32(112), max(1, cellWidth-14))
+	previewHeight := min(float32(64), previewWidth*44/72)
 	for side, key := range keys {
 		if side == 1 && !split {
 			break
@@ -174,10 +183,6 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 		if side == 1 {
 			prefix = "settings-theme-dark-"
 			bui.SettingsRow(c, theme.Tr("深色主题", "Dark theme"), func() {})
-		}
-		cols := max(1, int((width-2*theme.GlassGroupPadX+theme.Space8)/(86+theme.Space8)))
-		if width <= 0 {
-			cols = 6
 		}
 		ui.Column(c.Key(prefix+"grid")).FillWidth().Gap(theme.Space8).Padding(0, 0, theme.Space8, 0).Children(func() {
 			for start := 0; start < len(choices); start += cols {
@@ -198,7 +203,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 						if choice.ID == "" {
 							id = prefix + "default"
 						}
-						btn := ui.ButtonBase(c.Key(id)).Grow(1).Basis(0).MinWidth(0).Height(78).Radius(theme.RadiusMenuG).Cursor(ui.CursorPointer).Label(choice.Label)
+						btn := ui.ButtonBase(c.Key(id)).Grow(1).Basis(0).MinWidth(0).Height(previewHeight + 34).Radius(theme.RadiusMenuG).Cursor(ui.CursorPointer).Label(choice.Label)
 						bui.Probe(btn, id)
 						bui.ChoiceRowSurface(btn, active, btn.Hovered(), btn.Pressed(), false)
 						sample := theme.PreviewSkin(dark, choice.Skin)
@@ -207,7 +212,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 						}
 						btn.Children(func() {
 							ui.Column(c).Fill().Center().Gap(theme.Space4).Children(func() {
-								ui.Box(c).Size(72, 44).Draw(func(p *ui.Painter, r ui.Rect) {
+								ui.Box(c).Size(previewWidth, previewHeight).Draw(func(p *ui.Painter, r ui.Rect) {
 									paintThemeWindow(p, r, sample, choice.Skin == nil || choice.Skin.ShellStyle != "solid")
 								})
 								fg := pal.Text
@@ -215,7 +220,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 									fg = pal.Accent
 									ui.Box(c).Absolute().Top(theme.Space4).Right(theme.Space4).Size(16, 16).Radius(theme.RadiusPill).Background(pal.Accent).Center().Children(func() { icons.DrawStroke(c, icons.Check, 12, pal.AccentText) })
 								}
-								bui.FadeText(c, label).MaxWidth(82).FontSize(theme.FontSmall).TextColor(fg)
+								bui.FadeText(c, label).MaxWidth(max(1, cellWidth-theme.Space8)).FontSize(theme.FontSmall).TextColor(fg)
 							})
 						})
 						bui.Tooltip(c, btn, choice.Label)
