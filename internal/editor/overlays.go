@@ -342,13 +342,7 @@ func (s *Session) renderFindReplaceDock(c *ui.Context) {
 
 // renderFindInput draws the query field shared by the floating bar and the titlebar capsule.
 func (s *Session) renderFindInput(c *ui.Context, inputW float32, canReplace bool) ui.Element {
-	pal := theme.Ocean()
-	in := ui.TextInputBase(c.Key("find-input"), &s.findQuery).Width(inputW).Height(theme.HeightCompact).
-		Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-		Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("查找", "Find")).
-		Bind(&s.findInputHandle)
-	bui.InputEditMenu(in)
-	bui.Probe(in, "find-input")
+	in := bui.FindQueryInput(c, "find-input", &s.findQuery, inputW).Bind(&s.findInputHandle)
 	// Remember what the input method is composing so the capsule can make room for it.
 	in.ObserveInput(func(ev ui.InputEvent) {
 		switch ev.Kind {
@@ -426,7 +420,6 @@ func (s *Session) renderFindInput(c *ui.Context, inputW float32, canReplace bool
 // renderFindReplaceRow draws the replace field and its two actions. hug is the
 // standalone capsule under the titlebar: no lead-in aligning it with a find row above.
 func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32, hug bool) {
-	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled() && !hug
 	height := theme.HeightControl
 	if hug && !theme.GlassShellEnabled() {
@@ -444,15 +437,10 @@ func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32, hug bool) 
 			}
 		}
 
-		in := ui.TextInputBase(c.Key("find-replace-input"), &s.findReplace).Width(inputW).Height(theme.HeightCompact).
-			Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-			Placeholder(theme.Tr("替换为…", "Replace…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("替换为", "Replace with")).
-			Bind(&s.findReplaceHandle)
+		in := bui.FindReplaceInput(c, "find-replace-input", &s.findReplace, inputW).Bind(&s.findReplaceHandle)
 		if glassShell {
 			in.MinWidth(0).Shrink(1)
 		}
-		bui.InputEditMenu(in)
-		bui.Probe(in, "find-replace-input")
 		composing := in.Composing()
 		in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 			if composing {

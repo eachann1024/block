@@ -6,6 +6,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// FindQueryInput and FindReplaceInput share one measured field between the
+// titlebar and floating bars. Each editor binds its own focus and commands.
+func FindQueryInput(c *ui.Context, id string, query *string, width float32) ui.Element {
+	return findBarInput(c, id, query, width, theme.Tr("查找", "Find"), theme.Tr("查找…", "Find…"))
+}
+
+func FindReplaceInput(c *ui.Context, id string, replacement *string, width float32) ui.Element {
+	return findBarInput(c, id, replacement, width, theme.Tr("替换为", "Replace with"), theme.Tr("替换为…", "Replace…"))
+}
+
+func findBarInput(c *ui.Context, id string, value *string, width float32, label, placeholder string) ui.Element {
+	in := textInputBase(c.Key(id), value).Width(width).Height(theme.HeightCompact).
+		Padding(0).Label(label).Placeholder(placeholder)
+	InputEditMenu(in)
+	return Probe(in, id)
+}
+
 // TitlebarFind belongs to one frame. Both editors supply their own text
 // bindings and commands. The surrounding chrome owns sizing and placement.
 type TitlebarFind struct {

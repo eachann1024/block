@@ -67,8 +67,16 @@ func InlineInput(c *ui.Context, value *string, opts TextInputOptions) ui.Element
 	return in
 }
 
-func textInputWell(c *ui.Context, value *string, opts TextInputOptions, inset float32) (frame, in ui.Element) {
+// Keep field typography and colours independent of the surrounding layout.
+// The find bar measures the input itself, while other rows size its well.
+func textInputBase(c *ui.Context, value *string) ui.Element {
 	pal := theme.Ocean()
+	return ui.TextInputBase(c, value).
+		FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+		TextColor(pal.Text).CaretColor(pal.Accent).PlaceholderColor(pal.Placeholder)
+}
+
+func textInputWell(c *ui.Context, value *string, opts TextInputOptions, inset float32) (frame, in ui.Element) {
 	wellKey := ""
 	if opts.ID != "" {
 		wellKey = opts.ID + "-well"
@@ -77,10 +85,7 @@ func textInputWell(c *ui.Context, value *string, opts TextInputOptions, inset fl
 		if opts.ID != "" {
 			c.Key(opts.ID)
 		}
-		el := ui.TextInputBase(c, value).
-			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-			TextColor(pal.Text).CaretColor(pal.Accent).PlaceholderColor(pal.Placeholder).
-			OnTextKey(TakeHostChord)
+		el := textInputBase(c, value).OnTextKey(TakeHostChord)
 		if opts.Disabled {
 			el.Disabled(true).DimDisabled(false)
 		}

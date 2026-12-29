@@ -36,14 +36,8 @@ func sourceFindShortcuts(bar ui.Element, f *codeed.FindBar) {
 }
 
 func sourceQueryInput(c *ui.Context, f *codeed.FindBar, width float32) ui.Element {
-	pal := theme.Ocean()
-	in := ui.TextInputBase(c.Key("source-find-input"), f.Query()).Width(width).Height(theme.HeightCompact).
-		Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-		Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("查找", "Find")).FocusRing(false)
-	f.QueryInput(in)
-	bui.InputEditMenu(in)
-	bui.Probe(in, "source-find-input")
-	return in
+	in := bui.FindQueryInput(c, "source-find-input", f.Query(), width).FocusRing(false)
+	return f.QueryInput(in)
 }
 
 func sourceFindOptions(c *ui.Context, sensitive, regex *bool) {
@@ -172,7 +166,6 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 }
 
 func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar, view *sourceFindView) {
-	pal := theme.Ocean()
 	ui.Row(c.Key("source-find-replace-row")).Gap(theme.Space4).AlignItems(ui.Center).
 		Transition(bui.CascadeItemTransition(0, true)).Children(func() {
 		inputW, height := sourceFindInputW, theme.HeightControl
@@ -183,9 +176,7 @@ func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar, view *sourceFindVi
 		} else {
 			inputW, height = bui.FindCapsuleMinInput, theme.HeightChrome
 		}
-		in := ui.TextInputBase(c.Key("source-find-replace-input"), f.Replacement()).Width(inputW).Height(theme.HeightCompact).
-			Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-			Placeholder(theme.Tr("替换为…", "Replace…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("替换为", "Replace with")).FocusRing(false)
+		in := bui.FindReplaceInput(c, "source-find-replace-input", f.Replacement(), inputW).FocusRing(false)
 		if theme.GlassShellEnabled() {
 			in.Shrink(1).MinWidth(2 * theme.Space24)
 		}
@@ -213,8 +204,6 @@ func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar, view *sourceFindVi
 				c.Invalidate()
 			}
 		}
-		bui.InputEditMenu(in)
-		bui.Probe(in, "source-find-replace-input")
 
 		ui.Box(c).Grow(1)
 		count, _ := f.Matches()
