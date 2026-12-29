@@ -152,12 +152,16 @@ func (w *csvColumnWindow) paint(v *csvView, g *csvSheet, pal *theme.Palette, row
 					p.Stroke(ui.Rect{X: left - 1, Y: r.Y - 1, W: cell.W + 1, H: r.H + 1}, pal.Hairline, 0, 1)
 				})
 				value, color = csvLine(g.displayValue(g.order[row], i-1)), ink
+				align := ui.Start
+				if w.part != nil {
+					align = w.part.cellAlignment(csvPoint{g.order[row], i - 1}, worksheetFace{}, value)
+				}
 				if width, ok := v.gridFont.measure(value, t.Font, theme.FontBody); ok {
-					align := ui.Start
-					if w.part != nil {
-						align = w.part.cellAlignment(csvPoint{g.order[row], i - 1}, worksheetFace{}, value)
-					}
 					v.gridFont.draw(p, cell, value, width, inset, color, align)
+					continue
+				}
+				if dir, ok := csvTextDirection(value); ok && align == ui.Start {
+					p.Clip(cell, 0, func() { v.gridFont.drawShaped(p, cell, value, dir, inset, color) })
 					continue
 				}
 				font.Size, font.Weight = theme.FontBody, 0
@@ -172,6 +176,9 @@ func (w *csvColumnWindow) paint(v *csvView, g *csvSheet, pal *theme.Palette, row
 // Toolbar actions can change the active sheet, find a far-away cell or
 // reorder columns. Project the final selection just before building Table.
 func (s *TabSurface) prepareCSVTable(c *ui.Context, g *csvSheet, pal *theme.Palette) *csvColumnWindow {
+	if f := &s.csv.gridFont; f.font.Lang != c.Locale() {
+		*f = csvGridFont{font: ui.Font{Lang: c.Locale()}}
+	}
 	var part *workbookSheet
 	if s.book != nil {
 		part = s.book.current()
@@ -186,6 +193,7 @@ func (s *TabSurface) prepareCSVTable(c *ui.Context, g *csvSheet, pal *theme.Pale
 	s.csvMenus(g, c.Services())
 	g.list.CellsStyle = ui.CellsStyle{Cell: pal.SelectionBG, CellText: pal.SelectionFG, Row: pal.Accent.Alpha(0.05), Stripe: pal.Text.Alpha(0.022)}
 	window := g.columnWindow
+	g.fitColumn = 0
 	g.list.HeaderCell = func(cell ui.Element, slot int) {
 		col, end := window.span(slot)
 		if col == 0 {
@@ -203,6 +211,11 @@ func (s *TabSurface) prepareCSVTable(c *ui.Context, g *csvSheet, pal *theme.Pale
 		}
 		if window != nil {
 			cell.ColumnIndex(col + 1)
+		}
+		// The resize handle consumes the double press itself. Its column
+		// still needs the natural text widths when Table measures the rows.
+		if _, _, over := cell.PointerPosition(); over {
+			g.fitColumn = col
 		}
 		if cell.PressedInside() {
 			g.headerPressed = true

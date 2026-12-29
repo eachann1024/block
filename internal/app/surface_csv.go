@@ -83,6 +83,7 @@ type csvSheet struct {
 	rowHeader        ui.Handle
 	columnWindow     *csvColumnWindow
 	headerPressed    bool
+	fitColumn        int
 	order            []int
 	positions        []int32 // source row to display index, built only for sorted lookups
 	header, expanded bool
@@ -717,13 +718,15 @@ func (s *TabSurface) cutCSV(g *csvSheet, svc ui.Services) {
 
 // A plain CSV cell is one clipped line. Reuse advances for independent
 // characters, including when Table asks for the natural width on auto-fit.
-// Leave contextual scripts and combining sequences to the normal text engine.
+// Contextual scripts use retained, fully shaped text runs instead.
 type csvGridFont struct {
 	font     ui.Font
 	baseline float32
 	glyphs   map[rune]ui.Glyph
 	ascii    [utf8.RuneSelf]float32
 	scratch  []ui.Glyph
+	runs     map[string]*csvTextRun
+	runBytes int
 }
 
 func (f *csvGridFont) glyph(ch rune) (ui.Glyph, bool) {
@@ -750,11 +753,10 @@ func (f *csvGridFont) glyph(ch rune) (ui.Glyph, bool) {
 
 func (f *csvGridFont) measure(value, family string, size float32) (float32, bool) {
 	if f.glyphs == nil || f.font.Family != family || f.font.Size != size {
-		f.font = ui.Font{Family: family, Size: size}
+		*f = csvGridFont{font: ui.Font{Family: family, Size: size, Lang: f.font.Lang}}
 		m := f.font.Metrics()
 		f.baseline = (m.Ascent - m.Descent) / 2
 		f.glyphs = make(map[rune]ui.Glyph)
-		clear(f.ascii[:])
 	}
 	if _, ok := f.glyph('…'); !ok {
 		return 0, false
@@ -838,7 +840,25 @@ func (s *TabSurface) plainGridCell(c *ui.Context, g *csvSheet, row, col int, val
 	if g.cellSelected(row, col) {
 		color = pal.SelectionFG
 	}
-	return s.csv.gridFont.cell(c, value, theme.FontBody, color, align, g.list.RowHeight > 0)
+	f := &s.csv.gridFont
+	line := f.cell(c, value, theme.FontBody, color, align, g.list.RowHeight > 0)
+	// Only fixed-height cells can defer shaping until paint. A header
+	// double-click needs the intrinsic width of every built cell for auto-fit.
+	if line.Valid() || g.list.RowHeight == 0 || align != ui.Start || c.Direction() == ui.RightToLeft {
+		return line
+	}
+	dir, ok := csvTextDirection(value)
+	if !ok {
+		return ui.Element{}
+	}
+	inset := c.Theme().Space(2.5)
+	line = ui.Box(c).Grow(1).MinWidth(0).MarginX(-inset).Height(theme.HeightControl).Role(ui.RoleText).Label(value)
+	if g.fitColumn == col {
+		line.Width(f.shapedRun(value).line.Rect.W + 2*inset)
+	}
+	return line.Draw(func(p *ui.Painter, r ui.Rect) {
+		f.drawShaped(p, r, value, dir, inset, color)
+	})
 }
 
 func (s *TabSurface) renderCSV(c *ui.Context) {
