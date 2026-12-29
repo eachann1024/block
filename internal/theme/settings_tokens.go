@@ -27,7 +27,9 @@ const (
 	MonoChipPadX = Space6
 
 	// Checkbox box dimension.
-	CheckboxSize float32 = 16
+	CheckboxSize     float32 = 16
+	CheckboxTickSize float32 = 13
+	RadioDotSize     float32 = 9
 
 	// System modal geometry (480px default width, 16px outer radius, 20px padding).
 	ModalRadius         float32 = 16
@@ -56,6 +58,50 @@ const (
 	TooltipGapCompact  float32 = 5
 	TooltipGapDefault  float32 = 7
 )
+
+// ChoiceInk softens the accent on graphite and deepens it on paper. Keep
+// the mark opaque even on glass so its contrast doesn't depend on the slab.
+func (p Palette) ChoiceInk() ui.Color {
+	ink := p.Accent.Mix(p.Text, .36)
+	if p.Dark {
+		ink = ink.Mix(p.Paper, .12)
+	}
+	if SkinControlsColors() {
+		ink = p.GlassTextColor(ink.Over(p.Card), p.Card)
+	}
+	return ink
+}
+
+func (p Palette) ChoiceEdge(edge ui.Color, hovered, pressed bool) ui.Color {
+	switch {
+	case pressed:
+		return edge.Mix(p.Text, .18)
+	case hovered:
+		return edge.Mix(p.Text, .10)
+	}
+	return edge
+}
+
+// ChoiceRowColors keeps the accent on the small mark, including in dense lists.
+func (p Palette) ChoiceRowColors(selected, hovered, pressed bool) (bg, edge ui.Color) {
+	if !selected {
+		switch {
+		case pressed:
+			return p.Selected, ui.Transparent
+		case hovered:
+			return p.Hover, ui.Transparent
+		default:
+			return ui.Transparent, ui.Transparent
+		}
+	}
+	amount := float32(.03)
+	if pressed {
+		amount = .08
+	} else if hovered {
+		amount = .05
+	}
+	return p.Card.Mix(p.Text, amount), p.ChoiceEdge(p.Card.Mix(p.Text, .095), hovered, pressed)
+}
 
 // SettingsCardBG returns the card fill for settings sections: crisp Paper in
 // light mode and elevated Card above SettingsBG in dark mode.

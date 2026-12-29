@@ -317,12 +317,10 @@ func (c *Controller) renderAgentAccess(u *ui.Context, pal theme.Palette, k model
 						ui.Text(u, item.hint).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 					})
 				})
-				border := pal.Hairline
-				if selected {
-					border = pal.Accent
+				row.MinHeight(54).Gap(theme.Space12).Padding(theme.Space8, theme.Space12).Radius(theme.RadiusLG)
+				if !selected {
+					row.Border(1, pal.Hairline)
 				}
-				row.MinHeight(54).Gap(theme.Space12).Padding(theme.Space8, theme.Space12).
-					Radius(theme.RadiusLG).Border(1, border)
 				if activated {
 					p.access = item.key
 					p.consent = false

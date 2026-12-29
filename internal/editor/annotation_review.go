@@ -164,7 +164,7 @@ func (s *Session) annotationReviewPanel(c *ui.Context, r *annotationReview, rows
 						body.Children(func() {
 							if canSend {
 								if pending {
-									bui.CheckboxMark(c, r.selected[a.ID], body.Hovered(), body.Pressed(), false)
+									bui.CheckboxMark(c, body, r.selected[a.ID], false, false)
 								} else {
 									ui.Box(c).Width(theme.IconRow).Shrink(0)
 								}

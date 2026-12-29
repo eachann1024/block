@@ -12,13 +12,13 @@ import (
 )
 
 // Checkbox renders an Ocean Paper check box with its label: a 16px box that
-// fills with the accent and draws its tick when checked. It reports whether
+// fills with a toned accent and draws its tick when checked. It reports whether
 // the value changed this frame.
 func Checkbox(c *ui.Context, id, label string, value *bool, disabled bool) bool {
 	prev := *value
 	row := checkboxBase(c, id, label, value, disabled).Gap(theme.Space8)
 	row.Children(func() {
-		CheckboxMark(c, *value, row.Hovered() && !disabled, row.Pressed() && !disabled, false)
+		CheckboxMark(c, row, *value, false, disabled)
 		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 			TextColor(theme.Ocean().Text).SingleLine().MinWidth(0)
 	})
@@ -36,9 +36,6 @@ func checkboxBase(c *ui.Context, id, label string, value *bool, disabled bool) u
 	}
 	row := ui.CheckboxBase(c, value).Row().AlignItems(ui.Center).MinWidth(0).
 		Cursor(ui.CursorPointer).Disabled(disabled).DimDisabled(false).Label(label)
-	if theme.GlassShellEnabled() {
-		glassControlFocus(row, theme.Ocean(), ui.Transparent)
-	}
 	if disabled {
 		row.Cursor(ui.CursorDefault).Opacity(theme.DisabledOpacity)
 	}
@@ -81,7 +78,7 @@ func CheckboxRow(c *ui.Context, id, label string, value *bool, opts CheckboxRowO
 		WrappedTooltip(c, row, opts.Tooltip)
 	}
 	row.Children(func() {
-		CheckboxMark(c, *value, hovered, pressed, false)
+		CheckboxMark(c, row, *value, false, opts.Disabled)
 		content(*value, hovered)
 	})
 	return !opts.Disabled && *value != before
@@ -107,20 +104,28 @@ func ChoiceRow(c *ui.Context, opts ChoiceRowOptions, content func(selected bool)
 		Gap(theme.Space8).AlignItems(ui.Center).Radius(theme.RadiusSM).
 		Cursor(ui.CursorPointer).Disabled(opts.Disabled).DimDisabled(false).Label(opts.Label)
 	if opts.Disabled {
-		row.Cursor(ui.CursorDefault)
+		row.Cursor(ui.CursorDefault).Opacity(theme.DisabledOpacity)
 	}
 	hovered, pressed := row.Hovered() && !opts.Disabled, row.Pressed() && !opts.Disabled
-	ChoiceRowSurface(row, selected, hovered, pressed, opts.Disabled)
+	// Keep a full 1px inset in both states, including on glass. Other pickers
+	// without a mark retain the standard ChoiceRowSurface treatment.
 	if theme.GlassShellEnabled() {
-		glassControlFocus(row, theme.Ocean(), ui.Transparent)
+		row.Radius(MenuPx(theme.RadiusListG))
 	}
+	pal := theme.Ocean()
+	bg, edge := pal.ChoiceRowColors(selected, hovered, pressed)
+	if selected && c.Preferences().HighContrast {
+		edge = pal.GlassOutlineOn(bg)
+	}
+	AnimateSurfaceColors(row, bg, edge, true)
+	TactileCard(row, hovered, pressed, selected, opts.Disabled)
 	probeID := opts.ProbeID
 	if probeID == "" {
 		probeID = opts.ID
 	}
 	Probe(row, probeID)
 	row.Children(func() {
-		CheckboxMark(c, selected, hovered, pressed, opts.Radio)
+		CheckboxMark(c, row, selected, opts.Radio, opts.Disabled)
 		content(selected)
 	})
 	activated := selected != opts.Selected
@@ -130,45 +135,39 @@ func ChoiceRow(c *ui.Context, opts ChoiceRowOptions, content func(selected bool)
 	return row, !opts.Disabled && activated
 }
 
-// CheckboxMark draws just the 16px check box (or, with radio, a round dot
-// indicator) for rows that are themselves the click target, such as option
-// lists where the whole row toggles. Checkbox uses it for its own box.
-func CheckboxMark(c *ui.Context, checked, hovered, pressed, radio bool) ui.Element {
+// CheckboxMark is visual only. The parent owns input and keyboard focus.
+// Draw focus around the mark so a focused row cannot look like a selection.
+func CheckboxMark(c *ui.Context, row ui.Element, checked, radio, disabled bool) ui.Element {
 	pal := theme.Ocean()
-	glassMode := theme.GlassShellEnabled()
-	bg, bd := pal.Card, pal.BtnBorder
-	switch {
-	case checked && pressed:
-		bg, bd = pal.AccentPressed, pal.AccentPressed
-	case checked && hovered:
-		bg, bd = pal.AccentHover, pal.AccentHover
-	case checked:
-		bg, bd = pal.Accent, pal.Accent
-	case hovered:
-		bd = pal.BtnBorder.Mix(pal.Text, 0.25)
-	}
-	box := ui.Box(c).Size(theme.CheckboxSize, theme.CheckboxSize).Shrink(0).Radius(theme.RadiusXS).Center()
+	hovered, pressed := row.Hovered() && !disabled, row.Pressed() && !disabled
+	bg, edge := pal.Card, pal.Card.Mix(pal.Text, .5)
+	ink := pal.ChoiceInk()
+	radius := theme.RadiusBadge
 	if radio {
-		box.Radius(theme.RadiusPill)
+		radius = theme.RadiusPill
 	}
-	tickColor := pal.AccentText
-	if glassMode {
-		g := pal.Glass(false)
-		if checked {
-			bg = bg.Alpha(0.92)
-			tickColor = pal.GlassTextColor(tickColor, bg)
-		} else {
-			bg = glassControlBackground(g, hovered, pressed, false)
-			bd = g.ControlBorder
-			if hovered || pressed {
-				bd = pal.BtnBorder.Mix(pal.Text, 0.20)
-			}
+	if checked {
+		edge = ink
+		if !radio {
+			bg, ink = ink, pal.GlassTextColor(pal.Paper, ink)
 		}
-		applyGlassControlColors(box, pal, c.Preferences(), bg, bd)
-	} else {
-		AnimateSurfaceColors(box, bg, bd, true)
 	}
-	TactileButton(box, hovered, pressed, false)
+	if c.Preferences().HighContrast && !checked {
+		edge = pal.GlassOutlineOn(bg)
+	}
+	box := ui.Box(c).Size(theme.CheckboxSize, theme.CheckboxSize).Shrink(0).Radius(radius).Center().
+		Background(bg).Border(1, pal.ChoiceEdge(edge, hovered, pressed))
+	row.FocusRing(false)
+	if !disabled && row.FocusVisible() {
+		focus := pal.GlassTextColor(pal.Accent.Mix(pal.Text, .15), pal.Card)
+		box.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			const gap = theme.Space2
+			r.X, r.Y = r.X-gap, r.Y-gap
+			r.W, r.H = r.W+2*gap, r.H+2*gap
+			p.Stroke(r, focus, radius+gap, 1)
+		})
+	}
+	TactileButton(box, hovered, pressed, disabled)
 	box.Children(func() {
 		target := float32(0)
 		if checked {
@@ -180,9 +179,9 @@ func CheckboxMark(c *ui.Context, checked, hovered, pressed, radio bool) ui.Eleme
 		}
 		var mark ui.Element
 		if radio {
-			mark = ui.Box(c).Size(6, 6).Radius(theme.RadiusPill).Background(tickColor)
+			mark = ui.Box(c).Size(theme.RadioDotSize, theme.RadioDotSize).Radius(theme.RadiusPill).Background(ink)
 		} else {
-			mark = icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(tickColor))
+			mark = icons.Draw(c, icons.Check, theme.CheckboxTickSize, pal.MinimalIconColors(ink))
 		}
 		mark.Opacity(min(p, 1)).Scale(0.6+0.4*p, 0.6+0.4*p)
 	})
@@ -217,13 +216,22 @@ func TodoBox(c *ui.Context, el ui.Element, opts TodoBoxOptions) ui.Element {
 	hovered, pressed := opts.Hovered && !opts.ReadOnly, opts.Pressed && !opts.ReadOnly
 	el.Size(size, size).Shrink(0).Center().Radius(theme.RadiusSM * scale)
 
-	bg, bd := pal.TodoBG, pal.TodoRing
-	if opts.Checked || hovered {
-		bd = pal.TodoRingHover
+	bg, bd, ink := pal.Paper, pal.Card.Mix(pal.Text, .5), pal.ChoiceInk()
+	if opts.Checked {
+		bd = ink
 	}
-	if opts.Checked && hovered {
-		bg = pal.Selected
+	// Keep plugin-authored task surfaces and rings independent of form controls.
+	if theme.SkinControlsColors() {
+		bg, bd = pal.TodoBG, pal.TodoRing
+		if opts.Checked || hovered {
+			bd = pal.TodoRingHover
+		}
+		ink = pal.GlassTextColor(ink, bg.Over(pal.Paper))
 	}
+	if c.Preferences().HighContrast && !opts.Checked {
+		bd = pal.GlassOutlineOn(bg)
+	}
+	bd = pal.ChoiceEdge(bd, hovered, pressed)
 	tick := float32(0)
 	if opts.Checked {
 		tick = 1
@@ -247,12 +255,12 @@ func TodoBox(c *ui.Context, el ui.Element, opts TodoBoxOptions) ui.Element {
 			mark.Scale(s, s)
 		}
 		mark.Children(func() {
-			colors := pal.MinimalIconColors(pal.Accent)
+			colors := pal.MinimalIconColors(ink)
 			if opts.Static {
-				icons.Draw(c, icons.Check, theme.IconMicro*scale, colors)
+				icons.Draw(c, icons.Check, theme.CheckboxTickSize*scale, colors)
 				return
 			}
-			icons.DrawAnimated(c, icons.Check, theme.IconMicro*scale, colors, hovered || pressed || opts.Checked)
+			icons.DrawAnimated(c, icons.Check, theme.CheckboxTickSize*scale, colors, hovered || pressed || opts.Checked)
 		})
 	})
 	return el
