@@ -18,6 +18,7 @@ type csvColumnWindow struct {
 	edges   []float32
 	widths  []float32
 	part    *workbookSheet
+	wheelX  float32
 }
 
 func (w *csvColumnWindow) span(slot int) (int, int) {
@@ -46,7 +47,7 @@ func (part *workbookSheet) fixedRows(t *ui.Theme) bool {
 }
 
 func (g *csvSheet) prepareColumns(c *ui.Context, enabled bool, part *workbookSheet, edit *csvCellEdit) {
-	pressed := g.headerPressed
+	prev, pressed := g.columnWindow, g.headerPressed
 	g.columnWindow, g.headerPressed = nil, false
 	if !enabled || len(g.columns) < 9 || pressed || len(g.list.Columns.Order) > 0 || c.Direction() == ui.RightToLeft {
 		return
@@ -62,6 +63,11 @@ func (g *csvSheet) prepareColumns(c *ui.Context, enabled bool, part *workbookShe
 	}
 	if width <= 0 {
 		return
+	}
+	// Bounds describe the previous frame. A precise wheel event has
+	// already moved the table, so build its destination columns directly.
+	if prev != nil && prev.wheelX != 0 {
+		x = max(0, min(x+prev.wheelX, prev.edges[len(prev.edges)-1]-width))
 	}
 	pad := max(160, width/5)
 	anchor, _ := strconv.Atoi(g.list.Cells.Anchor)
@@ -119,13 +125,18 @@ func (g *csvSheet) prepareColumns(c *ui.Context, enabled bool, part *workbookShe
 // On a thumb jump layout can move farther than the overscan before the
 // next build observes the offset. Paint the newly exposed cells in the very
 // same frame. Native cells take over on the following build.
-func (w *csvColumnWindow) paint(v *csvView, g *csvSheet, pal *theme.Palette, row, slot int) func(*ui.Painter, ui.Rect) {
+func (w *csvColumnWindow) paint(c *ui.Context, v *csvView, g *csvSheet, pal *theme.Palette, row, slot int) func(*ui.Painter, ui.Rect) {
 	lo, hi := w.span(slot)
 	selected := row >= 0 && g.list.CellSelected(row, slot)
 	return func(p *ui.Painter, r ui.Rect) {
 		clip := p.Visible()
 		if r.X+r.W <= clip.X || r.X >= clip.X+clip.W || r.Y+r.H <= clip.Y || r.Y >= clip.Y+clip.H {
 			return
+		}
+		// A visible spacer needs a follow-up build for native hit testing.
+		// Scrolling inside the prepared columns needs no extra frame.
+		if row < 0 {
+			c.Invalidate()
 		}
 		t := p.Theme()
 		inset := t.Space(2.5)
@@ -221,15 +232,10 @@ func (s *TabSurface) prepareCSVTable(c *ui.Context, g *csvSheet, pal *theme.Pale
 		col, end := window.span(slot)
 		if col == 0 {
 			cell.Bind(&g.rowHeader)
-			// Watch for horizontal movement without requesting a second
-			// frame on first open, when the header has no previous bounds.
-			if window != nil && cell.LayoutBounds().W > 0 {
-				cell.InView()
-			}
 		}
 		if end > col+1 {
 			cell.ColumnIndex(col + 1).ColumnSpan(end - col).Background(pal.Shell)
-			cell.Draw(window.paint(s.csv, g, pal, -1, slot))
+			cell.Draw(window.paint(c, s.csv, g, pal, -1, slot))
 			return
 		}
 		if window != nil {

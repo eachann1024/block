@@ -985,7 +985,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		cell := func(row, slot int) {
 			col, end := window.span(slot)
 			if end > col+1 {
-				ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(0).IgnoreInput(true).Draw(window.paint(grid, g, &pal, row, slot))
+				ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(0).IgnoreInput(true).Draw(window.paint(c, grid, g, &pal, row, slot))
 				return
 			}
 			rec := g.order[row]
@@ -1092,6 +1092,13 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		bui.Probe(table, "csv-grid")
 		svc := c.Services()
 		table.HandleInput(func(ev ui.InputEvent) bool {
+			if window != nil && ev.Kind == ui.InputScroll && ev.Precise {
+				dx := ev.DX
+				if dx == 0 && ev.Mods&ui.Shift != 0 {
+					dx = ev.DY
+				}
+				window.wheelX += dx
+			}
 			if filePreviewCopy(ev) {
 				s.copyCSV(g, svc)
 				return true
