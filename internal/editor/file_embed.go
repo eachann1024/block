@@ -80,7 +80,6 @@ func (st *fileEmbed) release() {
 }
 
 func (s *Session) releaseEmbeds() {
-	s.webAction = nil
 	for _, pages := range s.webEmbeds {
 		for _, page := range pages {
 			page.close()
@@ -235,7 +234,7 @@ func embedSwitch(c *ui.Context, open bool, toggle func()) {
 	}
 }
 
-func (s *Session) renderEmbedLink(c *ui.Context, line ui.Element, idx int, b *model.Block, focused, hovered, readOnly, deleteArmed, open bool, toggle func()) {
+func (s *Session) renderEmbedLink(c *ui.Context, line ui.Element, idx int, b *model.Block, focused, hovered, readOnly, deleteArmed bool, toggle func()) {
 	ui.Row(c.Key("file-link")).FillWidth().MinHeight(s.embedLinkRowHeight()).AlignItems(ui.Center).Padding(0, theme.Space8, 0, 0).Gap(theme.Space8).Children(func() {
 		text := ui.Column(c.Key("file-link-text")).Grow(1).Shrink(1).MinWidth(0)
 
@@ -244,8 +243,8 @@ func (s *Session) renderEmbedLink(c *ui.Context, line ui.Element, idx int, b *mo
 		})
 		// Keep the link's text layout stable while the switch appears.
 		ui.Row(c.Key("embed-actions")).Width(2*theme.HeightCompact*2 + theme.Space4).Shrink(0).Justify(ui.End).Children(func() {
-			if hovered || open || focused {
-				embedSwitch(c, open, toggle)
+			if hovered || focused {
+				embedSwitch(c, false, toggle)
 			}
 		})
 	})
@@ -259,7 +258,7 @@ func (s *Session) renderFileEmbed(c *ui.Context, line ui.Element, idx int, b *mo
 		st = s.fileEmbeds[id]
 	}
 	if st == nil || !st.open {
-		s.renderEmbedLink(c, line, idx, b, focused, hovered, readOnly, deleteArmed, false, func() { s.toggleEmbed(id, link) })
+		s.renderEmbedLink(c, line, idx, b, focused, hovered, readOnly, deleteArmed, func() { s.toggleEmbed(id, link) })
 		return
 	}
 	if st.preview == nil && !st.loading && !st.missing {

@@ -30,7 +30,6 @@ func webProfileName() string {
 
 type readerPage struct {
 	offWindow                      func()
-	raw                            string
 	hidden                         bool
 	web                            *mygo.WebView
 	handle                         ui.Handle
@@ -47,15 +46,12 @@ func (p *readerPage) Focused(c *ui.Context) bool {
 func (w *Workspace) NewWebPreview(raw string) editor.WebPreview {
 	win := w.Window()
 	host := media.ReaderHost(raw)
-	p := &readerPage{raw: raw, started: time.Now(), notify: func() {
+	p := &readerPage{started: time.Now(), notify: func() {
 		w.notify(theme.Tr("跨站跳转已停止，可在浏览器中打开原链接", "Cross-site navigation stopped. Open the original link in your browser."), "info")
 	}}
 	if host == "" || win == nil || win.IsDestroyed() || !mygo.App.IsReady() {
 		p.failed.Store(true)
 		return p
-	}
-	if !p.register() {
-		return nil
 	}
 	p.offWindow = win.OnClosed(p.Close)
 	// Never reuse the HTML file preview server, its preload scripts, the

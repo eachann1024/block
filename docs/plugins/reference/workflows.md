@@ -242,10 +242,7 @@ Block remembers each display mode and height on this device. Reopening the note 
 
 Embedded pages across all notes share a persistent profile for cookies and site storage on this device by default. Block does not track page scroll positions. Sites decide when logins expire. Before macOS 14 the profile lasts only until you quit. Save work on the site before closing a page.
 
-Open **Page options** at the top right of the embed.
-
-- **Clear all web data** clears sign-ins and site storage for all embedded sites in Block on this device. Expanded pages reload.
-- Choose **Paste share link** after copying a link from the site, or choose **Use current address**. Check for private parameters before confirming. You can undo the change.
+The expanded header shows the host and path. Use the buttons to refresh the page or open the note’s link in your default browser. To keep a graph or other work, save it on the site and paste its share link into the note.
 
 If a cross-site redirect or sign-in is blocked, open the original link in your browser. Plugin buttons can use `system:open` with `host.system.open_url` to open a link in the system browser. Plugins cannot load or control embedded pages or create native windows.
 

@@ -105,15 +105,13 @@ type NotebookUIState struct {
 
 // UIState is the top-level schema for AppDataDir/ui-state.json.
 type UIState struct {
-	// Old per-site profiles are retained only for explicit browsing data cleanup.
-	LegacyRememberSites map[string]bool            `json:"remember_sites,omitempty"`
-	Version             int                        `json:"version,omitempty"`
-	Notes               map[string]NoteViewState   `json:"notes,omitempty"`
-	Notebooks           map[string]NotebookUIState `json:"notebooks,omitempty"`
-	RecentNotes         []string                   `json:"recent_notes,omitempty"`
-	PluginCards         map[string]bool            `json:"plugin_cards,omitempty"`
-	StoreSort           string                     `json:"store_sort,omitempty"`
-	StoreSource         string                     `json:"store_source,omitempty"`
+	Version     int                        `json:"version,omitempty"`
+	Notes       map[string]NoteViewState   `json:"notes,omitempty"`
+	Notebooks   map[string]NotebookUIState `json:"notebooks,omitempty"`
+	RecentNotes []string                   `json:"recent_notes,omitempty"`
+	PluginCards map[string]bool            `json:"plugin_cards,omitempty"`
+	StoreSort   string                     `json:"store_sort,omitempty"`
+	StoreSource string                     `json:"store_source,omitempty"`
 }
 
 type uiStateCache struct {
@@ -785,28 +783,6 @@ func GetNoteViewState(path string) NoteViewState {
 		return NoteViewState{}
 	}
 	return cloneNoteViewState(st)
-}
-
-// LegacyWebProfiles lists only the old opaque, per-site profile names.
-func LegacyWebProfiles() []string {
-	uiStateMu.Lock()
-	defer uiStateMu.Unlock()
-	ensureUIStateLoadedLocked()
-	var names []string
-	for key, enabled := range uiState.data.LegacyRememberSites {
-		if enabled && strings.HasPrefix(key, "block-web-") && len(key) == len("block-web-")+64 && strings.Trim(key[len("block-web-"):], "0123456789abcdef") == "" {
-			names = append(names, key)
-		}
-	}
-	return names
-}
-
-func ForgetLegacyWebProfiles() {
-	uiStateMu.Lock()
-	defer uiStateMu.Unlock()
-	ensureUIStateLoadedLocked()
-	uiState.data.LegacyRememberSites = nil
-	markUIStateDirtyLocked()
 }
 
 // UpdateNoteViewState mutates the persisted view state for path and schedules a debounced save.

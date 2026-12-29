@@ -3,6 +3,7 @@ package editor
 import (
 	"crypto/sha256"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -20,20 +21,16 @@ type WebPreview interface {
 	Focused(*ui.Context) bool
 	Close()
 	Closed() bool
-	Address() string
 }
 
 type webEmbedHost interface {
 	NewWebPreview(raw string) WebPreview
-	ClearWebData()
 	WebNoteActive(*Session) bool
-	NotifyPathError(string)
 }
 
 type webEmbed struct {
 	webTarget
 	key, anchor string
-	menu        bui.DropdownSelectState
 	height      float32
 	resizing    bool
 	page        WebPreview
@@ -156,7 +153,12 @@ func (s *Session) toggleWebEmbed(t webTarget) {
 		s.requestRedraw()
 		return
 	}
-	s.placeWebEmbed(t, defaultEmbedHeight)
+	s.placeWebEmbed(t)
+	if idx := s.blockIndexByID(t.id); idx >= 0 && idx == s.focusedBlock {
+		if _, ok := s.standaloneWebLink(&s.doc.Blocks[idx]); ok {
+			s.ClearFocus()
+		}
+	}
 	s.requestRedraw()
 }
 
@@ -165,12 +167,12 @@ func (s *Session) loadWebPage(e *webEmbed) {
 	e.page = s.host.(webEmbedHost).NewWebPreview(e.link)
 }
 
-func (s *Session) renderWebEmbeds(c *ui.Context, id model.BlockID, hasSwitch bool) {
+func (s *Session) renderWebEmbeds(c *ui.Context, id model.BlockID) {
 	if s.notePreview || s.embedded || s.previewMedia != nil {
 		return
 	}
 	for _, e := range s.webEmbeds[id] {
-		if s.renderWebEmbed(c, e, hasSwitch) {
+		if s.renderWebEmbed(c, e) {
 			s.toggleWebEmbed(e.webTarget)
 			c.Invalidate()
 			return
@@ -178,28 +180,36 @@ func (s *Session) renderWebEmbeds(c *ui.Context, id model.BlockID, hasSwitch boo
 	}
 }
 
-func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed, hasSwitch bool) bool {
+// Display the canonical host and path. Keep private query parameters and
+// fragments out of the title while retaining the original URL for actions.
+func webTitle(raw string) string {
+	host := media.ReaderHost(raw)
+	u, err := url.Parse(raw)
+	if err != nil || u.EscapedPath() == "/" {
+		return host
+	}
+	return host + u.EscapedPath()
+}
+
+func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed) bool {
 	if e.page != nil && e.page.Closed() {
 		e.page = nil
 	}
 	pal := theme.Ocean()
 	radius := theme.RadiusMenuG
 	collapse := false
-	ui.Column(c.Key(e)).FillWidth().Margin(theme.Space8, 0, 0, 0).Radius(radius).ClipInset(0, 0, 0, 0, radius).Background(pal.Card).Border(1, pal.Hairline).Children(func() {
+	ui.Column(c.Key(e)).FillWidth().Radius(radius).ClipInset(0, 0, 0, 0, radius).Background(pal.Card).Border(1, pal.Hairline).Children(func() {
 		button := func(key string, icon icons.Icon, label string) bool {
 			return bui.IconButton(c, icon, bui.IconButtonOptions{ID: key, Label: label, Tooltip: label, Size: theme.HeightCompact}).KeepFocus().Clicked()
 		}
 		load := false
 		ui.Row(c.Key("web-title")).FillWidth().Height(embedTitleHeight).Padding(0, theme.Space8, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-			bui.FadeText(c.Key("host"), media.ReaderHost(e.link)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).Shrink(1)
-			load = button("reload", icons.Refresh, theme.Tr("重新加载原链接", "Reload original link"))
-			if button("browser", icons.LinkOpen, theme.Tr("在浏览器中打开原链接", "Open original link in browser")) {
+			bui.FadeText(c.Key("address"), webTitle(e.link)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).Shrink(1)
+			load = button("reload", icons.Refresh, theme.Tr("刷新", "Refresh"))
+			if button("browser", icons.LinkOpen, theme.Tr("在默认浏览器中打开", "Open in default browser")) {
 				c.OpenURL(e.link)
 			}
-			s.webMenu(c, e)
-			if !hasSwitch {
-				collapse = button("collapse", icons.Close, theme.Tr("收起网页", "Collapse web page"))
-			}
+			embedSwitch(c, true, func() { collapse = true })
 		})
 		if collapse {
 			return

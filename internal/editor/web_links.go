@@ -116,58 +116,18 @@ func (s *Session) restoreWebLinks(saved map[string]files.EmbedViewState) {
 	})
 }
 
-func (s *Session) placeWebEmbed(t webTarget, height float32) *webEmbed {
+func (s *Session) placeWebEmbed(t webTarget) {
 	if !s.canEmbedWeb(t.link) {
-		return nil
+		return
 	}
 	var entry *webEmbed
 	s.webKeys(func(candidate webTarget, key, anchor string) {
 		if t == candidate {
-			entry = &webEmbed{webTarget: t, key: key, anchor: anchor, height: height}
+			entry = &webEmbed{webTarget: t, key: key, anchor: anchor, height: defaultEmbedHeight}
 		}
 	})
 	if entry != nil {
 		s.addWebEmbed(entry)
 		s.rememberWebEmbed(entry, true)
 	}
-	return entry
-}
-
-type webLinkUndo struct {
-	before, after webTarget
-	height        float32
-}
-
-func (s *Session) restoreWebUndo(u *webLinkUndo) {
-	if u != nil && s.webEmbedFor(u.before) == nil {
-		s.placeWebEmbed(u.before, u.height)
-	}
-}
-
-func (s *Session) replaceWebLink(e *webEmbed, dest string) bool {
-	idx := s.blockIndexByID(e.id)
-	if idx < 0 || s.readOnly || !s.canEmbedWeb(dest) || dest == e.link || s.webEmbedFor(e.webTarget) != e {
-		return false
-	}
-	b := s.doc.Blocks[idx].Clone()
-	spans := e.spans(&b)
-	if len(spans) == 0 {
-		return false
-	}
-	for i := range spans {
-		spans[i].Link = dest
-		spans[i].LinkRef = ""
-	}
-	next := e.webTarget
-	next.link = dest
-	// Do not silently merge two adjacent links into one.
-	if len(next.spans(&b)) != len(spans) {
-		return false
-	}
-	undo := &webLinkUndo{before: e.webTarget, after: next, height: e.height}
-	s.changeBlock(idx, func(block *model.Block) { *block = b })
-	s.undoStack[len(s.undoStack)-1].webLink = undo
-	s.placeWebEmbed(next, e.height)
-	s.requestRedraw()
-	return true
 }
