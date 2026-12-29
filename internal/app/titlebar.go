@@ -34,6 +34,8 @@ type TabMenuState struct {
 	BrandTrigger      ui.Handle
 	ToolDrawerTrigger ui.Handle
 	PageMoreTrigger   ui.Handle
+	pictureTrigger    ui.Handle
+	pictureAnchor     ui.Rect
 	PluginCtxTrigger  ui.Handle
 	TabCtxTrigger     ui.Handle
 	ExtPathTrigger    ui.Handle
@@ -188,6 +190,7 @@ const (
 	titlebarTriggerBrand    = "titlebar-brand"
 	titlebarTriggerTools    = "titlebar-tools"
 	titlebarTriggerPageMore = "titlebar-page-more"
+	titlebarTriggerPicture  = "titlebar-picture"
 	titlebarTriggerExtPath  = "titlebar-ext-path"
 	titlebarTriggerTabList  = "titlebar-tab-list"
 )
@@ -195,7 +198,7 @@ const (
 // closeOnOutsidePress closes the open titlebar menu when the pointer goes down
 // outside card, except on a titlebar menu button, whose click toggles it.
 func (s *TabMenuState) closeOnOutsidePress(card ui.Element) {
-	if bui.PressedOutsideTrigger(card, titlebarTriggerBrand, titlebarTriggerTools, titlebarTriggerPageMore, titlebarTriggerExtPath, titlebarTriggerTabList) {
+	if bui.PressedOutsideTrigger(card, titlebarTriggerBrand, titlebarTriggerTools, titlebarTriggerPageMore, titlebarTriggerPicture, titlebarTriggerExtPath, titlebarTriggerTabList) {
 		s.Close()
 	}
 }
@@ -1364,7 +1367,11 @@ func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32
 	}
 	bui.Probe(cluster, id)
 	cluster.Children(func() {
+		picture := p.ActiveSurface == SurfaceImagePreview
 		for _, part := range plugins.TitlebarSlotControls(plugins.TitlebarSlotZoom) {
+			if picture && part.ID != "pct" {
+				continue
+			}
 			tip := part.UIText()
 			switch part.ID {
 			case "out":
@@ -1411,7 +1418,22 @@ func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32
 				})
 				bui.Probe(pctBtn, id+"-pct")
 				p.revealFileTool(pctBtn)
-				if pctBtn.Clicked() && p.OnPreviewActual != nil {
+				if m := p.MenuState; picture && m != nil {
+					pctBtn.Width(52).Bind(&m.pictureTrigger).Label(theme.Tr("图片缩放 ", "Image zoom ") + pct)
+					bui.TrackPopoverTrigger(titlebarTriggerPicture, pctBtn)
+					m.pictureAnchor = pctBtn.Bounds()
+					if !m.PageMenuOpen {
+						bui.Tooltip(c, pctBtn, theme.Tr("按住图片放大，松开还原。双击切换大小", "Hold to zoom, release to return. Double-click to toggle size."))
+					}
+					if pctBtn.Clicked() {
+						open := m.PageMenuOpen && m.MenuTrigger == &m.pictureTrigger
+						m.Close()
+						if !open {
+							m.PageMenuOpen = true
+							m.MenuTrigger = &m.pictureTrigger
+						}
+					}
+				} else if pctBtn.Clicked() && p.OnPreviewActual != nil {
 					p.OnPreviewActual()
 				}
 			case "in":
@@ -1557,6 +1579,19 @@ func renderTitlebarMenus(c *ui.Context, props TitlebarProps, availW float32) {
 				stats = resolvePageMenuStats(p, surface)
 				items, legacyProbeIDs = buildPageMenuItems(p, surface, vpW, availW)
 			}
+			pictureMenu := p.MenuState.MenuTrigger == &p.MenuState.pictureTrigger
+			if pictureMenu {
+				if surface != SurfaceImagePreview {
+					p.MenuState.Close()
+					return
+				}
+				tray = nil
+				if len(stats) > 0 && stats[0].ID == "page-stat-dimensions" {
+					stats = stats[:1]
+				} else {
+					stats = nil
+				}
+			}
 			navItems := make([]bui.MenuItemSpec, 0, len(items)+len(tray))
 			navItems = append(navItems, items...)
 			trayStartIdx := len(navItems)
@@ -1595,6 +1630,9 @@ func renderTitlebarMenus(c *ui.Context, props TitlebarProps, availW float32) {
 				estH += traySectionH
 			}
 			anchor := p.MenuState.PageMenuAnchor
+			if pictureMenu {
+				anchor = p.MenuState.pictureAnchor
+			}
 			if anchor.W <= 0 {
 				anchor = ui.Rect{X: vpW - 40 - p.dockRight, Y: 6, W: theme.ChromeBoxSize, H: theme.ChromeBoxSize}
 			}
@@ -1946,7 +1984,11 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 
 	var items []bui.MenuItemSpec
 	appendZoomItems := func() {
-		if !tight {
+		fitHint := nonEmptyOr(p.PreviewZoomPct, "100%")
+		if surface == SurfaceImagePreview && !p.PreviewZoomFit {
+			fitHint = ""
+		}
+		if !tight && surface != SurfaceImagePreview {
 			return
 		}
 		items = append(items,
@@ -1976,7 +2018,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 			bui.MenuItemSpec{
 				ID:      "page-zoom-fit",
 				Label:   theme.Tr("适应窗口", "Fit to window"),
-				Hint:    nonEmptyOr(p.PreviewZoomPct, "100%"),
+				Hint:    fitHint,
 				Checked: p.PreviewZoomFit,
 				OnClick: func() {
 					p.MenuState.Close()
@@ -2024,6 +2066,9 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		}
 	case SurfaceImagePreview:
 		appendZoomItems()
+		if p.MenuState != nil && p.MenuState.MenuTrigger == &p.MenuState.pictureTrigger {
+			return items[:len(items)-1], nil
+		}
 		items = append(items, item("page-copy-image", theme.Tr("复制图片", "Copy image"), "", &icCopy, p.OnCopyImage))
 	case SurfaceMediaPreview:
 		if p.PreviewZoomPct != "" && p.OnPreviewZoomStep != nil {

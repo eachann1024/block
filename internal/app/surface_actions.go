@@ -44,14 +44,16 @@ func (s *TabSurface) PageMenuStats() []PageMenuStat {
 		s.imgMu.Lock()
 		imgSrc := s.ImgSrc
 		s.imgMu.Unlock()
+		iw, ih := s.picture.iw, s.picture.ih
 		if imgSrc != nil {
-			if iw, ih := ui.ImageSize(imgSrc); iw > 0 && ih > 0 {
-				stats = append(stats, PageMenuStat{
-					ID:    "page-stat-dimensions",
-					Label: theme.Tr("尺寸", "Dimensions"),
-					Value: fmt.Sprintf("%d × %d", int(iw+0.5), int(ih+0.5)),
-				})
-			}
+			iw, ih = ui.ImageSize(imgSrc)
+		}
+		if iw > 0 && ih > 0 {
+			stats = append(stats, PageMenuStat{
+				ID:    "page-stat-dimensions",
+				Label: theme.Tr("尺寸", "Dimensions"),
+				Value: fmt.Sprintf("%d × %d", int(iw+0.5), int(ih+0.5)),
+			})
 		}
 		if s.FileSize > 0 {
 			stats = append(stats, PageMenuStat{

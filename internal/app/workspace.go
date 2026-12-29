@@ -2223,6 +2223,13 @@ func (w *Workspace) installClassifiedTabPrepared(clean string, cf model.Classifi
 
 func (w *Workspace) installTabSurface(clean string, surf *TabSurface, verified *model.VerifiedFileTarget) {
 	w.bindSurfaceCallbacks(surf)
+	if surf.TitlebarSurface() == SurfaceImagePreview && !surf.UsesWebViewPreview() {
+		surf.retryImage = func() { w.retryPicture(surf) }
+		// Start decoding the verified snapshot before the first layout.
+		if len(surf.PreviewBytes) > 0 {
+			surf.ensureImageLoaded()
+		}
+	}
 	surf.pluginMenu = func(m *ui.Menu) {
 		if w.ActiveSurface() == surf {
 			w.pluginFileMenu(m)

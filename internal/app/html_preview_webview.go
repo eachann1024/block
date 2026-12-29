@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -39,6 +40,9 @@ const (
 	htmlPreviewVideoPosterName  = "__block_poster.jpg"
 	htmlPreviewPathPrefix       = "/__p/"
 )
+
+//go:embed image_preview.js
+var pictureScript string
 
 //go:embed html_preview_links.js
 var htmlPreviewLinksScript string
@@ -145,15 +149,16 @@ var (
 )
 
 type htmlPreviewSession struct {
-	inlineTarget *model.VerifiedFileTarget
-	page         *mygo.Page
-	dir          string
-	entryName    string
-	filePath     string
-	kind         previewShellKind
-	isSVG        bool
-	getDocument  func() (text string, live bool, encoding model.TextEncoding)
-	getTheme     func() previewThemeColors
+	inlineTarget  *model.VerifiedFileTarget
+	page          *mygo.Page
+	dir           string
+	entryName     string
+	filePath      string
+	kind          previewShellKind
+	isSVG         bool
+	getDocument   func() (text string, live bool, encoding model.TextEncoding)
+	getTheme      func() previewThemeColors
+	pictureUpdate func(webPictureState)
 }
 
 var htmlPreviewSessions = struct {
@@ -673,7 +678,23 @@ window.__blockSetTheme=function(bg,fg,cardBg,border){
 };
 </script></body></html>`, tc.bg, tc.fg, tc.cardBg, tc.border, escapedTitle, html.EscapeString(escapedSrc))
 
-	default: // previewKindImage (SVG + raster/animated images)
+	default: // previewKindImage
+		if !sess.isSVG {
+			return fmt.Sprintf(`<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{margin:0;padding:0}
+body{overflow:hidden;background:%s;color:%s;user-select:none;-webkit-user-select:none}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;touch-action:none}
+#img{flex:none;transform-origin:center;will-change:transform;max-width:100%%;max-height:100%%}
+#img.ready{max-width:none;max-height:none}
+@media (prefers-reduced-motion:no-preference){#img.ease{transition:transform 110ms ease-out}}
+button{font:menu;padding:6px 12px}
+</style></head><body><div id="stage">
+<img id="img" draggable="false" src="%s" alt="%s" decoding="async">
+<button hidden id="retry">%s</button></div>
+<script>%s</script></body></html>`, tc.bg, tc.fg, html.EscapeString(escapedSrc), escapedTitle, theme.Tr("图片加载失败，点击重试", "Image unavailable. Click to retry."), pictureScript)
+		}
 		return fmt.Sprintf(`<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -748,11 +769,44 @@ apply();
 	}
 }
 
+// Reports are scoped to the live local image shell. No page needs access
+// to the general Go bridge, and the preview server never writes a file.
+type webPictureState struct {
+	Command, Sequence uint64
+	Z, FitScale       float32
+	Width, Height     int
+	Fit, Peek         bool
+}
+
+func handlePictureUpdate(w http.ResponseWriter, r *http.Request) {
+	token, path, ok := parsePreviewTokenAndPath(r.URL.Path)
+	sess, live := lookupHTMLPreviewSession(token)
+	if !ok || path != "/__block_view" || !live || sess.pictureUpdate == nil ||
+		r.Host != htmlPreviewBaseHost || r.Header.Get("Origin") != "http://"+htmlPreviewBaseHost ||
+		r.Header.Get("Content-Type") != "application/json" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	var state webPictureState
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&state) != nil ||
+		state.Width <= 0 || state.Height <= 0 || state.Width > 1<<24 || state.Height > 1<<24 ||
+		state.FitScale <= 0 || state.FitScale > 1 || state.Z <= 0 || state.Z > 8 {
+		http.Error(w, "invalid view", http.StatusBadRequest)
+		return
+	}
+	sess.pictureUpdate(state)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 	setHTMLPreviewSecurityHeaders(w.Header())
 
 	if r == nil || r.URL == nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if r.Method == http.MethodPost {
+		handlePictureUpdate(w, r)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -998,6 +1052,9 @@ type htmlPreviewEntry struct {
 	lastZoom    float32
 	lastZoomFit bool
 	zoomSynced  bool
+
+	pictureCommand, pictureSequence, pictureReset uint64
+
 	surf        atomic.Pointer[TabSurface]
 	linkStarted atomic.Int64
 
@@ -1206,6 +1263,10 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		PictureInPicture: true,
 		SwipeNavigation:  true,
 	}
+	if kind == previewKindImage && !surf.IsSVG {
+		pageOpts.PinchZoom = false
+		pageOpts.SwipeNavigation = false
+	}
 	if kind == previewKindHTML {
 		pageOpts.PreloadScript = htmlPreviewPreloadScript + "\n" + htmlPreviewLinksScript
 	}
@@ -1250,7 +1311,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	}
 	entry.surf.Store(surf)
 
-	registerHTMLPreviewSession(token, &htmlPreviewSession{
+	sess := &htmlPreviewSession{
 		page:        page,
 		dir:         baseDir,
 		entryName:   entryName,
@@ -1259,7 +1320,34 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		isSVG:       surf.IsSVG,
 		getDocument: entry.previewDocument,
 		getTheme:    c.currentTheme,
-	})
+	}
+	if kind == previewKindImage && !surf.IsSVG {
+		sess.pictureUpdate = func(state webPictureState) {
+			mygo.RunOnMain(func() {
+				c.mu.Lock()
+				s := entry.surf.Load()
+				// A late gesture must not overwrite a later toolbar command or a replacement tab.
+				if c.entries[cleanPath] != entry || s == nil || !entry.zoomSynced ||
+					entry.pictureCommand != state.Command || entry.pictureSequence >= state.Sequence ||
+					s.Zoom != entry.lastZoom || s.ZoomFitMode != entry.lastZoomFit || entry.pictureReset != s.picture.resetID {
+					c.mu.Unlock()
+					return
+				}
+				entry.pictureSequence = state.Sequence
+				entry.lastZoom, entry.lastZoomFit = state.Z, state.Fit
+				c.mu.Unlock()
+				if s.Zoom != state.Z || s.ZoomFitMode != state.Fit {
+					s.Zoom, s.ZoomFitMode = state.Z, state.Fit
+					s.picture.saveAt = time.Now().Add(180 * time.Millisecond)
+				}
+				s.FitScale = state.FitScale
+				s.picture.iw, s.picture.ih = float32(state.Width), float32(state.Height)
+				s.picture.peek = state.Peek && c.w != nil && c.w.ActiveSurface() == s
+				win.Invalidate()
+			})
+		}
+	}
+	registerHTMLPreviewSession(token, sess)
 
 	// Ordinary links go through OnWillNavigate. LoadURL (including _blank)
 	// bypasses it, so start feedback at both entry points.
@@ -1342,7 +1430,15 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		e.Menu = nil
 	})
 	unsubDid := page.OnDidNavigate(func(string) { win.Invalidate() })
-	unsubFinish := page.OnDidFinishLoad(win.Invalidate)
+	unsubFinish := page.OnDidFinishLoad(func() {
+		if sess.pictureUpdate != nil {
+			c.mu.Lock()
+			entry.zoomSynced = false
+			entry.pictureSequence = 0
+			c.mu.Unlock()
+		}
+		win.Invalidate()
+	})
 	unsubFail := page.OnDidFailLoad(func(*mygo.LoadError) { win.Invalidate() })
 	entry.unsubNav = func() {
 		unsubFinish()
@@ -1622,24 +1718,42 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 
 	if entry.kind == previewKindImage && entry.page != nil {
 		c.mu.Lock()
-		changed := !entry.zoomSynced || entry.lastZoom != surf.Zoom || entry.lastZoomFit != surf.ZoomFitMode
+		changed := !entry.zoomSynced || entry.lastZoom != surf.Zoom || entry.lastZoomFit != surf.ZoomFitMode || entry.pictureReset != surf.picture.resetID
 		if changed {
+			entry.pictureReset = surf.picture.resetID
 			entry.lastZoom = surf.Zoom
 			entry.lastZoomFit = surf.ZoomFitMode
 			entry.zoomSynced = true
+			entry.pictureCommand++
 		}
 		page := entry.page
+		command := entry.pictureCommand
 		c.mu.Unlock()
 		if changed {
-			js := fmt.Sprintf("window.__blockSetZoom&&window.__blockSetZoom(%g,%t);", surf.Zoom, surf.ZoomFitMode)
+			js := fmt.Sprintf("window.__blockSetZoom&&window.__blockSetZoom(%g,%t,%d);", surf.Zoom, surf.ZoomFitMode, command)
 			go func() {
 				_, _ = page.Eval(js)
 			}()
 		}
 	}
 
-	wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0)
+	stageID := "html-preview-stage"
+	if entry.kind == previewKindImage && !surf.IsSVG {
+		stageID += ":" + entry.token
+	}
+	wrap := ui.Column(uiCtx.Key(stageID)).Fill().MinWidth(0).MinHeight(0)
 	bui.Probe(wrap, "html-preview-stage")
+	if entry.kind == previewKindImage && !surf.IsSVG {
+		page := entry.page
+		surf.flushPictureZoom(uiCtx)
+		wrap.OnUnmount(func() {
+			surf.picture.cancel()
+			surf.flushPictureZoom(nil)
+			if page != nil {
+				go func() { _, _ = page.Eval("window.__blockCancelPress?.()") }()
+			}
+		})
+	}
 	wrap.Children(func() {
 		ui.WebView(uiCtx.Key("html-preview-webview-"+entry.token), entry.wv).Fill().
 			DrawOver(func(_ *ui.Painter, r ui.Rect) {

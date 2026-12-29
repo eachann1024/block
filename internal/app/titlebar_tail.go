@@ -386,7 +386,7 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 			break
 		}
 	}
-	open := p.MenuState != nil && p.MenuState.PageMenuOpen
+	open := p.MenuState != nil && p.MenuState.PageMenuOpen && p.MenuState.MenuTrigger != &p.MenuState.pictureTrigger
 	c.Key("titlebar-action-pill")
 	pill := ui.Row(c).Shrink(0).AlignItems(ui.Center).Radius(theme.RadiusMD)
 	target := float32(0)

@@ -1167,7 +1167,7 @@ func RunAll(parentDir string) (*Report, error) {
 
 	// Step 18: Non-Markdown file surfaces in tabs (PNG zoom, SVG preview/source, HTML browser btn, UTF-8 BOM JSON, Binary blocked).
 	if err := runStep(18, "Non-Markdown tabs (PNG, SVG preview/source, HTML, UTF-8 BOM, Blocked)", func() (string, error) {
-		// 18a. 1x1 valid PNG -> image-preview-stage + tb-img-zoom-in
+		// 18a. 1x1 valid PNG -> image-preview-stage + zoom menu
 		pngPath := filepath.Join(nbDir, "sample.png")
 		onePxPNG := []byte{
 			0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
@@ -1187,11 +1187,10 @@ func RunAll(parentDir string) (*Report, error) {
 		if _, ok := bui.TargetBounds("image-preview-stage"); !ok {
 			return "", fmt.Errorf("expected image-preview-stage for .png")
 		}
-		if err := clickTarget(tt, "tb-img-zoom-in"); err != nil {
-			return "", err
-		}
-		if err := clickTarget(tt, "tb-img-zoom-fit"); err != nil {
-			return "", err
+		for _, id := range []string{"tb-img-zoom-pct", "page-zoom-in", "tb-img-zoom-pct", "page-zoom-fit"} {
+			if err := clickTarget(tt, id); err != nil {
+				return "", err
+			}
 		}
 
 		// 18b. SVG -> svg-preview-stage -> switch svg-mode-source -> source-editor

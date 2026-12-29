@@ -75,6 +75,8 @@ type TabSurface struct {
 	Zoom           float32
 	ZoomFitMode    bool
 
+	picture      pictureView
+	retryImage   func()
 	imgMu        sync.Mutex
 	PreviewBytes []byte
 	ImgSrc       ui.ImageSource
@@ -383,7 +385,7 @@ func (s *TabSurface) ensureImageLoaded() {
 				return nil, theme.Tr("文件超过预览大小上限", "File exceeds preview size limit")
 			}
 		}
-		decoded, decErr := decodePreviewImage(raw)
+		decoded, decErr := decodePicture(raw)
 		if decErr != nil {
 			return nil, decErr.Error()
 		}
@@ -546,11 +548,11 @@ func (s *TabSurface) ZoomPctString() string {
 	if s.ZoomFitMode && s.FitScale > 0 {
 		z = s.FitScale
 	}
-	return fmt.Sprintf("%d%%", int(z*100+0.5))
+	if s.picture.peek {
+		z = min(8, z*2)
+	}
+	return fmt.Sprintf("%d%%", max(1, int(z*100+0.5)))
 }
-
-// Reserve the dimensions badge and its gap below the image.
-const previewCaptionH = theme.KeycapHeight + theme.Space10
 
 // previewStageSize returns the preview stage's own size from the previous frame:
 // the pane between the sidebar and any side panels, not the whole window. Before
@@ -591,6 +593,13 @@ func (s *TabSurface) ZoomStep(factor float32) {
 		s.setPDFZoomManual(base * factor)
 		return
 	}
+	if s.TitlebarSurface() == SurfaceImagePreview {
+		s.picture.cancel()
+		s.picture.smooth = true
+		s.pictureZoom(s.pictureScale()*factor, 0, 0)
+		s.persistViewState()
+		return
+	}
 	base := s.Zoom
 	if s.ZoomFitMode && s.FitScale > 0 {
 		base = s.FitScale
@@ -616,6 +625,7 @@ func (s *TabSurface) ZoomActual() {
 		s.setPDFZoomManual(1.0)
 		return
 	}
+	s.picture.reset()
 	s.Zoom = 1.0
 	s.ZoomFitMode = false
 	s.persistViewState()
@@ -630,6 +640,7 @@ func (s *TabSurface) ZoomFit() {
 		s.setPDFZoomFit(pdfZoomFitWidth)
 		return
 	}
+	s.picture.reset()
 	s.Zoom = 1.0
 	s.ZoomFitMode = true
 	s.persistViewState()
@@ -739,6 +750,9 @@ func (s *TabSurface) restoreViewState() {
 	}
 	if nv.Zoom > 0 {
 		s.Zoom = min(max(nv.Zoom, 0.1), 8.0)
+		if s.TitlebarSurface() == SurfaceImagePreview {
+			s.Zoom = min(nv.Zoom, 8)
+		}
 	}
 	if nv.ZoomFit != nil {
 		s.ZoomFitMode = *nv.ZoomFit
@@ -1033,8 +1047,7 @@ func (s *TabSurface) Render(
 		s.renderWorkbook(c)
 	case s.Kind == model.OpenKindPreview && !s.IsHTML && !s.IsVideo && !s.IsAudio && !s.IsPDF:
 		s.ensureImageLoaded()
-		c.Key("image-preview-stage")
-		stage := bui.ScrollBoth(c).Fill().Background(previewBG)
+		stage := ui.Column(c.Key("image-preview-stage:" + s.Path)).Fill().Clip().Background(previewBG)
 		bui.Probe(stage, "image-preview-stage")
 		if s.shortcutsAllowed && !c.FocusTakesText() &&
 			(c.Shortcut(ui.Cmd, ui.KeyC) || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyInsert))) {
@@ -1046,42 +1059,28 @@ func (s *TabSurface) Render(
 				s.OnNotify(theme.Tr("已复制图片", "Copied image"), "success")
 			}
 		}
-		stage.Children(func() {
-			vpW, vpH := previewStageSize(c, stage)
-			ui.Column(c).MinWidth(vpW).MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
-				card := ui.Column(c).Padding(theme.Space16).Center().Gap(theme.Space10)
-				if glassShell {
-					bui.GroupCardSurface(card)
-				} else {
-					bui.Elevate(card.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Hairline), theme.ElevationDialog)
+		s.imgMu.Lock()
+		src, errText := s.ImgSrc, s.ImgErr
+		s.imgMu.Unlock()
+		stage.Padding(previewTop, 0, 0, 0).Children(func() {
+			canvas := ui.Column(c.Key("picture-viewport")).Fill().Clip().Center()
+			if src != nil {
+				s.renderPicture(c, canvas, src)
+				return
+			}
+			canvas.Gap(theme.Space12).Children(func() {
+				if errText == "" {
+					bui.SparkleLoader(c, theme.IconRow, pal.TextSecondary, pal.Accent)
+					return
 				}
-				card.Children(func() {
-					s.imgMu.Lock()
-					imgSrc := s.ImgSrc
-					imgErr := s.ImgErr
-					s.imgMu.Unlock()
-					if imgSrc != nil {
-						iw, ih := ui.ImageSize(imgSrc)
-						if iw <= 0 {
-							iw = 320
-						}
-						if ih <= 0 {
-							ih = 240
-						}
-						drawW, drawH := iw*s.Zoom, ih*s.Zoom
-						if s.ZoomFitMode {
-							scale := fitPreviewScale(iw, ih, vpW, vpH-previewTop, theme.Space16, previewCaptionH)
-							s.FitScale = scale
-							drawW, drawH = iw*scale, ih*scale
-						}
-						ui.Image(c, imgSrc).Size(max(drawW, 4), max(drawH, 4)).Label(filepath.Base(s.Path))
-						bui.MetaBadge(c, fmt.Sprintf("%d×%d", int(iw), int(ih)))
-					} else {
-						icons.Duo(c, icons.Image, 48, true)
-						ui.Text(c, filepath.Base(s.Path)).FontSize(theme.FontTitle).FontWeight(theme.WeightControl).TextColor(pal.Text)
-						if imgErr != "" {
-							ui.Text(c, imgErr).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-						}
+				bui.EmptyHeading(c, theme.Tr("无法显示图片", "Cannot display image"))
+				bui.EmptyLead(c, errText).MaxWidth(theme.EmptyActionWidth)
+				ui.Row(c).Gap(theme.Space8).Wrap().Center().Children(func() {
+					if s.retryImage != nil && bui.ActionButton(c, "image-retry", theme.Tr("重试", "Retry"), nil, bui.ButtonSecondary, false).Clicked() {
+						s.retryImage()
+					}
+					if onOpenExternal != nil && bui.ActionButton(c, "image-open-external", theme.Tr("用默认应用打开", "Open in default app"), nil, bui.ButtonSecondary, false).Clicked() {
+						onOpenExternal(s.Path)
 					}
 				})
 			})
