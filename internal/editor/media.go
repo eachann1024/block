@@ -311,6 +311,7 @@ func (s *Session) invalidateImageCache(src string) {
 		return
 	}
 	s.imageMu.Lock()
+	s.imagePrefetch = nil
 	delete(s.imageCache, src)
 	s.imageOrder = slices.DeleteFunc(s.imageOrder, func(key string) bool { return key == src })
 	delete(s.imageLastFrame, src)
@@ -665,6 +666,7 @@ func (s *Session) resetMedia() {
 	s.closeVideoPlayers()
 	s.imageMu.Lock()
 	s.imageEpoch++
+	s.imagePrefetch = nil
 	clear(s.imageCache)
 	clear(s.imageLastFrame)
 	clear(s.imageAspect)

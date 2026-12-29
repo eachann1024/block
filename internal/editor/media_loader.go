@@ -10,12 +10,14 @@ import (
 
 	"block/internal/media"
 	"block/internal/model"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
 	maxConcurrentVideoLoad  = 2
 	maxConcurrentPosterLoad = 2
+	maxScrollPosterLoad     = 4
 	videoOffscreenEvictGens = 180
 	videoStreamMemoryWeight = 4 * 1024 * 1024
 	videoPosterTimeout      = 15 * time.Second
@@ -316,6 +318,129 @@ func (s *Session) takeReadyVideoPoster(key string, allowLoad bool) (videoPosterL
 	return res, ok
 }
 
+// Visible blocks always request their assets first. At high speed an entire
+// group of short rows can cross the overscan in one frame.
+func (s *Session) prefetchScrollMedia(first, last, oldFirst, oldLast int, scrolling bool) {
+	if s.doc == nil || s.embedded || s.notePreview || s.previewMedia != nil || s.blockViews.remote != nil || len(s.folded) != 0 {
+		return
+	}
+	direction := 0
+	if scrolling && first <= oldLast && last >= oldFirst {
+		if last > oldLast {
+			direction = 1
+		} else if first < oldFirst {
+			direction = -1
+		}
+	}
+	posters := 0
+	if s.mediaLoader != nil {
+		if !scrolling {
+			posters = 1
+		} else if direction != 0 {
+			posters = maxScrollPosterLoad
+		}
+	}
+	images := 0
+	if (first != oldFirst || last != oldLast) && s.host != nil && !bui.IsProbeEnabled() {
+		// Bound speculative work to a quarter of the cache. On a jump
+		// either edge may be next, so split the same budget between them.
+		images = maxSessionCachedImages / 4
+		if direction == 0 {
+			images /= 2
+		}
+	}
+	var paths []string
+	visit := func(i, distance int) {
+		if i < 0 || i >= len(s.doc.Blocks) {
+			return
+		}
+		b := &s.doc.Blocks[i]
+		if b.Kind == model.BlockImage && IsSupportedVideoPath(b.ImageSrc) {
+			if distance <= posters && b.ImagePoster != "" {
+				s.resolveVideoPoster(b.ImageSrc, b.ImagePoster, false)
+			}
+			return
+		}
+		if distance > images {
+			return
+		}
+		var src string
+		if b.Kind == model.BlockImage {
+			src = b.ImageSrc
+		} else {
+			// One badge per block. Never scan a long rich-text paragraph.
+			for j := range min(4, len(b.Spans)) {
+				if src = strings.TrimSpace(b.Spans[j].ImageSrc); src != "" {
+					break
+				}
+			}
+		}
+		if src != "" && !isDataImageURI(src) && !isRemoteImageSource(src) && !IsSupportedVideoPath(src) {
+			paths = append(paths, src)
+		}
+	}
+	for offset := 1; offset <= max(posters, images); offset++ {
+		if direction >= 0 {
+			visit(last+offset, offset)
+		}
+		if direction <= 0 {
+			visit(first-offset, offset)
+		}
+	}
+	if images > 0 {
+		s.prefetchLocalImages(paths)
+	}
+}
+
+// A single worker per session. New edges replace queued paths, and leaving
+// the document detaches the worker. A miss never poisons a visible request.
+type imagePrefetch struct {
+	paths []string // protected by Session.imageMu
+}
+
+func (s *Session) prefetchLocalImages(paths []string) {
+	s.imageMu.Lock()
+	if p := s.imagePrefetch; p != nil {
+		p.paths = paths
+		s.imageMu.Unlock()
+		return
+	}
+	if len(paths) == 0 {
+		s.imageMu.Unlock()
+		return
+	}
+	p := &imagePrefetch{paths: paths}
+	s.imagePrefetch = p
+	s.imageMu.Unlock()
+	dir, root := s.mediaDir(), s.projectRootDir()
+	go func() {
+		s.imageMu.Lock()
+		for s.imagePrefetch == p && len(p.paths) > 0 {
+			src := p.paths[0]
+			p.paths = p.paths[1:]
+			if s.imageCache[src] != nil {
+				// Reversing direction can bring the oldest entry back
+				// into view. Keep the rest of the batch from evicting it.
+				s.touchImageOrderLocked(src)
+				continue
+			}
+			if s.imageLoading[src] || s.imageFailed[src] {
+				continue
+			}
+			s.imageMu.Unlock()
+			img, err := loadLocalImageInScope(dir, root, src, true)
+			s.imageMu.Lock()
+			if s.imagePrefetch == p && err == nil && img != nil && s.imageCache[src] == nil && !s.imageLoading[src] && !s.imageFailed[src] {
+				s.storeCachedImageLocked(src, img)
+			}
+		}
+		if s.imagePrefetch == p {
+			s.imagePrefetch = nil
+		}
+		s.imageMu.Unlock()
+	}()
+}
+
 func (s *Session) enqueueVideoPosterLoad(src, explicitPoster string, allowLoad bool) bool {
 	key := videoPosterKey(src, explicitPoster)
 	if key == "" {
@@ -333,7 +458,11 @@ func (s *Session) enqueueVideoPosterLoad(src, explicitPoster string, allowLoad b
 		m.mu.Unlock()
 		return true
 	}
-	if len(m.posterLoading) >= maxConcurrentPosterLoad {
+	limit := maxConcurrentPosterLoad
+	if !allowLoad && strings.TrimSpace(explicitPoster) != "" {
+		limit = maxScrollPosterLoad
+	}
+	if len(m.posterLoading) >= limit {
 		m.mu.Unlock()
 		return false
 	}

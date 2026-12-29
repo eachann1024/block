@@ -27,15 +27,26 @@ func stripMediaQueryFragment(raw string) string {
 	return s
 }
 
-func loadLocalImageInScope(dir, projectRoot, src string) (ui.ImageSource, error) {
-	f, err := openLocalImageFile(dir, projectRoot, src, media.MaxImageBytes)
+func loadLocalImageInScope(dir, projectRoot, src string, prefetch bool) (ui.ImageSource, error) {
+	limit := int64(media.MaxImageBytes)
+	if prefetch {
+		limit = min(limit, 512<<10)
+	}
+	f, err := openLocalImageFile(dir, projectRoot, src, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	raw, err := media.ReadFile(f, media.MaxImageBytes)
+	raw, err := media.ReadFile(f, limit)
 	if err != nil {
 		return nil, err
+	}
+	if prefetch {
+		cfg, format, err := media.ImageConfig(raw)
+		if err != nil || format == "gif" || cfg.Width*cfg.Height > 512*1024 {
+			return nil, nil // Leave large images, animations and SVGs for the visible request.
+		}
+		return ui.DecodeBitmap(raw)
 	}
 	return decodeEditorImage(raw, filepath.Ext(f.Name()), "")
 }

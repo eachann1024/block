@@ -486,6 +486,7 @@ type Session struct {
 	lightbox               bui.LightboxState
 	imageAltHandle         ui.Handle
 	imageMu                sync.Mutex
+	imagePrefetch          *imagePrefetch
 	imageCache             map[string]ui.ImageSource
 	imageOrder             []string
 	imageLastFrame         map[string]uint64
@@ -1094,6 +1095,9 @@ func (s *Session) TrimInactiveCaches() {
 	s.pauseMindMapTutorials()
 	s.releaseFileEmbeds()
 	s.imageMu.Lock()
+	s.imagePrefetch = nil
+	s.imageEpoch++
+	clear(s.imageLoading)
 	clear(s.imageCache)
 	clear(s.imageLastFrame)
 	s.imageOrder = nil

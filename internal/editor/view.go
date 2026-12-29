@@ -559,6 +559,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						if vi.debt != 0 && (visStart <= cursor || gapH-vi.debt < 0) {
 							s.settleVirtDebt()
 						}
+						oldFirst, oldLast := vi.debtFrom, vi.windowEnd
 						vi.debtFrom = visStart
 						vi.windowEnd = visEnd
 						vi.gapped = visStart > cursor && gapH > 0
@@ -573,6 +574,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						for i := visStart; i <= visEnd; i++ {
 							renderIdx(i)
 						}
+						s.prefetchScrollMedia(visStart, visEnd, oldFirst, oldLast, scrolling)
 						if visEnd+1 > cursor {
 							cursor = visEnd + 1
 						}
@@ -637,6 +639,9 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			// Keep the thumb available for a direct jump even while idle.
 			if s.bodyScroll.MaxY >= 1000*theme.LineTitle {
 				scroll.Scrollbars(true).KeepScrollbars(true)
+				if s.IsScrollingForHover(c.Now()) {
+					bui.SkipContentArrival(scroll)
+				}
 			}
 			if sb := scroll.Bounds(); sb.W > 0 && sb.H > 0 {
 				s.scrollRect = sb
@@ -4877,7 +4882,7 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 		case isRemote:
 			return loadRemoteImage(src)
 		default:
-			return loadLocalImageInScope(dir, projectRoot, src)
+			return loadLocalImageInScope(dir, projectRoot, src, false)
 		}
 	}
 	if s.host != nil && !testing.Testing() && !bui.IsProbeEnabled() {
@@ -5143,7 +5148,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 			// grips up; the selection border and image toolbar stay tied
 			// to focus.
 			gripHover := false
-			if !readOnly {
+			if !readOnly && !s.IsScrollingForHover(c.Now()) {
 				gripHover = frameWrap.Hovered()
 			}
 			showResizeHandles := !readOnly && !s.hasMultiBlockSelection() && (isFocused || dragging || gripHover)
