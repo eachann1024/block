@@ -1234,8 +1234,7 @@ func VerticalResizeHandle(c *ui.Context, id string, width *float32, minW, maxW f
 }
 
 // ResizeHandle is VerticalResizeHandle with a double-click reset width (0 = no reset).
-// Matches thinkly-fast ui/resize_handle.rs: 8px hit centred on the edge, 2px line,
-// menu-border on hover, accent while dragging.
+// The divider stays neutral while the centred grip shows hover and drag state.
 func ResizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, invert bool, reset float32) bool {
 	return resizeHandle(c, id, width, minW, maxW, invert, reset, true)
 }
@@ -1252,8 +1251,8 @@ func SeamlessInvertResizeHandle(c *ui.Context, id string, width *float32, minW, 
 	return resizeHandle(c, id, width, minW, maxW, true, reset, false)
 }
 
-// GlassResizeGrip shares the sidebar grip animation with custom split layouts.
-func GlassResizeGrip(h ui.Element, held bool, pal theme.Palette) {
+// ResizeGrip draws the optional divider and animated grip on the same axis.
+func ResizeGrip(h ui.Element, held, divider bool, pal theme.Palette) {
 	var showT, holdT float32
 	if h.Hovered() || held {
 		showT = 1
@@ -1264,20 +1263,20 @@ func GlassResizeGrip(h ui.Element, held bool, pal theme.Palette) {
 	show := RevealTo(h, "grip-show", showT)
 	hold := RevealTo(h, "grip-hold", holdT)
 	h.Draw(func(p *ui.Painter, r ui.Rect) {
-		drawGlassResizeGrip(p, r, show, hold, pal)
+		if divider {
+			p.Fill(ui.Rect{X: r.X + (r.W-1)/2, Y: r.Y, W: 1, H: r.H}, pal.SidebarBorder, 0)
+		}
+		drawResizeGrip(p, r, show, hold, pal)
 	})
 }
 
-// drawGlassResizeGrip paints the Liquid Glass splitter: a vertically centred
-// pill centred in the inter-card gap. show (0–1) grows it in from a dot on
-// hover; hold (0–1) stretches it and tints it accent while dragged.
-func drawGlassResizeGrip(p *ui.Painter, r ui.Rect, show, hold float32, pal theme.Palette) {
+func drawResizeGrip(p *ui.Painter, r ui.Rect, show, hold float32, pal theme.Palette) {
 	if show <= 0.01 {
 		return
 	}
 	gripW := float32(4)
 	idle := pal.Text.Alpha(0.32)
-	if theme.GlassUsesOpaqueSurface(p.Preferences()) {
+	if theme.GlassShellEnabled() && theme.GlassUsesOpaqueSurface(p.Preferences()) {
 		gripW = max(gripW, theme.GlassAccessibleBorderWidth*2)
 		idle = pal.GlassOutlineOn(pal.Sidebar)
 	}
@@ -1294,28 +1293,22 @@ func resizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, 
 	if id != "" {
 		c.Key(id + "-slot")
 	}
-	slot := ui.Box(c).Width(0).FillHeight().Shrink(0)
-	if invert {
-		slot.ZIndex(1) // Keep the inward stroke above the right panel background.
-	}
+	slot := ui.Box(c).Width(0).FillHeight().Shrink(0).ZIndex(1)
 	changed := false
 	slot.Children(func() {
 		if id != "" {
 			c.Key(id)
 		}
-		// Liquid Glass floats cards apart, so a seamless splitter is a capsule
-		// grip centred in the gap beside the slot instead of a rule on the edge.
-		glassGrip := !idleLine && theme.GlassShellEnabled()
-		hitW, hitX := theme.ResizeHitWidth, -theme.ResizeHitWidth/2
-		if glassGrip {
+		// The left glass dock ends one gap before the paper. Right docks
+		// already start at their card edge, including floating panels.
+		hitW, center := theme.ResizeHitWidth, float32(0)
+		if !idleLine && theme.GlassShellEnabled() {
 			hitW = theme.GlassShellPad + 4
-			shift := theme.GlassShellPad / 2
-			if invert {
-				shift = -shift
+			if !invert {
+				center = theme.GlassShellPad
 			}
-			hitX = shift - hitW/2
 		}
-		h := ui.Box(c).Absolute().Left(hitX).Top(0).Bottom(0).Width(hitW).Cursor(ui.CursorResizeColumn)
+		h := ui.Box(c).Absolute().Left(center - hitW/2).Top(0).Bottom(0).Width(hitW).Cursor(ui.CursorResizeColumn)
 		dx, _, held := h.Dragged()
 		if held && dx != 0 {
 			delta := dx
@@ -1332,55 +1325,7 @@ func resizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, 
 			*width = max(min(reset, maxW), minW)
 			changed = true
 		}
-		hovered := h.Hovered()
-		if glassGrip {
-			GlassResizeGrip(h, held, pal)
-			if id != "" {
-				Probe(h, id)
-			}
-			return
-		}
-		h.Draw(func(p *ui.Painter, r ui.Rect) {
-			var lineW float32
-			var color ui.Color
-			if idleLine {
-				lineW, color = 1, pal.SidebarBorder
-			}
-			switch {
-			case held:
-				lineW, color = theme.ResizeLineWidth, pal.Accent
-			case hovered:
-				lineW, color = theme.ResizeLineWidth, pal.MenuBorder
-			}
-			if lineW <= 0 {
-				return
-			}
-			if theme.GlassShellEnabled() {
-				if hovered && !held {
-					color = pal.BtnBorder
-				}
-				if theme.GlassUsesOpaqueSurface(p.Preferences()) {
-					lineW = max(lineW, theme.GlassAccessibleBorderWidth)
-					if !held {
-						color = pal.GlassOutlineOn(pal.Sidebar)
-					}
-				}
-			}
-			edge := r.X + r.W*0.5
-			lineX := edge - lineW/2
-			if invert {
-				// The right panel clips to its left edge while opening.
-				lineX = edge
-			}
-			y, lh := r.Y, r.H
-			var rad float32
-			if !idleLine {
-				y = r.Y + 8
-				lh = max(r.H-16, 16)
-				rad = lineW * 0.5
-			}
-			p.Fill(ui.Rect{X: lineX, Y: y, W: lineW, H: lh}, color, rad)
-		})
+		ResizeGrip(h, held, idleLine, pal)
 		if id != "" {
 			Probe(h, id)
 		}

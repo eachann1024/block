@@ -1912,33 +1912,7 @@ func renderSearchListResizeHandle(
 		}
 
 		bui.Probe(h, "search-list-resize")
-		if glass {
-			bui.GlassResizeGrip(h, held, pal)
-			return
-		}
-		hovered := h.Hovered()
-		h.Draw(func(p *ui.Painter, r ui.Rect) {
-			edge := r.X + r.W*0.5
-			color := pal.Text.Alpha(0.32)
-			height := float32(24)
-			if held {
-				height = 40
-				color = pal.Accent
-			} else if hovered {
-				height = 32
-				color = pal.Text.Alpha(0.68)
-			}
-			// 竖线在短柄上下断开，避免中间叠出第三根刻度。
-			if length := (r.H-height)/2 - theme.Space4; length > 0 {
-				for _, y := range [...]float32{r.Y, r.Y + r.H - length} {
-					p.Fill(ui.Rect{X: edge - 0.5, Y: y, W: 1, H: length}, pal.SidebarBorder, 0)
-				}
-			}
-			const stroke = 1.5
-			for _, x := range [...]float32{edge - 2, edge + 2} {
-				p.Fill(ui.Rect{X: x - stroke/2, Y: r.Y + (r.H-height)/2, W: stroke, H: height}, color, stroke/2)
-			}
-		})
+		bui.ResizeGrip(h, held, !glass, pal)
 	})
 }
 

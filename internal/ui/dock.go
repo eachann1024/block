@@ -159,6 +159,10 @@ func DockPanelHandoff(c *ui.Context, key string, open bool, width float32, fromR
 		target = 1
 	}
 	slot := ui.Row(c.Key(key)).Shrink(0).FillHeight()
+	if !fromRight {
+		// Keep both halves of the sidebar grip above the adjacent paper.
+		slot.ZIndex(1)
+	}
 	if handoff.Active {
 		from := float32(0)
 		if open {
