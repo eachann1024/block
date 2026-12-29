@@ -576,6 +576,7 @@ type Session struct {
 	scrollRect              ui.Rect
 	rootHandle              ui.Handle
 	detachedFocus           ui.Handle
+	codeFrameBlock          model.BlockID
 	frameRoot               ui.Element
 	frameTabChildFocused    bool
 	overlayBtnRects         map[string]ui.Rect
@@ -1184,6 +1185,7 @@ func (s *Session) FocusedBlockIndex() int {
 }
 
 func (s *Session) FocusBlock(idx int) {
+	s.codeFrameBlock = 0
 	if s.doc == nil || len(s.doc.Blocks) == 0 {
 		s.focusedBlock = -1
 		return
@@ -1240,6 +1242,7 @@ func (s *Session) isEmptyDocument() bool {
 // ClearFocus releases active block focus so non-empty notes render cleanly until clicked,
 // while empty notes keep the first empty-line hint visible by default.
 func (s *Session) ClearFocus() {
+	s.codeFrameBlock = 0
 	s.focusedBlock = defaultFocusedBlock(s.doc)
 	s.focusPending = false
 	s.focusPreventScroll = false
@@ -2039,6 +2042,7 @@ func (s *Session) CollapseSelectionToEnd() {
 }
 
 func (s *Session) SelectRange(startBlock, startOff, endBlock, endOff int) {
+	s.codeFrameBlock = 0
 	s.tableTextSelBlock = 0
 	s.selAnchor = s.clampPos(Position{Block: startBlock, Offset: startOff})
 	s.selHead = s.clampPos(Position{Block: endBlock, Offset: endOff})

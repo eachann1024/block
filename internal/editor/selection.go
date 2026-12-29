@@ -127,6 +127,10 @@ func (s *Session) isPreviewOnlyCodeBlock(idx int) bool {
 	return !b.ShowSource && strings.TrimSpace(b.Code) != "" && s.isCodeBlockPreviewable(canon, b.Code)
 }
 
+func (s *Session) codeFrameSelected(b *model.Block) bool {
+	return s.codeFrameBlock != 0 && s.codeFrameBlock == b.ID && (b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML)
+}
+
 func (s *Session) hasWholeAtomicSelection() bool {
 	if !s.hasNonEmptySelection() || s.doc == nil {
 		return false
@@ -137,7 +141,7 @@ func (s *Session) hasWholeAtomicSelection() bool {
 	}
 	blk := &s.doc.Blocks[a.Block]
 	k := blk.Kind
-	if a.Offset != 0 || k != model.BlockTable && k != model.BlockImage && k != model.BlockDivider && k != model.BlockCode {
+	if a.Offset != 0 || k != model.BlockTable && k != model.BlockImage && k != model.BlockDivider && k != model.BlockCode && k != model.BlockRawHTML {
 		return false
 	}
 	rlen := s.blockSelectionLen(a.Block)
@@ -157,7 +161,7 @@ func (s *Session) hasWholeAtomicSelection() bool {
 		}
 		return true
 	}
-	return k == model.BlockImage || k == model.BlockDivider || s.isPreviewOnlyCodeBlock(a.Block)
+	return k == model.BlockImage || k == model.BlockDivider || s.codeFrameSelected(blk) || s.isPreviewOnlyCodeBlock(a.Block)
 }
 
 func (s *Session) hasMultiCellTableSelection() bool {
@@ -183,8 +187,8 @@ func (s *Session) hasFocusedAtomicBlock() bool {
 	if s.imagePopKind == "alt" {
 		return false
 	}
-	k := s.doc.Blocks[s.focusedBlock].Kind
-	return k == model.BlockImage || k == model.BlockDivider || s.isPreviewOnlyCodeBlock(s.focusedBlock)
+	b := &s.doc.Blocks[s.focusedBlock]
+	return b.Kind == model.BlockImage || b.Kind == model.BlockDivider || s.codeFrameSelected(b) || s.isPreviewOnlyCodeBlock(s.focusedBlock)
 }
 
 func (s *Session) needsDetachedSelectionFocus() bool {
@@ -1682,9 +1686,12 @@ func (s *Session) atomicRowBlankClick(idx int, pt ui.Point) bool {
 	if b.Kind != model.BlockDivider && !s.isPreviewOnlyCodeBlock(idx) {
 		return false
 	}
-	if tr, ok := s.blockTextRect(b.ID); ok && tr.W > 0 && tr.H > 0 {
-		return pt.X < tr.X || pt.X > tr.X+tr.W || pt.Y < tr.Y || pt.Y > tr.Y+tr.H
-	}
+	// A preview may still have a cached text rectangle from source mode.
+	return s.outsideBlockBody(idx, pt)
+}
+
+func (s *Session) outsideBlockBody(idx int, pt ui.Point) bool {
+	b := &s.doc.Blocks[idx]
 	r, ok := s.blockRect(b.ID)
 	if !ok || r.W <= 0 || r.H <= 0 {
 		return false
@@ -1694,7 +1701,8 @@ func (s *Session) atomicRowBlankClick(idx int, pt ui.Point) bool {
 	if right < left {
 		return false
 	}
-	return pt.X < left || pt.X > right || pt.Y < r.Y || pt.Y > r.Y+r.H
+	top := r.Y + s.blockGap(s.prevVisibleBlock(idx), b)
+	return pt.X < left || pt.X > right || pt.Y < top || pt.Y > r.Y+r.H
 }
 
 // dismissImageBlockFocus drops image/atomic block focus and selection so the
@@ -1831,6 +1839,19 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 	}
 	s.clearOtherMindMapFocus(s.doc.Blocks[idx].ID)
 	s.focusedBlock = idx
+	s.codeFrameBlock = 0
+	// A code card can show both a preview and an editable source. Only
+	// clicks inside the source should place a caret in the code.
+	block := &s.doc.Blocks[idx]
+	if !readOnly && (block.Kind == model.BlockCode || block.Kind == model.BlockRawHTML) && !s.isPreviewOnlyCodeBlock(idx) {
+		if mode == mouseSelBox && dragged && !s.hasMultiBlockSelection() {
+			s.codeFrameBlock = block.ID
+		} else if !dragged && mode == mouseSelText && s.lastPressMods == 0 && s.lastPressClicks <= 1 {
+			if r, ok := s.blockTextRect(block.ID); ok && !rectContainsPoint(r, pt.X, pt.Y) && !s.outsideBlockBody(idx, pt) {
+				s.codeFrameBlock = block.ID
+			}
+		}
+	}
 	s.tableTextSelBlock = 0
 	if mode == mouseSelText && s.lastPressClicks < 3 && s.hasNonEmptySelection() {
 		a, b := s.orderedSelection()

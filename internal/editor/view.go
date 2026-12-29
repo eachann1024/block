@@ -3028,7 +3028,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 		Background(pal.CodeBlockBG).Padding(padTop, s.scale(12), padBottom, s.scale(12)).Gap(s.scale(8))
 	codePeers := s.collabBlockPeers(idx)
 	_, _, fullCodeSel, codeBlockSelOk := s.blockSelectionSpanRange(idx)
-	localCodeFrame := (codeBlockSelOk && (s.hasMultiBlockSelection() || (previewOnly && fullCodeSel))) || (isFocused && previewOnly && !s.canvasSelectingElsewhere(idx))
+	localCodeFrame := (isFocused && s.codeFrameSelected(b)) || (codeBlockSelOk && (s.hasMultiBlockSelection() || (previewOnly && fullCodeSel))) || (isFocused && previewOnly && !s.canvasSelectingElsewhere(idx))
 	if localCodeFrame || len(codePeers) > 0 {
 		accent := pal.Accent
 		tintFill := codeBlockSelOk && (s.hasMultiBlockSelection() || (previewOnly && fullCodeSel))
@@ -3082,6 +3082,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					}, bui.SegmentedControlOptions{
 						TrackHeight: buttonH,
 					}) {
+						s.codeFrameBlock = 0
 						b.ShowSource = modeIdx == 1
 						s.persistCodeShowSource()
 						s.virtIndex = nil
