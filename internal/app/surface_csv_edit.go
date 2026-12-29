@@ -20,6 +20,7 @@ type csvCellEdit struct {
 	row, col                int
 	original, value         string
 	version                 uint64
+	tableHeight             float32
 	tab                     int
 	focus, replace, header  bool
 	submit, cancel, refocus bool
@@ -93,12 +94,14 @@ func (v *csvView) clearEdit() {
 	v.dirty.Store(false)
 }
 
-func (e *csvCellEdit) render(c *ui.Context) {
+func (e *csvCellEdit) render(c *ui.Context, cellWidth float32) {
 	addr := csvLetter(e.col) + strconv.Itoa(e.row+1)
+	// Leave room for the pinned header and cell insets. Longer text
+	// scrolls inside the field so the caret stays within the grid.
+	lines := max(1, min(12, int((e.tableHeight-theme.HeightControl-theme.Space20)/theme.LineBody)))
 	field := bui.TextArea(c, &e.value, bui.TextAreaOptions{
 		ID: "csv-edit-" + addr, Label: theme.Tr("编辑单元格 ", "Edit cell ") + addr,
-		Height: theme.HeightControl,
-	}).Grow(1).MinWidth(0).MarginX(-theme.Space8).Padding(theme.Space4, theme.Space6)
+	}).Grow(1).MinWidth(0).Lines(1, lines).Margin(-theme.Space4, -theme.Space8).Padding(theme.Space4, theme.Space6)
 	field.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 		switch {
 		case k.Key == ui.KeyEscape && k.Mods == 0:
@@ -119,14 +122,23 @@ func (e *csvCellEdit) render(c *ui.Context) {
 	}))
 	if e.focus {
 		e.focus = false
-		n := utf8.RuneCountInString(e.value)
-		start := 0
+		start, end := 0, 0
 		if e.replace {
-			start = n
+			end = utf8.RuneCountInString(e.value)
+			start = end
+		} else if len(e.value) <= csvPreviewBytes && !strings.ContainsAny(e.value, "\r\n") {
+			// Keep select-all for short values. Opening a longer cell should
+			// show its beginning without selecting text outside the viewport.
+			w, _ := c.MeasureText(0, ui.Span{Text: e.value, Size: theme.FontBody})
+			if w <= cellWidth-theme.Space20 {
+				end = utf8.RuneCountInString(e.value)
+			}
 		}
-		field.Focus().SetTextSelection(start, n).ScrollIntoView()
+		field.Focus().SetTextSelection(start, end).ScrollIntoView()
 	} else if field.FocusLeft() && !field.Composing() {
 		e.submit = true
+	} else if field.Changed() {
+		field.ScrollIntoView()
 	}
 }
 

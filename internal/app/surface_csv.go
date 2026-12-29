@@ -178,9 +178,10 @@ func (s *TabSurface) csvSnapshot() *csvSheet {
 }
 
 const (
-	csvMaxFields  = 1_000_000
-	csvMaxRows    = 250_000
-	csvMaxColumns = 256
+	csvMaxFields    = 1_000_000
+	csvMaxRows      = 250_000
+	csvMaxColumns   = 256
+	csvPreviewBytes = 1024
 )
 
 // MyGo virtualizes rows, but creates every column of each visible row.
@@ -340,8 +341,8 @@ func (g *csvSheet) value(row, col int) string {
 // Keep extreme field lengths out of one-line layout. The expanded value
 // and clipboard read the complete field, including embedded newlines.
 func csvLine(value string) string {
-	if len(value) > 1024 {
-		end := 1024
+	if len(value) > csvPreviewBytes {
+		end := csvPreviewBytes
 		for !utf8.RuneStart(value[end]) {
 			end--
 		}
@@ -393,8 +394,7 @@ func (g *csvSheet) arrange() {
 	g.selected.Clear()
 	g.selectedHeader = 0
 	g.cursor = -1
-	g.list = ui.ListState{Selection: &g.selected, Selected: &g.cursor, CellSelect: true, Sort: &g.sort,
-		RowHeight: theme.HeightControl, Columns: g.list.Columns}
+	g.list = ui.ListState{Selection: &g.selected, Selected: &g.cursor, CellSelect: true, Sort: &g.sort, Columns: g.list.Columns}
 	for i := range g.columns[1:] {
 		title := csvLetter(i)
 		if g.header && strings.TrimSpace(g.value(0, i)) != "" {
@@ -709,6 +709,13 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		} else if g.separator == '\t' {
 			label = theme.Tr("TSV 表格", "TSV table")
 		}
+		if e := s.csv.edit; e != nil {
+			// A resize can move the edited row outside the virtualized range.
+			if height := g.list.Bounds(c).H; height != e.tableHeight {
+				e.tableHeight = height
+				g.list.ScrollIntoView(g.cursor)
+			}
+		}
 		table := s.csvGrid(c, g, func(row, col int) {
 			rec := g.order[row]
 			box := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).BorderWidth(0, 1, 1, 0).BorderColor(pal.Hairline).IgnoreInput(true)
@@ -743,7 +750,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 				g.reveal = false
 			}
 			if e := s.csv.edit; e != nil && e.row == rec && e.col == col-1 {
-				e.render(c)
+				e.render(c, box.LayoutBounds().W)
 				s.csv.dirty.Store(e.value != e.original)
 				return
 			}
