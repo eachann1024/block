@@ -18,7 +18,7 @@ const (
 	brandMenuHeaderH = theme.MenuItemHeight
 )
 
-// Pinned controls take only the space left by the fixed rails and tab titles.
+// Open panels keep their toggles. Other pins yield to the fixed rails and tab titles.
 // The measured tail excludes last frame's optional controls, including dividers.
 func planTitlebar(c *ui.Context, p TitlebarProps, width float32) {
 	m := p.MenuState
@@ -47,52 +47,66 @@ func planTitlebar(c *ui.Context, p TitlebarProps, width float32) {
 	budget := width - max(fixed, m.fixedTailW) - p.updateSlot.target - pluginCenterNeed(p)
 	initial := budget
 	divider := 1 + 2*theme.Space2 + gap
-	m.showFeedback, m.showCollab, m.showAI = false, false, false
-	collabLocked := p.CollabAnyActive && p.OnToggleCollab != nil
-	if collabLocked {
-		// A locked button still occupies its full width when the tabs overflow.
-		// Clamping here would feed the deficit back into the fixed rail next frame.
-		budget -= size + gap + divider
-		m.showCollab = true
-	}
-	for _, id := range p.PinnedTools {
-		cost := size + gap
-		switch id {
-		case toolCollab:
-			if m.showCollab || resolveTitlebarSurface(p) != SurfaceNote || p.OnToggleCollab == nil {
-				continue
-			}
-		case toolAI:
-			if !p.AIEnabled {
-				continue
-			}
-		case toolFeedback:
-		default:
-			continue
-		}
-		if !m.showFeedback && !m.showCollab && !m.showAI {
-			cost += divider
-		}
-		if cost > budget {
-			continue
-		}
-		budget -= cost
-		switch id {
-		case toolCollab:
-			m.showCollab = true
-		case toolAI:
-			m.showAI = true
-		case toolFeedback:
-			m.showFeedback = true
+	// Charge mandatory controls at full width, even when tabs must scroll.
+	// Clamping a negative budget would inflate next frame's fixed rail.
+	m.showFeedback = p.FeedbackOpen && p.OnToggleFeedback != nil
+	m.showAI = p.AIEnabled && p.AIOpen && p.OnToggleAI != nil
+	m.showCollab = p.CollabAnyActive && p.OnToggleCollab != nil
+	hasTools := false
+	for _, show := range [...]bool{m.showFeedback, m.showAI, m.showCollab} {
+		if show {
+			budget -= size + gap
+			hasTools = true
 		}
 	}
-	m.nextTailExtraW = initial - budget
-	pinned, _, _ := partitionPluginButtons(p.PluginButtons, p.PinnedPluginSlots, p.UnpinnedPluginSlots)
+	if hasTools {
+		budget -= divider
+	}
+
 	dividers := divider
 	if p.PluginToolbarPosition == model.PluginToolbarAfterAI && resolveTitlebarSurface(p) != SurfaceEmpty {
 		dividers += divider
 	}
-	m.pluginInlineN = min(len(pinned), max(0, int((budget-dividers)/(size+gap))))
+	pinned, _, pinnedSet := partitionPluginButtons(p.PluginButtons, p.PinnedPluginSlots, p.UnpinnedPluginSlots)
+	count, required := len(pinned), 0
+	reserved := float32(0)
+	if p.dockPlugin != nil {
+		required = 1
+		reserved = size + gap + dividers
+		if !pinnedSet[pluginButtonSlotID(*p.dockPlugin)] {
+			count++
+		}
+	}
+	for _, id := range p.PinnedTools {
+		var show *bool
+		switch id {
+		case toolCollab:
+			if resolveTitlebarSurface(p) != SurfaceNote || p.OnToggleCollab == nil {
+				continue
+			}
+			show = &m.showCollab
+		case toolAI:
+			if !p.AIEnabled {
+				continue
+			}
+			show = &m.showAI
+		case toolFeedback:
+			show = &m.showFeedback
+		default:
+			continue
+		}
+		cost := size + gap
+		if !hasTools {
+			cost += divider
+		}
+		if *show || cost+reserved > budget {
+			continue
+		}
+		budget -= cost
+		*show, hasTools = true, true
+	}
+	m.pluginInlineN = max(required, min(count, int((budget-dividers)/(size+gap))))
+	m.nextTailExtraW = initial - budget
 	if m.pluginInlineN > 0 {
 		cost := float32(m.pluginInlineN)*(size+gap) + dividers
 		budget -= cost

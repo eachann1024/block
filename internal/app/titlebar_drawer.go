@@ -74,22 +74,28 @@ func renderTitlebarTools(c *ui.Context, p TitlebarProps, availW float32, divider
 		}
 	}
 	group.Children(func() {
-		renderedCollab := false
-		for _, id := range p.PinnedTools {
-			if id == toolCollab && showCollab {
+		// Respect the saved order, then append any temporarily visible tools
+		// without writing them back to the user's pins.
+		ai, feedback, collab := m.showAI, showFeedback, showCollab
+		render := func(id string) {
+			switch {
+			case id == toolCollab && collab:
 				renderTitlebarCollabButton(c, p)
-				renderedCollab = true
-			}
-			if id == toolAI && m.showAI {
+				collab = false
+			case id == toolAI && ai:
 				renderAIButton(c, p)
-			}
-			if id == toolFeedback && showFeedback {
+				ai = false
+			case id == toolFeedback && feedback:
 				renderFeedbackButton(c, p)
+				feedback = false
 			}
 		}
-		if showCollab && !renderedCollab {
-			renderTitlebarCollabButton(c, p)
+		for _, id := range p.PinnedTools {
+			render(id)
 		}
+		render(toolCollab)
+		render(toolFeedback)
+		render(toolAI)
 		if showCollab || showFeedback || m.showAI {
 			c.Key("titlebar-tool-divider")
 			divider()

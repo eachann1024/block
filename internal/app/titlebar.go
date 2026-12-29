@@ -322,7 +322,9 @@ type TitlebarProps struct {
 	find                 func(*ui.Context) bui.TitlebarFind
 	findOpen, findSource bool
 	fileClipLeft         float32
+	foldFileMode         bool
 	pins                 *titlebarPins
+	dockPlugin           *plugins.ResolvedTitlebarButton
 	updateSlot           titlebarUpdateSlot
 
 	MenuState *TabMenuState
@@ -908,7 +910,8 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 	}
 
 	leftLead += p.dockLeft
-	rightLead += p.dockRight
+	// Window controls already occupy the far edge of the dock header.
+	rightLead = max(rightLead, theme.GlassShellPad+p.dockRight)
 	viewportResized := false
 	if m := p.MenuState; m != nil && vpW > 0 {
 		if m.lastViewportW > 0 && vpW != m.lastViewportW {
@@ -938,6 +941,19 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 		expandW = bounds.X + bounds.W - theme.GlassShellPad - collapsedLead
 	}
 	compact := isTightTitlebar(expandW)
+	// The glass bar is confined to the paper column. At high UI zoom this
+	// can be much narrower than the window, even with the file tree closed.
+	hideNav := false
+	if !p.InSettings && (p.AIOpen || p.FeedbackOpen || p.dockPlugin != nil) {
+		size, gap := titlebarButtonMetrics()
+		// Sidebar, back, forward, dock toggle, drawer and page menu.
+		need := 6*(size+gap) + 4*theme.Space4 + 2*theme.GlassShellPad + tabNaturalMinW + p.updateSlot.target
+		if p.CollabAnyActive {
+			need += size + gap
+		}
+		hideNav = availW < need
+		p.foldFileMode = availW < need+tabMinW
+	}
 	expandProps := p
 	if moving {
 		expandProps.SidebarWide = false
@@ -953,7 +969,7 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 	bar.Children(func() {
 		// 1. Left glass capsule: expand sidebar (when collapsed) + Back/Forward nav + optional left-rail plugins.
 		showExpand := p.sidebarReveal < 1 && !p.AIImmersive
-		showNav := !p.InSettings && !p.AIImmersive
+		showNav := !p.InSettings && !p.AIImmersive && !hideNav
 		leftPluginsEnabled := !p.InSettings && !p.AIImmersive && p.PluginToolbarPosition == model.PluginToolbarLeftRail
 		hasLeftPlugins := false
 		if leftPluginsEnabled {
@@ -1033,6 +1049,9 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 		centerW := tabSlot.LayoutBounds().W
 		ghostActive := handleTitlebarTabDrop(c, p, tabSlot)
 		tabSlot.Children(func() {
+			if hideNav && centerW < theme.GlassCapsuleHeight {
+				return
+			}
 			c.Key("titlebar-tabs")
 			centerCap := bui.GlassToolbarCapsuleSurface(
 				ui.Row(c).Shrink(1).MinWidth(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center).Clip(),
@@ -1238,23 +1257,13 @@ func renderNonNoteTitlebarChrome(c *ui.Context, p TitlebarProps, surface Titleba
 		if renderOpenInBrowserButton(c, p, availW) {
 			rendered = true
 		}
-		if surface == SurfaceSVG || p.HTMLHasSource {
-			mode, source, selectSource := "svg-mode", p.SVGShowSource, p.OnSelectSVGSource
-			if surface == SurfaceHTML {
-				mode, source, selectSource = "html-mode", p.HTMLShowSource, p.OnSelectHTMLSource
-			}
-			renderFileMode(c, p, mode, source, selectSource, theme.Tr("预览", "Preview"), theme.Tr("源码", "Source"))
-			rendered = true
-		}
+		rendered = renderFileMode(c, p, surface) || rendered
 	case SurfaceMediaPreview:
 		if renderOpenExternalButton(c, p, availW) {
 			rendered = true
 		}
 	case SurfaceCode:
-		if p.onSelectFileSource != nil {
-			renderFileMode(c, p, "file-view-mode", !p.filePreview, p.onSelectFileSource, p.filePreviewLabel, theme.Tr("原文", "Source"))
-			rendered = true
-		}
+		rendered = renderFileMode(c, p, surface)
 		if showStatus {
 			renderSourceStatusText(c, p, isSaveError)
 			rendered = true
@@ -1263,7 +1272,23 @@ func renderNonNoteTitlebarChrome(c *ui.Context, p TitlebarProps, surface Titleba
 	return rendered
 }
 
-func renderFileMode(c *ui.Context, p TitlebarProps, mode string, source bool, selectSource func(bool), previewLabel, sourceLabel string) {
+func (p TitlebarProps) fileMode(surface TitlebarSurfaceKind) (mode string, source bool, selectSource func(bool), previewLabel, sourceLabel string) {
+	switch {
+	case surface == SurfaceHTML && p.HTMLHasSource:
+		return "html-mode", p.HTMLShowSource, p.OnSelectHTMLSource, theme.Tr("预览", "Preview"), theme.Tr("源码", "Source")
+	case surface == SurfaceSVG:
+		return "svg-mode", p.SVGShowSource, p.OnSelectSVGSource, theme.Tr("预览", "Preview"), theme.Tr("源码", "Source")
+	case surface == SurfaceCode && p.onSelectFileSource != nil:
+		return "file-view-mode", !p.filePreview, p.onSelectFileSource, p.filePreviewLabel, theme.Tr("原文", "Source")
+	}
+	return
+}
+
+func renderFileMode(c *ui.Context, p TitlebarProps, surface TitlebarSurfaceKind) bool {
+	mode, source, selectSource, previewLabel, sourceLabel := p.fileMode(surface)
+	if mode == "" || p.foldFileMode {
+		return false
+	}
 	idx := 0
 	if source {
 		idx = 1
@@ -1278,6 +1303,7 @@ func renderFileMode(c *ui.Context, p TitlebarProps, mode string, source bool, se
 			selectSource(idx == 1)
 		}
 	})
+	return true
 }
 
 func renderOpenExternalButton(c *ui.Context, p TitlebarProps, availW float32) bool {
@@ -2032,6 +2058,16 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 	}
 	switch surface {
 	case SurfaceCode, SurfaceHTML, SurfaceSVG:
+		if p.foldFileMode {
+			_, source, selectSource, preview, raw := p.fileMode(surface)
+			if selectSource != nil {
+				label := raw
+				if source {
+					label = preview
+				}
+				items = append(items, item("page-switch-mode", label, "", &icCode, func() { selectSource(!source) }))
+			}
+		}
 		if surface == SurfaceSVG && !p.SVGShowSource {
 			appendZoomItems()
 		}

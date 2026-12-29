@@ -9684,6 +9684,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					return true
 				}
 			}
+			pluginButtons, dockPlugin := w.pluginTitlebarButtons()
 			tbProps = TitlebarProps{
 				OnDocumentScroll:   scrollNote,
 				DeferMenus:         w.deferChromePopup,
@@ -9996,7 +9997,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					w.OpenSettings("app-store")
 				},
 				OnOpenAbout:                w.modals.OpenAbout,
-				PluginButtons:              w.pluginTitlebarButtons(),
+				PluginButtons:              pluginButtons,
+				dockPlugin:                 dockPlugin,
 				PinnedPluginSlots:          stSnap.PinnedPluginButtons,
 				UnpinnedPluginSlots:        stSnap.UnpinnedPluginButtons,
 				PluginToolbarPosition:      stSnap.PluginToolbarPosition,
@@ -10775,20 +10777,26 @@ func (w *Workspace) renderPluginSidebarSections(c *ui.Context) {
 	}
 }
 
-func (w *Workspace) pluginTitlebarButtons() []plugins.ResolvedTitlebarButton {
+// A plugin can set Active for an unrelated command. Only the actual panel
+// owner needs a guaranteed way to close the dock.
+func (w *Workspace) pluginTitlebarButtons() ([]plugins.ResolvedTitlebarButton, *plugins.ResolvedTitlebarButton) {
 	sup := w.Plugins()
 	if sup == nil {
-		return nil
+		return nil, nil
 	}
+	var dock *plugins.ResolvedTitlebarButton
 	buttons := sup.TitlebarButtons()
 	if w.pluginUI != nil {
 		for i := range buttons {
 			if buttons[i].Panel != "" && w.pluginUI.isPanelActive(buttons[i].PluginID, buttons[i].Panel) {
 				buttons[i].Active = true
+				if dock == nil {
+					dock = &buttons[i]
+				}
 			}
 		}
 	}
-	return buttons
+	return buttons, dock
 }
 
 func (w *Workspace) onPluginTitlebarButton(b plugins.ResolvedTitlebarButton) {
@@ -11234,7 +11242,7 @@ func effectivePinnedTitlebarTools(pinned, unpinned []string, collabEnabled bool)
 }
 
 func (w *Workspace) unpinAllTitlebarTools() bool {
-	buttons := w.pluginTitlebarButtons()
+	buttons, _ := w.pluginTitlebarButtons()
 	keepCollab := w.hasAnyActiveCollab()
 	collabEnabled := w.collaborationEnabled()
 	next, err := w.updateStateSync(func(s *model.AppState) {
@@ -11304,7 +11312,7 @@ func (w *Workspace) togglePinnedPluginButton(slotID string) bool {
 	if slotID == "" {
 		return false
 	}
-	buttons := w.pluginTitlebarButtons()
+	buttons, _ := w.pluginTitlebarButtons()
 	next, err := w.updateStateSync(func(s *model.AppState) {
 		s.PinnedPluginButtons, s.UnpinnedPluginButtons = TogglePinnedPluginSlot(s.PinnedPluginButtons, s.UnpinnedPluginButtons, buttons, slotID)
 	})
@@ -11329,7 +11337,7 @@ func (w *Workspace) reorderPluginTitlebarButton(slotID, targetSlotID string, aft
 	if slotID == "" {
 		return false
 	}
-	buttons := w.pluginTitlebarButtons()
+	buttons, _ := w.pluginTitlebarButtons()
 	next, err := w.updateStateSync(func(s *model.AppState) {
 		s.PinnedPluginButtons, s.UnpinnedPluginButtons = ReorderPluginSlot(s.PinnedPluginButtons, s.UnpinnedPluginButtons, buttons, slotID, targetSlotID, after, targetPinned)
 	})

@@ -78,7 +78,9 @@ func planTitlebarPins(bar ui.Element, p TitlebarProps, vpW, availW float32) *tit
 			}
 		}
 		item.progress = target
-		if !testing.Testing() {
+		if p.dockPlugin != nil && id == pluginButtonSlotID(*p.dockPlugin) {
+			bar.Jump("pin:"+id, target)
+		} else if !testing.Testing() {
 			item.progress = bar.AnimateTo("pin:"+id, target, motion)
 		}
 		if item.progress <= 0 && item.leaving {

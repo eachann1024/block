@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"block/internal/icons"
@@ -232,15 +233,27 @@ func ReorderPluginSlot(pinned, unpinned []string, buttons []plugins.ResolvedTitl
 	return nextPinned, nextUnpinned
 }
 
-// splitPluginTitlebarButtons partitions plugin buttons into pinned vs unpinned,
-// budgets only pinned buttons against free titlebar width, and places width-overflowed pinned
-// buttons ahead of unpinned buttons in tray.
+// A dock toggle may borrow the last visible slot. The persistent pin set and
+// the relative order of all remaining buttons stay unchanged.
 func splitPluginTitlebarButtons(p TitlebarProps, vpW, availW float32) (inline, tray []plugins.ResolvedTitlebarButton, pinnedSet map[string]bool) {
 	pinnedList, unpinnedList, pinnedSet := partitionPluginButtons(p.PluginButtons, p.PinnedPluginSlots, p.UnpinnedPluginSlots)
 	limit := 0
 	if p.MenuState != nil {
-		limit = min(p.MenuState.pluginInlineN, len(pinnedList))
+		limit = p.MenuState.pluginInlineN
 	}
+	if dock := p.dockPlugin; dock != nil && limit > 0 {
+		slot := pluginButtonSlotID(*dock)
+		match := func(b plugins.ResolvedTitlebarButton) bool { return pluginButtonSlotID(b) == slot }
+		if i := slices.IndexFunc(pinnedList, match); i < 0 || i >= limit {
+			if i >= 0 {
+				pinnedList = slices.Delete(pinnedList, i, i+1)
+			} else {
+				unpinnedList = slices.DeleteFunc(unpinnedList, match)
+			}
+			pinnedList = slices.Insert(pinnedList, min(limit-1, len(pinnedList)), *dock)
+		}
+	}
+	limit = min(limit, len(pinnedList))
 	inline = pinnedList[:limit]
 	overflowCount := len(pinnedList) - limit
 	if overflowCount > 0 || len(unpinnedList) > 0 {
