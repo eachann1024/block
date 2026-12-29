@@ -430,7 +430,11 @@ func drawListGuides(c *ui.Context, id model.BlockID, ctx listCtx, leftGutter, zo
 	}
 }
 
-func (s *Session) renderListMarker(c *ui.Context, idx int, b *model.Block, ctx listCtx, size, lineH float32, readOnly bool) {
+func numberMarker(number int, size float32) ui.Span {
+	return ui.Span{Text: strconv.Itoa(max(number, 1)), Font: resolvedCodeFont(), Size: size * 0.84, Weight: theme.WeightMono}
+}
+
+func (s *Session) renderListMarker(c *ui.Context, idx int, b *model.Block, ctx listCtx, number ui.Span, lineH float32, readOnly bool) {
 	pal := theme.Ocean()
 	z := s.zoom()
 	depth := len(ctx.Ancestors)
@@ -462,8 +466,8 @@ func (s *Session) renderListMarker(c *ui.Context, idx int, b *model.Block, ctx l
 		}
 		cell := ui.Row(c.Key("num-cell")).Height(lineH).Padding(0, 8*z, 0, 0).AlignItems(ui.Center)
 		cell.Children(func() {
-			txt := ui.Text(c, strconv.Itoa(max(ctx.Number, 1))).Font(resolvedCodeFont()).
-				FontSize(size * 0.84).FontWeight(theme.WeightMono).TextColor(col).SingleLine()
+			txt := ui.Text(c, number.Text).Font(number.Font).
+				FontSize(number.Size).FontWeight(number.Weight).TextColor(col).SingleLine()
 			if bui.IsProbeEnabled() {
 				bui.Probe(txt, fmt.Sprintf("list-number-%d", b.ID))
 			}

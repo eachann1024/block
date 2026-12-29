@@ -264,28 +264,30 @@ func (s *Session) reserveOutlineNavKeys(c *ui.Context) {
 	}
 }
 
-func outlineFilteredIndices(items []model.OutlineItem, filter string) []int {
+func (s *Session) outlineFilteredIndices(items []model.OutlineItem, filter string) []int {
 	query := strings.ToLower(strings.TrimSpace(filter))
-	filtered := make([]int, 0, len(items))
+	if s.outlineMatches != nil && query == s.outlineMatchesQuery {
+		return s.outlineMatches
+	}
+	filtered := s.outlineMatches[:0]
+	if filtered == nil {
+		filtered = make([]int, 0, len(items))
+	}
 	for origIdx, it := range items {
 		if query != "" && !strings.Contains(strings.ToLower(it.Title), query) {
 			continue
 		}
 		filtered = append(filtered, origIdx)
 	}
+	s.outlineMatches, s.outlineMatchesQuery = filtered, query
 	return filtered
 }
 
-func outlineIndexInFiltered(filtered []int, items []model.OutlineItem, blockID model.BlockID) bool {
-	if blockID == 0 {
-		return false
+func outlineMatchPosition(filtered []int, idx int) int {
+	if pos, ok := slices.BinarySearch(filtered, idx); ok {
+		return pos
 	}
-	for _, origIdx := range filtered {
-		if items[origIdx].BlockID == blockID {
-			return true
-		}
-	}
-	return false
+	return -1
 }
 
 func (s *Session) selectAndPreviewOutlineItem(c *ui.Context, item model.OutlineItem) {
@@ -312,7 +314,7 @@ func (s *Session) syncOutlineFilterSelection(c *ui.Context, items []model.Outlin
 					s.outlineSelectedBlockID = 0
 					s.outlineRevealPending = false
 				}
-			} else if !outlineIndexInFiltered(filtered, items, s.outlineSelectedBlockID) {
+			} else if outlineMatchPosition(filtered, s.outlineIndexByBlockID(items, s.outlineSelectedBlockID)) < 0 {
 				s.selectAndPreviewOutlineItem(c, items[filtered[0]])
 			}
 		}
@@ -351,7 +353,7 @@ func (s *Session) stepOutlineSelection(c *ui.Context, filter string, delta int) 
 		return false
 	}
 	items := s.Outline()
-	filtered := outlineFilteredIndices(items, filter)
+	filtered := s.outlineFilteredIndices(items, filter)
 	if len(filtered) == 0 {
 		return false
 	}
@@ -363,24 +365,7 @@ func (s *Session) stepOutlineSelection(c *ui.Context, filter string, delta int) 
 		}
 	}
 
-	activeOrigIdx := s.resolveActiveOutlineIndex(items, time.Now())
-	pos := -1
-	if s.outlineSelectedBlockID != 0 {
-		for i, origIdx := range filtered {
-			if items[origIdx].BlockID == s.outlineSelectedBlockID {
-				pos = i
-				break
-			}
-		}
-	}
-	if pos < 0 && activeOrigIdx >= 0 {
-		for i, origIdx := range filtered {
-			if origIdx == activeOrigIdx {
-				pos = i
-				break
-			}
-		}
-	}
+	pos := outlineMatchPosition(filtered, s.resolveActiveOutlineIndex(items, time.Now()))
 	n := len(filtered)
 	if pos < 0 {
 		if delta >= 0 {
@@ -401,7 +386,7 @@ func (s *Session) confirmOutlineSelection(c *ui.Context, filter string) bool {
 		return false
 	}
 	items := s.Outline()
-	filtered := outlineFilteredIndices(items, filter)
+	filtered := s.outlineFilteredIndices(items, filter)
 	if len(filtered) == 0 {
 		return false
 	}
@@ -416,30 +401,18 @@ func (s *Session) confirmOutlineSelection(c *ui.Context, filter string) bool {
 			s.outlineSelectedBlockID = 0
 		}
 	}
-	if targetIdx < 0 && s.outlineSelectedBlockID != 0 {
-		for _, origIdx := range filtered {
-			if items[origIdx].BlockID == s.outlineSelectedBlockID {
-				targetIdx = origIdx
-				break
-			}
-		}
-	}
-	if targetIdx < 0 && s.outlineJumpLockID != 0 {
-		for _, origIdx := range filtered {
-			if items[origIdx].BlockID == s.outlineJumpLockID {
-				targetIdx = origIdx
+	if targetIdx < 0 {
+		for _, id := range []model.BlockID{s.outlineSelectedBlockID, s.outlineJumpLockID} {
+			idx := s.outlineIndexByBlockID(items, id)
+			if outlineMatchPosition(filtered, idx) >= 0 {
+				targetIdx = idx
 				break
 			}
 		}
 	}
 	if targetIdx < 0 {
-		if activeOrigIdx := s.resolveActiveOutlineIndex(items, time.Now()); activeOrigIdx >= 0 {
-			for _, origIdx := range filtered {
-				if origIdx == activeOrigIdx {
-					targetIdx = origIdx
-					break
-				}
-			}
+		if idx := s.resolveActiveOutlineIndex(items, time.Now()); outlineMatchPosition(filtered, idx) >= 0 {
+			targetIdx = idx
 		}
 	}
 	if targetIdx < 0 {
@@ -546,12 +519,12 @@ func (s *Session) switchOutlineView(c *ui.Context, next model.OutlineViewMode, n
 	c.Invalidate()
 }
 
-func outlineIndexByBlockID(items []model.OutlineItem, id model.BlockID) int {
+func (s *Session) outlineIndexByBlockID(items []model.OutlineItem, id model.BlockID) int {
 	if id == 0 {
 		return -1
 	}
-	for i := range items {
-		if items[i].BlockID == id {
+	if block := s.blockIndexByID(id); block >= 0 {
+		if i := outlinePosition(items, block); i < len(items) && items[i].BlockID == id {
 			return i
 		}
 	}
@@ -630,6 +603,7 @@ func largeOutline(blocks []model.Block, workers int) []model.OutlineItem {
 // A same-kind edit cannot move any other heading. Blank titles are absent
 // from the outline, so typing or deleting the last character changes membership.
 func (s *Session) updateOutlineHeading(idx int, b *model.Block) {
+	s.outlineMatches = nil
 	item := headingOutlineItem(idx, b)
 	i := outlinePosition(s.outlineCache, idx)
 	found := i < len(s.outlineCache) && s.outlineCache[i].BlockIndex == idx
@@ -689,12 +663,12 @@ func (s *Session) resolveActiveOutlineIndex(items []model.OutlineItem, now time.
 		return -1
 	}
 	if s.outlineMode == outlineModePanel && s.outlineSelectedBlockID != 0 {
-		if idx := outlineIndexByBlockID(items, s.outlineSelectedBlockID); idx >= 0 {
+		if idx := s.outlineIndexByBlockID(items, s.outlineSelectedBlockID); idx >= 0 {
 			return idx
 		}
 	}
 	if s.outlineJumpLockID != 0 && (s.outlineJumpLockUntil.IsZero() || now.Before(s.outlineJumpLockUntil)) {
-		if idx := outlineIndexByBlockID(items, s.outlineJumpLockID); idx >= 0 {
+		if idx := s.outlineIndexByBlockID(items, s.outlineJumpLockID); idx >= 0 {
 			return idx
 		}
 	}
@@ -724,7 +698,7 @@ func (s *Session) resolveActiveOutlineIndex(items []model.OutlineItem, now time.
 		}
 	}
 	if s.outlineLastClickedID != 0 {
-		if idx := outlineIndexByBlockID(items, s.outlineLastClickedID); idx >= 0 {
+		if idx := s.outlineIndexByBlockID(items, s.outlineLastClickedID); idx >= 0 {
 			return idx
 		}
 	}
@@ -841,7 +815,7 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 	s.syncOutlineTracking(c, now)
 
 	activeIdx := s.resolveActiveOutlineIndex(items, now)
-	hoverIdx := outlineIndexByBlockID(items, s.outlineHoverBlockID)
+	hoverIdx := s.outlineIndexByBlockID(items, s.outlineHoverBlockID)
 
 	pal := theme.Ocean()
 	ticks := sampleOutlineTicks(items, activeIdx, hoverIdx, tickCount)
@@ -923,7 +897,7 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 				if hoveredTickID != 0 {
 					s.outlineCardBlockID = hoveredTickID
 				}
-				cardIdx := outlineIndexByBlockID(items, s.outlineCardBlockID)
+				cardIdx := s.outlineIndexByBlockID(items, s.outlineCardBlockID)
 				if cardIdx < 0 {
 					cardIdx = activeIdx
 					s.outlineCardBlockID = items[cardIdx].BlockID
@@ -1205,29 +1179,45 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 
 		bui.MenuDivider(c, pal.MenuSeparator, 0)
 
-		filtered := outlineFilteredIndices(items, s.outlineFilter)
+		filtered := s.outlineFilteredIndices(items, s.outlineFilter)
 		s.syncOutlineFilterSelection(c, items, filtered)
 		if s.outlineSelectedBlockID != 0 {
-			if idx := outlineIndexByBlockID(items, s.outlineSelectedBlockID); idx >= 0 {
+			if idx := s.outlineIndexByBlockID(items, s.outlineSelectedBlockID); idx >= 0 {
 				activeIdx = idx
 			}
 		} else if s.outlineJumpLockID != 0 && (s.outlineJumpLockUntil.IsZero() || time.Now().Before(s.outlineJumpLockUntil)) {
-			if idx := outlineIndexByBlockID(items, s.outlineJumpLockID); idx >= 0 {
+			if idx := s.outlineIndexByBlockID(items, s.outlineJumpLockID); idx >= 0 {
 				activeIdx = idx
 			}
 		}
 
 		headerH := heightCompact + space8 + space6 + 3
 		scrollMaxH := max(panelMaxH-headerH, 0)
-		bui.Scroll(c.Key("outline-scroll"), &s.outlineListScroll).FillWidth().MaxHeight(scrollMaxH).Children(func() {
-			ui.Column(c.Key("outline-list")).FillWidth().Padding(space6).Gap(space2).Children(func() {
-				rowH, rowRad, hoverBG := heightCompact, bui.MenuPx(theme.RadiusMD), pal.Hover
-				if glassShell {
-					rowH, rowRad, hoverBG = bui.MenuPx(theme.GlassMenuItemHeight), bui.MenuPx(theme.RadiusListG), pal.Glass(false).MenuHoverBG
+		rowH, rowRad, hoverBG := heightCompact, bui.MenuPx(theme.RadiusMD), pal.Hover
+		if glassShell {
+			rowH, rowRad, hoverBG = bui.MenuPx(theme.GlassMenuItemHeight), bui.MenuPx(theme.RadiusListG), pal.Glass(false).MenuHoverBG
+		}
+		// A distant target has no element to scroll into view yet. Move
+		// the window before building rows, retaining normal nearby reveals.
+		scroll := &s.outlineListScroll
+		maxY := max(0, 2*space6+bui.MenuListHeight(len(filtered), rowH)-scrollMaxH)
+		scroll.Y = min(scroll.Y, maxY)
+		if s.outlineRevealPending {
+			if pos := outlineMatchPosition(filtered, activeIdx); pos >= 0 {
+				top := space6 + float32(pos)*(rowH+space2)
+				if top+rowH < scroll.Y {
+					scroll.Y = min(maxY, top)
+				} else if top > scroll.Y+scrollMaxH {
+					scroll.Y = min(maxY, top+rowH-scrollMaxH)
 				}
+			}
+		}
+		bui.Scroll(c.Key("outline-scroll"), scroll).FillWidth().MaxHeight(scrollMaxH).Children(func() {
+			ui.Column(c.Key("outline-list")).FillWidth().Padding(space6).Gap(space2).Children(func() {
 				outlinePeers := s.collabOutlinePeersByItem(items)
 				outlineNow := time.Now()
-				for _, origIdx := range filtered {
+				bui.VirtualMenuRows(c, len(filtered), rowH, scroll.Y-space6, scrollMaxH, func(pos int) {
+					origIdx := filtered[pos]
 					item := items[origIdx]
 					isActive := origIdx == activeIdx
 					indent := bui.MenuPx(outlinePanelIndent(item.Level))
@@ -1293,7 +1283,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 						}
 						c.Invalidate()
 					}
-				}
+				})
 				s.outlineRevealPending = false
 				if len(filtered) == 0 {
 					ui.Row(c).FillWidth().Padding(space12, space8).Justify(ui.Center).Children(func() {

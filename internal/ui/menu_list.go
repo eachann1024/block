@@ -88,23 +88,32 @@ func VirtualMenuList(c *ui.Context, opts VirtualMenuListOptions) ui.Element {
 			}
 			return
 		}
-		start, end := 0, opts.Count
-		if opts.Count > virtualMenuListThreshold {
-			y := max(scroll.Y, 0)
-			start = max(int(y/pitch)-virtualMenuListOverscan, 0)
-			end = min(int((y+opts.Height)/pitch)+1+virtualMenuListOverscan, opts.Count)
-		}
-		// A spacer stands in for the rows scrolled out of view; the list's own gap
-		// supplies the one MenuGap between it and the first built row.
-		if start > 0 {
-			ui.Box(c.Key("menu-list-spacer-top")).FillWidth().Height(float32(start)*pitch - gap).Shrink(0)
-		}
-		for i := start; i < end; i++ {
-			opts.Row(i)
-		}
-		if end < opts.Count {
-			ui.Box(c.Key("menu-list-spacer-bot")).FillWidth().Height(float32(opts.Count-end)*pitch - gap).Shrink(0)
-		}
+		VirtualMenuRows(c, opts.Count, rowH, scroll.Y, opts.Height, opts.Row)
 	})
 	return list
+}
+
+// VirtualMenuRows keeps the full extent of fixed-height rows in a column
+// with MenuGap. The viewport offset is relative to the first row, excluding
+// any padding the caller puts inside its scroll container.
+func VirtualMenuRows(c *ui.Context, count int, rowH, y, height float32, row func(int)) {
+	gap := MenuPx(theme.MenuGap)
+	pitch := rowH + gap
+	start, end := 0, count
+	if count > virtualMenuListThreshold {
+		y = min(max(y, 0), max(MenuListHeight(count, rowH)-height, 0))
+		start = max(int(y/pitch)-virtualMenuListOverscan, 0)
+		end = min(int((y+height)/pitch)+1+virtualMenuListOverscan, count)
+	}
+	// A spacer stands in for the rows scrolled out of view; the list's own gap
+	// supplies the one MenuGap between it and the first built row.
+	if start > 0 {
+		ui.Box(c.Key("menu-list-spacer-top")).FillWidth().Height(float32(start)*pitch - gap).Shrink(0)
+	}
+	for i := start; i < end; i++ {
+		row(i)
+	}
+	if end < count {
+		ui.Box(c.Key("menu-list-spacer-bot")).FillWidth().Height(float32(count-end)*pitch - gap).Shrink(0)
+	}
 }

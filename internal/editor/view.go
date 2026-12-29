@@ -100,6 +100,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	s.frameCodeComposing = false
 	s.frameCodeInput = nil
 	s.frameImageToolbarBlock = 0
+	s.frameSelectionToolbar = false
 	s.mindMapHistoryTarget = 0
 	s.frameDeferredMutations = s.frameDeferredMutations[:0]
 	if s.lastPressCmdIntact && (!c.WindowActive() || c.Modifiers() != ui.Cmd) {
@@ -438,12 +439,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						// laying out hundreds of preceding blocks first.
 						if s.notePreview && s.jump.pending && s.jump.block != 0 && s.bodyScroll.Y == 0 {
 							if targetIdx := s.blockIndexByID(s.jump.block); targetIdx > 0 {
-								limit := min(targetIdx, 2000)
-								for k := 0; k < limit; k++ {
-									if !vi.isMeasured(k) {
-										vi.setHeight(k, s.estimateVirtBlockHeight(&s.doc.Blocks[k]), false)
-									}
-								}
+								// ensureVirtIndex already seeded every unmeasured height.
 								estY := vi.flowTop + vi.offsetY(targetIdx) - s.jumpTopClearance()
 								if targetIdx < len(s.doc.Blocks) && s.jump.startRune > 0 {
 									tb := &s.doc.Blocks[targetIdx]
@@ -1067,7 +1063,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		s.recordVirtMeasuredHeight(idx, r.H)
 		if s.recordBlockWinRect(id, r) {
-			if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || len(s.frameAnnotations.right) > 0 {
+			if s.frameSelectionToolbar || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || len(s.frameAnnotations.right) > 0 {
 				c.Invalidate()
 			}
 		}
@@ -1381,6 +1377,15 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 			indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
 			markerW := s.markerWidth()
 			if b.Kind.IsList() {
+				var number ui.Span
+				if b.Kind == model.BlockNumbered {
+					number = numberMarker(listCtx.Number, listFontSz)
+					if listCtx.Number >= 100 {
+						// Keep all digits visible without spilling into the drag handle.
+						w, _ := c.MeasureText(0, number)
+						markerW = max(markerW, float32(math.Ceil(float64(w)))+s.scale(8))
+					}
+				}
 				marker := ui.Row(c.Key("marker")).Width(markerW+indentPx).Shrink(0).
 					Padding(0, 0, 0, indentPx).AlignItems(ui.Start)
 				bui.DisableContextMenu(marker)
@@ -1388,7 +1393,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 					marker.Justify(ui.End)
 				}
 				marker.Children(func() {
-					s.renderListMarker(c, idx, b, listCtx, listFontSz, lineH, readOnly)
+					s.renderListMarker(c, idx, b, listCtx, number, lineH, readOnly)
 				})
 			} else if indentPx > 0 {
 				ui.Box(c.Key("indent-pad")).Width(indentPx).Shrink(0)

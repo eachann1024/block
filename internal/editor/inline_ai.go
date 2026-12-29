@@ -2043,6 +2043,9 @@ func (s *Session) canReplaceSelection() bool {
 }
 
 func (s *Session) crossesHiddenFold(first, last int) bool {
+	if len(s.folded) == 0 {
+		return false
+	}
 	for i := first; i <= last && i < len(s.doc.Blocks); i++ {
 		if s.isBlockHiddenByFold(i) {
 			return true

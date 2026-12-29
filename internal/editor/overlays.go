@@ -533,15 +533,10 @@ type toolbarItemSpec struct {
 	HasSubmenu bool
 }
 
-func (s *Session) hasEnabledToolbarItems() bool {
-	caps := s.toolbarCapabilities()
-	if caps.AIRewrite && !s.aiDisabled && !s.readOnly && s.isMarkdownNote() && s.canReplaceSelection() && s.hasNonEmptySelection() {
-		return true
-	}
-	if !s.minimal && !s.annotationsDisabled && (caps.Comment || caps.Reaction) {
-		return true
-	}
-	return caps.RichText || caps.Link
+func (s *Session) hasEnabledToolbarItems(caps toolbarCaps) bool {
+	return caps.RichText || caps.Link ||
+		(!s.minimal && !s.annotationsDisabled && (caps.Comment || caps.Reaction)) ||
+		(caps.AIRewrite && !s.aiDisabled && !s.readOnly && s.isMarkdownNote() && s.canReplaceSelection() && s.hasNonEmptySelection())
 }
 
 func (s *Session) enabledToolbarItems(caps toolbarCaps) []toolbarItemSpec {
@@ -931,7 +926,15 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 	if s.annotationsDisabled && (s.toolbarPop == "comment" || s.toolbarPop == "reactions") {
 		s.toolbarPop = ""
 	}
-	if (s.toolbarPop == "" && !s.IsSelectionToolbarOpen()) || s.isMouseDragging() {
+	if s.isMouseDragging() {
+		s.clearToolbarBtnRects()
+		return
+	}
+	// DrawOver runs after the overlay pass. All moving rows share this
+	// decision, even when the selection spans thousands of blocks.
+	caps, barOpen := s.selectionToolbarState()
+	s.frameSelectionToolbar = barOpen
+	if s.toolbarPop == "" && !barOpen {
 		s.clearToolbarBtnRects()
 		return
 	}
@@ -955,7 +958,6 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 	space2 := bui.MenuPx(theme.Space2)
 	space4 := bui.MenuPx(theme.Space4)
 	space6 := bui.MenuPx(theme.Space6)
-	caps := s.toolbarCapabilities()
 	enabled := s.enabledToolbarItems(caps)
 	keep, barW := splitForRoom(enabled, room)
 	inline := enabled[:keep]
@@ -964,7 +966,6 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 		s.toolbarPop = ""
 	}
 
-	barOpen := s.IsSelectionToolbarOpen()
 	var selRect ui.Rect
 	var isWholeTable, selVisible bool
 	if barOpen {

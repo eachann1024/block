@@ -251,6 +251,8 @@ type Session struct {
 	outlineRev           uint64
 	outlineLen           int
 	outlineCache         []model.OutlineItem
+	outlineMatches       []int
+	outlineMatchesQuery  string
 	lastVirtSig          float32
 	virtReady            bool
 	virtIndex            *virtHeightIndex
@@ -478,6 +480,7 @@ type Session struct {
 
 	// Image block UI
 	frameImageToolbarBlock model.BlockID
+	frameSelectionToolbar  bool
 	frameDeferredMutations []func()
 	inBlockFlow            bool
 	imagePopBlock          model.BlockID
@@ -1285,14 +1288,16 @@ func (s *Session) IsSlashMenuOpen() bool {
 }
 
 func (s *Session) IsSelectionToolbarOpen() bool {
-	if s.readOnly || !s.hasNonEmptySelection() || s.findOpen || s.inlineAI != nil {
-		return false
+	_, open := s.selectionToolbarState()
+	return open
+}
+
+func (s *Session) selectionToolbarState() (toolbarCaps, bool) {
+	if s.readOnly || s.findOpen || s.inlineAI != nil || !s.selectionSupportsToolbar() {
+		return toolbarCaps{}, false
 	}
-	a, b := s.orderedSelection()
-	if s.selectionCoversWholeDoc(a, b) {
-		return false
-	}
-	return s.selectionSupportsToolbar() && s.hasEnabledToolbarItems()
+	caps := s.toolbarCapabilities()
+	return caps, s.hasEnabledToolbarItems(caps)
 }
 
 func (s *Session) Annotations() []*model.Annotation {

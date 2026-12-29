@@ -208,7 +208,7 @@ func (s *Session) SelectedDoc() (selection *model.Doc) {
 			return &model.Doc{Blocks: []model.Block{cp}, TrailingLine: "\n"}
 		}
 
-		part := s.sliceBlockForSelection(a.Block, a.Offset, b.Offset, false)
+		part := s.sliceBlockForSelection(a.Block, a.Offset, b.Offset, false, 0)
 		return &model.Doc{Blocks: []model.Block{part}, TrailingLine: "\n"}
 	}
 
@@ -221,7 +221,8 @@ func (s *Session) SelectedDoc() (selection *model.Doc) {
 		}
 	}
 
-	var blocks []model.Block
+	blocks := make([]model.Block, 0, b.Block-a.Block+1)
+	var numbers selectionNumbers
 	for idx := a.Block; idx <= b.Block; idx++ {
 		cur := &s.doc.Blocks[idx]
 		curLen := s.blockSelectionLen(idx)
@@ -267,7 +268,11 @@ func (s *Session) SelectedDoc() (selection *model.Doc) {
 			continue
 		}
 		if lo < hi || curLen == 0 {
-			blocks = append(blocks, s.sliceBlockForSelection(idx, lo, hi, true))
+			number := cur.ListIndex
+			if cur.Kind == model.BlockNumbered && number <= 1 {
+				number = numbers.at(s.doc.Blocks, idx)
+			}
+			blocks = append(blocks, s.sliceBlockForSelection(idx, lo, hi, true, number))
 		}
 	}
 	if len(blocks) == 0 {
@@ -597,19 +602,52 @@ func sliceTableSelection(blk *model.Block, startRune, endRune int) (model.Block,
 	}, true
 }
 
-func (s *Session) sliceBlockForSelection(idx, lo, hi int, preserveContainer bool) model.Block {
+// Resolve auto-numbered items in increasing document order. Match
+// numberedListIndex, including blank quote lines and arbitrary indents.
+// The prefix is visited only if the selection contains an automatic number.
+type selectionNumber struct{ indent, number int }
+
+type selectionNumbers struct {
+	next  int
+	stack []selectionNumber
+}
+
+func (n *selectionNumbers) at(blocks []model.Block, idx int) int {
+	for ; n.next <= idx; n.next++ {
+		b := &blocks[n.next]
+		if b.Kind == model.BlockParagraph && b.Indent == 0 && len(b.Spans) == 0 {
+			continue
+		}
+		for len(n.stack) > 0 && n.stack[len(n.stack)-1].indent > b.Indent {
+			n.stack = n.stack[:len(n.stack)-1]
+		}
+		number := 1
+		if last := len(n.stack) - 1; last >= 0 && n.stack[last].indent == b.Indent {
+			number = n.stack[last].number + 1
+			n.stack = n.stack[:last]
+		}
+		if b.Kind == model.BlockNumbered {
+			if b.ListIndex > 1 {
+				number = b.ListIndex
+			}
+			n.stack = append(n.stack, selectionNumber{b.Indent, number})
+		}
+	}
+	return n.stack[len(n.stack)-1].number
+}
+
+func (s *Session) sliceBlockForSelection(idx, lo, hi int, preserveContainer bool, number int) model.Block {
 	blk := &s.doc.Blocks[idx]
 	rlen := len([]rune(blk.PlainText()))
 	if lo == 0 && hi == rlen && preserveContainer {
 		cp := blk.Clone()
 		cp.ID = model.NewBlockID()
 		if cp.Kind == model.BlockNumbered {
-			nextIdx := s.numberedListIndex(idx)
-			if nextIdx != cp.ListIndex {
+			if number != cp.ListIndex {
 				cp.Dirty = true
 				cp.CleanSource = ""
 			}
-			cp.ListIndex = nextIdx
+			cp.ListIndex = number
 		}
 		return cp
 	}
@@ -658,7 +696,7 @@ func (s *Session) sliceBlockForSelection(idx, lo, hi int, preserveContainer bool
 	cp.Dirty = true
 	cp.CleanSource = ""
 	if cp.Kind == model.BlockNumbered {
-		cp.ListIndex = s.numberedListIndex(idx)
+		cp.ListIndex = number
 	}
 	return cp
 }
@@ -7002,6 +7040,7 @@ func (s *Session) Outline() []model.OutlineItem {
 	s.outlineRev = s.docRev
 	s.outlineLen = len(s.doc.Blocks)
 	s.outlineCache = items
+	s.outlineMatches = nil
 	return items
 }
 

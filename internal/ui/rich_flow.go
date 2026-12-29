@@ -716,8 +716,14 @@ func (f *richFlow) paint(p *ui.Painter, r ui.Rect, fg ui.Color) {
 		return
 	}
 	visible := p.Visible()
+	first := sort.Search(len(f.parts), func(i int) bool {
+		return r.Y+f.parts[i].bottom > visible.Y
+	})
 	y := r.Y
-	for _, part := range f.parts {
+	if first > 0 {
+		y += f.parts[first-1].bottom
+	}
+	for _, part := range f.parts[first:] {
 		if y >= visible.Y+visible.H {
 			break
 		}
