@@ -1436,7 +1436,7 @@ type searchHeaderCallbacks struct {
 	onClose         func()
 }
 
-// renderSearchHeaderView 是左栏顶上的两行：上面搜索框，下面搜索范围，各占整行，再用一条细线和结果隔开。
+// renderSearchHeaderView 是左栏顶上的两行：上面搜索框，下面搜索范围，各占整行。
 func renderSearchHeaderView(
 	c *ui.Context,
 	pal theme.Palette,
@@ -1601,7 +1601,6 @@ func renderSearchHeaderView(
 		ui.Row(c.Key("search-input-row")).FillWidth().Height(searchHeaderHeight).Shrink(0).
 			Padding(0, theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Children(inputRow)
 		scopeRow()
-		bui.Divider(c.Key("search-header-divider")).Margin(theme.Space4, 0, theme.Space2, 0)
 	})
 	return scopeTrigger
 }
@@ -1767,16 +1766,16 @@ func renderSearchBodyView(c *ui.Context, pal theme.Palette, st *searchPaletteSta
 	showPreview := cardW >= searchPreviewMinCardW
 	listW, listMinW, listMaxW := resolveSearchListWidth(cardW, st.listWidth)
 
-	// 底板比右边的纸深一点点，和主窗口「侧栏 + 纸」是同一套层次。
-	slabTint := pal.Text.Alpha(0.04)
-	slabBase, paperBorder := pal.Menu, pal.Hairline
-	if theme.GlassShellEnabled() {
-		g := pal.Glass(false)
-		slabBase, paperBorder = g.ModalBG, g.SettingsCardBorder
+	// 留白共用一张纸，玻璃在半透明底板上单独托起预览卡片。
+	glass := theme.GlassShellEnabled()
+	background, edgeBG := pal.Paper, pal.Paper
+	if glass {
+		background = pal.Text.Alpha(0.04)
+		edgeBG = background.Over(pal.Glass(false).ModalBG)
 	}
 
 	split := ui.Row(c.Key("search-split")).FillWidth().MinWidth(0).Grow(1).MinHeight(0).
-		AlignItems(ui.Stretch).Padding(searchPanelPad).Gap(searchPanelPad).Background(slabTint)
+		AlignItems(ui.Stretch).Padding(searchPanelPad).Gap(searchPanelPad).Background(background)
 	if opts.dragWindow {
 		split.DragWindow()
 	}
@@ -1798,16 +1797,18 @@ func renderSearchBodyView(c *ui.Context, pal theme.Palette, st *searchPaletteSta
 			if selected < 0 || selected >= len(hits) {
 				selected = 0
 			}
-			renderSearchResults(c, pal, st, opts, hits, selected, errMsg, showPreview, slabTint.Over(slabBase))
+			renderSearchResults(c, pal, st, opts, hits, selected, errMsg, showPreview, edgeBG)
 		})
 		if !showPreview {
 			st.listResizing = false
 			return
 		}
 		renderSearchListResizeHandle(c, pal, st, listW, listMinW, listMaxW, opts.onPersistListWidth)
-		paper := ui.Column(c.Key("search-preview")).Grow(1).MinWidth(0).FillHeight().Clip().
-			Radius(theme.RadiusLG).Background(pal.Paper).Border(theme.GlassBorderWidth, paperBorder)
-		bui.Elevate(paper, theme.ElevationCard)
+		paper := ui.Column(c.Key("search-preview")).Grow(1).MinWidth(0).FillHeight().Clip()
+		if glass {
+			paper.Radius(theme.RadiusLG).Background(pal.Paper).Border(theme.GlassBorderWidth, pal.Glass(false).SettingsCardBorder)
+			bui.Elevate(paper, theme.ElevationCard)
+		}
 		bui.Probe(paper, "search-preview")
 		paper.Children(func() {
 			if len(hits) > 0 {
@@ -1871,12 +1872,17 @@ func renderSearchListResizeHandle(
 	onPersist func(float32),
 ) {
 	wasResizing := st.listResizing
-	// 两栏之间的空隙就是拖动区，平时不画线，悬停或拖动时才出现。
+	// 玻璃沿预览卡片左缘拖动，其他主题在栏间留白中央显示双刻度。
+	glass := theme.GlassShellEnabled()
 	slot := ui.Box(c.Key("search-list-resize-slot")).Width(0).FillHeight().Shrink(0).Margin(0, -searchPanelPad, 0, 0).ZIndex(1)
 	slot.Children(func() {
 		hitW := theme.ResizeHitWidth
+		left := -(searchPanelPad + hitW) / 2
+		if glass {
+			left = -hitW / 2
+		}
 		h := ui.Box(c.Key("search-list-resize")).
-			Absolute().Left(-(searchPanelPad + hitW) / 2).Top(0).Bottom(0).Width(hitW).
+			Absolute().Left(left).Top(0).Bottom(0).Width(hitW).
 			Cursor(ui.CursorResizeColumn)
 
 		dx, _, held := h.Dragged()
@@ -1906,15 +1912,30 @@ func renderSearchListResizeHandle(
 
 		hovered := h.Hovered()
 		h.Draw(func(p *ui.Painter, r ui.Rect) {
-			if !held && !hovered {
-				return
-			}
-			lineW, color := theme.ResizeLineWidth, pal.BtnBorder
+			edge := r.X + r.W*0.5
+			color := pal.Text.Alpha(0.68)
 			if held {
 				color = pal.Accent
 			}
-			edge := r.X + r.W*0.5
-			p.Fill(ui.Rect{X: edge - lineW/2, Y: r.Y, W: lineW, H: r.H}, color, 0)
+			if glass {
+				if held || hovered {
+					inset := theme.RadiusLG
+					p.Fill(ui.Rect{X: edge - theme.ResizeLineWidth/2, Y: r.Y + inset, W: theme.ResizeLineWidth, H: r.H - 2*inset}, color, theme.ResizeLineWidth/2)
+				}
+				return
+			}
+			height := float32(24)
+			if held {
+				height = 40
+			} else if hovered {
+				height = 32
+			} else {
+				color = pal.Text.Alpha(0.32)
+			}
+			const stroke = 1.5
+			for _, x := range [...]float32{edge - 2, edge + 2} {
+				p.Fill(ui.Rect{X: x - stroke/2, Y: r.Y + (r.H-height)/2, W: stroke, H: height}, color, stroke/2)
+			}
 		})
 		bui.Probe(h, "search-list-resize")
 	})
