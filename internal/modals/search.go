@@ -1872,16 +1872,18 @@ func renderSearchListResizeHandle(
 	onPersist func(float32),
 ) {
 	wasResizing := st.listResizing
-	// 两种样式都在栏间居中，玻璃短柄与主侧栏共用动效和热区宽度。
+	// 插槽与预览左缘重合。玻璃短柄骑在边缘上，留白分隔线居中于栏间。
 	glass := theme.GlassShellEnabled()
 	slot := ui.Box(c.Key("search-list-resize-slot")).Width(0).FillHeight().Shrink(0).Margin(0, -searchPanelPad, 0, 0).ZIndex(1)
 	slot.Children(func() {
 		hitW := theme.ResizeHitWidth
+		center := -searchPanelPad / 2
 		if glass {
 			hitW = theme.GlassShellPad + 4
+			center = 0
 		}
 		h := ui.Box(c.Key("search-list-resize")).
-			Absolute().Left(-(searchPanelPad + hitW) / 2).Top(0).Bottom(0).Width(hitW).
+			Absolute().Left(center - hitW/2).Top(0).Bottom(0).Width(hitW).
 			Cursor(ui.CursorResizeColumn)
 
 		dx, _, held := h.Dragged()
