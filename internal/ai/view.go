@@ -24,7 +24,7 @@ import (
 // when hosted inside a floating glass overlay (e.g. over fullscreen MindMap).
 type PanelRenderOptions struct {
 	FloatingGlass bool   // render translucent glass chrome even when the outer shell is solid
-	OnClose       func() // replace the AI-fullscreen button with a close button
+	OnClose       func() // overlays supply their own close action and omit fullscreen
 	CloseShortcut string // optional tooltip shortcut for the close button
 }
 
@@ -238,19 +238,9 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 			}
 		}
 
+		closeID, closeTip := "ai-panel-close", theme.Tr("收起 AI 面板", "Close AI panel")
 		if opts.OnClose != nil {
-			closeTip := theme.Tr("关闭面板", "Close panel")
-			closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
-				ID:       "ai-overlay-close",
-				Label:    closeTip,
-				Tooltip:  closeTip,
-				Shortcut: bui.FormatShortcutDisplay(opts.CloseShortcut),
-				Size:     btnSize,
-				Radius:   btnRad,
-			})
-			if closeBtn.Clicked() {
-				opts.OnClose()
-			}
+			closeID, closeTip = "ai-overlay-close", theme.Tr("关闭面板", "Close panel")
 		} else {
 			fsIcon := icons.WindowMax
 			fsTip := theme.Tr("全屏", "Fullscreen")
@@ -268,6 +258,23 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 			})
 			if fsBtn.Clicked() {
 				c.ToggleFullscreen()
+			}
+		}
+
+		// The titlebar toggle can move into the tools drawer or yield to Find.
+		closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
+			ID:       closeID,
+			Label:    closeTip,
+			Tooltip:  closeTip,
+			Shortcut: bui.FormatShortcutDisplay(opts.CloseShortcut),
+			Size:     btnSize,
+			Radius:   btnRad,
+		})
+		if closeBtn.Clicked() {
+			if opts.OnClose != nil {
+				opts.OnClose()
+			} else {
+				c.SetOpen(false)
 			}
 		}
 	}
