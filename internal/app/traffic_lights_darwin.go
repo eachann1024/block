@@ -40,13 +40,14 @@ var trafficSync struct {
 
 // trafficMain holds main-thread-only AppKit observer and layout state.
 var trafficMain struct {
-	layingOut  bool
-	gap        float64
-	block      objc.Block
-	winID      objc.ID
-	winTokens  []objc.ID
-	viewIDs    [5]objc.ID // container, titlebar, close, mini, zoom
-	viewTokens []objc.ID
+	layingOut     bool
+	gap           float64
+	block         objc.Block
+	geometryBlock objc.Block
+	winID         objc.ID
+	winTokens     []objc.ID
+	viewIDs       [5]objc.ID // container, titlebar, close, mini, zoom
+	viewTokens    []objc.ID
 }
 
 // InitTrafficLights binds the main window for native traffic-light alignment.
@@ -154,6 +155,26 @@ func ensureTrafficLightWindowObserversMain(nsWin objc.ID) {
 	strSel := objc.RegisterName("stringWithUTF8String:")
 	addSel := objc.RegisterName("addObserverForName:object:queue:usingBlock:")
 	retainSel := objc.RegisterName("retain")
+	// AppKit can reset the titlebar during a drag. Correct it synchronously
+	// after each window geometry change, never inside an individual view's
+	// frame change. Leave any queued post-layout pass pending.
+	if trafficMain.geometryBlock == 0 {
+		trafficMain.geometryBlock = objc.NewBlock(func(_ objc.Block, note objc.ID) {
+			if trafficMain.layingOut || note.Send(objc.RegisterName("object")) != trafficMain.winID {
+				return
+			}
+			trafficSync.mu.Lock()
+			win, x, centerY := trafficSync.win, trafficSync.x, trafficSync.centerY
+			trafficSync.mu.Unlock()
+			layoutTrafficLights(win, x, centerY)
+		})
+	}
+	for _, n := range []string{"NSWindowDidMoveNotification", "NSWindowDidResizeNotification"} {
+		name := strCls.Send(strSel, n)
+		if tok := center.Send(addSel, name, nsWin, uintptr(0), trafficMain.geometryBlock); tok != 0 {
+			trafficMain.winTokens = append(trafficMain.winTokens, tok.Send(retainSel))
+		}
+	}
 	winNotifications := []string{
 		"NSWindowDidDeminiaturizeNotification",
 		"NSWindowDidExitFullScreenNotification",
