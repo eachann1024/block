@@ -104,6 +104,7 @@ type pictureView struct {
 	pressAt, saveAt time.Time
 	down, pointer   ui.Point
 	drag, peek      bool
+	clicked         bool
 	active          bool
 	smooth          bool
 	resetID         uint64
@@ -144,6 +145,20 @@ func (s *TabSurface) pictureZoom(z, x, y float32) {
 	s.Zoom, s.ZoomFitMode = z, false
 }
 
+func (s *TabSurface) togglePictureZoom(p ui.Point) {
+	if s.pictureScale() > s.FitScale {
+		s.ZoomFit()
+		return
+	}
+	target := float32(1)
+	if s.FitScale >= 1 {
+		target = 2
+	}
+	s.picture.smooth = true
+	s.pictureZoom(target, p.X, p.Y)
+	s.persistViewState()
+}
+
 func (s *TabSurface) pictureInput(ev ui.InputEvent) bool {
 	v := &s.picture
 	p := ui.Point{X: ev.X - v.w/2, Y: ev.Y - v.h/2}
@@ -157,20 +172,6 @@ func (s *TabSurface) pictureInput(ev ui.InputEvent) bool {
 			return false
 		}
 		v.cancel()
-		if ev.Clicks == 2 {
-			v.smooth = true
-			if s.ZoomFitMode {
-				target := float32(1)
-				if s.FitScale >= 1 {
-					target = 2
-				}
-				s.pictureZoom(target, p.X, p.Y)
-				s.persistViewState()
-			} else {
-				s.ZoomFit()
-			}
-			return true
-		}
 		v.down, v.pointer, v.pressAt = p, p, ev.Time
 	case ui.InputPointerMove:
 		if v.pressAt.IsZero() {
@@ -193,12 +194,19 @@ func (s *TabSurface) pictureInput(ev ui.InputEvent) bool {
 		if ev.Button != 0 || v.pressAt.IsZero() {
 			return false
 		}
+		// Commit on release, once per double-click, without waiting for a second click.
+		click := !ev.Canceled && !v.peek && !v.drag && ev.Time.Sub(v.pressAt) < pictureHold &&
+			math.Hypot(float64(p.X-v.down.X), float64(p.Y-v.down.Y)) < 4
+		v.clicked = click && !(ev.Clicks > 1 && v.clicked)
 		if ev.Canceled {
 			v.cancel()
-		} else {
-			v.peek, v.drag = false, false
-			v.pressAt = time.Time{}
-			v.frame = ev.Time
+			return true
+		}
+		v.peek, v.drag = false, false
+		v.pressAt = time.Time{}
+		v.frame = ev.Time
+		if v.clicked {
+			s.togglePictureZoom(v.down)
 		}
 	case ui.InputScroll, ui.InputZoom:
 		if !v.pressAt.IsZero() {
@@ -295,8 +303,8 @@ func (s *TabSurface) renderPicture(c *ui.Context, stage ui.Element, src ui.Image
 	cursor := ui.CursorZoomIn
 	if v.drag || v.peek {
 		cursor = ui.CursorGrabbing
-	} else if v.iw*z > v.w || v.ih*z > v.h {
-		cursor = ui.CursorGrab
+	} else if s.pictureScale() > s.FitScale {
+		cursor = ui.CursorZoomOut
 	}
 	stage.HandleInput(s.pictureInput).OnUnmount(func() {
 		v.cancel()

@@ -1423,7 +1423,7 @@ func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32
 					bui.TrackPopoverTrigger(titlebarTriggerPicture, pctBtn)
 					m.pictureAnchor = pctBtn.Bounds()
 					if !m.PageMenuOpen {
-						bui.Tooltip(c, pctBtn, theme.Tr("按住图片放大，松开还原。双击切换大小", "Hold to zoom, release to return. Double-click to toggle size."))
+						bui.Tooltip(c, pctBtn, theme.Tr("单击放大或还原，按住临时放大", "Click to zoom in or fit. Hold to magnify temporarily."))
 					}
 					if pctBtn.Clicked() {
 						open := m.PageMenuOpen && m.MenuTrigger == &m.pictureTrigger

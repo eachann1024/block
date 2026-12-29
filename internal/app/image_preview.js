@@ -12,6 +12,8 @@
   const current = () => fit ? fitScale : z;
   const point = e => ({x: e.clientX - width / 2, y: e.clientY - height / 2});
 
+  const holdMs = 180;
+  let clickPoint = null, clicked = false;
   let pending = 0;
   function report() {
     pending = 0;
@@ -38,7 +40,7 @@
     }
     img.classList.add("ready");
     img.style.transform = 'translate3d(' + dx + 'px,' + dy + 'px,0) scale(' + shown + ')';
-    img.style.cursor = press?.peek || press?.drag ? 'grabbing' : mx > 0 || my > 0 ? 'grab' : 'zoom-in';
+    img.style.cursor = press?.peek || press?.drag ? 'grabbing' : scale > fitScale ? 'zoom-out' : 'zoom-in';
     if (!pending) pending = setTimeout(report, 40);
   }
   function schedule() {
@@ -87,15 +89,16 @@
     document.body.style.color = fg;
   };
   img.addEventListener('pointerdown', e => {
+    clickPoint = null;
     if (e.button !== 0 || press || e.ctrlKey) return;
     img.setPointerCapture(e.pointerId);
     img.classList.remove('ease');
-    press = {...point(e), id: e.pointerId};
+    press = {...point(e), id: e.pointerId, start: e.timeStamp};
     press.timer = setTimeout(() => {
       press.peek = true;
       img.classList.add('ease');
       schedule();
-    }, 180);
+    }, holdMs);
   });
   img.addEventListener('pointermove', e => {
     if (!press || press.id !== e.pointerId) return;
@@ -110,16 +113,26 @@
     Object.assign(press, p);
     schedule();
   });
-  for (const name of ['pointerup','pointercancel','lostpointercapture']) {
+  img.addEventListener('pointerup', e => {
+    if (press?.id !== e.pointerId) return;
+    const p = point(e);
+    if (!press.peek && !press.drag && e.timeStamp - press.start < holdMs &&
+        Math.hypot(p.x - press.x, p.y - press.y) < 4) clickPoint = p;
+    cancel();
+  });
+  for (const name of ['pointercancel','lostpointercapture']) {
     img.addEventListener(name, e => { if (press?.id === e.pointerId) cancel(); });
   }
   window.addEventListener('blur', window.__blockCancelPress);
   document.addEventListener('visibilitychange', cancel);
   window.addEventListener('keydown', e => { if (e.key === 'Escape') cancel(); });
-  img.addEventListener('dblclick', e => {
-    cancel();
+  img.addEventListener('click', e => {
+    const p = clickPoint;
+    clickPoint = null;
+    clicked = !!p && !(e.detail > 1 && clicked);
+    if (!clicked) return;
     img.classList.add('ease');
-    if (fit) zoom(fitScale < 1 ? 1 : 2, point(e));
+    if (current() <= fitScale) zoom(fitScale < 1 ? 1 : 2, p);
     else { fit = true; z = 1; x = y = 0; schedule(); }
   });
   stage.addEventListener('wheel', e => {
