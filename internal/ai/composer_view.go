@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -812,7 +813,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 						FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 				})
 			}
-			if len(atts) > 0 {
+			if slices.ContainsFunc(atts, func(a model.Attachment) bool { return !a.IsImage() }) {
 				attWrap := ui.Column(cUI.Key("ai-composer-atts")).FillWidth()
 				attWrap.Children(func() {
 					c.renderComposerAttachments(cUI, pal, atts)
@@ -850,7 +851,8 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 
 			c.mu.Lock()
 			c.composerMounted = true
-			prevDraft := c.draftText
+			labels := c.imageLabelsLocked()
+			prevDraft := labels.display(c.draftText)
 			draft = prevDraft
 			atts = append(atts[:0], c.draftAttachments...)
 			pendingInsert := c.pendingInlineInsert
@@ -868,6 +870,9 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				CaretColor(pal.Accent).CaretWidth(2).
 				Placeholder(ph).PlaceholderColor(pal.Placeholder).Bind(&c.composerHandle).
 				Label(theme.Tr("AI 输入框", "AI composer"))
+			if len(labels) > 0 {
+				inputEl.Font(cUI.Theme().Font + ", Block Inline")
+			}
 			bui.AutoHideScrollbars(cUI, inputEl)
 			bui.Probe(inputEl, "ai-composer")
 			svc := cUI.Services()
@@ -875,32 +880,48 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				return c.handleComposerPaste(svc)
 			})
 			bui.InputEditMenu(inputEl)
+			type imageEditKey struct{}
+			edit := ui.Local(inputEl, imageEditKey{}, func() imageEdit { return imageEdit{} })
+			if edit.text != "" {
+				if edit.text == draft && !inputEl.Composing() {
+					inputEl.ReplaceText(edit.start, edit.end, "")
+				}
+				*edit = imageEdit{}
+			}
+			var caretA, caretB int
 
 			if len(pendingInsert) > 0 {
 				selA, selB := inputEl.TextSelection()
 				c.mu.Lock()
-				toInsert := c.filterPendingInlineAttachmentsLocked(draft, pendingInsert)
+				toInsert := c.filterPendingInlineAttachmentsLocked(labels.source(draft), pendingInsert)
 				c.mu.Unlock()
 				if len(toInsert) > 0 {
 					repStart, repEnd, repText := inlineAttachmentReplacement(draft, selA, selB, toInsert)
-					inputEl.ReplaceText(repStart, repEnd, repText)
+					inputEl.ReplaceText(repStart, repEnd, labels.display(repText))
 				}
 			}
 
 			composingNow := inputEl.Composing()
 			inputEl.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 				c.mu.Lock()
-				prevText := c.draftText
+				prevText := labels.display(c.draftText)
 				curText := k.Text()
+				if !composingNow && caretA == caretB && curText == prevText && edit.deleteKey(k, curText, caretA, atts, labels) {
+					c.mu.Unlock()
+					c.requestRedraw()
+					return true
+				}
+
 				if curText != prevText {
-					if remStart, remEnd, hasRem := c.reconcileDraftAttachmentsLocked(prevText, curText); hasRem {
+					if remStart, remEnd, hasRem := c.reconcileDraftAttachmentsLocked(prevText, curText, labels); hasRem {
 						bStart := runeOffsetToByteOffset(curText, remStart)
 						bEnd := runeOffsetToByteOffset(curText, remEnd)
 						curText = curText[:bStart] + curText[bEnd:]
 						k.SetText(curText)
 					}
-					c.draftText = curText
+					c.draftText = labels.source(curText)
 				}
+				curText = c.draftText
 				tok, open := activePickerToken(curText, c.composerComposing, c.pickerDismissed)
 				if open && textEndsInsideAttachmentToken(curText, c.draftAttachments) {
 					open = false
@@ -939,7 +960,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					case pickCreatePlugin:
 						c.mu.Unlock()
 						next := c.triggerCreatePluginFromPicker(tok)
-						k.SetText(next)
+						k.SetText(labels.display(next))
 						return true
 					case pickNewConv:
 						c.mu.Unlock()
@@ -950,7 +971,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					next, ok := c.applyPickerChoiceLocked(it, tok)
 					c.mu.Unlock()
 					if ok {
-						k.SetText(next)
+						k.SetText(labels.display(next))
 					}
 					return true
 				case k.Key == ui.KeyEnter && k.Mods == 0:
@@ -965,7 +986,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 						case pickCreatePlugin:
 							c.mu.Unlock()
 							next := c.triggerCreatePluginFromPicker(tok)
-							k.SetText(next)
+							k.SetText(labels.display(next))
 							return true
 						case pickNewConv:
 							c.mu.Unlock()
@@ -976,7 +997,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 						next, ok := c.applyPickerChoiceLocked(it, tok)
 						c.mu.Unlock()
 						if ok {
-							k.SetText(next)
+							k.SetText(labels.display(next))
 						}
 						return true
 					}
@@ -989,7 +1010,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					c.mu.RLock()
 					remainingDraft := c.draftText
 					c.mu.RUnlock()
-					k.SetText(remainingDraft)
+					k.SetText(labels.display(remainingDraft))
 					return true
 				}
 				c.mu.Unlock()
@@ -1003,6 +1024,10 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				c.composerSelectEnd = false
 				c.mu.Unlock()
 			} else if hasPendingCaret {
+				if len(labels) > 0 {
+					raw := labels.source(draft)
+					pendingCaret = utf8.RuneCountInString(labels.display(raw[:runeOffsetToByteOffset(raw, pendingCaret)]))
+				}
 				inputEl.SetTextSelection(pendingCaret, pendingCaret)
 			}
 
@@ -1014,10 +1039,10 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				c.composerComposing = composingNow
 				if inputEl.Changed() {
 					prevAttCount := len(c.draftAttachments)
-					remStart, remEnd, hasRemnant = c.reconcileDraftAttachmentsLocked(prevDraft, draft)
+					remStart, remEnd, hasRemnant = c.reconcileDraftAttachmentsLocked(prevDraft, draft, labels)
 					attChanged = len(c.draftAttachments) != prevAttCount
 					if !hasRemnant {
-						c.draftText = draft
+						c.draftText = labels.source(draft)
 						c.pickerDismissed = false
 						c.pickIndex = 0
 						c.saveTabDraftLocked()
@@ -1028,7 +1053,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				if hasRemnant {
 					inputEl.ReplaceText(remStart, remEnd, "")
 					c.mu.Lock()
-					c.draftText = draft
+					c.draftText = labels.source(draft)
 					c.pickerDismissed = false
 					c.pickIndex = 0
 					c.saveTabDraftLocked()
@@ -1046,15 +1071,15 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				inputEl.FontSize(m.font - 1).FixedLineHeight(m.font * (theme.LineBody / theme.AIChatFont))
 			}
 
-			selA, selB := inputEl.TextSelection()
-			c.mu.Lock()
-			c.composerSelStart, c.composerSelEnd = min(selA, selB), max(selA, selB)
-			c.composerSelValid = true
+			c.mu.RLock()
 			atts = append(atts[:0], c.draftAttachments...)
+			c.mu.RUnlock()
+			c.styleComposerAttachments(inputEl, draft, atts, labels, pal, composingNow)
+			caretA, caretB = inputEl.TextSelection()
+			c.mu.Lock()
+			c.composerSelStart, c.composerSelEnd = labels.sourceOffset(draft, caretA), labels.sourceOffset(draft, caretB)
+			c.composerSelValid = true
 			c.mu.Unlock()
-			if ranges := composerAttachmentTextRanges(draft, atts, pal); len(ranges) > 0 {
-				inputEl.TextRanges(ranges...)
-			}
 
 			actionsRow := ui.Row(cUI.Key("ai-composer-actions")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
 			bui.Probe(actionsRow, "ai-composer-actions")
@@ -1178,7 +1203,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 						})
 						bui.RichTooltip(cUI, sendBtn, sendTip)
 						if sendBtn.Clicked() && canSend {
-							c.SendPrompt(draft)
+							c.SendPrompt(labels.source(draft))
 						}
 					}
 				})
@@ -1417,40 +1442,45 @@ func (c *Controller) renderContextRow(u *ui.Context, pal theme.Palette, current 
 		bui.FadeText(u, f.Unavailable).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 		return
 	}
-	showAccess := f.Read != nil && (choice.mode == externalInclude || !f.Editable)
-	label := theme.Tr("外部文件", "External file")
+	label := ""
 	if f.Selection != "" {
 		label = theme.Tr("仅选区", "Selection only")
 	}
 	chip := ui.Row(u.Key("ai-external-chip")).FillWidth().Height(theme.HeightChrome).AlignItems(ui.Center).Gap(theme.Space6)
 	bui.Probe(chip, "ai-external-chip")
 	tip := theme.Tr("附上后，每次发送都会将最新文本交给当前模型。只读，不会添加到笔记本。", "When included, the latest text goes to the selected model with each message. Read-only. No notebook is added.")
-	if f.Editable {
+	if f.Editable && f.Selection != "" {
+		tip = theme.Tr("仅发送选中内容，AI 可以直接编辑选区。", "Only the selection is sent. AI can edit it directly.")
+	} else if f.Editable {
 		tip = theme.Tr("发送时附上最新文本，AI 可直接编辑、新建同目录文件或将当前文件移到废纸篓。", "Includes the latest text. AI can edit, create a sibling file or move the current file to Trash.")
 	}
 	leading := icons.Note
 	if current.folder {
-		leading, label = icons.Folder, theme.Tr("文件夹", "Folder")
+		leading = icons.Folder
 		tip = theme.Tr("仅提供文件夹位置，不自动读取目录内容", "Only the folder location is included")
 	} else if f.Path == "" {
-		label = theme.Tr("文件", "File")
 		tip = theme.Tr("提供文件位置，首条消息可附上已保存的 Markdown 正文", "Includes the file location. The first message can include saved Markdown.")
 	}
 	chip.Children(func() {
-		icons.Draw(u, leading, theme.IconRow, pal.DuoIconColors(pal.TextSecondary)).Shrink(0)
-		title := ui.Text(u, name).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).
-			Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
-		bui.Tooltip(u, title, current.path+"\n"+tip)
-		ui.Text(u, label).SingleLine().Shrink(0).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
-		if showAccess {
-			status, hint := icons.FileLock, theme.Tr("AI 只能读取此文件", "AI can only read this file")
-			if f.Editable {
-				status, hint = icons.Pencil, theme.Tr("AI 可直接编辑此文件", "AI can edit this file directly")
-				if f.Selection != "" {
-					hint = theme.Tr("AI 仅可编辑选区", "AI can edit only the selection")
-				}
+		target := ui.ButtonBase(u.Key("ai-context-open")).Justify(ui.Start).Grow(1).Shrink(1).MinWidth(0).FillHeight().Gap(theme.Space6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(theme.Tr("打开 ", "Open ") + name)
+		bui.Tooltip(u, target, current.path+"\n"+tip)
+		target.Children(func() {
+			color := pal.Text
+			if target.Hovered() {
+				color = pal.Accent
 			}
-			glyph := icons.Draw(u, status, theme.IconInline, pal.DuoIconColors(pal.TextSecondary)).Shrink(0).Label(hint)
+			icons.Draw(u, leading, theme.IconRow, pal.DuoIconColors(pal.TextSecondary)).Shrink(0)
+			ui.Text(u, name).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(color).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+		})
+		if target.Clicked() {
+			c.openComposerItem(current)
+		}
+		if label != "" {
+			ui.Text(u, label).SingleLine().Shrink(0).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+		}
+		if f.Read != nil && !f.Editable {
+			hint := theme.Tr("AI 只能读取此文件", "AI can only read this file")
+			glyph := icons.Draw(u, icons.FileLock, theme.IconInline, pal.DuoIconColors(pal.TextSecondary)).Shrink(0).Label(hint)
 			bui.Tooltip(u, glyph, hint)
 		}
 		action := theme.Tr("关闭本会话的自动识别，可在模型菜单中恢复", "Turn off automatic context for this chat. Restore it in the model menu.")

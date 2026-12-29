@@ -283,6 +283,7 @@ type Controller struct {
 	composerSelStart        int
 	composerSelEnd          int
 	composerSelValid        bool
+	imageLabels             imageLabels
 	pendingInlineInsert     []model.Attachment
 	recentlyRemovedAtts     map[string]model.Attachment
 	composerDockH           float32
@@ -2645,6 +2646,7 @@ func (c *Controller) SendPrompt(text string) {
 	refs := append([]string(nil), c.draftRefs...)
 	skills := append([]string(nil), c.draftSkills...)
 	atts := append([]model.Attachment(nil), c.draftAttachments...)
+	orderAttachments(original, atts)
 	existingConv := c.findConvLocked(c.currentID)
 	pluginMode := c.draftPluginMode
 	if existingConv != nil {

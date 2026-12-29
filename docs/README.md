@@ -85,7 +85,9 @@ ICO preview and copy use the largest decodable image and support common PNG and 
 
 ### Built-in AI and local agents
 
-The row above the AI input shows the current file, folder or external text file. Folders share only their location. The first message can include saved Markdown from a notebook. Other notebook files share only their path. A pencil marks editable external text and a lock marks read-only text. Sending includes the latest external text, even unsaved changes. A selection limits both the text sent and the range edited.
+The row above the AI input shows the current file, folder or external text file. Folders share only their location. The first message can include saved Markdown from a notebook. Other notebook files share only their path. Click a filename to open it in Block. Hover for the path and permissions. A lock indicates read-only access. Sending includes the latest external text, even unsaved changes. A selection limits both the text sent and the range edited.
+
+Pasted images appear at the cursor as an icon and filename. Click the name to preview the image or press Backspace after it to remove it. Long filenames are shortened only in the input.
 
 Click × to turn off automatic context for this chat. Later messages omit the current page, folder, external text and selection. History, manual references, attachments and authorized tools remain available. To restore context, enable **Follow files and folders** in the model menu at the bottom left of the composer. New chats start with this enabled.
 

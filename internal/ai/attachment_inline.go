@@ -53,8 +53,8 @@ func sanitizeAttachmentInlineLabel(name string, isImage bool) string {
 	return "file"
 }
 
-// attachmentInlineToken returns the canonical inline annotation shown in the
-// composer and sent in prompt text for att (e.g. "[Image: image.png]" or
+// attachmentInlineToken returns the canonical annotation stored in drafts
+// and sent in prompt text for att (e.g. "[Image: image.png]" or
 // "[File: report.pdf]").
 func attachmentInlineToken(att model.Attachment) string {
 	kind := "File"
@@ -104,7 +104,11 @@ func (c *Controller) uniqueDraftAttachmentNameLocked(name string, isImage bool) 
 }
 
 func findAttachmentTokenRanges(text string, atts []model.Attachment) []attachmentTokenSpan {
-	if text == "" || len(atts) == 0 || !strings.Contains(text, "[") {
+	return attachmentRanges(text, atts, nil)
+}
+
+func attachmentRanges(text string, atts []model.Attachment, labels imageLabels) []attachmentTokenSpan {
+	if text == "" || len(atts) == 0 || (!strings.Contains(text, "[") && !strings.Contains(text, imagePrefix)) {
 		return nil
 	}
 	type candidate struct {
@@ -114,7 +118,7 @@ func findAttachmentTokenRanges(text string, atts []model.Attachment) []attachmen
 	cands := make([]candidate, 0, len(atts))
 	seen := make(map[string]bool, len(atts))
 	for _, a := range atts {
-		tok := attachmentInlineToken(a)
+		tok := labels.token(a)
 		if tok == "" || seen[tok] {
 			continue
 		}
@@ -125,7 +129,7 @@ func findAttachmentTokenRanges(text string, atts []model.Attachment) []attachmen
 	pos := 0
 	runePos := 0
 	for pos < len(text) {
-		rel := strings.IndexByte(text[pos:], '[')
+		rel := strings.IndexAny(text[pos:], "["+imageGlyph)
 		if rel < 0 {
 			break
 		}
@@ -320,23 +324,6 @@ func titleTextFromInlineAttachments(text string, atts []model.Attachment) string
 	return strings.TrimSpace(b.String())
 }
 
-func composerAttachmentTextRanges(text string, atts []model.Attachment, pal theme.Palette) []ui.TextRange {
-	spans := findAttachmentTokenRanges(text, atts)
-	if len(spans) == 0 {
-		return nil
-	}
-	ranges := make([]ui.TextRange, len(spans))
-	for i, sp := range spans {
-		ranges[i] = ui.TextRange{
-			Start:  sp.runeStart,
-			End:    sp.runeEnd,
-			Color:  pal.Accent,
-			Weight: theme.WeightControl,
-		}
-	}
-	return ranges
-}
-
 func userMessageAttachmentSpans(text string, atts []model.Attachment, pal theme.Palette) ([]ui.Span, bool) {
 	spans := findAttachmentTokenRanges(text, atts)
 	if len(spans) == 0 {
@@ -407,6 +394,7 @@ func commonPrefixSuffixBytes(prev, next string) (lcp, lcs int) {
 func (c *Controller) resetInlineAttachmentStateLocked() {
 	c.pendingInlineInsert = nil
 	c.recentlyRemovedAtts = nil
+	c.imageLabels = nil
 	c.composerHasPendingCaret = false
 	c.composerPendingCaret = 0
 	c.composerSelStart = 0
@@ -524,7 +512,7 @@ func (c *Controller) ensureDraftAttachmentTokensLocked() {
 // Delete, Opt+Backspace) partially damaged one or more inline tokens, it
 // returns the rune range [remStart, remEnd) of the broken remnant in nextText
 // so the caller can strip it atomically on the same frame.
-func (c *Controller) reconcileDraftAttachmentsLocked(prevText, nextText string) (remStartRune, remEndRune int, hasRemnant bool) {
+func (c *Controller) reconcileDraftAttachmentsLocked(prevText, nextText string, labels imageLabels) (remStartRune, remEndRune int, hasRemnant bool) {
 	if prevText == nextText {
 		return 0, 0, false
 	}
@@ -533,7 +521,7 @@ func (c *Controller) reconcileDraftAttachmentsLocked(prevText, nextText string) 
 	//    (e.g. via Undo / Redo) if its cached file is still present.
 	if len(c.recentlyRemovedAtts) > 0 {
 		for tok, att := range c.recentlyRemovedAtts {
-			if !strings.Contains(nextText, tok) {
+			if !strings.Contains(nextText, labels.token(att)) {
 				continue
 			}
 			if slices.ContainsFunc(c.draftAttachments, func(existing model.Attachment) bool {
@@ -553,7 +541,7 @@ func (c *Controller) reconcileDraftAttachmentsLocked(prevText, nextText string) 
 		return 0, 0, false
 	}
 
-	prevSpans := findAttachmentTokenRanges(prevText, c.draftAttachments)
+	prevSpans := attachmentRanges(prevText, c.draftAttachments, labels)
 	lcp, lcs := commonPrefixSuffixBytes(prevText, nextText)
 	prevEditStart := lcp
 	prevEditEnd := len(prevText) - lcs
@@ -566,14 +554,14 @@ func (c *Controller) reconcileDraftAttachmentsLocked(prevText, nextText string) 
 
 	kept := c.draftAttachments[:0]
 	for _, att := range c.draftAttachments {
-		tok := attachmentInlineToken(att)
+		tok := labels.token(att)
 		hadInPrev := strings.Contains(prevText, tok)
 		hasInNext := strings.Contains(nextText, tok)
 		if hadInPrev && !hasInNext {
 			if c.recentlyRemovedAtts == nil {
 				c.recentlyRemovedAtts = make(map[string]model.Attachment)
 			}
-			c.recentlyRemovedAtts[tok] = att
+			c.recentlyRemovedAtts[attachmentInlineToken(att)] = att
 			if pureDeletion {
 				for _, sp := range prevSpans {
 					if sp.token != tok {
@@ -610,4 +598,25 @@ func (c *Controller) reconcileDraftAttachmentsLocked(prevText, nextText string) 
 		remByteStart--
 	}
 	return utf8.RuneCountInString(nextText[:remByteStart]), utf8.RuneCountInString(nextText[:remByteEnd]), true
+}
+
+// Recover visual order after a paste at the start of a sentence or an undo.
+// Preserve attachments without markers (legacy drafts) after referenced ones.
+func orderAttachments(text string, atts []model.Attachment) {
+	if len(atts) < 2 {
+		return
+	}
+	order := make(map[string]int, len(atts))
+	for _, sp := range findAttachmentTokenRanges(text, atts) {
+		if order[sp.att.Path] == 0 {
+			order[sp.att.Path] = len(order) + 1
+		}
+	}
+	slices.SortStableFunc(atts, func(a, b model.Attachment) int {
+		i, j := order[a.Path], order[b.Path]
+		if i == 0 || j == 0 {
+			return j - i
+		}
+		return i - j
+	})
 }

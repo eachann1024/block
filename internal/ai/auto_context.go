@@ -97,3 +97,22 @@ func (scope notebookScope) historicalText(m model.ChatMessage) string {
 	}
 	return formatHistoricalUserMessage(m)
 }
+
+func (c *Controller) openComposerItem(item composerContext) {
+	c.runAIMain(func() {
+		c.SetFullscreen(false)
+		if item.folder {
+			if h, ok := c.host.(interface{ RevealDirectory(string) }); ok {
+				h.RevealDirectory(item.path)
+			}
+			return
+		}
+		if c.host != nil {
+			if err := c.host.OpenNote(item.path, 0); err != nil {
+				if h, ok := c.host.(interface{ NotifyPathError(string) }); ok {
+					h.NotifyPathError(err.Error())
+				}
+			}
+		}
+	})
+}

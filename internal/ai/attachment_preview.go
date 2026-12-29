@@ -357,7 +357,7 @@ func (c *Controller) renderMessageImageTile(
 }
 
 func (c *Controller) renderComposerAttachments(cUI *ui.Context, pal theme.Palette, atts []model.Attachment) {
-	images, files := splitAttachmentsByKind(atts)
+	_, files := splitAttachmentsByKind(atts)
 	ais := pal.AISurface()
 	_, vpH := cUI.Size()
 	maxAttH := float32(152)
@@ -366,13 +366,6 @@ func (c *Controller) renderComposerAttachments(cUI *ui.Context, pal theme.Palett
 	}
 
 	bui.Scroll(cUI.Key("ai-composer-att-scroll")).Column().FillWidth().MaxHeight(maxAttH).Children(func() {
-		if len(images) > 0 {
-			ui.Row(cUI.Key("ai-composer-att-images")).FillWidth().Gap(theme.Space8).Wrap().Padding(0, 0, theme.Space4, 0).Children(func() {
-				for _, ia := range images {
-					c.renderComposerImageTile(cUI, pal, ais, ia.idx, ia.att)
-				}
-			})
-		}
 		if len(files) > 0 {
 			ui.Row(cUI.Key("ai-composer-att-files")).FillWidth().Gap(theme.Space6).Wrap().Padding(0, 0, theme.Space4, 0).Children(func() {
 				for _, fa := range files {
@@ -381,86 +374,6 @@ func (c *Controller) renderComposerAttachments(cUI *ui.Context, pal theme.Palett
 			})
 		}
 	})
-}
-
-func (c *Controller) renderComposerImageTile(cUI *ui.Context, pal theme.Palette, ais theme.AISurfaceColors, idx int, att model.Attachment) {
-	id := fmt.Sprintf("chip-att-%d", idx)
-	imgSrc, iw, ih, loading, failed := c.resolveAttachmentImage(att)
-
-	frame := ui.Box(cUI.Key(id)).Size(theme.AIAttachComposerThumb, theme.AIAttachComposerThumb).
-		Radius(theme.RadiusMD).Clip().Background(ais.MediaFrameBG)
-	hovered := frame.Hovered()
-	border := ais.CapsuleBorder
-	if hovered {
-		border = pal.Accent
-	}
-	frame.Border(1, border)
-	bui.Probe(frame, "ai-attachment-chip")
-
-	var openClicked bool
-	var removeClicked bool
-	var xPressedInside bool
-
-	frame.Children(func() {
-		previewBtn := ui.ButtonBase(cUI.Key(id + "-preview")).Fill().Center().
-			Cursor(ui.CursorPointer).Label(theme.Tr("预览 ", "Preview ") + att.Name)
-		bui.TactileCard(previewBtn, previewBtn.Hovered(), previewBtn.Pressed(), false, false)
-		c.attachFileTooltip(cUI, previewBtn, att, iw, ih, failed, theme.Tr("点击放大预览", "Click to preview"))
-		previewBtn.Children(func() {
-			switch {
-			case imgSrc != nil:
-				ui.Image(cUI, imgSrc).Fill().Fit(ui.Cover)
-				if hovered {
-					badge := ui.Box(cUI.Key(id+"-zoom")).Absolute().Left(theme.Space4).Bottom(theme.Space4).
-						Size(theme.AIAttachComposerRemoveSize, theme.AIAttachComposerRemoveSize).
-						Radius(theme.RadiusXS).Center().Background(pal.ImageOverlayBadgeBG())
-					badge.Children(func() {
-						icons.Draw(cUI, icons.WindowMax, theme.IconMicro, pal.MonoIconColors(pal.ImageOverlayBadgeFG()))
-					})
-				}
-			case loading:
-				icons.Draw(cUI, icons.Image, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
-			default:
-				icons.Draw(cUI, icons.Image, theme.IconAction, pal.TintedIconColors(pal.Danger))
-			}
-		})
-		openClicked = previewBtn.Clicked()
-
-		xBtn := ui.ButtonBase(cUI.Key(id+"-x")).Absolute().Top(theme.Space2).Right(theme.Space2).
-			Size(theme.AIAttachComposerRemoveSize, theme.AIAttachComposerRemoveSize).
-			Radius(theme.RadiusPill).Center().Cursor(ui.CursorPointer).
-			Label(theme.Tr("移除 ", "Remove ") + att.Name)
-		xHover := xBtn.Hovered()
-		xBG := pal.ImageOverlayBadgeBG()
-		if xHover {
-			xBG = pal.Danger
-		}
-		xBtn.Background(xBG)
-		if theme.GlassShellEnabled() {
-			xBtn.Border(1, ais.MediaFrameBG)
-		}
-		if !hovered && !xHover {
-			xBtn.Opacity(0.78)
-		}
-		bui.Tooltip(cUI, xBtn, theme.Tr("移除附件", "Remove attachment"))
-		xBtn.Children(func() {
-			icons.DrawAnimated(cUI, icons.Close, theme.IconMicro, pal.MonoIconColors(pal.ImageOverlayBadgeFG()), xHover || xBtn.Pressed())
-		})
-		removeClicked = xBtn.Clicked()
-		xPressedInside = xBtn.PressedInside()
-	})
-
-	if removeClicked {
-		c.removeDraftAttachment(att)
-		c.mu.Lock()
-		c.composerHandle.Focus()
-		c.mu.Unlock()
-		c.requestRedraw()
-		return
-	}
-	if openClicked && !xPressedInside {
-		c.openDraftLightbox(idx)
-	}
 }
 
 func (c *Controller) renderComposerFileChip(cUI *ui.Context, pal theme.Palette, ais theme.AISurfaceColors, idx int, att model.Attachment) {
