@@ -103,8 +103,8 @@ func appearanceTypeSample(c *ui.Context, st model.AppState, lh model.LineHeightM
 		if st.ShowNoteTitleOn() {
 			ui.Text(c.Key("type-sample-title"), theme.Tr("山间手记", "Mountain notes")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 		}
-		ui.Text(c.Key("type-sample-body"), theme.Tr("清晨六点，山谷还浸在雾里。\n沿着小路向前走，第一缕光落在屋顶。", "At six the valley is still in mist.\nThe first light falls on the rooftops.")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontEditor).FixedLineHeight(theme.FontEditor * lh.Factor()).TextColor(pal.Text)
-		ui.Text(c.Key("type-sample-code"), theme.Tr("06:12  日出", "06:12  Sunrise")).Font(theme.ResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+		ui.Text(c.Key("type-sample-body"), theme.Tr("晨雾还没散，第一缕阳光已落在山脚下的屋顶上。", "The first light touches the rooftops in the misty valley.")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontEditor).FixedLineHeight(theme.FontEditor * lh.Factor()).TextColor(pal.Text)
+		ui.Text(c.Key("type-sample-code"), theme.Tr("06:12  日出    18:36  日落", "06:12  Sunrise    18:36  Sunset")).Font(theme.ResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 	})
 }
 
