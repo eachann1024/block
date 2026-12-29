@@ -346,14 +346,13 @@ func (s *Session) CollabLocalState() CollabLocalPresence {
 	}
 	if s.doc != nil {
 		// Fullscreen MindMap takes precedence even if document focus moved.
-		for i := range s.doc.Blocks {
-			if s.isMindMapBlock(i) {
-				if mmSt := s.mindMapStates[s.doc.Blocks[i].ID]; mmSt != nil && mmSt.Fullscreen {
-					if target, mmEditing := s.collabMindMapTarget(i); target != "" {
-						pos := s.collabBlockSpans()[i].u16Start
-						return CollabLocalPresence{BlockIdx: i, AnchorIdx: i, U16Head: pos, U16Anchor: pos, Target: target, Editing: editingNow || mmEditing, Activity: "mindmap"}
-					}
-				}
+		for i, st := range s.liveMindMaps {
+			if !st.Fullscreen {
+				continue
+			}
+			if target, mmEditing := s.collabMindMapTarget(i); target != "" {
+				pos := s.collabBlockSpans()[i].u16Start
+				return CollabLocalPresence{BlockIdx: i, AnchorIdx: i, U16Head: pos, U16Anchor: pos, Target: target, Editing: editingNow || mmEditing, Activity: "mindmap"}
 			}
 		}
 
@@ -1333,6 +1332,28 @@ func (s *Session) scheduleCollabPulseTick(now time.Time) {
 	})
 }
 
+func (s *Session) collabVisibleSpan(vp ui.Rect) (first, last int) {
+	first, last = len(s.doc.Blocks), -1
+	include := func(i int) {
+		if r, ok := s.blockRect(s.doc.Blocks[i].ID); ok && r.Y+r.H >= vp.Y && r.Y <= vp.Y+vp.H {
+			first = min(first, i)
+			last = max(last, i)
+		}
+	}
+	if s.virtIndexActive() {
+		for id := range s.virtIndex.rendered {
+			if i := s.blockIndexByID(id); i >= 0 {
+				include(i)
+			}
+		}
+	} else {
+		for i := range s.doc.Blocks {
+			include(i)
+		}
+	}
+	return first, last
+}
+
 func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 || s.previewMedia != nil || s.lightbox.Open {
 		return
@@ -1438,18 +1459,10 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 		blockIdx int
 		summary  string
 	}
-	// Compute visible block index span so virtualized off-screen blocks resolve above vs below cleanly.
-	firstVisIdx, lastVisIdx := -1, -1
-	for i := range s.doc.Blocks {
-		if r, ok := s.blockRect(s.doc.Blocks[i].ID); ok && r.H > 0 {
-			if r.Y+r.H >= vp.Y && r.Y <= vp.Y+vp.H {
-				if firstVisIdx < 0 {
-					firstVisIdx = i
-				}
-				lastVisIdx = i
-			}
-		}
-	}
+	// blockRect already resolves off-screen rows via the height index. Only
+	// find the visible span if a peer's row has no geometry (e.g. mid-drag).
+	firstVisIdx, lastVisIdx := len(s.doc.Blocks), -1
+	spanChecked := false
 	var abovePeers, belowPeers []offscreenPeer
 	allByBlock := s.collabAllBlockPeers()
 	for idx, ps := range allByBlock {
@@ -1474,7 +1487,11 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 			}
 			rect, hasRect = s.blockRect(s.doc.Blocks[visIdx].ID)
 			if !hasRect {
-				if firstVisIdx >= 0 && visIdx < firstVisIdx {
+				if !spanChecked {
+					spanChecked = true
+					firstVisIdx, lastVisIdx = s.collabVisibleSpan(vp)
+				}
+				if lastVisIdx >= 0 && visIdx < firstVisIdx {
 					rect = ui.Rect{X: vp.X, Y: vp.Y - 100, W: vp.W, H: 20}
 					hasRect = true
 				} else if lastVisIdx >= 0 && visIdx > lastVisIdx {

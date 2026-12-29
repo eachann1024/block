@@ -1806,6 +1806,7 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 		isRemote   bool
 		natW, natH float32
 		isBadge    bool
+		deferred   bool
 	}
 	var items []inlineImgItem
 	for i := range b.Spans {
@@ -1828,7 +1829,13 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 			it.hasImage = asset.Image != nil
 			it.loading = asset.Loading
 		} else {
-			it.imgSrc, it.hasImage = s.resolveImageSource(src)
+			// A single quote can span many screens of inline images. Reuse
+			// cached badges here, but wait for the individual box before fetching.
+			if s.blockViews.remote != nil && s.blockViews.entries[remoteImageKey(src)] == nil {
+				it.deferred = true
+			} else {
+				it.imgSrc, it.hasImage = s.resolveImageSource(src)
+			}
 			if !it.hasImage {
 				it.loading = s.isImageLoading(src)
 				it.isRemote = isRemoteImageSource(src)
@@ -1897,6 +1904,17 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 			docExpandable := s.previewMedia == nil && it.hasImage
 			box := ui.Box(c.Key(fmt.Sprintf("inline-img-%d-%d", b.ID, idxItem))).
 				FillWidth().Radius(theme.RadiusSM).Clip().Border(1, pal.Hairline)
+			if it.deferred && !s.blockViews.scrolling {
+				// Bounds come from the previous layout. The scroll quiet timer
+				// wakes us after a gesture, even if no preview is in flight.
+				r := box.Bounds()
+				vp := s.scrollRect
+				if r.W <= 0 || vp.H <= 0 {
+					c.Invalidate()
+				} else if r.Y+r.H >= vp.Y && r.Y <= vp.Y+vp.H {
+					s.resolveImageSource(it.src)
+				}
+			}
 			s.markCollabInlineImage(box, imagePeers, it.src, pal)
 			if it.hasImage && it.natW > 0 {
 				box.MaxWidth(it.natW)
@@ -1929,6 +1947,15 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 					phH := s.scale(48)
 					if it.loading {
 						phH = s.scale(56)
+					}
+					if s.blockViews.remote != nil && (it.deferred || s.remoteImagePending(it.src)) {
+						// Reserve the same aspect as standalone guest images so
+						// decoding a group does not push later rows down together.
+						w := box.Bounds().W
+						if w <= 0 {
+							w = s.mediaBlockWidth(b, 100)
+						}
+						phH = s.imageHeightForWidth(it.src, w)
 					}
 					ph := ui.Row(c.Key(fmt.Sprintf("inline-img-ph-%d-%d", b.ID, idxItem))).
 						FillWidth().Height(phH).Center().Gap(theme.Space8).PaddingX(theme.Space12)
@@ -4650,24 +4677,23 @@ func (s *Session) mediaBlockWidth(b *model.Block, widthPct float32) float32 {
 }
 
 func (s *Session) imagePlaceholderHeight(b *model.Block, widthPct float32) float32 {
-	const defaultH = float32(120)
 	if b == nil || b.ImageSrc == "" {
-		return defaultH
+		return 120
 	}
+	return s.imageHeightForWidth(b.ImageSrc, s.mediaBlockWidth(b, widthPct))
+}
+
+func (s *Session) imageHeightForWidth(src string, width float32) float32 {
 	s.imageMu.Lock()
-	aspect := s.imageAspect[b.ImageSrc]
+	aspect := s.imageAspect[src]
 	s.imageMu.Unlock()
 	if aspect <= 0 && s.blockViews.remote != nil {
 		aspect = 9.0 / 16
 	}
-	if aspect <= 0 {
-		return defaultH
+	if aspect <= 0 || width <= 0 {
+		return 120
 	}
-	imgW := s.mediaBlockWidth(b, widthPct)
-	if imgW <= 0 {
-		return defaultH
-	}
-	return clampFloat32(imgW*aspect, s.scale(24), 2400)
+	return clampFloat32(width*aspect, s.scale(24), 2400)
 }
 
 func (s *Session) videoPlaceholderHeight(b *model.Block, maxHeight float32, vw, vh int) float32 {
@@ -4892,7 +4918,9 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 			hasImage = imgSrc != nil || animation != nil
 			imgLoading = asset.Loading
 		} else {
-			imgSrc, hasImage = s.resolveImageSource(b.ImageSrc)
+			if !s.blockViews.scrolling || s.blockViews.entries[remoteImageKey(b.ImageSrc)] != nil {
+				imgSrc, hasImage = s.resolveImageSource(b.ImageSrc)
+			}
 			if !hasImage {
 				imgLoading = s.isImageLoading(b.ImageSrc)
 				isRemoteImg = isRemoteImageSource(b.ImageSrc)
