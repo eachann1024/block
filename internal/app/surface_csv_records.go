@@ -110,6 +110,23 @@ func (g *csvSheet) selectedCols() []int {
 			return []int{col}
 		}
 	}
+	if g.columnWindow != nil {
+		// A selection can cross any number of unmounted columns.
+		lo, hi := 0, len(g.columns)-2
+		if !g.list.Cells.All {
+			a, errA := strconv.Atoi(g.list.Cells.Anchor)
+			b, errB := strconv.Atoi(g.list.Cells.Cursor)
+			if errA != nil || errB != nil || min(a, b) < 0 || max(a, b) > hi {
+				return nil
+			}
+			lo, hi = min(a, b), max(a, b)
+		}
+		cols := make([]int, hi-lo+1)
+		for i := range cols {
+			cols[i] = lo + i
+		}
+		return cols
+	}
 	var cols []int
 	for _, id := range g.list.SelectedColumns() {
 		if col, err := strconv.Atoi(id); err == nil {

@@ -293,7 +293,7 @@ func (part *workbookSheet) paintCell(g *csvSheet, row, col int, value string, bo
 	}
 	face := part.styles.face(p)
 	if face.fill.A != 0 || value != "" {
-		selected := g.selected.Has(row) && g.list.CellSelected(row, col)
+		selected := g.cellSelected(row, col)
 		if face.fill.A != 0 {
 			bg := face.fill
 			if selected {

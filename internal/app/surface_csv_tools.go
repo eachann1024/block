@@ -35,7 +35,12 @@ func csvTools() []csvTool {
 }
 
 func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
-	g.list.CellMenu = func(m *ui.Menu, row, col int) {
+	window := g.columnWindow
+	g.list.CellMenu = func(m *ui.Menu, row, slot int) {
+		col, end := window.span(slot)
+		if end > col+1 {
+			return
+		}
 		if s.csv.sheet != g || s.csv.edit != nil || row < 0 || row >= len(g.order) {
 			return
 		}
@@ -43,7 +48,7 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 		if g.canSelect != nil && !g.canSelect(p) {
 			return
 		}
-		if !g.list.CellSelected(row, col) {
+		if !g.list.CellSelected(row, slot) {
 			g.choose(p)
 		}
 		allowed := !s.Source.ReadOnly && (s.book == nil || s.book.current().formInput(p))
@@ -81,7 +86,11 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 	if s.Source.ReadOnly {
 		return
 	}
-	g.list.HeaderMenu = func(m *ui.Menu, col int) {
+	g.list.HeaderMenu = func(m *ui.Menu, slot int) {
+		col, end := window.span(slot)
+		if end > col+1 {
+			return
+		}
 		if col <= 0 || s.csv.sheet != g || s.csv.edit != nil {
 			return
 		}

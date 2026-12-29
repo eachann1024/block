@@ -80,6 +80,9 @@ type csvSheet struct {
 	delimiters       int
 	starts           []int // record starts in the normalized source buffer
 	columns          []ui.TableColumn
+	rowHeader        ui.Handle
+	columnWindow     *csvColumnWindow
+	headerPressed    bool
 	order            []int
 	positions        []int32 // source row to display index, built only for sorted lookups
 	header, expanded bool
@@ -186,7 +189,6 @@ const (
 	csvPreviewBytes = 1024
 )
 
-// MyGo virtualizes rows, but creates every column of each visible row.
 // Reject an oversized projection as a whole, never show a partial file.
 func parseDelimitedSheet(text string, separator byte) *csvSheet {
 	base := len(text)
@@ -664,17 +666,16 @@ func (f *csvGridFont) glyph(ch rune) (ui.Glyph, bool) {
 	return gs[0], true
 }
 
-func (f *csvGridFont) cell(c *ui.Context, value string, size float32, color ui.Color, align ui.Align, framed bool) ui.Element {
-	if f.glyphs == nil || f.font.Family != c.Theme().Font || f.font.Size != size {
-		f.font = ui.Font{Family: c.Theme().Font, Size: size}
+func (f *csvGridFont) measure(value, family string, size float32) (float32, bool) {
+	if f.glyphs == nil || f.font.Family != family || f.font.Size != size {
+		f.font = ui.Font{Family: family, Size: size}
 		m := f.font.Metrics()
 		f.baseline = (m.Ascent - m.Descent) / 2
 		f.glyphs = make(map[rune]ui.Glyph)
 		clear(f.ascii[:])
 	}
-	dots, ok := f.glyph('…')
-	if !ok {
-		return ui.Element{}
+	if _, ok := f.glyph('…'); !ok {
+		return 0, false
 	}
 	var width float32
 	for _, ch := range value {
@@ -684,9 +685,17 @@ func (f *csvGridFont) cell(c *ui.Context, value string, size float32, color ui.C
 		}
 		gl, ok := f.glyph(ch)
 		if !ok {
-			return ui.Element{}
+			return 0, false
 		}
 		width += gl.Advance
+	}
+	return width, true
+}
+
+func (f *csvGridFont) cell(c *ui.Context, value string, size float32, color ui.Color, align ui.Align, framed bool) ui.Element {
+	width, ok := f.measure(value, c.Theme().Font, size)
+	if !ok {
+		return ui.Element{}
 	}
 	line := ui.Box(c).Width(width).MinWidth(0).Height(theme.LineBody).Role(ui.RoleText).Label(value)
 	var inset float32
@@ -699,31 +708,36 @@ func (f *csvGridFont) cell(c *ui.Context, value string, size float32, color ui.C
 		line.Grow(1)
 	}
 	return line.Draw(func(p *ui.Painter, r ui.Rect) {
-		room := r.W - 2*inset
-		run := f.scratch[:0]
-		var x float32
-		for _, ch := range value {
-			gl := f.glyphs[ch]
-			if width > room+0.01 && x+gl.Advance+dots.Advance > room {
-				dots.X = x
-				run = append(run, dots)
-				x += dots.Advance
-				break
-			}
-			gl.X = x
-			run = append(run, gl)
-			x += gl.Advance
-		}
-		left := r.X + inset
-		switch align {
-		case ui.End:
-			left += max(0, room-x)
-		case ui.Center:
-			left += max(0, room-x) / 2
-		}
-		p.Glyphs(run, left, r.Y+r.H/2+f.baseline, color)
-		f.scratch = run
+		f.draw(p, r, value, width, inset, color, align)
 	})
+}
+
+func (f *csvGridFont) draw(p *ui.Painter, r ui.Rect, value string, width, inset float32, color ui.Color, align ui.Align) {
+	dots := f.glyphs['…']
+	room := r.W - 2*inset
+	run := f.scratch[:0]
+	var x float32
+	for _, ch := range value {
+		gl := f.glyphs[ch]
+		if width > room+0.01 && x+gl.Advance+dots.Advance > room {
+			dots.X = x
+			run = append(run, dots)
+			x += dots.Advance
+			break
+		}
+		gl.X = x
+		run = append(run, gl)
+		x += gl.Advance
+	}
+	left := r.X + inset
+	switch align {
+	case ui.End:
+		left += max(0, room-x)
+	case ui.Center:
+		left += max(0, room-x) / 2
+	}
+	p.Glyphs(run, left, r.Y+r.H/2+f.baseline, color)
+	f.scratch = run
 }
 
 // Styled worksheet cells still use the native text element so that fills,
@@ -739,7 +753,7 @@ func (s *TabSurface) plainGridCell(c *ui.Context, g *csvSheet, row, col int, val
 		align = part.cellAlignment(pos, face, value)
 	}
 	color := pal.Text
-	if g.list.CellSelected(row, col) {
+	if g.cellSelected(row, col) {
 		color = pal.SelectionFG
 	}
 	return s.csv.gridFont.cell(c, value, theme.FontBody, color, align, g.list.RowHeight > 0)
@@ -791,17 +805,6 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 	}
 	g.arrange()
 	g.enforceCellSelection()
-	s.csvMenus(g, c.Services())
-	g.list.CellsStyle = ui.CellsStyle{Cell: pal.SelectionBG, CellText: pal.SelectionFG, Row: pal.Accent.Alpha(0.05), Stripe: pal.Text.Alpha(0.022)}
-	g.list.HeaderCell = func(cell ui.Element, col int) {
-		cell.Background(pal.Shell).BorderWidth(0, 1, 0, 0).BorderColor(pal.Hairline)
-		if col > 0 && g.header {
-			if g.headerSelected() && g.selectedHeader == col {
-				cell.Background(pal.SelectionBG).Border(1, pal.Accent)
-			}
-			bui.Tooltip(c, cell, g.columns[col].Title)
-		}
-	}
 	stage := ui.Column(c.Key("csv-sheet:" + s.Path)).Fill().MinWidth(0).Clip().Background(pal.Paper)
 	// A switch to an existing tab bypasses the input's usual blur frame.
 	grid := s.csv
@@ -832,12 +835,13 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 				g.list.ScrollIntoView(g.cursor)
 			}
 		}
-		// Only the multiline editor or a styled workbook can expand a row.
-		g.list.RowHeight = 0
-		if s.book == nil && s.csv.edit == nil {
-			g.list.RowHeight = theme.HeightControl
-		}
-		cell := func(row, col int) {
+		window := s.prepareCSVTable(c, g, &pal)
+		cell := func(row, slot int) {
+			col, end := window.span(slot)
+			if end > col+1 {
+				ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(0).IgnoreInput(true).Draw(window.paint(grid, g, &pal, row, slot))
+				return
+			}
 			rec := g.order[row]
 			e := grid.edit
 			editing := e != nil && e.row == rec && e.col == col-1
@@ -901,6 +905,9 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 			table = s.csvGrid(c, g, cell)
 		}
 		table.Label(label)
+		if window != nil && table.LayoutBounds().W > 0 {
+			table.InView()
+		}
 		if g.enforceCellSelection() {
 			c.Invalidate()
 		}
@@ -995,7 +1002,11 @@ func (s *TabSurface) csvGrid(c *ui.Context, g *csvSheet, cell func(int, int)) ui
 	table := func() ui.Element {
 		// The first press on a long sheet must hit the thumb even before
 		// the framework has painted a hover frame.
-		return ui.Table(c.Key("csv-grid"), &g.list, g.columns, len(g.order), cell).
+		cols := g.columns
+		if g.columnWindow != nil {
+			cols = g.columnWindow.columns
+		}
+		return ui.Table(c.Key("csv-grid"), &g.list, cols, len(g.order), cell).ColumnCount(len(g.columns)).
 			KeepScrollbars(s.book == nil && len(g.order) >= 1000).MinHeight(0).Grow(1)
 	}
 	if !c.Preferences().ReduceMotion || !s.csv.find.open {
