@@ -198,6 +198,8 @@ type Manager struct {
 	folderRuleDraft        string
 	folderRuleAdding       bool
 	searchIgnorePicker     bui.DropdownSelectState
+	languagePicker         bui.DropdownSelectState
+	motionPicker           bui.DropdownSelectState
 	accentPicker           bui.DropdownSelectState
 	themePickError         bool
 	onboardStart           time.Time
@@ -1094,8 +1096,6 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	canvasBG := pal.ShellChrome().Card
 	if glassShell {
 		canvasBG = pal.Glass(false).SettingsCanvasBG
-	} else if tab == "appearance" {
-		canvasBG = pal.SettingsBG
 	}
 
 	root := ui.Column(c.Key("settings-page")).Grow(1).MinWidth(0).Fill().Background(canvasBG).
@@ -1146,7 +1146,6 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	var choices []theme.SkinChoice
 	var keys [2]string
 	if tab == "appearance" {
-		contentWidth = 688
 		choices, keys = m.appearanceChoices()
 	}
 	if IsStoreTab(tab) {
@@ -1280,6 +1279,10 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		switch {
 		case m.fontPickerOpen != "":
 			m.fontPickerOpen = ""
+		case m.languagePicker.Open:
+			m.languagePicker.Open = false
+		case m.motionPicker.Open:
+			m.motionPicker.Open = false
 		case m.accentPicker.Open:
 			m.accentPicker.Open = false
 		case m.searchIgnorePicker.Open:
@@ -1366,8 +1369,70 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 	body := ui.Column(c.Key("settings-appearance-body")).FillWidth().MinWidth(0).Gap(settingsGroupGap())
 	width := body.Bounds().W
 	body.Children(func() {
+		showGlass := theme.WindowGlassSupported()
+		language := func() {
+			value := string(theme.Language())
+			if bui.DropdownSelect(c, "settings-lang", &value, []bui.SelectOption{
+				{ID: "settings-lang-zh", Value: string(model.LangZh), Label: "简体中文"},
+				{ID: "settings-lang-en", Value: string(model.LangEn), Label: "English"},
+			}, &m.languagePicker, "") {
+				picked := model.LanguageMode(value)
+				theme.SetLanguage(picked)
+				m.mutateState(func(s *model.AppState) { s.Language = picked })
+			}
+		}
+		decoration := func() {
+			density := st.BrandDeco.EffectiveDensity()
+			value := string(model.BrandDecoDensityCalm)
+			if st.BrandDeco.Mode == model.BrandDecoOff {
+				value = "off"
+			} else if density == model.BrandDecoDensityMinimal {
+				value = string(density)
+			}
+			if bui.DropdownSelect(c, "settings-brand-deco", &value, []bui.SelectOption{
+				{ID: "settings-brand-deco-off", Value: "off", Label: theme.Tr("关闭", "Off")},
+				{ID: "settings-brand-deco-minimal", Value: string(model.BrandDecoDensityMinimal), Label: theme.Tr("简约", "Minimal")},
+				{ID: "settings-brand-deco-calm", Value: string(model.BrandDecoDensityCalm), Label: theme.Tr("舒缓", "Calm")},
+			}, &m.motionPicker, "") {
+				m.mutateState(func(s *model.AppState) {
+					s.BrandDeco.Motion = model.BrandDecoMotionRich
+					if value == "off" {
+						s.BrandDeco.Density = density
+						s.BrandDeco.Mode = model.BrandDecoOff
+						return
+					}
+					if s.BrandDeco.Mode == model.BrandDecoOff {
+						s.BrandDeco.Mode = model.BrandDecoByTime
+					}
+					s.BrandDeco.Density = model.BrandDecoDensity(value)
+				})
+			}
+		}
+		glassOn := st.WindowGlassOn()
+		glassLabel := theme.Tr("窗口透明", "Translucency")
+		needsRestart := showGlass && theme.WindowGlassNeedsRestart(glassOn)
+		glass := func() {
+			if needsRestart {
+				ui.Text(c, theme.Tr("重启后生效", "Applies after restart")).
+					FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+			}
+			if bui.Switch(c, "settings-window-glass", glassLabel, &glassOn) {
+				on := glassOn
+				m.mutateState(func(s *model.AppState) {
+					s.WindowGlass = &on
+				})
+			}
+		}
+		bui.SettingsGroup(c, theme.Tr("界面", "Interface"), nil, func() {
+			bui.SettingsRow(c, theme.Tr("界面语言", "Language"), language)
+			bui.SettingsRow(c, theme.Tr("侧栏动画", "Sidebar motion"), decoration)
+			if showGlass {
+				bui.SettingsRow(c, glassLabel, glass)
+			}
+		})
+
 		preview := pal
-		appearanceGroup(c, theme.Tr("主题与配色", "Theme & color"), func() {
+		bui.SettingsGroup(c, theme.Tr("主题与配色", "Theme & color"), nil, func() {
 			curTheme := st.Theme
 			if curTheme == "" {
 				curTheme = theme.CurrentThemeMode()
@@ -1424,7 +1489,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 			cdDisplay = resolvedCodeFontName(m.fontFamilies)
 		}
 
-		appearanceGroup(c, theme.Tr("字体与排版", "Fonts & typography"), func() {
+		bui.SettingsGroup(c, theme.Tr("字体与排版", "Fonts & typography"), nil, func() {
 			appearanceTypeSample(c, st, lh, preview)
 			bui.SettingsRow(c, theme.Tr("正文字体", "Body font"), func() {
 				m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay, false)
@@ -1478,86 +1543,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 				}
 			})
 		})
-		showGlass := theme.WindowGlassSupported()
-		language := func() {
-			active := 0
-			if theme.Language() == model.LangEn {
-				active = 1
-			}
-			if bui.SegmentedControl(c, "settings-lang-seg", &active, []bui.SegmentOption{
-				{ID: "settings-lang-zh", Label: "简体中文"},
-				{ID: "settings-lang-en", Label: "English"},
-			}) {
-				picked := []model.LanguageMode{model.LangZh, model.LangEn}[active]
-				theme.SetLanguage(picked)
-				m.mutateState(func(s *model.AppState) {
-					s.Language = picked
-				})
-			}
-		}
-		decoration := func() {
-			density := st.BrandDeco.EffectiveDensity()
-			decoOn := st.BrandDeco.Mode != model.BrandDecoOff
-			const (
-				off = iota
-				minimal
-				calm
-			)
-			decoVal := calm
-			switch {
-			case !decoOn:
-				decoVal = off
-			case density == model.BrandDecoDensityMinimal:
-				decoVal = minimal
-			}
-			if bui.SegmentedControl(c, "settings-brand-deco-seg", &decoVal, []bui.SegmentOption{
-				{ID: "settings-brand-deco-off", Label: theme.Tr("关闭", "Off")},
-				{ID: "settings-brand-deco-minimal", Label: theme.Tr("简约", "Minimal")},
-				{ID: "settings-brand-deco-calm", Label: theme.Tr("舒缓", "Calm")},
-			}) {
-				m.mutateState(func(s *model.AppState) {
-					s.BrandDeco.Density = density
-					s.BrandDeco.Motion = model.BrandDecoMotionRich
-					if decoVal == off {
-						s.BrandDeco.Mode = model.BrandDecoOff
-						return
-					}
-					if s.BrandDeco.Mode == model.BrandDecoOff {
-						s.BrandDeco.Mode = model.BrandDecoByTime
-					}
-					switch decoVal {
-					case minimal:
-						s.BrandDeco.Density = model.BrandDecoDensityMinimal
-					default:
-						s.BrandDeco.Density = model.BrandDecoDensityCalm
-					}
-				})
-			}
-		}
-		glassOn := st.WindowGlassOn()
-		glassLabel := theme.Tr("窗口透明", "Translucency")
-		needsRestart := showGlass && theme.WindowGlassNeedsRestart(glassOn)
-		glass := func() {
-			if needsRestart {
-				ui.Text(c, theme.Tr("重启后生效", "Applies after restart")).
-					FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-			}
-			if bui.Switch(c, "settings-window-glass", glassLabel, &glassOn) {
-				on := glassOn
-				m.mutateState(func(s *model.AppState) {
-					s.WindowGlass = &on
-				})
-			}
-		}
-		appearanceGroup(c, theme.Tr("界面", "Interface"), func() {
-			bui.SettingsRow(c, theme.Tr("界面语言", "Language"), language)
-			if showGlass {
-				bui.SettingsRow(c, glassLabel, glass)
-			}
-			bui.SettingsRow(c, theme.Tr("侧栏动画", "Sidebar motion"), decoration)
-		})
-
-		appearanceGroup(c, theme.Tr("系统联动", "System integration"), func() {
+		bui.SettingsGroup(c, theme.Tr("系统联动", "System integration"), nil, func() {
 			bui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown app"), func() {
 				m.defaultMdAppMu.Lock()
 				checked := m.defaultMdAppChecked

@@ -11,7 +11,8 @@ import (
 
 func (m *Manager) resetAppearanceControls() {
 	m.fontPickerOpen = ""
-	m.accentPicker = bui.DropdownSelectState{FitTrigger: true, Borderless: true}
+	picker := bui.DropdownSelectState{FitTrigger: true, Borderless: true}
+	m.languagePicker, m.motionPicker, m.accentPicker = picker, picker, picker
 
 	m.settingsScroll.ScrollTo(0, 0, ui.Animation{})
 }
@@ -78,7 +79,7 @@ func (m *Manager) appearanceBreadcrumb(c *ui.Context, toggleNav func()) {
 			ui.Text(c.Key("settings-appearance-nav-txt"), theme.Tr("设置", "Settings")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 			ui.Text(c.Key("settings-appearance-nav-sep"), "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
 		}
-		bui.FadeText(c.Key("appearance-crumb-title"), theme.Tr("外观", "Appearance")).MinWidth(0).Shrink(1).FontSize(theme.FontBody).FontWeight(titleWeight).TextColor(pal.Text)
+		bui.FadeText(c.Key("appearance-crumb-title"), settingsTabTitle("appearance")).MinWidth(0).Shrink(1).FontSize(theme.FontBody).FontWeight(titleWeight).TextColor(pal.Text)
 	})
 }
 
@@ -99,7 +100,7 @@ func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
 }
 
 func appearanceTypeSample(c *ui.Context, st model.AppState, lh model.LineHeightMode, pal theme.Palette) {
-	ui.Column(c.Key("type-sample")).FillWidth().MinWidth(0).Background(pal.Paper).Radius(theme.RadiusMenuG).Padding(theme.Space12, theme.Space4).Gap(theme.Space6).Children(func() {
+	ui.Column(c.Key("type-sample")).FillWidth().MinWidth(0).Background(pal.Paper).Radius(theme.RadiusMenuG).Padding(theme.Space8, 0, theme.Space12, 0).Gap(theme.Space6).Children(func() {
 		if st.ShowNoteTitleOn() {
 			ui.Text(c.Key("type-sample-title"), theme.Tr("山间手记", "Mountain notes")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 		}
@@ -166,7 +167,10 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 		}
 	})
 	// Use one column count for every row so a partial last row stays aligned.
-	available := width - 2*theme.GlassGroupPadX
+	available := width
+	if theme.GlassShellEnabled() {
+		available -= 2 * theme.GlassGroupPadX
+	}
 	if width <= 0 {
 		available = 6*(86+theme.Space8) - theme.Space8
 	}
@@ -241,18 +245,4 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 		ui.Text(c, theme.Tr("无法应用主题，请重试。", "Could not apply theme. Please try again.")).FontSize(theme.FontSmall).TextColor(pal.Danger)
 	}
 	return preview
-}
-
-func appearanceGroup(c *ui.Context, title string, children func()) {
-	if theme.GlassShellEnabled() {
-		bui.SettingsGroup(c, title, nil, children)
-		return
-	}
-	pal := theme.Ocean()
-	ui.Column(c).FillWidth().MinWidth(0).Children(func() {
-		bui.SettingsSectionTitle(c, title, nil)
-		ui.Column(c).FillWidth().MinWidth(0).PaddingX(theme.Space16).Background(pal.Paper).Border(theme.GlassBorderWidth, pal.Hairline).Radius(theme.RadiusMenuG).Children(func() {
-			bui.SettingsGroup(c, "", nil, children)
-		})
-	})
 }
