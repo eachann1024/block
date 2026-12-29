@@ -560,6 +560,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 							s.settleVirtDebt()
 						}
 						vi.debtFrom = visStart
+						vi.windowEnd = visEnd
 						vi.gapped = visStart > cursor && gapH > 0
 						vi.debtRoom = 0
 						if vi.gapped && cursor >= 0 && cursor < len(s.doc.Blocks) {

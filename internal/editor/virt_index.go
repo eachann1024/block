@@ -54,6 +54,9 @@ type virtHeightIndex struct {
 	debtFrom int
 	debtRoom float32
 	gapped   bool
+
+	windowEnd      int   // last block in the overscanned window, excluding offscreen pins
+	visibleOutline []int // non-hidden outline slots when sections are collapsed
 }
 
 func (v *virtHeightIndex) valid(n int, docRev uint64, virtSig float32, foldRev uint64, dragKey model.BlockID) bool {
@@ -578,6 +581,9 @@ func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *
 	// same value on wide windows. Check the actual default height as well.
 	defaultH := s.defaultVirtBlockHeight()
 	sameLayout := v.valid(n, s.docRev, v.virtSig, foldSig, dragKey)
+	if !sameLayout {
+		v.visibleOutline = nil
+	}
 	if sameLayout && v.virtSig == virtSig && v.defaultH == float64(defaultH) {
 		return v
 	}

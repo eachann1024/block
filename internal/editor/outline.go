@@ -51,32 +51,16 @@ func sampleOutlineTicks(items []model.OutlineItem, activeIdx, hoverIdx, maxTicks
 		grid[k] = int(math.Round(float64(k) * float64(n-1) / float64(maxTicks-1)))
 	}
 
-	mandatory := []int{0, n - 1}
-	if activeIdx >= 0 && activeIdx < n {
-		mandatory = append(mandatory, activeIdx)
-	}
-	if hoverIdx >= 0 && hoverIdx < n {
-		mandatory = append(mandatory, hoverIdx)
-	}
-
-	locked := make(map[int]bool, len(mandatory))
-	for _, m := range mandatory {
-		locked[m] = true
-	}
-
-	present := make(map[int]bool, maxTicks)
-	for _, idx := range grid {
-		present[idx] = true
-	}
-
-	for _, m := range mandatory {
-		if present[m] {
+	// Endpoints are already on the grid. The only two other pins can be
+	// checked directly, without building two maps for every scroll frame.
+	for _, m := range [...]int{activeIdx, hoverIdx} {
+		if m < 0 || m >= n || slices.Contains(grid, m) {
 			continue
 		}
 		bestSlot := -1
 		bestDist := n + 1
 		for slot, cur := range grid {
-			if locked[cur] {
+			if cur == 0 || cur == n-1 || cur == activeIdx || cur == hoverIdx {
 				continue
 			}
 			dist := cur - m
@@ -89,9 +73,7 @@ func sampleOutlineTicks(items []model.OutlineItem, activeIdx, hoverIdx, maxTicks
 			}
 		}
 		if bestSlot >= 0 {
-			delete(present, grid[bestSlot])
 			grid[bestSlot] = m
-			present[m] = true
 		}
 	}
 
@@ -651,6 +633,9 @@ func (s *Session) updateOutlineHeading(idx int, b *model.Block) {
 	item := headingOutlineItem(idx, b)
 	i := outlinePosition(s.outlineCache, idx)
 	found := i < len(s.outlineCache) && s.outlineCache[i].BlockIndex == idx
+	if v := s.virtIndex; v != nil && found != (item.Title != "") {
+		v.visibleOutline = nil
+	}
 	switch {
 	case found && item.Title == "":
 		s.outlineCache = slices.Delete(s.outlineCache, i, i+1)
@@ -659,6 +644,44 @@ func (s *Session) updateOutlineHeading(idx int, b *model.Block) {
 	case item.Title != "":
 		s.outlineCache = slices.Insert(s.outlineCache, i, item)
 	}
+}
+
+// The mounted window uses measured rectangles, while the preceding spacer
+// absorbs height corrections during a scroll. These two sets of coordinates
+// can overlap. Search in document order, then inspect the local rows backwards.
+func (s *Session) virtualOutlineIndex(items []model.OutlineItem, top float32) (int, bool) {
+	v := s.virtIndex
+	if (v.foldRev != 0 || v.dragKey != 0) && v.visibleOutline == nil {
+		v.visibleOutline = make([]int, 0, len(items))
+		for i, it := range items {
+			if v.heightAt(it.BlockIndex) > 0 {
+				v.visibleOutline = append(v.visibleOutline, i)
+			}
+		}
+	}
+	if v.visibleOutline != nil && len(v.visibleOutline) == 0 {
+		return 0, false
+	}
+	// Include estimates if a resize has shrunk the whole rendered window
+	// above the viewport and its replacement hasn't been built yet.
+	end := v.windowEnd
+	if v.flowTop+v.offsetY(end+1)-v.debt <= top-s.scrollRect.Y+s.bodyScroll.Y {
+		end = v.findIndexAtY(top - s.scrollRect.Y + s.bodyScroll.Y - v.flowTop + v.debt)
+	}
+	next := outlinePosition(items, end+1)
+	if v.visibleOutline != nil {
+		next, _ = slices.BinarySearch(v.visibleOutline, next)
+	}
+	for slot := next - 1; slot >= 0; slot-- {
+		i := slot
+		if v.visibleOutline != nil {
+			i = v.visibleOutline[slot]
+		}
+		if r, ok := s.blockRect(items[i].BlockID); ok && r.Y <= top {
+			return i, true
+		}
+	}
+	return 0, true
 }
 
 func (s *Session) resolveActiveOutlineIndex(items []model.OutlineItem, now time.Time) int {
@@ -680,27 +703,24 @@ func (s *Session) resolveActiveOutlineIndex(items []model.OutlineItem, now time.
 			return len(items) - 1
 		}
 		vpTop := s.scrollRect.Y + max(s.jumpTopClearance(), theme.Space24)
-		// With no collapsed ranges every row has a position in the height
-		// index. Use live rectangles at the viewport edge, just as below.
-		if s.virtIndexActive() && len(s.folded) == 0 && s.currentDragVirtKey() == 0 {
-			next := sort.Search(len(items), func(i int) bool {
-				r, _ := s.blockRect(items[i].BlockID)
-				return r.Y > vpTop
-			})
-			return max(0, next-1)
-		}
-		sawRect := false
-		scrollIdx := 0
-		for i, it := range items {
-			if r, ok := s.blockRect(it.BlockID); ok {
-				sawRect = true
-				if r.Y <= vpTop {
-					scrollIdx = i
+		if s.virtIndexActive() {
+			if idx, ok := s.virtualOutlineIndex(items, vpTop); ok {
+				return idx
+			}
+		} else {
+			sawRect := false
+			scrollIdx := 0
+			for i, it := range items {
+				if r, ok := s.blockRect(it.BlockID); ok {
+					sawRect = true
+					if r.Y <= vpTop {
+						scrollIdx = i
+					}
 				}
 			}
-		}
-		if sawRect {
-			return scrollIdx
+			if sawRect {
+				return scrollIdx
+			}
 		}
 	}
 	if s.outlineLastClickedID != 0 {
@@ -971,14 +991,7 @@ func (s *Session) collabOutlinePeersByItem(items []model.OutlineItem) map[int][]
 		if blkIdx < 0 || len(peers) == 0 {
 			continue
 		}
-		sec := -1
-		for i, it := range items {
-			if it.BlockIndex <= blkIdx {
-				sec = i
-			} else {
-				break
-			}
-		}
+		sec := outlinePosition(items, blkIdx+1) - 1
 		if sec >= 0 {
 			out[sec] = append(out[sec], peers...)
 		}
@@ -1354,6 +1367,9 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 	tickPeers := s.collabOutlinePeersByItem(items)
 	tickNow := time.Now()
 	tickPulse := collabPulseFactor(tickNow)
+	// Retargeting the spring on every scroll step leaves the active tick
+	// behind the actual section. Keep hover motion on its own channel.
+	tracking := !over && s.virtIndexActive() && s.IsScrollingForHover(c.Now())
 	rail.Children(func() {
 		for slot, origIdx := range ticks {
 			item := items[origIdx]
@@ -1384,15 +1400,18 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 			}
 			barCol = barCol.Mix(pal.Text, max(0, 1-distance))
 			tickBtn.Children(func() {
-				barBox := ui.Box(c).Height(theme.OutlineTickHeight).Radius(theme.RadiusPill)
+				barBox := ui.Box(c.Key(tracking)).Height(theme.OutlineTickHeight).Radius(theme.RadiusPill)
 				ink := bounds.W - 2*theme.OutlineTickHitPadX
 				if len(secPeers) > 0 {
 					ink -= 2 * theme.Space4
 				}
 				idle := min(theme.OutlineTickWidthIdle, ink/2)
 				width := idle + (ink-idle)*(barW-theme.OutlineTickWidthIdle)/(theme.OutlineTickWidthHover-theme.OutlineTickWidthIdle)
-				barBox.Width(barBox.AnimateTo("w", width, outlineFollowAnim))
-				barBox.Background(barBox.AnimateColor("ink", barCol, bui.FadeColor))
+				if !tracking {
+					width = barBox.AnimateTo("w", width, outlineFollowAnim)
+					barCol = barBox.AnimateColor("ink", barCol, bui.FadeColor)
+				}
+				barBox.Width(width).Background(barCol)
 				if len(secPeers) > 0 {
 					p0 := secPeers[0]
 					pCol := theme.CollabColor(p0.ColorHex, pal)
