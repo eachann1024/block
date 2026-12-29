@@ -1299,13 +1299,14 @@ func resizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, 
 		if id != "" {
 			c.Key(id)
 		}
-		// The left glass dock ends one gap before the paper. Right docks
-		// already start at their card edge, including floating panels.
+		// Glass docks face the gap from opposite sides. Solid splitters
+		// stay on the border itself.
 		hitW, center := theme.ResizeHitWidth, float32(0)
 		if !idleLine && theme.GlassShellEnabled() {
 			hitW = theme.GlassShellPad + 4
-			if !invert {
-				center = theme.GlassShellPad
+			center = theme.GlassShellPad / 2
+			if invert {
+				center = -center
 			}
 		}
 		h := ui.Box(c).Absolute().Left(center - hitW/2).Top(0).Bottom(0).Width(hitW).Cursor(ui.CursorResizeColumn)
