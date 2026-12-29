@@ -1069,7 +1069,7 @@ func settingsGroupGap() float32 {
 	if theme.GlassShellEnabled() {
 		return theme.Space20
 	}
-	return theme.SettingsCardGap
+	return theme.SettingsSectionGap
 }
 
 // RenderSettingsBody draws the scrollable Settings content page inside the workspace floating card.

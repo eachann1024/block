@@ -7,7 +7,6 @@ import "github.com/egoist/mygo/ui"
 // self-contained while referencing the global scale tokens.
 const (
 	// Settings page canvas & card geometry.
-	SettingsCardGap            = Space16
 	SettingsCardPadX           = Space16
 	SettingsCardPadY           = Space4
 	SettingsCardTitlePadTop    = Space12
