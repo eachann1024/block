@@ -21,26 +21,19 @@ type WebPreview interface {
 	Close()
 	Closed() bool
 	Address() string
-	Capture() ([]byte, error)
 }
 
 type webEmbedHost interface {
-	NewWebPreview(raw, note, key string) WebPreview
+	NewWebPreview(raw string) WebPreview
 	ClearWebData()
 	WebNoteActive(*Session) bool
-	RunOnMain(func()) bool
 	NotifyPathError(string)
-}
-
-func WebSiteKey(raw string) string {
-	return fmt.Sprintf("block-web-%x", sha256.Sum256([]byte(files.AppDataDir()+"\x00"+media.ReaderHost(raw))))
 }
 
 type webEmbed struct {
 	webTarget
 	key, anchor string
 	menu        bui.DropdownSelectState
-	pending     bool
 	height      float32
 	resizing    bool
 	page        WebPreview
@@ -103,7 +96,6 @@ func (s *Session) rememberWebEmbed(e *webEmbed, open bool) {
 		return
 	}
 	key := e.key
-	site := WebSiteKey(e.link)
 	files.UpdateNoteViewState(s.notePath, func(nv *files.NoteViewState) {
 		if !open {
 			delete(nv.Embeds, key)
@@ -112,12 +104,7 @@ func (s *Session) rememberWebEmbed(e *webEmbed, open bool) {
 		if nv.Embeds == nil {
 			nv.Embeds = make(map[string]files.EmbedViewState)
 		}
-		state := nv.Embeds[key]
-		if state.WebAnchor != e.anchor {
-			state = files.EmbedViewState{}
-		}
-		state.Open, state.Height, state.WebSite, state.WebAnchor = true, clampEmbedHeight(e.height), site, e.anchor
-		nv.Embeds[key] = state
+		nv.Embeds[key] = files.EmbedViewState{Open: true, Height: clampEmbedHeight(e.height), WebAnchor: e.anchor}
 	})
 }
 
@@ -175,11 +162,7 @@ func (s *Session) toggleWebEmbed(t webTarget) {
 
 func (s *Session) loadWebPage(e *webEmbed) {
 	e.close()
-	note := ""
-	if s.persistsViewState() {
-		note = s.notePath
-	}
-	e.page = s.host.(webEmbedHost).NewWebPreview(e.link, note, e.key)
+	e.page = s.host.(webEmbedHost).NewWebPreview(e.link)
 }
 
 func (s *Session) renderWebEmbeds(c *ui.Context, id model.BlockID, hasSwitch bool) {

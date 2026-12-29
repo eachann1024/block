@@ -14,8 +14,6 @@ type webAction struct {
 	page            WebPreview
 	note, kind, url string
 	rev             uint64
-	png             []byte
-	preview         ui.ImageSource
 }
 
 func (s *Session) webMenu(c *ui.Context, e *webEmbed) {
@@ -34,16 +32,9 @@ func (s *Session) webMenu(c *ui.Context, e *webEmbed) {
 		options = append(options, bui.SelectOption{ID: id, Value: id, Label: theme.Tr(zh, en)})
 	}
 	if !s.readOnly {
-		url := ""
 		if e.page != nil {
-			url = e.page.Address()
-		}
-		if url != "" {
-			if url != e.link {
+			if url := e.page.Address(); url != "" && url != e.link {
 				add("current", "用当前网址更新链接…", "Use current address…")
-			}
-			if !e.pending {
-				add("capture", "保存网页快照…", "Save page snapshot…")
 			}
 		}
 		add("paste", "粘贴分享链接…", "Paste share link…")
@@ -60,9 +51,6 @@ func (s *Session) webMenu(c *ui.Context, e *webEmbed) {
 		a.url = e.page.Address()
 	case "paste":
 		a.url = strings.TrimSpace(c.ReadClipboard())
-	case "capture":
-		s.captureWebPage(a)
-		return
 	}
 	if a.kind == "current" || a.kind == "paste" {
 		if !s.canEmbedWeb(a.url) {
@@ -78,38 +66,12 @@ func (s *Session) webMenu(c *ui.Context, e *webEmbed) {
 	c.Invalidate()
 }
 
-func (s *Session) captureWebPage(a *webAction) {
-	host := s.host.(webEmbedHost)
-	e := a.entry
-	e.pending = true
-	go func() {
-		raw, err := a.page.Capture()
-		var img ui.ImageSource
-		if err == nil {
-			img, err = decodeEditorImage(raw, ".png", "image/png")
-		}
-		host.RunOnMain(func() {
-			e.pending = false
-			if !s.validWebAction(a) || s.webAction != nil {
-				return
-			}
-			if err != nil || img == nil {
-				host.NotifyPathError(theme.Tr("未能截取网页，请在加载完成后重试", "Could not capture the page. Retry after loading."))
-				return
-			}
-			a.png, a.preview = raw, img
-			s.webAction = a
-			s.requestRedraw()
-		})
-	}()
-}
-
 func (s *Session) validWebAction(a *webAction) bool {
 	e := a.entry
 	if s.notePath != a.note || s.docRev != a.rev || e.page != a.page || s.webEmbedFor(e.webTarget) != e || !s.host.(webEmbedHost).WebNoteActive(s) {
 		return false
 	}
-	if s.readOnly && (a.kind == "current" || a.kind == "paste" || a.kind == "capture") {
+	if s.readOnly && (a.kind == "current" || a.kind == "paste") {
 		return false
 	}
 	idx := s.blockIndexByID(e.id)
@@ -129,37 +91,18 @@ func (s *Session) renderWebAction(c *ui.Context) {
 	host := s.host.(webEmbedHost)
 	opts := bui.ConfirmDialogOptions{ID: "web-confirm", Width: 500}
 	switch a.kind {
-	case "capture":
-		opts.Title = theme.Tr("将快照插入笔记？", "Insert snapshot into the note?")
 	case "current", "paste":
 		opts.Title = theme.Tr("更新笔记中的链接？", "Update the link in the note?")
 		opts.Description = theme.Tr("新地址将写入 Markdown，原网页会关闭。请检查地址中是否含有私人信息或临时凭证。", "The new URL will be written to Markdown and the page will close. Check for private information or temporary credentials.") + "\n\n" + a.url
 		opts.ConfirmLabel = theme.Tr("更新链接", "Update link")
 	case "forget":
 		opts.Title = theme.Tr("清除所有网页数据？", "Clear all web data?")
-		opts.Description = theme.Tr("这会清除本机 Block 中所有嵌入网站的登录、存储和阅读位置。已展开的网页会重新加载，未保存的编辑可能丢失。笔记和附件不变。", "This clears sign-ins, storage and reading positions for all embedded sites in Block on this device. Expanded pages will reload and may lose unsaved edits. Notes and attachments stay intact.")
+		opts.Description = theme.Tr("这会清除本机 Block 中所有嵌入网站的登录状态和网站存储。已展开的网页会重新加载，未保存的编辑可能丢失。笔记和附件不变。", "This clears sign-ins and site storage for all embedded sites in Block on this device. Expanded pages will reload and may lose unsaved edits. Notes and attachments stay intact.")
 		opts.ConfirmLabel = theme.Tr("清除数据", "Clear data")
 		opts.Danger = true
 	}
-	open, ok := true, false
-	if a.kind == "capture" {
-		bui.Dialog(c, "web-snapshot", opts.Title, &open, bui.ModalLayout{Centered: true, Width: 520}, func() {
-			bui.ModalBody(c, func() {
-				bui.ModalTitle(c, opts.Title)
-				_, h := c.Size()
-				ui.Image(c.Key("snapshot"), a.preview).FillWidth().Height(max(48, min(320, h-230))).Fit(ui.Contain)
-				bui.ModalDescription(c, theme.Tr("图片会作为附件插入链接下方。请先检查画面中是否有隐私信息。", "The image will be attached below the link. Check for private information first."))
-				bui.ModalFooter(c, func() {
-					if bui.ActionButton(c, "cancel", theme.Tr("取消", "Cancel"), nil, bui.ButtonSecondary, false).Clicked() {
-						open = false
-					}
-					ok = bui.ActionButton(c, "insert", theme.Tr("插入快照", "Insert snapshot"), nil, bui.ButtonPrimary, false).Clicked()
-				})
-			})
-		})
-	} else {
-		ok, _ = bui.ConfirmDialog(c, &open, opts)
-	}
+	open := true
+	ok, _ := bui.ConfirmDialog(c, &open, opts)
 	if !ok && open {
 		return
 	}
@@ -172,10 +115,6 @@ func (s *Session) renderWebAction(c *ui.Context) {
 	case "current", "paste":
 		if !s.replaceWebLink(e, a.url) {
 			host.NotifyPathError(theme.Tr("无法单独更新此链接", "Could not update this link independently"))
-		}
-	case "capture":
-		if !s.importImageBytes(a.png, e.id, false, theme.Tr("网页快照", "Web snapshot"), 0) {
-			host.NotifyPathError(theme.Tr("无法保存网页快照", "Could not save snapshot"))
 		}
 	case "forget":
 		host.ClearWebData()

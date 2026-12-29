@@ -30,12 +30,9 @@ const (
 )
 
 // EmbedViewState stores per-embed UI state (expanded/collapsed, preview height,
-// and inline PDF or web reading position) without touching Markdown content.
+// and inline PDF reading position) without touching Markdown content.
 type EmbedViewState struct {
-	WebSite   string  `json:"web_site,omitempty"`
 	WebAnchor string  `json:"web_anchor,omitempty"`
-	WebX      int     `json:"web_x,omitempty"`
-	WebY      int     `json:"web_y,omitempty"`
 	Open      bool    `json:"open,omitempty"`
 	Height    float32 `json:"height,omitempty"`
 	PDFPage   int     `json:"pdf_page,omitempty"`
@@ -108,14 +105,15 @@ type NotebookUIState struct {
 
 // UIState is the top-level schema for AppDataDir/ui-state.json.
 type UIState struct {
-	RememberSites map[string]bool            `json:"remember_sites,omitempty"`
-	Version       int                        `json:"version,omitempty"`
-	Notes         map[string]NoteViewState   `json:"notes,omitempty"`
-	Notebooks     map[string]NotebookUIState `json:"notebooks,omitempty"`
-	RecentNotes   []string                   `json:"recent_notes,omitempty"`
-	PluginCards   map[string]bool            `json:"plugin_cards,omitempty"`
-	StoreSort     string                     `json:"store_sort,omitempty"`
-	StoreSource   string                     `json:"store_source,omitempty"`
+	// Old per-site profiles are retained only for explicit browsing data cleanup.
+	LegacyRememberSites map[string]bool            `json:"remember_sites,omitempty"`
+	Version             int                        `json:"version,omitempty"`
+	Notes               map[string]NoteViewState   `json:"notes,omitempty"`
+	Notebooks           map[string]NotebookUIState `json:"notebooks,omitempty"`
+	RecentNotes         []string                   `json:"recent_notes,omitempty"`
+	PluginCards         map[string]bool            `json:"plugin_cards,omitempty"`
+	StoreSort           string                     `json:"store_sort,omitempty"`
+	StoreSource         string                     `json:"store_source,omitempty"`
 }
 
 type uiStateCache struct {
@@ -795,7 +793,7 @@ func LegacyWebProfiles() []string {
 	defer uiStateMu.Unlock()
 	ensureUIStateLoadedLocked()
 	var names []string
-	for key, enabled := range uiState.data.RememberSites {
+	for key, enabled := range uiState.data.LegacyRememberSites {
 		if enabled && strings.HasPrefix(key, "block-web-") && len(key) == len("block-web-")+64 && strings.Trim(key[len("block-web-"):], "0123456789abcdef") == "" {
 			names = append(names, key)
 		}
@@ -803,21 +801,11 @@ func LegacyWebProfiles() []string {
 	return names
 }
 
-func ClearWebViewState(forgetLegacy bool) {
+func ForgetLegacyWebProfiles() {
 	uiStateMu.Lock()
 	defer uiStateMu.Unlock()
 	ensureUIStateLoadedLocked()
-	if forgetLegacy {
-		uiState.data.RememberSites = nil
-	}
-	for _, note := range uiState.data.Notes {
-		for k, v := range note.Embeds {
-			if v.WebSite != "" {
-				v.WebX, v.WebY = 0, 0
-				note.Embeds[k] = v
-			}
-		}
-	}
+	uiState.data.LegacyRememberSites = nil
 	markUIStateDirtyLocked()
 }
 

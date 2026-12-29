@@ -238,15 +238,14 @@ Show the diff against the current note. After approval pass that proposal unchan
 
 Paste an HTTPS link in its own paragraph, for example `[Graph](https://www.desmos.com/calculator)`. Choose **Expand** to use the page inline. Drag the bottom edge to resize it or choose **Link** to collapse it. For links within text or a table, right-click and choose **Embed web page**.
 
-Block remembers each display mode and height on this device. Reopening the note automatically loads expanded pages and tries to restore the scroll position at the original URL. Ordinary links stay offline. Up to three recently hidden pages can stay live across tab switches. Changing the view leaves Markdown unchanged.
+Block remembers each display mode and height on this device. Reopening the note automatically loads expanded pages. Ordinary links stay offline. Up to three recently hidden pages can stay live across tab switches. Changing the view leaves Markdown unchanged.
 
-Embedded pages across all notes share a persistent browsing profile on this device. Sites decide when logins expire. Before macOS 14 the profile lasts only until you quit. Save work on the site before closing a page.
+Embedded pages across all notes share a persistent profile for cookies and site storage on this device by default. Block does not track page scroll positions. Sites decide when logins expire. Before macOS 14 the profile lasts only until you quit. Save work on the site before closing a page.
 
 Open **Page options** at the top right of the embed.
 
-- **Clear all web data** clears sign-ins, storage and reading positions for all embedded sites in Block on this device. Expanded pages reload.
+- **Clear all web data** clears sign-ins and site storage for all embedded sites in Block on this device. Expanded pages reload.
 - Choose **Paste share link** after copying a link from the site, or choose **Use current address**. Check for private parameters before confirming. You can undo the change.
-- **Save page snapshot** previews the visible page. Confirm to insert an ordinary image attachment below the link. You can view it offline, but the image is static.
 
 If a cross-site redirect or sign-in is blocked, open the original link in your browser. Plugin buttons can use `system:open` with `host.system.open_url` to open a link in the system browser. Plugins cannot load or control embedded pages or create native windows.
 

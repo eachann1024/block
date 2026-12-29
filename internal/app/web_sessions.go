@@ -1,11 +1,8 @@
 package app
 
 import (
-	"context"
-	"fmt"
 	"slices"
 	"sync"
-	"time"
 
 	"block/internal/editor"
 	"block/internal/files"
@@ -107,9 +104,9 @@ func (w *Workspace) ClearWebData() {
 				failed = true
 			}
 		}
-		files.ClearWebViewState(!failed)
-		if files.FlushUIState() != nil {
-			failed = true
+		if !failed && len(legacy) > 0 {
+			files.ForgetLegacyWebProfiles()
+			failed = files.FlushUIState() != nil
 		}
 		webProfiles.Lock()
 		webProfiles.clearing = false
@@ -120,7 +117,7 @@ func (w *Workspace) ClearWebData() {
 				w.notify(theme.Tr("未能完全清除网页数据，请重试", "Could not clear all web data. Try again."), "error")
 				return
 			}
-			w.notify(theme.Tr("已清除网页数据和阅读位置", "Web data and reading positions cleared"), "info")
+			w.notify(theme.Tr("已清除网页数据", "Web data cleared"), "info")
 		})
 	}()
 }
@@ -134,59 +131,4 @@ func (p *readerPage) Address() string {
 		return ""
 	}
 	return raw
-}
-
-func (p *readerPage) Capture() ([]byte, error) {
-	if p.Address() == "" {
-		return nil, media.ErrInvalid
-	}
-	return p.web.CapturePage()
-}
-
-// Only the top-level viewport of the exact original URL. Never serialize
-// document contents, forms, history, or the URLs visited after loading.
-func (p *readerPage) syncScroll(restore bool) {
-	if p.note == "" || !p.polling.CompareAndSwap(false, true) {
-		return
-	}
-	go func() {
-		defer p.polling.Store(false)
-		if p.Address() != p.raw {
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		const limit = 1 << 26
-		if restore {
-			v := files.GetNoteViewState(p.note).Embeds[p.key]
-			if v.WebSite != p.site || v.WebX < 0 || v.WebY < 0 || v.WebX > limit || v.WebY > limit || (v.WebX == 0 && v.WebY == 0) {
-				return
-			}
-			p.scrollX, p.scrollY = v.WebX, v.WebY
-			_, _ = p.web.Page().EvalContext(ctx, fmt.Sprintf("window.scrollX === 0 && window.scrollY === 0 && window.scrollTo(%d,%d)", v.WebX, v.WebY))
-			return
-		}
-		val, err := p.web.Page().EvalContext(ctx, "[Math.round(window.scrollX),Math.round(window.scrollY)]")
-		xy, ok := val.([]any)
-		if err != nil || !ok || len(xy) != 2 || p.Address() != p.raw {
-			return
-		}
-		x, xok := xy[0].(float64)
-		y, yok := xy[1].(float64)
-		if !xok || !yok || x < 0 || y < 0 || x > limit || y > limit {
-			return
-		}
-		if p.scrollX == int(x) && p.scrollY == int(y) {
-			return
-		}
-		p.scrollX, p.scrollY = int(x), int(y)
-		files.UpdateNoteViewState(p.note, func(n *files.NoteViewState) {
-			v, ok := n.Embeds[p.key]
-			if !ok || v.WebSite != p.site || p.closed.Load() {
-				return
-			}
-			v.WebX, v.WebY = int(x), int(y)
-			n.Embeds[p.key] = v
-		})
-	}()
 }

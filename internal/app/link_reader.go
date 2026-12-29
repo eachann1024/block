@@ -30,11 +30,8 @@ func webProfileName() string {
 
 type readerPage struct {
 	offWindow                      func()
-	raw, site, note, key           string
-	nextPoll                       time.Time
-	polling                        atomic.Bool
+	raw                            string
 	hidden                         bool
-	scrollX, scrollY               int
 	web                            *mygo.WebView
 	handle                         ui.Handle
 	started                        time.Time
@@ -47,10 +44,10 @@ func (p *readerPage) Focused(c *ui.Context) bool {
 	return !p.closed.Load() && p.handle.Focused(c)
 }
 
-func (w *Workspace) NewWebPreview(raw, note, key string) editor.WebPreview {
+func (w *Workspace) NewWebPreview(raw string) editor.WebPreview {
 	win := w.Window()
 	host := media.ReaderHost(raw)
-	p := &readerPage{raw: raw, note: note, key: key, site: editor.WebSiteKey(raw), started: time.Now(), notify: func() {
+	p := &readerPage{raw: raw, started: time.Now(), notify: func() {
 		w.notify(theme.Tr("跨站跳转已停止，可在浏览器中打开原链接", "Cross-site navigation stopped. Open the original link in your browser."), "info")
 	}}
 	if host == "" || win == nil || win.IsDestroyed() || !mygo.App.IsReady() {
@@ -102,9 +99,7 @@ func (w *Workspace) NewWebPreview(raw, note, key string) editor.WebPreview {
 	})
 	page.OnDidFinishLoad(func() {
 		if media.ReaderHost(page.URL()) == host {
-			if !p.ready.Swap(true) {
-				p.syncScroll(true)
-			}
+			p.ready.Store(true)
 			invalidate()
 		}
 	})
@@ -149,12 +144,5 @@ func (p *readerPage) Render(c *ui.Context) {
 	}
 	p.setHidden(false)
 	p.mute(c.WindowHidden())
-	if p.ready.Load() && p.note != "" && !c.WindowHidden() {
-		if !c.Now().Before(p.nextPoll) {
-			p.nextPoll = c.Now().Add(1500 * time.Millisecond)
-			p.syncScroll(false)
-		}
-		c.After(p.nextPoll.Sub(c.Now()))
-	}
-	ui.WebView(c.Key(p), p.web).Fill().Bind(&p.handle).OnUnmount(func() { p.mute(true); p.syncScroll(false); p.setHidden(true) }).DrawOver(func(_ *ui.Painter, rect ui.Rect) { bui.SetWebViewHole(rect) })
+	ui.WebView(c.Key(p), p.web).Fill().Bind(&p.handle).OnUnmount(func() { p.mute(true); p.setHidden(true) }).DrawOver(func(_ *ui.Painter, rect ui.Rect) { bui.SetWebViewHole(rect) })
 }
