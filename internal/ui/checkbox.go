@@ -15,38 +15,119 @@ import (
 // fills with the accent and draws its tick when checked. It reports whether
 // the value changed this frame.
 func Checkbox(c *ui.Context, id, label string, value *bool, disabled bool) bool {
-	pal := theme.Ocean()
 	prev := *value
-	if id != "" {
-		c.Key(id)
-	}
-	cursor := ui.CursorPointer
-	if disabled {
-		cursor = ui.CursorDefault
-	}
-	row := ui.CheckboxBase(c, value).Row().AlignItems(ui.Center).Gap(theme.Space8).MinWidth(0).
-		Cursor(cursor).Disabled(disabled).DimDisabled(false).Label(label)
-	hovered := row.Hovered() && !disabled
-	pressed := row.Pressed() && !disabled
-	glassMode := theme.GlassShellEnabled()
-	if glassMode {
-		glassControlFocus(row, pal, ui.Transparent)
-	}
-	if disabled {
-		row.Opacity(theme.DisabledOpacity)
-	}
+	row := checkboxBase(c, id, label, value, disabled).Gap(theme.Space8)
 	row.Children(func() {
-		CheckboxMark(c, *value, hovered, pressed, false)
+		CheckboxMark(c, *value, row.Hovered() && !disabled, row.Pressed() && !disabled, false)
 		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-			TextColor(pal.Text).SingleLine().MinWidth(0)
+			TextColor(theme.Ocean().Text).SingleLine().MinWidth(0)
 	})
-	if id != "" {
-		Probe(row, id)
-	}
 	if *value != prev {
 		trackToggle(id, *value)
 	}
 	return *value != prev
+}
+
+// The row owns the only keyboard and pointer target. Its visible mark never
+// handles input independently. Only standalone settings log toggle actions.
+func checkboxBase(c *ui.Context, id, label string, value *bool, disabled bool) ui.Element {
+	if id != "" {
+		c.Key(id)
+	}
+	row := ui.CheckboxBase(c, value).Row().AlignItems(ui.Center).MinWidth(0).
+		Cursor(ui.CursorPointer).Disabled(disabled).DimDisabled(false).Label(label)
+	if theme.GlassShellEnabled() {
+		glassControlFocus(row, theme.Ocean(), ui.Transparent)
+	}
+	if disabled {
+		row.Cursor(ui.CursorDefault).Opacity(theme.DisabledOpacity)
+	}
+	if id != "" {
+		Probe(row, id)
+	}
+	return row
+}
+
+type CheckboxRowOptions struct {
+	Disabled, DividerBefore, InGlassCard bool
+	Tooltip                              string
+}
+
+// CheckboxRow is a settings checklist item. Only the mark stays highlighted
+// when checked. The caller supplies the label, detail and any badges.
+func CheckboxRow(c *ui.Context, id, label string, value *bool, opts CheckboxRowOptions, content func(checked, hovered bool)) bool {
+	pal := theme.Ocean()
+	before := *value
+	row := checkboxBase(c, id, label, value, opts.Disabled).
+		FillWidth().MinHeight(theme.SettingsListRowHeight).Gap(theme.Space12)
+	pad, line, divider := theme.Space16, float32(1), pal.Hairline
+	if opts.InGlassCard {
+		pad, line, divider = 0, theme.GlassBorderWidth, pal.Glass(false).SettingsRowDivider
+		row.Radius(theme.RadiusListG)
+	}
+	row.Padding(theme.Space6, pad)
+	if opts.DividerBefore {
+		row.BorderWidth(line, 0, 0, 0).BorderColor(divider)
+	}
+	hovered, pressed := row.Hovered() && !opts.Disabled, row.Pressed() && !opts.Disabled
+	bg := ui.Transparent
+	if pressed {
+		bg = pal.Selected
+	} else if hovered {
+		bg = pal.Hover
+	}
+	AnimateSurfaceColors(row, bg, ui.Transparent, false)
+	if opts.Tooltip != "" {
+		WrappedTooltip(c, row, opts.Tooltip)
+	}
+	row.Children(func() {
+		CheckboxMark(c, *value, hovered, pressed, false)
+		content(*value, hovered)
+	})
+	return !opts.Disabled && *value != before
+}
+
+type ChoiceRowOptions struct {
+	ID, ProbeID, Label        string
+	Selected, Radio, Disabled bool
+}
+
+// ChoiceRow is a controlled choice with a persistent selected surface.
+// Radios also report reselecting the current choice. A checkbox reports only
+// a change, so the caller never has to combine a click and a toggle.
+func ChoiceRow(c *ui.Context, opts ChoiceRowOptions, content func(selected bool)) (ui.Element, bool) {
+	selected := opts.Selected
+	var row ui.Element
+	if opts.Radio {
+		row = ui.ButtonBase(c.Key(opts.ID)).Role(ui.RoleRadio).AccessSelected(selected)
+	} else {
+		row = ui.CheckboxBase(c.Key(opts.ID), &selected)
+	}
+	row.FillWidth().MinWidth(0).MinHeight(theme.HeightControl).Padding(theme.Space6, theme.Space8).
+		Gap(theme.Space8).AlignItems(ui.Center).Radius(theme.RadiusSM).
+		Cursor(ui.CursorPointer).Disabled(opts.Disabled).DimDisabled(false).Label(opts.Label)
+	if opts.Disabled {
+		row.Cursor(ui.CursorDefault)
+	}
+	hovered, pressed := row.Hovered() && !opts.Disabled, row.Pressed() && !opts.Disabled
+	ChoiceRowSurface(row, selected, hovered, pressed, opts.Disabled)
+	if theme.GlassShellEnabled() {
+		glassControlFocus(row, theme.Ocean(), ui.Transparent)
+	}
+	probeID := opts.ProbeID
+	if probeID == "" {
+		probeID = opts.ID
+	}
+	Probe(row, probeID)
+	row.Children(func() {
+		CheckboxMark(c, selected, hovered, pressed, opts.Radio)
+		content(selected)
+	})
+	activated := selected != opts.Selected
+	if opts.Radio {
+		activated = row.Clicked()
+	}
+	return row, !opts.Disabled && activated
 }
 
 // CheckboxMark draws just the 16px check box (or, with radio, a round dot

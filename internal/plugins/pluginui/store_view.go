@@ -135,16 +135,11 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 			}
 			icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(searchTint))
 		}
-		input := ui.TextInput(c.Key("app-store-search"), &query).
-			Grow(1).MinWidth(0).Height(hm.height).
-			Padding(0).FontSize(theme.FontBody).
-			FixedLineHeight(theme.LineBody).TextColor(pal.Text).PlaceholderColor(pal.Placeholder).
-			Background(ui.Transparent).Border(0, ui.Transparent).
-			Label(theme.Tr("搜索插件或作者", "Search plugins or authors")).
-			Placeholder(theme.Tr("搜索插件或作者", "Search plugins or authors"))
-		bui.InputEditMenu(input)
+		input := bui.InlineInput(c, &query, bui.TextInputOptions{
+			ID: "app-store-search", Height: hm.height,
+			Placeholder: theme.Tr("搜索插件或作者", "Search plugins or authors"),
+		})
 		ctrl.storeSearchFocused = input.Focused()
-		bui.Probe(input, "app-store-search")
 		if input.Changed() {
 			ctrl.storeQuery = query
 		}

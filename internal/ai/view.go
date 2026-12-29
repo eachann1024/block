@@ -852,6 +852,54 @@ func needsModelLabelTooltip(label string) bool {
 	return len([]rune(label)) > 28
 }
 
+// Both pickers keep their own filtering, group offsets and persistence.
+// A keyboard cursor highlights a candidate without changing the saved model.
+func renderModelChoice(c *ui.Context, pal theme.Palette, id, label, query string, active bool, index, cursor int, tr ui.ElementTransition) bool {
+	row := ui.ButtonBase(c.Key(id)).FillWidth().MinWidth(0).Height(theme.HeightControl).
+		PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Radius(theme.RadiusMD).
+		Cursor(ui.CursorPointer).Label(label).Role(ui.RoleRadio).Checked(active).Transition(tr)
+	if needsModelLabelTooltip(label) {
+		bui.Tooltip(c, row, label)
+	}
+	highlighted := index == cursor
+	bui.RevealOnHighlight(row, highlighted)
+	hovered := highlighted || (cursor < 0 && row.Hovered())
+	pressed := row.Pressed()
+	ais := pal.AISurface()
+	bg := ui.Transparent
+	if active || pressed {
+		bg = ais.SelectedBG
+	} else if hovered {
+		bg = ais.HoverBG
+	}
+	glass := theme.GlassShellEnabled()
+	if glass && active {
+		bui.GlassListSelectedSurface(row)
+	} else {
+		bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
+		if glass {
+			row.Radius(theme.RadiusListG)
+		}
+	}
+	bui.TactileCard(row, hovered, pressed, false, false)
+	bui.Probe(row, id)
+	row.Children(func() {
+		weight := theme.WeightRegular
+		if active {
+			weight = theme.WeightControl
+		}
+		var marks [][2]int
+		if query != "" {
+			marks = fuzzy.HighlightRanges(label, query)
+		}
+		bui.HighlightedTextMiddle(c, label, marks, theme.FontBody, weight, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
+		if active {
+			bui.AnimatedMenuCheck(c, bg, true)
+		}
+	})
+	return row.Clicked()
+}
+
 func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, anchor ui.Element, fullscreen bool, panelW float32) {
 	c.mu.RLock()
 	if !c.deckOpen {
@@ -990,6 +1038,18 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 	}
 	lowQ := strings.TrimSpace(search)
 	filtered := filterDeckModels(lowQ)
+	pick := func(value string) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.isConvStreamingLocked(c.currentID) {
+			c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
+			return
+		}
+		if err := c.setBackendModelLocked(selected, value); err != nil {
+			files.LogWarnf("ai: save model selection failed: %v", err)
+		}
+		c.deckOpen = false
+	}
 
 	// Keep a consistent default minimum height across backends so switching
 	// providers or filtering never shifts the popover under the cursor.
@@ -1128,13 +1188,10 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 						if showSearch {
 							icons.Draw(cUI.Key("ai-deck-search-icon"), icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
 							q := search
-							sInput := ui.TextInputBase(cUI.Key("ai-deck-search"), &q).
-								Grow(1).MinWidth(0).Height(24).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-								CaretColor(pal.Accent).CaretWidth(2).
-								Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).
-								Bind(&c.deckSearchHandle).AutoFocus()
-							bui.InputEditMenu(sInput)
-							bui.Probe(sInput, "ai-deck-search")
+							sInput := bui.InlineInput(cUI, &q, bui.TextInputOptions{
+								ID: "ai-deck-search", Height: theme.Space24, AutoFocus: true,
+								Placeholder: theme.Tr("搜索模型…", "Search models…"),
+							}).CaretWidth(2).Bind(&c.deckSearchHandle)
 							if sInput.Changed() {
 								*deckCursor = 0
 								c.deckScroll.Y = 0
@@ -1167,17 +1224,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 									return true
 								case ui.KeyEnter:
 									if *deckCursor >= 0 && *deckCursor < len(filtered) {
-										pickVal := filtered[*deckCursor].Value
-										c.mu.Lock()
-										if c.isConvStreamingLocked(c.currentID) {
-											c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
-										} else {
-											if err := c.setBackendModelLocked(selected, pickVal); err != nil {
-												files.LogWarnf("ai: save model selection failed: %v", err)
-											}
-											c.deckOpen = false
-										}
-										c.mu.Unlock()
+										pick(filtered[*deckCursor].Value)
 										return true
 									}
 								}
@@ -1266,61 +1313,8 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							}
 							m := filtered[idx]
 							active := isModelOptionSelected(selected, curModel, curProvider, normPrimary, m.Value, models...)
-							highlighted := idx == *deckCursor
-							mID := fmt.Sprintf("ai-model-%d", idx)
-							row := ui.ButtonBase(cUI.Key(mID)).FillWidth().MinWidth(0).Height(rowH).PaddingX(rowPX).Gap(theme.Space8).
-								AlignItems(ui.Center).Radius(theme.RadiusMD).
-								Cursor(ui.CursorPointer).Label(m.Label).
-								Transition(tr)
-							if needsModelLabelTooltip(m.Label) {
-								bui.Tooltip(cUI, row, m.Label)
-							}
-							bui.RevealOnHighlight(row, highlighted)
-							hovered := highlighted || (*deckCursor < 0 && row.Hovered())
-							pressed := row.Pressed()
-							bg := ui.Transparent
-							if active || pressed {
-								bg = ais.SelectedBG
-							} else if hovered {
-								bg = ais.HoverBG
-							}
-							if glassShell && active {
-								bui.GlassListSelectedSurface(row)
-							} else {
-								bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
-								if glassShell {
-									row.Radius(theme.RadiusListG)
-								}
-							}
-							bui.TactileCard(row, hovered, pressed, false, false)
-							bui.Probe(row, mID)
-							row.Children(func() {
-								fw := theme.WeightRegular
-								if active {
-									fw = theme.WeightControl
-								}
-								var marks [][2]int
-								if lowQ != "" {
-									marks = fuzzy.HighlightRanges(m.Label, lowQ)
-								}
-								bui.HighlightedTextMiddle(cUI, m.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
-								if active {
-									ui.Box(cUI).Shrink(0).Center().Children(func() {
-										icons.DrawAnimated(cUI, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), active)
-									})
-								}
-							})
-							if row.Clicked() {
-								c.mu.Lock()
-								if c.isConvStreamingLocked(c.currentID) {
-									c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
-								} else {
-									if err := c.setBackendModelLocked(selected, m.Value); err != nil {
-										files.LogWarnf("ai: save model selection failed: %v", err)
-									}
-									c.deckOpen = false
-								}
-								c.mu.Unlock()
+							if renderModelChoice(cUI, pal, fmt.Sprintf("ai-model-%d", idx), m.Label, lowQ, active, idx, *deckCursor, tr) {
+								pick(m.Value)
 							}
 						})
 					})
@@ -2972,7 +2966,6 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 	maxH := bui.MaxHeightForSpec(spec, winW, winH, targetH)
 	popH := min(targetH, maxH)
 
-	ais := pal.AISurface()
 	glassShell := theme.GlassShellEnabled()
 	g := pal.Glass(false)
 	sepW := float32(1)
@@ -3073,12 +3066,10 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 					ui.Row(cUI).FillWidth().MinWidth(0).Height(searchH).PaddingX(theme.Space10).Gap(theme.Space8).
 						AlignItems(ui.Center).BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
 						icons.Draw(cUI, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-						in := ui.TextInputBase(cUI.Key("annotation-model-search"), &c.annotMenuSearch).
-							Grow(1).MinWidth(0).Height(28).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-							CaretColor(pal.Accent).CaretWidth(2).
-							Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).Bind(&c.annotSearchHandle).AutoFocus()
-						bui.InputEditMenu(in)
-						bui.Probe(in, "annotation-model-search")
+						in := bui.InlineInput(cUI, &c.annotMenuSearch, bui.TextInputOptions{
+							ID: "annotation-model-search", Height: theme.HeightCompact, AutoFocus: true,
+							Placeholder: theme.Tr("搜索模型…", "Search models…"),
+						}).CaretWidth(2).Bind(&c.annotSearchHandle)
 						if in.Changed() {
 							*annotCursor = 0
 							c.annotMenuScroll.Y = 0
@@ -3159,50 +3150,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 							entry := filteredAnnot[pos]
 							idx, opt := entry.idx, entry.opt
 							isAct := annotCfg.Backend == activeKind && isModelOptionSelected(activeKind, annotCfg.Model, annotCfg.Provider, normPrimary, opt.Value, choices...)
-							highlighted := pos == *annotCursor
-							rowID := fmt.Sprintf("annotation-model-%d", idx)
-							row := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(theme.HeightControl).PaddingX(theme.Space10).Gap(theme.Space8).
-								AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(opt.Label).
-								Transition(tr)
-							if needsModelLabelTooltip(opt.Label) {
-								bui.Tooltip(cUI, row, opt.Label)
-							}
-							bui.RevealOnHighlight(row, highlighted)
-							hovered := highlighted || (*annotCursor < 0 && row.Hovered())
-							pressed := row.Pressed()
-							bg := ui.Transparent
-							if isAct || pressed {
-								bg = ais.SelectedBG
-							} else if hovered {
-								bg = ais.HoverBG
-							}
-							if glassShell && isAct {
-								bui.GlassListSelectedSurface(row)
-							} else {
-								bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
-								if glassShell {
-									row.Radius(theme.RadiusListG)
-								}
-							}
-							bui.TactileCard(row, hovered, pressed, false, false)
-							bui.Probe(row, rowID)
-							row.Children(func() {
-								fw := theme.WeightRegular
-								if isAct {
-									fw = theme.WeightControl
-								}
-								var marks [][2]int
-								if query != "" {
-									marks = fuzzy.HighlightRanges(opt.Label, query)
-								}
-								bui.HighlightedTextMiddle(cUI, opt.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
-								if isAct {
-									ui.Box(cUI).Shrink(0).Center().Children(func() {
-										icons.DrawAnimated(cUI, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), isAct)
-									})
-								}
-							})
-							if row.Clicked() {
+							if renderModelChoice(cUI, pal, fmt.Sprintf("annotation-model-%d", idx), opt.Label, query, isAct, pos, *annotCursor, tr) {
 								pick(opt.Value)
 							}
 						})

@@ -362,7 +362,7 @@ func renderDeepBlock(cUI *ui.Context, pal theme.Palette, key string, m deepNode,
 		case "checklist", "todo", "checks":
 			renderDeepChecklist(cUI, pal, key, m)
 		case "tags", "chips":
-			renderDeepTags(cUI, pal, key, m)
+			renderDeepTags(cUI, key, m)
 		case "callout", "note", "alert":
 			renderDeepCallout(cUI, pal, key, m)
 		case "proscons", "compare":
@@ -460,7 +460,12 @@ func renderDeepBars(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 					bui.FadeText(cUI, label).FontSize(theme.FontSmall).TextColor(pal.Text).Grow(1).MinWidth(0)
 					ui.Text(cUI, valText).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 				})
-				track := ui.Box(cUI).FillWidth().Height(6).Radius(theme.RadiusPill).Background(pal.Hover)
+				// These are static, normalized data bars, including percentages above
+				// 100. Keep nonzero values visible at one track height.
+				track := ui.Box(cUI).FillWidth().Height(theme.Space6).Radius(theme.RadiusPill).Background(pal.Hover)
+				if percent {
+					track.Role(ui.RoleProgress).Label(label + " " + valText)
+				}
 				track.Draw(func(p *ui.Painter, r ui.Rect) {
 					if frac <= 0 {
 						return
@@ -867,14 +872,7 @@ func renderDeepChecklist(cUI *ui.Context, pal theme.Palette, key string, m deepN
 				ok = deepBool(v, "ok", "done", "checked", "state")
 			}
 			ui.Row(cUI.Key(fmt.Sprintf("%s-ck%d", key, i))).FillWidth().Gap(theme.Space8).AlignItems(ui.Start).Children(func() {
-				box := ui.Box(cUI).Size(theme.CheckboxSize, theme.CheckboxSize).Radius(theme.RadiusXS).Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
-				if ok {
-					box.Background(pal.Success).Children(func() {
-						icons.Draw(cUI, icons.Check, theme.IconMicro, pal.DuoIconColors(pal.AccentText))
-					})
-				} else {
-					box.Border(1, pal.BtnBorder)
-				}
+				bui.TodoBox(cUI, ui.Box(cUI), bui.TodoBoxOptions{Checked: ok, Static: true, ReadOnly: true})
 				fg := pal.Text
 				if ok {
 					fg = pal.TextSecondary
@@ -885,7 +883,7 @@ func renderDeepChecklist(cUI *ui.Context, pal theme.Palette, key string, m deepN
 	})
 }
 
-func renderDeepTags(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
+func renderDeepTags(cUI *ui.Context, key string, m deepNode) {
 	items := deepArr(m, "items", "tags")
 	ui.Row(cUI.Key(key + "-tags")).FillWidth().Wrap().Gap(theme.Space6).Children(func() {
 		for _, raw := range items {
@@ -897,12 +895,9 @@ func renderDeepTags(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 				label = deepStr(v, "l", "label", "name", "text", "title")
 				tone = deepStr(v, "tone")
 			}
-			fg, surface := deepTone(pal, tone)
-			if tone == "" {
-				fg = pal.Text
-			}
-			ui.Text(cUI, label).FontSize(theme.FontSmall).TextColor(fg).Background(surface).
-				Radius(theme.RadiusPill).Padding(theme.Space2, theme.Space8).SingleLine()
+			bui.SemanticTag(cUI, bui.TagOptions{
+				Label: label, Tone: deepTagTone(tone), Pill: true, Truncate: true,
+			}).MaxWidthPercent(100)
 		}
 	})
 }
@@ -1063,35 +1058,26 @@ func renderDeepTabs(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 		*sel = 0
 	}
 	wrap.Children(func() {
-		ui.Row(cUI.Key(key + "-tabbar")).FillWidth().Wrap().Gap(theme.Space4).Padding(theme.Space2).
-			Background(pal.CodeBlockBG).Radius(theme.RadiusMD).Children(func() {
+		// The tab labels can span several rows. Keep one native radio group
+		// across all lines, with the same selection feedback as a fixed track.
+		seg := ui.SegmentedBase(cUI.Key(key+"-tabbar"), sel, len(tabs))
+		seg.Track.FillWidth().Wrap().Gap(theme.Space4).Padding(theme.Space2).
+			Background(pal.SegmentedTrackBG()).Radius(theme.RadiusMD).Children(func() {
 			for i, tb := range tabs {
 				label := deepStr(tb, "label", "l", "name", "title")
 				if label == "" {
 					label = strconv.Itoa(i + 1)
 				}
-				active := i == *sel
-				btn := ui.ButtonBase(cUI.Key(fmt.Sprintf("%s-tab%d", key, i))).Height(theme.HeightMicro).PaddingX(theme.Space10).
-					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label).
+				id := fmt.Sprintf("%s-tab%d", key, i)
+				cUI.Key(id)
+				btn := seg.Segment(i).Height(theme.HeightMicro).PaddingX(theme.Space10).
+					Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(label).
 					MaxWidthPercent(100).MinWidth(0)
-				btn.AccessSelected(active)
-				bg := ui.Transparent
-				if active {
-					bg = pal.Paper
-				} else if btn.Hovered() {
-					bg = pal.Hover
-				}
-				bui.AnimateSurfaceColors(btn, bg, ui.Transparent, true)
-				fg := pal.TextSecondary
-				if active {
-					fg = pal.Text
-				}
+				bui.Probe(btn, id)
+				fg, weight := bui.SegmentSurface(btn, i == *sel)
 				btn.Children(func() {
-					bui.FadeText(cUI, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).MinWidth(0)
+					bui.FadeText(cUI, label).FontSize(theme.FontSmall).FontWeight(weight).TextColor(fg).MinWidth(0)
 				})
-				if btn.Clicked() {
-					*sel = i
-				}
 			}
 		})
 		cur := tabs[*sel]

@@ -72,10 +72,11 @@ func DropdownSelect(
 		c.Key(id)
 	}
 	btn := DropdownTrigger(c, DropdownTriggerOptions{
-		Label:      activeLabel,
-		Swatch:     activeSwatch,
-		Open:       open,
-		Borderless: state.Borderless,
+		Label:       activeLabel,
+		Swatch:      activeSwatch,
+		Open:        open,
+		Borderless:  state.Borderless,
+		PreferAbove: state.PreferAbove,
 	}).MaxWidth(theme.AIPanelDefaultWidth)
 	if state.FitTrigger {
 		textW, _ := c.MeasureText(0, ui.Span{Text: activeLabel, Size: theme.FontBody})
@@ -118,11 +119,13 @@ func DropdownSelect(
 
 // DropdownTriggerOptions configures DropdownTrigger.
 type DropdownTriggerOptions struct {
-	ID      string
-	Label   string
-	Leading *icons.Icon // optional glyph before the label
-	Swatch  ui.Color    // optional colour dot before the label
-	Open    bool        // menu is showing: lit surface, chevron flips up
+	ID          string
+	Label       string
+	Leading     *icons.Icon // optional glyph before the label
+	Swatch      ui.Color    // optional colour dot before the label
+	Open        bool        // menu is showing
+	PreferAbove bool        // orient the chevron towards the menu when closed
+	Content     func()      // optional value and badges, Label remains the accessible name
 	// Borderless keeps the trigger transparent at rest and only tints on hover,
 	// for triggers that sit inside a panel row instead of a form.
 	Borderless bool
@@ -197,14 +200,15 @@ func DropdownTrigger(c *ui.Context, opts DropdownTriggerOptions) ui.Element {
 		if opts.Swatch.A > 0 {
 			ui.Box(c.Key("select-swatch")).Size(theme.IconInline, theme.IconInline).Radius(theme.RadiusPill).Background(opts.Swatch).Shrink(0)
 		}
-		FadeText(c.Key("select-label"), opts.Label).
-			FontSize(theme.FontBody).
-			FixedLineHeight(theme.LineBody).
-			TextColor(pal.Text).
-			Grow(1).
-			MinWidth(0)
+		if opts.Content != nil {
+			opts.Content()
+		} else {
+			FadeText(c.Key("select-label"), opts.Label).
+				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+				TextColor(pal.Text).Grow(1).MinWidth(0)
+		}
 		glyph := icons.ChevronDown
-		if open {
+		if open != opts.PreferAbove {
 			glyph = icons.ChevronUp
 		}
 		ic := pal.DuoIconColors(pal.TextSecondary)

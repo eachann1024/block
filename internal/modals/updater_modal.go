@@ -980,58 +980,37 @@ func (m *Manager) renderUpdaterSourcePicker(
 	if modeBadge != "" {
 		btnLabel += " " + modeBadge
 	}
-	btn := ui.ButtonBase(c.Key("updater-source-btn")).
-		Height(theme.HeightLarge).Padding(0, theme.Space8, 0, theme.Space10).Gap(theme.Space6).
-		AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
-		MinWidth(0).Shrink(1).Label(btnLabel)
-	hovered := btn.Hovered()
-	pressed := btn.Pressed()
-	fg := pal.Text
-	bg := ui.Transparent
-	switch {
-	case pressed:
-		bg = pal.Selected
-	case hovered || open:
-		bg = pal.Hover
-	}
-	if theme.GlassShellEnabled() {
-		bui.GlassControlSurface(btn, hovered, pressed, open)
-	} else {
-		bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-	}
-	bui.TactileButton(btn, hovered, pressed, false)
+	btn := bui.DropdownTrigger(c.Key("updater-source-btn"), bui.DropdownTriggerOptions{
+		Label: btnLabel, Open: open, Borderless: true, PreferAbove: m.updaterSourceMenu.PreferAbove,
+		Content: func() {
+			ui.Box(c).Size(theme.UpdaterBadgeDotSize, theme.UpdaterBadgeDotSize).
+				Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+			ui.Text(c, srcLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			if modeBadge != "" {
+				bui.SemanticTag(c, bui.TagOptions{
+					Label:   modeBadge,
+					Tone:    bui.TagAccent,
+					Pill:    true,
+					Compact: true,
+				})
+			}
+			if badgeText != "" {
+				ui.Box(c.Key("upd-src-badge")).Padding(theme.Space2, theme.Space6).Radius(theme.RadiusBadge).
+					Background(badgeBG).Shrink(0).Children(func() {
+					ui.Text(c, badgeText).Font("monospace").
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						FontWeight(theme.WeightMono).TextColor(badgeFG).SingleLine()
+				})
+			}
+		},
+	}).Height(theme.HeightLarge).Padding(0, theme.Space8, 0, theme.Space10).Gap(theme.Space6).
+		Justify(ui.Start).MinWidth(0).Shrink(1)
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		m.updaterSourceMenu.TriggerRect = r
 		if bui.IsProbeEnabled() {
 			bui.RecordBounds("updater-source-btn", r)
 		}
-	})
-	btn.Children(func() {
-		ui.Box(c).Size(theme.UpdaterBadgeDotSize, theme.UpdaterBadgeDotSize).
-			Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
-		ui.Text(c, srcLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			FontWeight(theme.WeightControl).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-		if modeBadge != "" {
-			bui.SemanticTag(c, bui.TagOptions{
-				Label:   modeBadge,
-				Tone:    bui.TagAccent,
-				Pill:    true,
-				Compact: true,
-			})
-		}
-		if badgeText != "" {
-			ui.Box(c.Key("upd-src-badge")).Padding(theme.Space2, theme.Space6).Radius(theme.RadiusBadge).
-				Background(badgeBG).Shrink(0).Children(func() {
-				ui.Text(c, badgeText).Font("monospace").
-					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					FontWeight(theme.WeightMono).TextColor(badgeFG).SingleLine()
-			})
-		}
-		chev := icons.ChevronUp
-		if open {
-			chev = icons.ChevronDown
-		}
-		icons.Draw(c.Key("upd-src-chev"), chev, theme.IconMicro, pal.MinimalIconColors(pal.Accent))
 	})
 	if btn.Clicked() {
 		nextOpen := !m.updaterSourceMenu.Open
@@ -1179,7 +1158,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 				FillWidth().Height(theme.UpdaterSourceAutoCardH).
 				Padding(theme.Space8, theme.Space10).Gap(theme.Space8).
 				AlignItems(ui.Start).Radius(theme.RadiusLG).Cursor(ui.CursorPointer).
-				Label(updaterTr(showEn, "智能自动", "Smart auto"))
+				Label(updaterTr(showEn, "智能自动", "Smart auto")).Checked(isAuto)
 			aHover := autoBtn.Hovered()
 			aPress := autoBtn.Pressed()
 			aBG := ui.Transparent
@@ -1221,7 +1200,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 				})
 				ui.Box(c).Size(theme.IconAction, theme.LineBody).Center().Shrink(0).Children(func() {
 					if isAuto {
-						icons.Draw(c, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Accent))
+						bui.MenuCheck(c, aBG)
 					}
 				})
 			})
@@ -1293,7 +1272,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 					FillWidth().Height(theme.UpdaterSourceChannelRowH).
 					PaddingX(theme.Space10).Gap(theme.Space8).
 					AlignItems(ui.Center).Radius(theme.RadiusMD).
-					Cursor(ui.CursorPointer).Label(route.label)
+					Cursor(ui.CursorPointer).Label(route.label).Checked(checked)
 				rHover := rowBtn.Hovered()
 				rPress := rowBtn.Pressed()
 				rBG := ui.Transparent
@@ -1327,7 +1306,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 						TextColor(rowFG).SingleLine().Shrink(0)
 					ui.Box(c.Key("route-check")).Size(theme.IconAction, theme.IconAction).Center().Shrink(0).Children(func() {
 						if checked {
-							icons.Draw(c, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Accent))
+							bui.MenuCheck(c, rBG)
 						}
 					})
 				})

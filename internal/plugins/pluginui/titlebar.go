@@ -1039,25 +1039,10 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 }
 
 func renderPopoverTextLink(ctx *ui.Context, id, label string) ui.Element {
-	if theme.GlassShellEnabled() {
-		return bui.SettingsTextAction(ctx, id, label, nil).Height(theme.HeightMicro)
+	btn := bui.SettingsTextAction(ctx, id, label, nil).Height(theme.HeightMicro)
+	if !theme.GlassShellEnabled() {
+		btn.PaddingX(theme.Space4).Radius(theme.RadiusXS)
 	}
-	pal := theme.Ocean()
-	btn := ui.ButtonBase(ctx.Key(id)).Height(theme.HeightMicro).PaddingX(theme.Space4).
-		Radius(theme.RadiusXS).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
-	fg := pal.Accent
-	bg := ui.Transparent
-	if btn.Pressed() {
-		bg = pal.Selected
-	} else if btn.Hovered() {
-		bg = pal.Hover
-	}
-	bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-	btn.Children(func() {
-		ui.Text(ctx, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-	})
-	bui.Probe(btn, id)
 	return btn
 }
 

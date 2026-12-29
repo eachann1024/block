@@ -183,21 +183,13 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, m ch
 			for idx, opt := range q.Options {
 				optID := fmt.Sprintf("ai-question-opt-%d-%d", qi, idx)
 				on := pickedMap != nil && pickedMap[idx]
-				row := ui.ButtonBase(cUI.Key(optID+"-"+qKey)).FillWidth().MinHeight(theme.HeightControl).Padding(theme.Space6, theme.Space8).Gap(theme.Space8).
-					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(opt.Label)
-				hovered := row.Hovered()
-				pressed := row.Pressed()
-				bui.ChoiceRowSurface(row, on, hovered, pressed, false)
-				bui.Probe(row, optID)
-				row.Children(func() {
-					bui.CheckboxMark(cUI.Key("qmark-"+optID), on, hovered, pressed, !q.MultiSelect)
-					fg := pal.TextSecondary
-					if on {
-						fg = pal.Text
-					}
-					ui.Text(cUI, opt.Label).FontSize(m.font).TextColor(fg).Grow(1).MinWidth(0)
+				_, activated := bui.ChoiceRow(cUI, bui.ChoiceRowOptions{
+					ID: optID + "-" + qKey, ProbeID: optID, Label: opt.Label,
+					Selected: on, Radio: !q.MultiSelect,
+				}, func(selected bool) {
+					renderChoiceLabel(cUI, pal, opt.Label, m.font, selected)
 				})
-				if row.Clicked() {
+				if activated {
 					c.mu.Lock()
 					if st.answers[qi] == nil {
 						st.answers[qi] = make(map[int]bool)
@@ -340,24 +332,16 @@ func (c *Controller) renderApprovalCard(cUI *ui.Context, pal theme.Palette, m ch
 
 		renderOpt := func(id, label string, dec model.ApprovalDecision) {
 			selected := choice == dec
-			row := ui.ButtonBase(cUI.Key(id+"-"+aKey)).FillWidth().MinHeight(theme.HeightControl).Padding(theme.Space6, theme.Space8).Gap(theme.Space8).
-				AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label)
-			hovered := row.Hovered() && !submitted
-			pressed := row.Pressed() && !submitted
-			bui.ChoiceRowSurface(row, selected, hovered, pressed, submitted)
-			bui.Probe(row, id)
-			if selected {
-				bui.Probe(row, "ai-approval-selected-"+string(dec))
-			}
-			row.Children(func() {
-				bui.CheckboxMark(cUI, selected, hovered, pressed, true)
-				fg := pal.TextSecondary
-				if selected {
-					fg = pal.Text
+			_, activated := bui.ChoiceRow(cUI, bui.ChoiceRowOptions{
+				ID: id + "-" + aKey, ProbeID: id, Label: label,
+				Selected: selected, Radio: true, Disabled: submitted,
+			}, func(on bool) {
+				text := renderChoiceLabel(cUI, pal, label, m.font, on)
+				if on {
+					bui.Probe(text, "ai-approval-selected-"+string(dec))
 				}
-				ui.Text(cUI, label).FontSize(m.font).TextColor(fg).Grow(1).MinWidth(0)
 			})
-			if row.Clicked() && !submitted {
+			if activated {
 				c.mu.Lock()
 				st.choice = dec
 				c.mu.Unlock()
@@ -537,4 +521,12 @@ func (c *Controller) restoreDeferredDraft() {
 	c.persistActiveDraftLocked()
 	c.mu.Unlock()
 	c.requestRedraw()
+}
+
+func renderChoiceLabel(c *ui.Context, pal theme.Palette, label string, font float32, selected bool) ui.Element {
+	fg := pal.TextSecondary
+	if selected {
+		fg = pal.Text
+	}
+	return ui.Text(c, label).FontSize(font).TextColor(fg).Grow(1).MinWidth(0)
 }

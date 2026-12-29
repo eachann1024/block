@@ -1111,14 +1111,10 @@ func (c *Controller) renderSidebar(
 						msg.Grow(1).SingleLine().Ellipsis("…")
 					}
 					if savedPath != "" {
-						ctx.Key("export-reveal")
-						rev := ui.ButtonBase(ctx).Shrink(0).Cursor(ui.CursorPointer).
-							Label("export-reveal")
-						bui.TactileCard(rev, rev.Hovered(), rev.Pressed(), false, false)
-						rev.Children(func() {
-							ui.Text(ctx, revealLabel()).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
+						rev := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
+							ID: "export-reveal", Label: revealLabel(), Style: bui.ButtonLink,
+							Height: theme.HeightCompact, PaddingX: theme.Space4,
 						})
-						bui.Probe(rev, "export-reveal")
 						if rev.Clicked() {
 							c.revealSaved()
 						}
@@ -1140,8 +1136,8 @@ func (c *Controller) renderSidebar(
 						c.triggerCopy()
 					}
 
-					printBtn := renderFooterButton(ctx, pal, "export-print", theme.Tr("打印", "Print"), "", false, busy).
-						Tooltip(theme.Tr("打印当前文档", "Print document"))
+					printBtn := renderFooterButton(ctx, pal, "export-print", theme.Tr("打印", "Print"), "", false, busy)
+					bui.Tooltip(ctx, printBtn, theme.Tr("打印当前文档", "Print document"))
 					if printBtn.Clicked() {
 						c.triggerPrint()
 					}
@@ -1478,16 +1474,15 @@ func renderFooterButton(ctx *ui.Context, pal theme.Palette, id, label string, gl
 		padX = theme.Space12
 	}
 	return bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
-		ID:                 id,
-		Label:              label,
-		AccessibilityLabel: id,
-		Leading:            leading,
-		Style:              style,
-		Disabled:           disabled,
-		Height:             38,
-		PaddingX:           padX,
-		Grow:               1,
-		SecondaryShellBG:   true,
+		ID:               id,
+		Label:            label,
+		Leading:          leading,
+		Style:            style,
+		Disabled:         disabled,
+		Height:           38,
+		PaddingX:         padX,
+		Grow:             1,
+		SecondaryShellBG: true,
 	})
 }
 

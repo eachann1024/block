@@ -273,14 +273,10 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 				ui.Box(cUI).Size(theme.HeightMicro, theme.HeightMicro).Shrink(0).Center().Children(func() {
 					icons.Draw(cUI, icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
 				})
-				in := ui.TextInputBase(cUI.Key("ai-model-mgr-search"), &c.modelMgrSearch).
-					Grow(1).MinWidth(0).Height(theme.HeightCompact).Padding(0).
-					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-					CaretColor(pal.Accent).CaretWidth(2).
-					Placeholder(theme.Tr("搜索模型", "Search models")).PlaceholderColor(pal.Placeholder).
-					Bind(&c.modelMgrSearchHdl)
-				bui.InputEditMenu(in)
-				bui.Probe(in, "ai-model-mgr-search")
+				in := bui.InlineInput(cUI, &c.modelMgrSearch, bui.TextInputOptions{
+					ID: "ai-model-mgr-search", Height: theme.HeightCompact,
+					Placeholder: theme.Tr("搜索模型", "Search models"),
+				}).CaretWidth(2).Bind(&c.modelMgrSearchHdl)
 				if in.Changed() {
 					c.modelMgrScroll.Y = 0
 				}

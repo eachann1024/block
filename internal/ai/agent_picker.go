@@ -309,22 +309,21 @@ func (c *Controller) renderAgentAccess(u *ui.Context, pal theme.Palette, k model
 			} {
 				selected := p.access == item.key
 				id := "agent-access-" + item.key
-				row := ui.ButtonBase(u.Key(id)).FillWidth().MinHeight(54).AlignItems(ui.Center).Gap(theme.Space12).Padding(theme.Space8, theme.Space12).Radius(theme.RadiusLG).Cursor(ui.CursorPointer).Label(item.label)
-				bui.ChoiceRowSurface(row, selected, row.Hovered(), row.Pressed(), false)
-				border := pal.Hairline
-				if selected {
-					border = pal.Accent
-				}
-				row.Border(1, border)
-				bui.Probe(row, id)
-				row.Children(func() {
-					bui.CheckboxMark(u, selected, row.Hovered(), row.Pressed(), true)
+				row, activated := bui.ChoiceRow(u, bui.ChoiceRowOptions{
+					ID: id, Label: item.label, Selected: selected, Radio: true,
+				}, func(_ bool) {
 					ui.Column(u).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
 						ui.Text(u, item.label).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
 						ui.Text(u, item.hint).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 					})
 				})
-				if row.Clicked() {
+				border := pal.Hairline
+				if selected {
+					border = pal.Accent
+				}
+				row.MinHeight(54).Gap(theme.Space12).Padding(theme.Space8, theme.Space12).
+					Radius(theme.RadiusLG).Border(1, border)
+				if activated {
 					p.access = item.key
 					p.consent = false
 				}

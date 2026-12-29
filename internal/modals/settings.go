@@ -1742,20 +1742,10 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 						if snap.Status == updater.StatusReady {
 							btnLabel = fmt.Sprintf(theme.Tr("重启更新到 v%s", "Restart to v%s"), snap.LatestVersion)
 						}
-						btn := ui.ButtonBase(c.Key("settings-open-updater")).Height(theme.HeightCompact).PaddingX(theme.Space10).
-							Gap(theme.Space6).AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(btnLabel)
-						if theme.GlassShellEnabled() {
-							bui.GlassControlSurface(btn, btn.Hovered(), btn.Pressed(), false)
-						} else if btn.Hovered() || btn.Pressed() {
-							btn.Background(pal.Selected)
-						}
-						btn.Children(func() {
-							ui.Box(c).Size(theme.UpdaterBadgeDotSize, theme.UpdaterBadgeDotSize).Shrink(0).
-								Radius(theme.RadiusPill).Background(pal.Accent)
-							ui.Text(c, btnLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-								FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
+						btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+							ID: "settings-open-updater", Label: btnLabel, Style: bui.ButtonLink, LeadingDot: true,
+							Height: theme.HeightCompact, PaddingX: theme.Space10, CompactText: true,
 						})
-						bui.Probe(btn, "settings-open-updater")
 						if btn.Clicked() {
 							m.OpenUpdater()
 						}
@@ -2009,7 +1999,6 @@ func defaultCodeFontName() string {
 func (m *Manager) fontPickerTrigger(c *ui.Context, id, role, label string, isDefault bool) {
 	pal := theme.Ocean()
 	open := m.fontPickerOpen == role
-	borderCol := ui.Transparent
 	accLabel := label
 	if isDefault {
 		suffix, gap := defaultFontSuffix()
@@ -2019,24 +2008,20 @@ func (m *Manager) fontPickerTrigger(c *ui.Context, id, role, label string, isDef
 			accLabel = label + suffix
 		}
 	}
-	btn := ui.ButtonBase(c.Key(id)).MaxWidth(248).Shrink(1).MinWidth(0).Height(theme.HeightCompact).Padding(0, theme.Space8, 0, theme.Space10).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Radius(theme.RadiusMD).
-		Cursor(ui.CursorPointer).Label(accLabel)
-	hovered := btn.Hovered()
-	pressed := btn.Pressed()
-	bg := ui.Transparent
-	if pressed || open {
-		bg = pal.Selected
-	} else if hovered {
-		bg = pal.Hover
-	}
+	btn := bui.DropdownTrigger(c.Key(id), bui.DropdownTriggerOptions{
+		Label: accLabel, Open: open, Borderless: true, Content: func() {
+			suffix, gap := defaultFontSuffix()
+			ui.Row(c.Key("font-trigger-label")).AlignItems(ui.Center).Gap(gap).Grow(1).MinWidth(0).Children(func() {
+				bui.FadeText(c.Key("font-trigger-name"), label).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0)
+				if isDefault {
+					ui.Text(c.Key("font-trigger-default"), suffix).FontSize(theme.FontBody).TextColor(pal.MenuMuted).SingleLine().Shrink(0)
+				}
+			})
+		},
+	}).MaxWidth(248).Shrink(1).MinWidth(0).Height(theme.HeightCompact).Padding(0, theme.Space8, 0, theme.Space10)
 	if theme.GlassShellEnabled() {
 		btn.MaxWidthPercent(100)
-		bui.GlassControlSurface(btn, hovered, pressed, open)
-	} else {
-		bui.AnimateSurfaceColors(btn, bg, borderCol, true)
 	}
-	bui.TactileCard(btn, hovered, pressed, open, false)
 	bui.TrackPopoverTrigger("settings-font-"+role, btn)
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		if m.fontTriggerRects == nil {
@@ -2047,24 +2032,6 @@ func (m *Manager) fontPickerTrigger(c *ui.Context, id, role, label string, isDef
 		}
 		m.fontTriggerRects[role] = r
 		bui.RecordBounds(id, r)
-	})
-	btn.Children(func() {
-		suffix, gap := defaultFontSuffix()
-		ui.Row(c.Key("font-trigger-label")).AlignItems(ui.Center).Gap(gap).Grow(1).MinWidth(0).Children(func() {
-			bui.FadeText(c.Key("font-trigger-name"), label).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0)
-			if isDefault {
-				ui.Text(c.Key("font-trigger-default"), suffix).FontSize(theme.FontBody).TextColor(pal.MenuMuted).SingleLine().Shrink(0)
-			}
-		})
-		glyph := icons.ChevronDown
-		if open {
-			glyph = icons.ChevronUp
-		}
-		ic := pal.DuoIconColors(pal.TextSecondary)
-		if open || hovered || pressed {
-			ic = pal.DuoIconColors(pal.Text)
-		}
-		icons.DrawAnimated(c.Key("font-trigger-chev"), glyph, theme.IconMicro, ic, open || hovered || pressed)
 	})
 	if btn.Clicked() {
 		if open {
@@ -2467,16 +2434,10 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 			}
 			searchBar.Children(func() {
 				icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-				in := ui.TextInput(c.Key("font-picker-search"), &m.fontQuery).
-					Placeholder(theme.Tr("搜索字体", "Search fonts")).
-					PlaceholderColor(pal.Placeholder).
-					Label(theme.Tr("搜索字体", "Search fonts")).
-					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-					Height(theme.HeightCompact).Padding(0).
-					Background(ui.Transparent).Border(0, ui.Transparent).
-					Bind(&m.fontSearchHandle).AutoFocus().Grow(1).MinWidth(0)
-				bui.InputEditMenu(in)
-				bui.Probe(in, "font-picker-search")
+				in := bui.InlineInput(c, &m.fontQuery, bui.TextInputOptions{
+					ID: "font-picker-search", Height: theme.HeightCompact, AutoFocus: true,
+					Placeholder: theme.Tr("搜索字体", "Search fonts"),
+				}).Bind(&m.fontSearchHandle)
 				if in.Changed() {
 					m.fontCursor = 0
 					m.fontScroll.Y = 0
@@ -2497,7 +2458,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 						bui.ApplyPlacementMotion(panel, npl)
 					}
 				}
-				in.OnTextKey(func(k ui.TextKey) bool {
+				in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 					hasDef := role == "body" && strings.TrimSpace(m.fontQuery) == ""
 					total := len(fonts)
 					if hasDef {
@@ -2538,7 +2499,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 						return true
 					}
 					return false
-				})
+				}))
 			})
 
 			if theme.GlassShellEnabled() {

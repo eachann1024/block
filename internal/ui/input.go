@@ -33,12 +33,47 @@ type TextAreaOptions struct {
 // It returns the frame (size it, lay it out) and the input inside it (read
 // Changed, Focused, Submitted from it). See InputWell for why they are split.
 func TextInput(c *ui.Context, value *string, opts TextInputOptions) (frame, in ui.Element) {
+	frame, in = textInputWell(c, value, opts, theme.InputPadX)
+	h := opts.Height
+	if h <= 0 {
+		h = theme.InputHeight
+	}
+	frame.Height(h).Radius(theme.RadiusSM)
+	StyleInputFrame(frame, in, theme.RadiusPill)
+	if opts.Disabled {
+		frame.Opacity(theme.DisabledOpacity)
+	}
+	if opts.ID != "" {
+		Probe(frame, opts.ID)
+	}
+	return frame, in
+}
+
+// InlineInput embeds a single-line input in a row that already owns its
+// surface. Keep the surrounding icons, buttons and key handling on the caller.
+func InlineInput(c *ui.Context, value *string, opts TextInputOptions) ui.Element {
+	if opts.Label == "" {
+		opts.Label = opts.Placeholder
+	}
+	well, in := textInputWell(c, value, opts, 0)
+	h := opts.Height
+	if h <= 0 {
+		h = theme.LineBody
+	}
+	well.Grow(1).MinWidth(0).Height(h)
+	if opts.ID != "" {
+		Probe(in, opts.ID)
+	}
+	return in
+}
+
+func textInputWell(c *ui.Context, value *string, opts TextInputOptions, inset float32) (frame, in ui.Element) {
 	pal := theme.Ocean()
 	wellKey := ""
 	if opts.ID != "" {
 		wellKey = opts.ID + "-well"
 	}
-	frame, in = InputWell(c, wellKey, theme.InputPadX, theme.InputPadX, func() ui.Element {
+	frame, in = InputWell(c, wellKey, inset, inset, func() ui.Element {
 		if opts.ID != "" {
 			c.Key(opts.ID)
 		}
@@ -63,19 +98,7 @@ func TextInput(c *ui.Context, value *string, opts TextInputOptions) (frame, in u
 		}
 		return el
 	})
-	h := opts.Height
-	if h <= 0 {
-		h = theme.InputHeight
-	}
-	frame.Height(h).Radius(theme.RadiusSM)
-	StyleInputFrame(frame, in, theme.RadiusPill)
-	if opts.Disabled {
-		frame.Opacity(theme.DisabledOpacity)
-	}
 	InputEditMenu(in)
-	if opts.ID != "" {
-		Probe(frame, opts.ID)
-	}
 	return frame, in
 }
 

@@ -395,7 +395,7 @@ func renderPageMoreExtensionsSection(
 						label := pluginButtonLabel(b)
 						selID := "titlebar-plugin-menu:" + slotID
 						sel := ui.ButtonBase(c.Key(selID)).Grow(1).MinWidth(0).FillHeight().Gap(theme.Space8).
-							AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).Label(label)
+							AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).Label(label).Checked(b.Active)
 						if p.MenuState != nil && (p.OnReorderPluginButton != nil || p.OnSetPluginToolbarPosition != nil) {
 							p.MenuState.PluginDragGate.Attach(sel, "tray:"+slotID, pluginButtonDragItem{SlotID: slotID, FromTray: true}, bui.DefaultDragThreshold)
 						}
@@ -413,7 +413,7 @@ func renderPageMoreExtensionsSection(
 								}
 							}
 							if b.Active {
-								icons.DrawAnimated(c, icons.Check, theme.IconMenuCheck, pal.MinimalIconColors(pal.Text), rowHover || kbActive)
+								bui.AnimatedMenuCheck(c, rowBG, rowHover || kbActive)
 							}
 						})
 						bui.Probe(sel, selID)

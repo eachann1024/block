@@ -21,7 +21,6 @@ RULES = [
 ]
 NON_UI_RULES = [
     (re.compile(r"\bui\.Box\([^)]*\)\.Size\(\s*1\s*,.*\.Background\("), "raw vertical divider -> bui.VDivider"),
-    (re.compile(r"\bui\.Switch(?:Base)?\("), "raw switch -> internal/ui.Switch / SwitchWithOptions / TogglePill"),
     (re.compile(r"(?<!\bbui)(?<!\bappUi)(?<!\bblockui)(?<!\binternalui)\.ContextMenu\("),
      "raw .ContextMenu(...) -> internal/ui.ContextMenu / InputEditMenu"),
     (re.compile(r"\.PopoverMenu\([^)]*,|\bui\.PopoverMenuOptions\b"),
@@ -485,11 +484,112 @@ def check_small_text(rel: str, lines: list[str]) -> list[str]:
     return problems
 
 
+# Unlike the colour rules these apply to whole expressions. Keep the newlines
+# when masking strings and comments so split selectors report the source line.
+GO_CONTROL_TOKEN = re.compile(
+    r"""//[^\n]*|/\*[\s\S]*?\*/|`[^`]*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
+)
+CONTROL_PACKAGES = {
+    "github.com/egoist/mygo/ui": "ui", "block/internal/ui": "bui",
+    "block/internal/theme": "theme", "block/internal/icons": "icons",
+}
+CONTROL_RULES = {
+    "Checkbox": "bui.Checkbox", "CheckboxBase": "bui.Checkbox / CheckboxRow / ChoiceRow",
+    "Radio": "bui.ChoiceRow", "RadioBase": "bui.ChoiceRow",
+    "Switch": "bui.Switch / SwitchWithOptions", "SwitchBase": "bui.Switch / SwitchWithOptions",
+    "TextInput": "bui.TextInput / InlineInput",
+}
+
+
+def check_shared_controls(rel: str, text: str, audit: bool = False) -> list[str]:
+    if 'github.com/egoist/mygo/ui' not in text and 'block/internal/ui' not in text:
+        return []
+    aliases, allowed = {}, set()
+
+    def mask(m):
+        token = m[0]
+        if token.startswith('//') and 'design:allow' in token:
+            allowed.add(text.count('\n', 0, m.start()) + 1)
+        if token[1:-1] in CONTROL_PACKAGES:
+            prefix = text[text.rfind('\n', 0, m.start()) + 1:m.start()]
+            imp = re.fullmatch(r'\s*(?:import\s+)?(\w*)\s*', prefix)
+            if imp:
+                path = token[1:-1]
+                aliases[imp[1] or path.split('/')[-1]] = CONTROL_PACKAGES[path]
+        return re.sub(r'[^\n]', ' ', token)
+
+    code = GO_CONTROL_TOKEN.sub(mask, text)
+    if not aliases:
+        return []
+    problems = []
+    pkg = '|'.join(map(re.escape, aliases))
+    selector = re.compile(rf'\b({pkg})\s*\.\s*(\w+)\s*\(')
+    # gofmt keeps package-level declarations in the first column, including
+    # those after one-line functions. Closures belong to their enclosing function.
+    decls = list(re.finditer(
+        r'(?m)^(?:func\s+(?:\([^)]*\)\s*)?(\w+)(?:\[[^\n]*?\])?\s*\(|(?:const|var|type)\s+)', code
+    ))
+    names = {kind: re.escape(alias) for alias, kind in aliases.items()}
+    native = names.get("ui")
+    if native and 'Tooltip' in code:
+        builders = re.findall(rf'(?m)^func\s+(\w+)\([^)]*\)\s*{native}\.Element\b', code)
+        make = rf'\b{native}\s*\.\s*\w+\s*\('
+        if "bui" in names:
+            make += rf'|\b{names["bui"]}\s*\.\s*\w+\s*\('
+        if builders:
+            make += r'|\b(?:' + '|'.join(builders) + r')\s*\('
+
+    for i, fn in enumerate(decls):
+        if not fn[1]:
+            continue
+        end = decls[i + 1].start() if i + 1 < len(decls) else len(code)
+        body = code[fn.start():end]
+        first = code.count('\n', 0, fn.start()) + 1
+
+        def record(pos, name, hint=None):
+            line = first + body.count('\n', 0, pos)
+            if audit:
+                print(f"{rel}:{line}\t{fn[1]}\t{name}")
+            if hint and line not in allowed:
+                problems.append(f"{rel}:{line}: {name} -> {hint}")
+
+        for call in selector.finditer(body):
+            owner, name = aliases[call[1]], call[2]
+            if owner in ('ui', 'bui'):
+                record(call.start(2), owner + '.' + name, CONTROL_RULES.get(name) if owner == 'ui' else None)
+
+        # Only flag a tooltip on an element, not a similarly named method of
+        # another package. Include chains returned by local element builders.
+        if native and 'Tooltip' in body:
+            elements = set(re.findall(rf'\b(\w+)\s+{native}\.Element\b', body))
+            elements.update(re.findall(rf'\b(\w+)\s*:?=\s*(?:{make})', body))
+            for m in re.finditer(r'(\w+|\))\s*\.\s*(Tooltip)\s*\(', body):
+                start = body.rfind('\n', 0, m.start()) + 1
+                while start and body[:start].rstrip().endswith(('.', '(', ',')):
+                    start = body.rfind('\n', 0, start - 1) + 1
+                if m[1] in elements or (m[1] == ')' and re.search(make, body[start:m.start()])):
+                    record(m.start(2), 'element.Tooltip', 'bui.Tooltip / WrappedTooltip')
+
+        if 'CheckboxSize' in body:
+            if not {'ui', 'theme', 'icons'} <= names.keys():
+                continue
+            size = rf"{names['theme']}\s*\.\s*CheckboxSize"
+            for m in re.finditer(rf'\.\s*Size\(\s*{size}\s*,\s*{size}\s*,?\s*\)', body):
+                start = _find_enclosing_brace(body, m.start())
+                end = _find_matching_brace(body, start) if start >= 0 else -1
+                if (re.search(rf"\b{names['ui']}\.Box\(", body[start:m.start()]) and
+                        re.search(rf"\b{names['icons']}\.Check\b", body[m.end():end])):
+                    record(m.start(), 'hand-drawn checkbox', 'bui.CheckboxMark / TodoBox')
+    return problems
+
+
 def check_text(rel: str, text: str, valid_icons: set[str], valid_mascots: set[str]) -> list[str]:
     problems: list[str] = []
     lines = text.splitlines()
     if not rel.startswith(SKIP_DESIGN_DIRS) and rel != "internal/ui/surface.go":
         is_ui_pkg = rel.startswith("internal/ui/")
+        if not is_ui_pkg:
+            problems.extend(check_shared_controls(rel, text))
         for no, line in enumerate(lines, 1):
             if "design:allow" in line or line.lstrip().startswith("//"):
                 continue
@@ -515,16 +615,22 @@ def check_text(rel: str, text: str, valid_icons: set[str], valid_mascots: set[st
 
 
 def main() -> int:
-    valid_icons, valid_mascots = load_valid_icons(ROOT)
+    audit = "--audit-controls" in sys.argv
+    if not audit:
+        valid_icons, valid_mascots = load_valid_icons(ROOT)
     problems = []
     for path in sorted([*(ROOT / "internal").rglob("*.go"), *(ROOT / "cmd").rglob("*.go")]):
         rel = path.relative_to(ROOT).as_posix()
         if rel.endswith("_test.go"):
             continue
         text = path.read_text(encoding="utf-8")
-        problems.extend(check_text(rel, text, valid_icons, valid_mascots))
+        if audit:
+            if not rel.startswith("internal/ui/"):
+                problems.extend(check_shared_controls(rel, text, audit=True))
+        else:
+            problems.extend(check_text(rel, text, valid_icons, valid_mascots))
     for p in problems:
-        print(p)
+        print(p, file=sys.stderr)
     if problems:
         print(f"design-lint: {len(problems)} violation(s); fix or annotate intentional opt-out with // design:allow", file=sys.stderr)
         return 1

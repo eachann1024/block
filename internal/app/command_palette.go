@@ -247,12 +247,8 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 			if len(items) == 0 {
 				emptyMsg = theme.Tr("暂无可用命令", "No commands available")
 			}
-			empty := ui.Box(c.Key("command-palette-empty")).FillWidth().Height(commandPaletteEmptyH).Center().
-				Padding(0, theme.Space24, 0, theme.Space24)
+			empty := bui.EmptyList(c.Key("command-palette-empty"), emptyMsg, commandPaletteEmptyH)
 			bui.Probe(empty, "command-palette-empty")
-			empty.Children(func() {
-				ui.Text(c, emptyMsg).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-			})
 		} else {
 			glassShell := theme.GlassShellEnabled()
 			listGap := theme.Space2
@@ -366,7 +362,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 func renderPaletteFooter(c *ui.Context, pal theme.Palette) {
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
-		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(pal.Glass(false).ModalBorder)
+		bui.Divider(c).Background(pal.Glass(false).ModalBorder)
 	}
 	footer := ui.Row(c.Key("command-palette-footer")).FillWidth().Height(commandPaletteFooterH).Shrink(0).
 		Padding(0, theme.Space16, 0, theme.Space16).Gap(theme.Space12).AlignItems(ui.Center)

@@ -996,11 +996,14 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					}
 					bui.FadeText(c.Key("notebook-switcher-label"), nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
 					if p.TemporaryNotebook {
-						temp := ui.ButtonBase(c.Key("temporary-notebook-badge")).Height(theme.HeightMicro).PaddingX(theme.Space6).Shrink(0).
-							Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(theme.Tr("临时", "Temporary"))
-						temp.Background(pal.WarningSurface)
-						temp.FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Warning)
-						temp.Tooltip(theme.Tr("点击保存为笔记本", "Click to save as notebook"))
+						label := theme.Tr("临时", "Temporary")
+						temp := ui.ButtonBase(c.Key("temporary-notebook-badge")).Height(theme.HeightMicro).Shrink(0).
+							Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(label)
+						temp.Children(func() {
+							bui.SemanticTag(c, bui.TagOptions{Label: label, Tone: bui.TagWarning, Pill: true, Compact: true})
+						})
+						bui.Tooltip(c, temp, theme.Tr("点击保存为笔记本", "Click to save as notebook"))
+						bui.Probe(temp, "temporary-notebook-badge")
 						if temp.Clicked() && p.OnPromoteTemporary != nil {
 							p.OnPromoteTemporary()
 						}
@@ -1008,11 +1011,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					if p.ActiveNotebook != "" && p.State.notebookAvail().Missing(p.ActiveNotebook) {
 						status := ui.Box(c.Key("notebook-switcher-missing")).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Warning)
 						tip := theme.Tr("当前文件夹已不可用", "Current folder is unavailable")
-						if glassShell {
-							bui.Tooltip(c, status, tip)
-						} else {
-							status.Tooltip(tip)
-						}
+						bui.Tooltip(c, status, tip)
 					}
 					chevTarget := float32(0)
 					if p.State.SwitcherOpen {
@@ -1058,22 +1057,11 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				}
 
 				if glassShell {
-					c.Key("sidebar-sort-filter")
-					sortBtn := ui.ButtonBase(c).Size(theme.GlassCapsuleBtnSize, theme.GlassCapsuleBtnSize).Shrink(0).
-						Center().Cursor(ui.CursorPointer).Label(theme.Tr("排序与筛选", "Sort & filter"))
-					sortHov, sortPrs := sortBtn.Hovered(), sortBtn.Pressed()
-					bui.GlassBareControlSurface(sortBtn, sortHov, sortPrs, p.State.SortFilterOpen, true)
-					bui.TactileButton(sortBtn, sortHov, sortPrs, false)
-					bui.RichTooltip(c, sortBtn, bui.TooltipSpec{
-						Placement: bui.TooltipAbove,
-						Rows: []bui.TooltipRow{{
-							Trigger: theme.Tr("排序与筛选", "Sort & filter"),
-						}},
+					sortBtn := bui.IconButton(c, icons.SortFilter, bui.IconButtonOptions{
+						ID: "sidebar-sort-filter", Tooltip: theme.Tr("排序与筛选", "Sort & filter"), TooltipAbove: true,
+						Size: theme.GlassCapsuleBtnSize, IconSize: theme.IconChrome, RestColor: pal.Text,
+						Active: p.State.SortFilterOpen, ActiveStyle: bui.ActiveAccentFlat,
 					})
-					sortBtn.Children(func() {
-						icons.DrawAnimated(c, icons.SortFilter, theme.IconChrome, pal.DuoIconColors(pal.Text), sortHov || sortPrs || p.State.SortFilterOpen)
-					})
-					bui.Probe(sortBtn, "sidebar-sort-filter")
 					bui.TrackPopoverTrigger(sidebarTriggerSortFilter, sortBtn)
 					if b := sortBtn.Bounds(); b.W > 0 {
 						p.State.SortFilterBounds = b
@@ -1084,23 +1072,12 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						p.State.SortFilterOpen = next
 					}
 
-					c.Key("settings-button")
-					setBtn := ui.ButtonBase(c).Size(theme.GlassCapsuleBtnSize, theme.GlassCapsuleBtnSize).Shrink(0).
-						Center().Cursor(ui.CursorPointer).Label(theme.Tr("设置", "Settings"))
-					setHov, setPrs := setBtn.Hovered(), setBtn.Pressed()
-					bui.GlassBareControlSurface(setBtn, setHov, setPrs, p.SettingsOpen, true)
-					bui.TactileButton(setBtn, setHov, setPrs, false)
-					bui.RichTooltip(c, setBtn, bui.TooltipSpec{
-						Placement: bui.TooltipAbove,
-						Rows: []bui.TooltipRow{{
-							Trigger:  theme.Tr("设置", "Settings"),
-							Shortcut: bui.FormatShortcutDisplay("cmd-,"),
-						}},
+					setBtn := bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{
+						ID: "settings-button", Tooltip: theme.Tr("设置", "Settings"), TooltipAbove: true,
+						Shortcut: bui.FormatShortcutDisplay("cmd-,"),
+						Size:     theme.GlassCapsuleBtnSize, IconSize: theme.IconChrome, RestColor: pal.Text,
+						Active: p.SettingsOpen, ActiveStyle: bui.ActiveAccentFlat,
 					})
-					setBtn.Children(func() {
-						icons.DrawAnimated(c, icons.Sliders, theme.IconChrome, pal.DuoIconColors(pal.Text), setHov || setPrs || p.SettingsOpen)
-					})
-					bui.Probe(setBtn, "settings-button")
 					if setBtn.Clicked() && p.OnOpenSettings != nil {
 						p.OnOpenSettings()
 					}
@@ -1670,20 +1647,15 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 				}
 			}
 			passiveFileIcon(c.Key("tree-rename-icon"), drawIcon)
-			c.Key("tree-rename-input")
-			inp := ui.TextInput(c, &p.State.RenameBuffer).Grow(1).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-				BorderWidth(0).Background(ui.Transparent).Padding(0)
-			if glassShell {
-				inp.MinWidth(0)
-			}
+			inp := bui.InlineInput(c, &p.State.RenameBuffer, bui.TextInputOptions{
+				ID: "tree-rename-input", Label: theme.Tr("重命名", "Rename"),
+			})
 			if p.State.RenameFocus {
 				inp.Bind(&p.State.renameInput)
 				p.State.renameInput.SelectAll(c)
 				inp.ScrollIntoView()
 				p.State.RenameFocus = false
 			}
-			bui.InputEditMenu(inp)
-			bui.Probe(inp, "tree-rename-input")
 			if inp.Submitted() {
 				finish()
 			} else if inp.Shortcut(0, ui.KeyEscape) {
@@ -2450,7 +2422,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 								}
 								row.Children(func() {
 									sel := ui.ButtonBase(c.Key("nb-row-btn")).Grow(1).MinWidth(0).FillHeight().Gap(selGap).AlignItems(ui.Center).
-										Cursor(ui.CursorPointer).Label(noteDisplayTitle(nb, true))
+										Cursor(ui.CursorPointer).Label(noteDisplayTitle(nb, true)).Checked(checked)
 									if len(p.Notebooks) > 1 && p.OnReorderNotebooks != nil && !confirming {
 										p.State.NBDragGate.Attach(sel, nb, nbDragItem{Path: nb, Index: ix}, bui.DefaultDragThreshold)
 									}
@@ -2523,7 +2495,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 										}
 										if checked && !confirming && !(rowHover && p.OnForgetNotebook != nil) {
 											ui.Box(c.Key("nb-switcher-check")).Size(theme.TreeMoreBtnSize, theme.TreeMoreBtnSize).Shrink(0).Center().Children(func() {
-												icons.DrawAnimated(c, icons.Check, theme.IconMenuCheck, pal.MinimalIconColors(pal.Text), rowHover || kbActive)
+												bui.AnimatedMenuCheck(c, nbBG, rowHover || kbActive)
 											})
 										}
 									})
@@ -2537,7 +2509,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 									}
 									bui.Probe(sel, "nb-select:"+nb)
 									if missing {
-										sel.Tooltip(nb)
+										bui.WrappedTooltip(c, sel, nb)
 									}
 									if rowIconClicked && rowPickerEnabled {
 										if rowPickerTarget {

@@ -237,28 +237,10 @@ func renderStoreEmptyState(
 
 				if spec.showGuide {
 					guideLabel := theme.Tr("插件开发指南", "Plugin developer guide")
-					link := ui.ButtonBase(c.Key("app-store-empty-guide")).
-						Height(theme.HeightControl).
-						PaddingX(theme.Space4).
-						AlignItems(ui.Center).
-						Radius(theme.RadiusSM).
-						Cursor(ui.CursorPointer).
-						Label(guideLabel)
-					linkFG := pal.Accent
-					if link.Pressed() {
-						linkFG = pal.AccentPressed
-					} else if link.Hovered() {
-						linkFG = pal.AccentHover
-					}
-					link.Children(func() {
-						ui.Text(c, guideLabel).
-							FontSize(theme.FontBody).
-							FixedLineHeight(theme.LineBody).
-							FontWeight(theme.WeightControl).
-							TextColor(linkFG).
-							SingleLine()
+					link := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+						ID: "app-store-empty-guide", Label: guideLabel, Style: bui.ButtonLink,
+						Height: theme.HeightControl, PaddingX: theme.Space4,
 					})
-					bui.Probe(link, "app-store-empty-guide")
 					if link.Clicked() {
 						c.OpenURL(pluginDevGuideURL())
 					}

@@ -247,11 +247,7 @@ func sourceFindOption(c *ui.Context, on *bool, label, tip string) {
 	b := ui.ToggleBase(c, on).Size(theme.HeightMicro, theme.HeightMicro).Center().Radius(theme.RadiusSM).
 		Label(tip).KeepFocus().Cursor(ui.CursorPointer)
 	color := pal.TextSecondary
-	if theme.GlassShellEnabled() {
-		bui.Tooltip(c, b, tip)
-	} else {
-		b.Tooltip(tip)
-	}
+	bui.Tooltip(c, b, tip)
 	bui.ListRowSurface(b, *on, b.Hovered())
 	if *on {
 		color = pal.Accent

@@ -57,6 +57,20 @@ func clickTarget(tt *ui.Tester, id string) error {
 	return nil
 }
 
+// Body fonts live in the typography subpage of Appearance.
+func openBodyFontPicker(ws *app.Workspace, tt *ui.Tester) error {
+	ws.OpenSettings("appearance")
+	for _, id := range []string{"settings-appearance-fonts", "settings-body-font-trigger"} {
+		tt.Frame()
+		tt.Advance(popupSettle)
+		if err := clickTarget(tt, id); err != nil {
+			return err
+		}
+	}
+	tt.Frame()
+	return nil
+}
+
 func rightClickTarget(tt *ui.Tester, id string) error {
 	r, ok := bui.TargetBounds(id)
 	if !ok {
@@ -1835,9 +1849,7 @@ func RunAll(parentDir string) (*Report, error) {
 		}
 
 		// 2) Appearance tab: open Body font dropdown popover right below trigger.
-		ws.OpenSettings("appearance")
-		tt.Frame()
-		if err := clickTarget(tt, "settings-body-font-trigger"); err != nil {
+		if err := openBodyFontPicker(ws, tt); err != nil {
 			return "", err
 		}
 		if _, ok := bui.TargetBounds("font-picker-menu"); !ok {

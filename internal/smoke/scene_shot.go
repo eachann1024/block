@@ -356,6 +356,8 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		if sup := ws.Plugins(); sup != nil {
 			sup.ShutdownAll()
 		}
+		// Drain debounced UI writes before the next profile or TempDir cleanup.
+		ws.FlushBackgroundState()
 	}()
 	// The first-run guide only shows while the profile has no notebook.
 	if !strings.HasPrefix(scene, "onboarding") {
@@ -470,8 +472,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		ws.OpenSettings("appearance")
 	case "settings-font":
 		// Body font picker with the keyboard cursor on the row next to the checked one.
-		ws.OpenSettings("appearance")
-		if err := clickTarget(tt, "settings-body-font-trigger"); err != nil {
+		if err := openBodyFontPicker(ws, tt); err != nil {
 			return SceneShotResult{}, err
 		}
 		tt.Frame()

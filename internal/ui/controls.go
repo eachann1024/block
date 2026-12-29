@@ -619,23 +619,8 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 			} else {
 				item.Cursor(ui.CursorPointer)
 			}
-			hovered := item.Hovered() && !disabled
-			pressed := item.Pressed() && !disabled
 			isAct := i == *active
-			bg := ui.Transparent
-			weight := theme.WeightControl
-			switch {
-			case isAct:
-				bg = pal.SegmentedActiveBG()
-				weight = theme.WeightTitle
-			case pressed:
-				bg = pal.Selected
-			case hovered:
-				bg = pal.Hover
-			}
-			AnimateSurfaceColors(item, bg, ui.Transparent, false)
-			glassControlFocus(item, pal, bg)
-			TactileCard(item, hovered, pressed, isAct, disabled)
+			col, weight := SegmentSurface(item, isAct)
 			if opt.ID != "" {
 				Probe(item, opt.ID)
 			}
@@ -643,10 +628,6 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 				WrappedTooltip(c, item, opt.Tooltip)
 			}
 			item.Children(func() {
-				col := pal.TextSecondary
-				if isAct || hovered || pressed {
-					col = pal.Text
-				}
 				ui.Row(c.Key("seg-content")).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Children(func() {
 					if opt.Spinning {
 						ui.Spinner(c.Key("seg-spinner")).FontSize(theme.FontMeta).TextColor(pal.Accent).Label(opt.Label)
@@ -664,6 +645,33 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 		}
 	})
 	return *active != prev
+}
+
+// SegmentSurface styles a segment on either a fixed or wrapping radio
+// track and returns the foreground and weight for its content.
+func SegmentSurface(item ui.Element, isAct bool) (ui.Color, int) {
+	pal := theme.Ocean()
+	disabled := item.IsDisabled()
+	hovered := item.Hovered() && !disabled
+	pressed := item.Pressed() && !disabled
+	bg := ui.Transparent
+	weight := theme.WeightControl
+	switch {
+	case isAct:
+		bg = pal.SegmentedActiveBG()
+		weight = theme.WeightTitle
+	case pressed:
+		bg = pal.Selected
+	case hovered:
+		bg = pal.Hover
+	}
+	AnimateSurfaceColors(item, bg, ui.Transparent, false)
+	glassControlFocus(item, pal, bg)
+	TactileCard(item, hovered, pressed, isAct, disabled)
+	if isAct || hovered || pressed {
+		return pal.Text, weight
+	}
+	return pal.TextSecondary, weight
 }
 
 // TogglePill renders the global Block Pluck Switch at compact size.
@@ -724,6 +732,25 @@ func MenuDivider(c *ui.Context, line ui.Color, marginY float32) ui.Element {
 			{Color: clear, At: 0}, {Color: line, At: theme.MenuSeparatorFade},
 			{Color: line, At: 1 - theme.MenuSeparatorFade}, {Color: clear, At: 1},
 		}})
+}
+
+func menuCheckColors(surface ui.Color) theme.IconColors {
+	pal := theme.Ocean()
+	fg := pal.Accent
+	if theme.GlassShellEnabled() {
+		fg = pal.GlassTextColor(fg, surface)
+	}
+	return pal.MinimalIconColors(fg)
+}
+
+// MenuCheck draws the trailing mark only. The enclosing option owns input.
+func MenuCheck(c *ui.Context, surface ui.Color) {
+	icons.Draw(c, icons.Check, MenuPx(theme.IconMenuCheck), menuCheckColors(surface))
+}
+
+// AnimatedMenuCheck follows the highlight of an animated menu row.
+func AnimatedMenuCheck(c *ui.Context, surface ui.Color, active bool) {
+	icons.DrawAnimated(c, icons.Check, MenuPx(theme.IconMenuCheck), menuCheckColors(surface), active)
 }
 
 // MenuRow renders one dropdown/context-menu row (thinkly-fast ui/dropdown.rs):
@@ -855,11 +882,7 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 			icons.DrawAnimated(c.Key("menu-submenu"), icons.TbChevronRight, MenuPx(theme.IconInline), chevIC, chevLit)
 		}
 		if item.Checked {
-			checkColor := pal.Accent
-			if glassMode {
-				checkColor = pal.GlassTextColor(checkColor, bg)
-			}
-			icons.Draw(c.Key("menu-check"), icons.Check, MenuPx(theme.IconMenuCheck), pal.MinimalIconColors(checkColor))
+			MenuCheck(c.Key("menu-check"), bg)
 		}
 		reindeerMark(c, label, item.Label, active, pressed, dangerMark)
 		// Keep the conditional hover pill last so mounting/unmounting it never shifts

@@ -2849,65 +2849,25 @@ func renderChecklistItem(
 		}
 
 		chkWrap := ui.Column(c.Key("plugin-chk-card-" + pluginID + "-" + item.ID)).FillWidth().MinWidth(0)
-		rowPadX := theme.Space16
-		dividerColor := pal.Hairline
-		dividerWidth := float32(1)
-		if inGlassCard {
-			rowPadX = 0
-			dividerColor = pal.Glass(false).SettingsRowDivider
-			dividerWidth = theme.GlassBorderWidth
-		} else {
+		if !inGlassCard {
 			chkWrap.Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline).Clip()
 		}
 		chkWrap.Children(func() {
-			for idx, opt := range item.Options {
-				o := opt
-				checked := selectedSet[o.Value]
-				rowChecked := checked
+			for idx, o := range item.Options {
+				rowChecked := selectedSet[o.Value]
 				rowID := fmt.Sprintf("plugin-chk-%s-%s-%s", pluginID, item.ID, o.Value)
-				cursor := ui.CursorPointer
-				if disabled {
-					cursor = ui.CursorDefault
-				}
-				row := ui.CheckboxBase(c.Key(rowID), &rowChecked).Row().FillWidth().MinWidth(0).
-					MinHeight(theme.SettingsListRowHeight).Padding(theme.Space6, rowPadX).
-					Gap(theme.Space12).AlignItems(ui.Center).
-					Cursor(cursor).Disabled(disabled).DimDisabled(false).Label(o.Label)
-				if inGlassCard {
-					row.Radius(theme.RadiusListG)
-				}
-				if idx > 0 {
-					row.BorderWidth(dividerWidth, 0, 0, 0).BorderColor(dividerColor)
-				}
-				hovered := row.Hovered() && !disabled
-				pressed := row.Pressed() && !disabled
-
-				bg := ui.Transparent
-				if pressed {
-					bg = pal.Selected
-				} else if hovered {
-					bg = pal.Hover
-				}
-				bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
-				if disabled {
-					row.Opacity(theme.DisabledOpacity)
-				}
-				if strings.TrimSpace(o.Tooltip) != "" {
-					bui.WrappedTooltip(c, row, o.Tooltip)
-				}
-				bui.Probe(row, rowID)
-
-				row.Children(func() {
-					bui.CheckboxMark(c, checked, hovered, pressed, false)
-
+				changed := bui.CheckboxRow(c, rowID, o.Label, &rowChecked, bui.CheckboxRowOptions{
+					Disabled: disabled, InGlassCard: inGlassCard, DividerBefore: idx > 0,
+					Tooltip: strings.TrimSpace(o.Tooltip),
+				}, func(checked, hovered bool) {
 					nameCol := pal.Text
 					nameWeight := theme.WeightControl
 					if !checked && !hovered {
 						nameCol = pal.TextSecondary
 						nameWeight = theme.WeightRegular
 					}
-					ui.Text(c, o.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						FontWeight(nameWeight).TextColor(nameCol).SingleLine().Shrink(0)
+					bui.FadeText(c, o.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+						FontWeight(nameWeight).TextColor(nameCol).MinWidth(0).Shrink(1)
 
 					if strings.TrimSpace(o.Badge) != "" {
 						bui.SemanticTag(c, bui.TagOptions{Label: o.Badge})
@@ -2923,7 +2883,7 @@ func renderChecklistItem(
 					}
 				})
 
-				if !disabled && rowChecked != checked {
+				if changed {
 					nextSet := make(map[string]bool, len(selectedSet)+1)
 					for k, v := range selectedSet {
 						nextSet[k] = v

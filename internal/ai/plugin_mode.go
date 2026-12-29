@@ -615,8 +615,6 @@ func (c *Controller) renderPluginEmptyState(cUI *ui.Context, pal theme.Palette, 
 	if fullscreen {
 		colWidth = theme.EmptyStateWidth
 	}
-	glassShell := theme.GlassShellEnabled()
-
 	col.Children(func() {
 		ui.Column(cUI).FillWidth().MaxWidth(colWidth).AlignItems(ui.Center).Gap(theme.Space10).Children(func() {
 			ui.Box(cUI).
@@ -629,55 +627,16 @@ func (c *Controller) renderPluginEmptyState(cUI *ui.Context, pal theme.Palette, 
 					icons.Draw(cUI, icons.Sparkles, theme.StoreIconGlyphSize, pal.DuoIconColors(pal.Accent))
 				})
 
-			ui.Text(cUI, theme.Tr("创建插件", "Create plugin")).
-				FontSize(theme.FontHeading).
-				FixedLineHeight(theme.LineHeading).
-				FontWeight(theme.WeightTitle).
-				TextColor(pal.Text).
-				TextAlign(ui.Center)
+			bui.EmptyHeading(cUI, theme.Tr("创建插件", "Create plugin")).Margin(0).TextAlign(ui.Center)
 
 			ui.Column(cUI).FillWidth().MaxWidth(theme.EmptyActionWidth).Gap(theme.Space6).Margin(theme.Space8, 0, 0, 0).Children(func() {
 				for idx, idea := range ideas {
 					ideaText := idea
 					btnID := fmt.Sprintf("ai-plugin-idea-%d", idx)
-					btn := ui.ButtonBase(cUI.Key(btnID)).
-						FillWidth().
-						MinHeight(theme.HeightControl).
-						Padding(theme.Space6, theme.Space12).
-						Gap(theme.Space8).
-						AlignItems(ui.Center).
-						Justify(ui.SpaceBetween).
-						Radius(theme.RadiusMD).
-						Cursor(ui.CursorPointer).
-						Label(ideaText)
-					hovered := btn.Hovered()
-					pressed := btn.Pressed()
-					if glassShell {
-						bui.GlassControlSurface(btn, hovered, pressed, false)
-					} else {
-						bg := pal.Paper
-						if pressed {
-							bg = pal.Selected
-						} else if hovered {
-							bg = pal.Hover
-						}
-						bui.AnimateSurfaceColors(btn, bg, pal.Hairline, true)
-					}
-					bui.TactileCard(btn, hovered, pressed, false, false)
-					bui.Probe(btn, btnID)
+					btn := bui.EmptyActionGlyphRow(cUI, btnID, ideaText, icons.Sparkles, "")
 					btn.Children(func() {
-						iconTint := pal.TextSecondary
-						if hovered || pressed {
-							iconTint = pal.Accent
-						}
-						icons.DrawAnimated(cUI, icons.Sparkles, theme.IconMicro, pal.DuoIconColors(iconTint), hovered || pressed).Shrink(0)
-						bui.FadeText(cUI, ideaText).
-							FontSize(theme.FontBody).
-							FixedLineHeight(theme.LineBody).
-							TextColor(pal.Text).
-							Grow(1).
-							MinWidth(0)
-						icons.DrawAnimated(cUI, icons.ArrowRight, theme.IconMicro, pal.HoverIconColors(hovered || pressed), hovered || pressed).Shrink(0)
+						active := btn.Hovered() || btn.Pressed()
+						icons.DrawAnimated(cUI, icons.ArrowRight, theme.IconMicro, pal.HoverIconColors(active), active).Shrink(0)
 					})
 					if btn.Clicked() {
 						c.prefillPluginIdea(ideaText)
