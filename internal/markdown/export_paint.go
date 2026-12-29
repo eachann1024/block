@@ -154,8 +154,7 @@ func fillDotPremul(img *image.RGBA, cx, cy, r float32, col color.NRGBA) {
 }
 
 // ExportRaster retains the measured scene, never a document-sized pixel buffer.
-// Band coordinates are logical pixels. The overview stays at 4x while PNG
-// can use smaller bands at a higher density for wide maps.
+// Band coordinates are logical pixels. PNG can use smaller bands at a higher density for wide maps.
 type ExportRaster struct {
 	scene                     exportScene
 	tiles                     []substrateTile
@@ -306,68 +305,10 @@ func drawExportFrame(ctx context.Context, sc exportScene, top, h int, scale floa
 			if ctx.Err() != nil {
 				return
 			}
-			page := ui.Rect{W: sc.width, H: sc.height}
 			from, to := float32(top), float32(top+h)
 			p.Fill(ui.Rect{W: sc.width, H: float32(h)}, sc.pal.Canvas, 0)
 			p.Transform(transform, 0, 0, func() {
-				paintSubstrate(p, page, from, to, sc.pal, sc.legacy, tiles)
-				paintCardsAndSections(p, sc, from, to)
-				deco, hasDeco := themeDecos[sc.pal.Theme]
-				hasDeco = hasDeco && !sc.legacy
-				if hasDeco && deco.Under != nil {
-					deco.Under(p, &sc, from, to)
-				}
-				paintOrnaments(p, sc, page, from, to)
-				if sc.meta.present && sc.meta.y+sc.meta.h+32 >= from && sc.meta.y-32 <= to {
-					paintMeta(p, sc.meta, sc.pal)
-				}
-				if sc.title.present {
-					titleTop := sc.title.y - 64
-					if sc.title.mark == TitleMarkBand {
-						titleTop = 0
-					}
-					titleBottom := maxFloat32(sc.title.bottomY, sc.title.textY+sc.title.h)
-					if titleBottom+64 >= from && titleTop <= to {
-						paintExportHeader(p, sc)
-					}
-				}
-				if sc.noTitleBar.present {
-					if sc.noTitleBar.kind == NoTitleBarGradient {
-						if sc.cardRect.W > 0 && sc.cardRect.Y+16 >= from && sc.cardRect.Y-16 <= to {
-							paintNoTitleBar(p, sc)
-						}
-					} else if sc.noTitleBar.y+sc.noTitleBar.h+32 >= from && sc.noTitleBar.y-32 <= to {
-						paintNoTitleBar(p, sc)
-					}
-				}
-				// from/to already include PNG bleed. Keep the additional space
-				// for shadows, strokes and rotated cards on both output paths.
-				for i := range sc.blockBands.visible(from, to, 64) {
-					if ctx.Err() != nil {
-						break
-					}
-					b := sc.blocks[i]
-					b.sceneIndex = i
-					if b.img != nil && b.img.paintMap != nil {
-						img := *b.img
-						img.viewport = ui.Rect{Y: from, W: sc.width, H: to - from}
-						b.img = &img
-					}
-					for level := 0; level < b.quoteLevels; level++ {
-						x := b.quoteLeft + float32(level)*16
-						p.Line(x+1, b.y, x+1, b.y+b.h, 2, sc.pal.QuoteBar)
-					}
-					if hasDeco && deco.Block != nil && b.diagram == nil && deco.Block(p, &sc, &b) {
-						continue
-					}
-					paintSceneBlock(p, b, sc.pal, sc.legacy)
-				}
-				if sc.footer.present && sc.footer.y+sc.footer.h+32 >= from && sc.footer.y-32 <= to {
-					paintFooter(p, sc.footer)
-				}
-				if hasDeco && deco.Over != nil {
-					deco.Over(p, &sc, from, to)
-				}
+				paintPaper(ctx, p, sc, from, to, tiles)
 			})
 		})
 	}, width, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
@@ -376,8 +317,122 @@ func drawExportFrame(ctx context.Context, sc exportScene, top, h int, scale floa
 	return t
 }
 
-func paintSubstrate(p *ui.Painter, r ui.Rect, from, to float32, pal PaperThemeSpec, legacy bool, tiles []substrateTile) {
-	if legacy {
+// PaintPreview uses the final scroll transform at paint time. The scroll
+// state captured during layout may be a frame behind a scrollbar jump.
+func (r *ExportRaster) PaintPreview(p *ui.Painter, dst ui.Rect, viewportH float32) {
+	scale := dst.W / float32(r.Width)
+	if scale <= 0 {
+		return
+	}
+	// Include the window header and surrounding margins in the culling bounds.
+	from := max(float32(0), (-dst.Y-128)/scale)
+	to := min(float32(r.Height), (viewportH-dst.Y+128)/scale)
+	if from >= to {
+		return
+	}
+	p.Clip(dst, 0, func() {
+		p.Fill(dst, r.scene.pal.Canvas, 0)
+		transform := ui.Scaling(scale, scale).Then(ui.Translation(dst.X, dst.Y))
+		if native, ok := any(p).(interface{ BlockPaperPainter(float32) *ui.Painter }); ok && scale != 1 {
+			p = native.BlockPaperPainter(scale)
+			transform = ui.Translation(dst.X/scale, dst.Y/scale)
+		}
+		p.Transform(transform, 0, 0, func() {
+			paintPaper(context.Background(), p, r.scene, from, to, r.tiles)
+		})
+	})
+}
+
+func paintPaper(ctx context.Context, p *ui.Painter, sc exportScene, from, to float32, tiles []substrateTile) {
+	page := ui.Rect{W: sc.width, H: sc.height}
+	paintSubstrate(p, page, from, to, sc, tiles)
+	paintCardsAndSections(p, sc, from, to)
+	deco, hasDeco := themeDecos[sc.pal.Theme]
+	hasDeco = hasDeco && !sc.legacy
+	if hasDeco && deco.Under != nil {
+		deco.Under(p, &sc, from, to)
+	}
+	paintOrnaments(p, sc, page, from, to)
+	if sc.meta.present && sc.meta.y+sc.meta.h+32 >= from && sc.meta.y-32 <= to {
+		paintMeta(p, sc.meta, sc.pal)
+	}
+	if sc.title.present {
+		titleTop := sc.title.y - 64
+		if sc.title.mark == TitleMarkBand {
+			titleTop = 0
+		}
+		titleBottom := maxFloat32(sc.title.bottomY, sc.title.textY+sc.title.h)
+		if titleBottom+64 >= from && titleTop <= to {
+			paintExportHeader(p, sc)
+		}
+	}
+	if sc.noTitleBar.present {
+		if sc.noTitleBar.kind == NoTitleBarGradient {
+			if sc.cardRect.W > 0 && sc.cardRect.Y+16 >= from && sc.cardRect.Y-16 <= to {
+				paintNoTitleBar(p, sc)
+			}
+		} else if sc.noTitleBar.y+sc.noTitleBar.h+32 >= from && sc.noTitleBar.y-32 <= to {
+			paintNoTitleBar(p, sc)
+		}
+	}
+	// from/to already include PNG bleed. Keep the additional space
+	// for shadows, strokes and rotated cards on both output paths.
+	for i := range sc.blockBands.visible(from, to, 64) {
+		if ctx.Err() != nil {
+			break
+		}
+		b := sc.blocks[i]
+		b.sceneIndex = i
+		if b.img != nil && b.img.paintMap != nil {
+			img := *b.img
+			img.viewport = ui.Rect{Y: from, W: sc.width, H: to - from}
+			b.img = &img
+		}
+		for level := 0; level < b.quoteLevels; level++ {
+			x := b.quoteLeft + float32(level)*16
+			p.Line(x+1, b.y, x+1, b.y+b.h, 2, sc.pal.QuoteBar)
+		}
+		if hasDeco && deco.Block != nil && b.diagram == nil && deco.Block(p, &sc, &b) {
+			continue
+		}
+		paintSceneBlock(p, b, sc.pal, sc.legacy)
+	}
+	if sc.footer.present && sc.footer.y+sc.footer.h+32 >= from && sc.footer.y-32 <= to {
+		paintFooter(p, sc.footer)
+	}
+	if hasDeco && deco.Over != nil {
+		deco.Over(p, &sc, from, to)
+	}
+}
+
+// Section cards share one column. Preserve the gradient's page coordinates
+// but shade only the gutters, gaps and rounded ends outside opaque interiors.
+func paintAroundSections(p *ui.Painter, sc exportScene, from, to float32, paint func()) {
+	first := sc.sections[0]
+	left, right := first.X+2, first.X+first.W-2
+	inset := sc.pal.Style.Sections.Radius + 2
+	clip := func(x, y, w, h float32) {
+		if w > 0 && h > 0 {
+			p.Clip(ui.Rect{X: x, Y: y, W: w, H: h}, 0, paint)
+		}
+	}
+	clip(0, from, left, to-from)
+	clip(right, from, sc.width-right, to-from)
+	y := from
+	for i := range sc.sectionBands.visible(from, to, 0) {
+		card := sc.sections[i]
+		start, end := max(y, card.Y+inset), min(to, card.Y+card.H-inset)
+		if end > start {
+			clip(left, y, right-left, start-y)
+			y = end
+		}
+	}
+	clip(left, y, right-left, to-y)
+}
+
+func paintSubstrate(p *ui.Painter, r ui.Rect, from, to float32, sc exportScene, tiles []substrateTile) {
+	pal := sc.pal
+	if sc.legacy {
 		return
 	}
 	pageSlice := ui.Rect{X: r.X, Y: from, W: r.W, H: maxFloat32(to-from, 0)}
@@ -398,7 +453,13 @@ func paintSubstrate(p *ui.Painter, r ui.Rect, from, to float32, pal PaperThemeSp
 					{Color: layer.Color2, At: 1},
 				}
 			}
-			p.FillGradient(r, ui.LinearGradient{Angle: layer.Angle, Stops: stops}, 0)
+			gradient := ui.LinearGradient{Angle: layer.Angle, Stops: stops}
+			paint := func() { p.FillGradient(r, gradient, 0) }
+			if cards := pal.Style.Sections; cards != nil && cards.Fill.A == 255 && len(sc.sections) > 0 {
+				paintAroundSections(p, sc, from, to, paint)
+			} else {
+				paint()
+			}
 
 		case SubstrateGlow:
 			p.FillRadialGradient(r, ui.RadialGradient{

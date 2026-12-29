@@ -95,3 +95,14 @@ func (rt *engine) blockWindowButton(chain []uint64, target *state) bool {
 	}
 	return false
 }
+
+// BlockPaperPainter maps document units directly to device pixels. Using an
+// affine scale for the entire page forces the software renderer to resample
+// shadows and glyphs pixel by pixel. Leave the window painter untouched.
+func (p *Painter) BlockPaperPainter(scale float32) *Painter {
+	q := *p
+	q.scale *= scale
+	q.clip = Rect{X: p.clip.X / scale, Y: p.clip.Y / scale, W: p.clip.W / scale, H: p.clip.H / scale}
+	q.transform = p.transform.Pixels(1 / scale)
+	return &q
+}

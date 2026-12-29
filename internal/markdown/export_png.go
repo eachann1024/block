@@ -75,6 +75,11 @@ func encodePNG(ctx context.Context, doc *model.Doc, notePath string, prefs model
 // PNG reuses the preview's immutable layout. Set density and strip height
 // on a private copy, since the preview may be scrolling at the same time.
 func (r ExportRaster) PNG(ctx context.Context, small bool) ([]byte, error) {
+	return r.PNGWithProgress(ctx, small, nil)
+}
+
+// PNGWithProgress reports completed image rows. Reserve 100% for the final byte count.
+func (r ExportRaster) PNGWithProgress(ctx context.Context, small bool, progress func(int)) ([]byte, error) {
 	r.Scale = r.PNGScale()
 	if small {
 		r.Scale = (r.Scale + 1) / 2
@@ -96,7 +101,7 @@ func (r ExportRaster) PNG(ctx context.Context, small bool) ([]byte, error) {
 		header[9] = 2
 	}
 	out.chunk("IHDR", header[:])
-	if err := writePNGBands(ctx, &r, &out, channels); err != nil {
+	if err := writePNGBands(ctx, &r, &out, channels, progress); err != nil {
 		return nil, err
 	}
 	out.chunk("IEND", nil)
@@ -110,7 +115,7 @@ type pngBand struct {
 	err        error
 }
 
-func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channels int) error {
+func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channels int, progress func(int)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -173,6 +178,9 @@ func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channel
 			}
 			out.chunk("IDAT", part.compressed)
 			sum = appendAdler32(sum, part.checksum, part.size)
+			if progress != nil && index+1 < count {
+				progress(int(int64(index+1) * int64(r.BandHeight) * 100 / int64(r.Height)))
+			}
 		case <-ctx.Done():
 			return ctx.Err()
 		}

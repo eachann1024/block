@@ -6,7 +6,6 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
-	"github.com/egoist/mygo/ui"
 )
 
 // Only the last completed paper can survive closing the panel. Its document
@@ -39,19 +38,11 @@ func (c *Controller) keepRecentPNGLocked() {
 			delete(c.cachedExports, k)
 		}
 	}
-	// Do not retain the scrollback or a whole window's worth of bitmaps.
-	v := c.preview
 	last := &recentPNG{
 		doc: c.activeDocLocked(), path: c.notePath, prefs: c.renderPrefsLocked(),
 		language: c.previewLanguage, day: c.previewDay,
 	}
-	if first := v.bands[0]; first != nil {
-		bands := map[int]*ui.Bitmap{0: first}
-		if next := v.bands[v.page.BandHeight]; next != nil {
-			bands[v.page.BandHeight] = next
-		}
-		last.preview = &paperPreview{page: v.page, bands: bands}
-	}
+	last.preview = &paperPreview{page: c.preview.page}
 	c.recentPNG = last
 	last.expire = time.AfterFunc(time.Minute, func() {
 		c.mu.Lock()

@@ -105,6 +105,7 @@ type Controller struct {
 	sizeRunning      bool
 	sizeCancel       context.CancelFunc
 	sizeLabel        string
+	sizeProgress     int
 	pngSave          pngSaveState
 	saving           bool
 	pngCursor        int
@@ -868,7 +869,7 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, preview *pa
 						theme.ElevationDialog,
 					)
 					paperWrap.Children(func() {
-						c.drawPreview(ctx, preview, drawW, drawH, c.previewScroll.Y-padTop, innerH)
+						c.drawPreview(ctx, preview, drawW, drawH, innerH)
 					})
 				} else if previewErr != "" {
 					errBox := ui.Box(ctx.Key("export-preview-err")).MaxWidth(statusMaxW).Padding(theme.Space16, theme.Space20).
@@ -1563,7 +1564,7 @@ func (c *Controller) syncSizeKeyLocked() {
 		if c.sizeCancel != nil {
 			c.sizeCancel()
 		}
-		c.sizeKey, c.sizeLabel = key, ""
+		c.sizeKey, c.sizeLabel, c.sizeProgress = key, "", 0
 		c.pngSave = pngSaveState{pending: c.pngSave.pending}
 	}
 }
@@ -1571,8 +1572,7 @@ func (c *Controller) syncSizeKeyLocked() {
 func (c *Controller) metricsLocked() exportMetrics {
 	c.syncSizeKeyLocked()
 	key := c.sizeKey
-	// Start the PNG as soon as its first visible strip is ready. Remaining
-	// preview strips can paint in parallel using the same measured page.
+	// The encoder and live preview share the immutable layout.
 	if c.sizeLabel == "" && !c.sizeRunning && !c.watermarkPendingSave && !c.actionRunning && c.activeDocLocked() != nil &&
 		(!c.previewRunning || c.format == model.ExportPNG && c.currentPNGPageLocked() != nil) {
 		c.sizeRunning = true
@@ -1593,6 +1593,9 @@ func (c *Controller) metricsLocked() exportMetrics {
 	}
 	if size == "" {
 		size = theme.Tr("计算中…", "Sizing…")
+		if c.format == model.ExportPNG {
+			size = fmt.Sprintf(theme.Tr("生成中 %d%%", "Rendering %d%%"), c.sizeProgress)
+		}
 	}
 	return exportMetrics{words, fmt.Sprintf(theme.Tr("阅读约 %d 分钟", "~%d min read"), minutes), size}
 }
@@ -1615,6 +1618,18 @@ func (c *Controller) measureExportSize(key exportSizeKey) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c.sizeCancel = cancel
+	if req.format == model.ExportPNG {
+		req.progress = func(percent int) {
+			c.mu.Lock()
+			if !current() || ctx.Err() != nil || percent <= c.sizeProgress {
+				c.mu.Unlock()
+				return
+			}
+			c.sizeProgress = percent
+			c.mu.Unlock()
+			c.notifyRedraw()
+		}
+	}
 	c.mu.Unlock()
 	data, err := c.exportBytesContext(ctx, req, req.format)
 	c.mu.Lock()
@@ -1636,6 +1651,7 @@ func (c *Controller) measureExportSize(key exportSizeKey) {
 	c.pngSave.large = true
 	c.mu.Unlock()
 	c.notifyRedraw()
+	req.progress = nil
 	req.smallPNG = true
 	small, err := c.exportBytesContext(ctx, req, req.format)
 	c.mu.Lock()

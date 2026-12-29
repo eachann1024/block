@@ -74,6 +74,7 @@ func (c *Controller) saveStagedPNG(req exportRequest, data []byte, path string) 
 }
 
 type exportRequest struct {
+	progress      func(int)
 	smallPNG      bool
 	doc           *model.Doc
 	notePath      string
@@ -129,11 +130,14 @@ func (c *Controller) exportBytesContext(ctx context.Context, req exportRequest, 
 	var raw []byte
 	var err error
 	if page != nil {
-		raw, err = page.PNG(ctx, key.small)
+		raw, err = page.PNGWithProgress(ctx, key.small, req.progress)
 	} else if key.small {
 		raw, err = markdown.ExportSmallPNGContext(ctx, req.doc, req.notePath, prefs)
 	} else if format == model.ExportPNG {
-		raw, err = markdown.ExportPNGContext(ctx, req.doc, req.notePath, prefs)
+		page, err = markdown.NewExportRaster(ctx, req.doc, req.notePath, prefs)
+		if err == nil {
+			raw, err = page.PNGWithProgress(ctx, false, req.progress)
+		}
 	} else {
 		raw, err = markdown.ExportDocument(req.doc, req.notePath, format, prefs)
 	}
