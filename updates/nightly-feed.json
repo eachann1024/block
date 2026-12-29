@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-29T08:50:18.339Z",
+  "updated_at": "2026-12-29T08:53:30.372Z",
   "latest_version": "1.0.1651",
   "latest_tag": "v1.0.1651",
   "releases": [
@@ -3166,24 +3166,36 @@
       "tag": "v1.0.1606",
       "published_at": "2026-12-26T10:37:12Z",
       "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1606",
-      "prerelease": true,
-      "channel": "nightly",
+      "prerelease": false,
+      "channel": "stable",
       "zh": {
         "highlights": "",
         "new": [],
         "improvements": [
-          "侧边栏：从选中的文件打开标签页时，现在会一次性解析所选文件，操作更快。"
+          "侧边栏：从选中的文件打开标签页时，现在会一次性解析所选文件，操作更快。",
+          "应用更新：安装包和补丁不再重复尝试同一条镜像线路，诊断日志会显示每次下载的来源、耗时和失败原因。",
+          "编辑器：“宽松”行高稍微加大，和“标准”行高的差别更明显。",
+          "编辑器：调整笔记排版，一级标题上方留出更多空间，正文行距更宽松、每行约 40 个汉字，行内代码与正文大小更协调。"
         ],
-        "fixes": [],
+        "fixes": [
+          "思维导图：双击节点文字时全选当前行。",
+          "侧栏文件树：空白处右键可以新建文件夹。"
+        ],
         "other": []
       },
       "en": {
         "highlights": "",
         "new": [],
         "improvements": [
-          "Sidebar: Opening tabs from selected files now resolves the selection in a single pass, so the operation is faster."
+          "Sidebar: Opening tabs from selected files now resolves the selection in a single pass, so the operation is faster.",
+          "App updates: Avoid duplicate mirror attempts and show the source, timing and failure reason for each download in diagnostics.",
+          "Editor: the Relaxed line height is slightly roomier, so it stands apart from Standard.",
+          "Editor: refine note typography with more space above top-level headings, roomier lines in a narrower text column, and inline code sized to match the text."
         ],
-        "fixes": [],
+        "fixes": [
+          "Mind map: Double-clicking node text selects the current line.",
+          "Sidebar: Right-click empty space to create a folder."
+        ],
         "other": []
       },
       "assets": []
