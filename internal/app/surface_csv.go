@@ -742,11 +742,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 				activeBounds = box.LayoutBounds()
 			}
 			if g.reveal && (active || row == 0 && g.selectedHeader == col && g.headerSelected()) {
-				if s.book == nil {
-					box.ScrollIntoView(ui.ScrollIntoViewOptions{Animation: &bui.SpringTactile})
-				} else {
-					box.ScrollIntoView()
-				}
+				box.ScrollIntoView(ui.ScrollIntoViewOptions{Animation: &bui.SpringTactile})
 				g.reveal = false
 			}
 			if e := s.csv.edit; e != nil && e.row == rec && e.col == col-1 {
@@ -854,7 +850,7 @@ func (s *TabSurface) csvGrid(c *ui.Context, g *csvSheet, cell func(int, int)) ui
 	table := func() ui.Element {
 		return ui.Table(c.Key("csv-grid"), &g.list, g.columns, len(g.order), cell).MinHeight(0).Grow(1)
 	}
-	if s.book != nil || !c.Preferences().ReduceMotion || !s.csv.find.open {
+	if !c.Preferences().ReduceMotion || !s.csv.find.open {
 		return table().FillWidth().MinWidth(0)
 	}
 	// MyGo 0.9's immediate List reveal moves vertically only. Let a
