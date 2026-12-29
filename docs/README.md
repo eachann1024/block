@@ -85,6 +85,10 @@ ICO preview and copy use the largest decodable image and support common PNG and 
 
 ### Built-in AI and local agents
 
+Open a text file outside your notebook and ask a question in the AI sidebar. Choose **Include & send** or **Skip file**. If you select text, only that selection is included. Follow-ups in the same conversation reuse your choice and capture the latest text, including unsaved edits. Click × to exclude the file or + to include it again. Changing the file, model or selection prompts a new choice.
+
+The snapshot is read-only. Its folder stays outside the notebook. Chat history records the file name, scope and size. It does not store the snapshot itself, though replies may quote it. Existing local agent permissions are unchanged. Models with the turn-specific `readCurrentFile` tool can follow `nextByte` and `revision` to read up to 24 KiB at a time. For other models, select a shorter passage.
+
 The custom prompt and MCP servers in Settings → AI Agent → Built-in AI apply only to built-in chats. Paste a Streamable HTTP URL such as `https://example.com/mcp`. Expand Headers to add `Authorization` or `X-API-Key` when required. Headers go in the OS keychain. URLs go in local settings, so keep secrets out of URLs. Enabled servers expose all their tools without further prompts. Tool arguments go to the server and results go to the model provider.
 
 Choose **Settings → AI Agent → Local agents → Add** to search installed tools or browse **More agents**. Block downloads the ACP Registry index and searches locally. Grok Build uses the previous Cursor configuration. Choose **Add manually** for an ACP command over standard input and output. Enter the executable separately and one literal argument per line. Arguments are stored locally in plain text. Keep secrets out of them. Confirm the source before granting access. A proposed npx command downloads and runs the package after confirmation.

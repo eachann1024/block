@@ -263,6 +263,7 @@ type Controller struct {
 	draftRefs        []string
 	draftSkills      []string
 	draftAttachments []model.Attachment
+	external         externalChoice
 	draftSelection   *EditorSelection
 	dismissedSel     *selectionIdentity
 	retryDraft       *model.SentDraft
@@ -1344,6 +1345,7 @@ func (c *Controller) SetOpen(open bool) {
 		c.lightboxOpen = false
 		c.clipSeq++
 		c.pendingClip = nil
+		c.external = externalChoice{}
 		c.draftSelection = nil
 	} else {
 		c.composerHandle.Focus()
@@ -1386,6 +1388,7 @@ func (c *Controller) ToggleOpen() {
 		c.lightboxOpen = false
 		c.clipSeq++
 		c.pendingClip = nil
+		c.external = externalChoice{}
 		c.draftSelection = nil
 	} else {
 		c.composerHandle.Focus()
@@ -2256,6 +2259,7 @@ func (c *Controller) NewConversation() {
 	c.mu.Lock()
 	c.saveTabDraftLocked()
 	delete(c.tabDrafts, 0)
+	c.external = externalChoice{}
 	delete(c.runs, 0)
 	c.currentID = 0
 	c.draftPluginMode = false
@@ -2318,6 +2322,7 @@ func (c *Controller) rotateIdleConversationLocked() {
 	}
 	c.saveTabDraftLocked()
 	delete(c.tabDrafts, 0)
+	c.external = externalChoice{}
 	delete(c.runs, 0)
 	c.currentID = 0
 	c.draftPluginMode = false
@@ -2358,6 +2363,7 @@ func (c *Controller) SelectConversation(id uint64) {
 		return
 	}
 	c.saveTabDraftLocked()
+	c.external = externalChoice{}
 	c.currentID = id
 	c.scrollToBottom = id != 0
 	c.scrollToBottomForce = id != 0
@@ -2403,6 +2409,7 @@ func (c *Controller) OnNotebookSwitched(newRoot string) {
 		c.notebookStates[c.activeNotebook] = c.currentNotebookStateLocked()
 	}
 	c.draftSelection = nil
+	c.external = externalChoice{}
 	c.dismissedSel = nil
 	c.historyOpen = false
 	c.lightboxOpen = false
@@ -2653,6 +2660,13 @@ func (c *Controller) SendPrompt(text string) {
 	if pluginMode {
 		nativeTools = true
 	}
+	file := c.externalFileLocked()
+	external, ready := c.captureExternalLocked(file, backend == model.BackendBuiltin || usesMCPBridge(backend) && opt.Access != "chat")
+	if !ready {
+		c.mu.Unlock()
+		c.requestRedraw()
+		return
+	}
 	attachmentText, images, err := c.prepareAttachments(atts, backend == model.BackendBuiltin, nativeTools)
 	if err != nil {
 		c.setTurnErrorLocked(c.currentID, err.Error(), false)
@@ -2661,7 +2675,7 @@ func (c *Controller) SendPrompt(text string) {
 		return
 	}
 	var sel *EditorSelection
-	if c.draftSelection != nil && !c.fullscreen {
+	if c.draftSelection != nil && !c.fullscreen && file.Path == "" {
 		cp := *c.draftSelection
 		sel = &cp
 	}
@@ -2679,6 +2693,11 @@ func (c *Controller) SendPrompt(text string) {
 			scope.originPage = existingConv.OriginPage
 			scope.pageSwitched = conversationPageSwitched(existingConv, scope.page)
 		}
+	}
+	if file.Path != "" {
+		scope.externalOmitted = external == nil
+		scope.page = ""
+		scope.external = external
 	}
 	var ctxBuf strings.Builder
 	var shownBuf strings.Builder
@@ -2728,7 +2747,9 @@ func (c *Controller) SendPrompt(text string) {
 	c.draftSkills = nil
 	c.draftAttachments = nil
 	c.resetInlineAttachmentStateLocked()
-	c.draftSelection = nil
+	if !file.RichText {
+		c.draftSelection = nil
+	}
 	if c.lightboxOpen && c.lightboxSource.isDraft {
 		c.lightboxOpen = false
 	}
@@ -2797,6 +2818,7 @@ func (c *Controller) SendPrompt(text string) {
 		conv := c.findConvLocked(c.currentID)
 		conv.Messages[cp.MessageIndex].Context = ctxBuf.String()
 		conv.Messages[cp.MessageIndex].ActivePage = scope.page
+		conv.Messages[cp.MessageIndex].ExternalLabel = external.label()
 		if conv.Notebook == "" && scope.root != "" {
 			conv.Notebook = normalizeNotebookRoot(scope.root)
 		}
@@ -2811,6 +2833,7 @@ func (c *Controller) SendPrompt(text string) {
 			Refs:                refs,
 			Skills:              skills,
 			ActivePage:          scope.page,
+			ExternalLabel:       external.label(),
 			Attachments:         atts,
 			AttachmentsSeparate: true,
 		})
@@ -2849,6 +2872,8 @@ func (c *Controller) SendPrompt(text string) {
 	c.saveTabDraftLocked()
 	c.persistActiveDraftLocked()
 
+	c.external.key.conv = c.currentID
+	c.external.retry = nil
 	isMock := c.mockResponder
 	convID := c.currentID
 	st := c.ensureRunStateLocked(convID)
@@ -2866,7 +2891,8 @@ func (c *Controller) SendPrompt(text string) {
 		_, effThinking := c.modelThinkingStateLocked(backend, c.effectiveBackendModelLocked(backend), c.backendThinkingLocked(backend))
 		turn = &assistantTurn{
 			ctx: ctx, cancel: cancel, notebookScope: scope, convID: convID, serial: c.streamSerial,
-			cfg: builtinExecCfg, thinking: effThinking,
+			externalSource: c.external.key,
+			cfg:            builtinExecCfg, thinking: effThinking,
 			nativeTools: turnNativeTools, pluginMode: turnPluginMode, attachmentImages: images, deepUI: c.deepAI, webSearch: c.webSearch,
 			userIndex: st.sentDraft.MessageIndex, historyEnd: len(conv.Messages), questionIndex: -1,
 		}
@@ -3120,7 +3146,8 @@ func (c *Controller) canRetryDraftLocked(draft *model.SentDraft) bool {
 	return false
 }
 
-func (c *Controller) restoreFailedDraftForConvLocked(convID uint64) {
+func (c *Controller) restoreFailedDraftForConvLocked(turn *assistantTurn) {
+	convID := turn.convID
 	st := c.runs[convID]
 	if st == nil || st.sentDraft == nil {
 		return
@@ -3131,6 +3158,9 @@ func (c *Controller) restoreFailedDraftForConvLocked(convID uint64) {
 	st.sentSelection = nil
 	conv := c.findConvLocked(draft.Conversation)
 	if c.currentID == draft.Conversation && c.composerDraftEmptyLocked() {
+		if turn.external != nil && turn.externalSource == c.external.key && c.external.mode == externalInclude {
+			c.external.retry = turn.external
+		}
 		if conv != nil && draft.MessageIndex >= 0 && len(conv.Messages) == draft.MessageIndex+1 {
 			conv.Messages = conv.Messages[:len(conv.Messages)-1]
 			c.persistChatsLocked()

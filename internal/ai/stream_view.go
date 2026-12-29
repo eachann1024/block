@@ -187,7 +187,7 @@ func cloneSingleMessage(m model.ChatMessage) model.ChatMessage {
 }
 
 func msgFingerprintMatches(cached cachedMsgEntry, m model.ChatMessage) bool {
-	if cached.role != m.Role || cached.content != m.Content || cached.toolCallID != m.ToolCallID ||
+	if cached.msg.ExternalLabel != m.ExternalLabel || cached.role != m.Role || cached.content != m.Content || cached.toolCallID != m.ToolCallID ||
 		cached.procLen != len(m.Process) || cached.srcLen != len(m.Sources) || cached.attLen != len(m.Attachments) {
 		return false
 	}
@@ -345,6 +345,9 @@ func (sc *chatStreamCache) syncLocked(found *model.Conversation) {
 		if sc.msgs[start].msg.Role == "user" {
 			ct.hasUser = true
 			ct.userText = sc.msgs[start].msg.Content
+			if label := sc.msgs[start].msg.ExternalLabel; label != "" {
+				ct.userText = label + "\n" + ct.userText
+			}
 			ct.userAttachments = sc.msgs[start].msg.Attachments
 			ct.userAttachmentsSeparate = sc.msgs[start].msg.AttachmentsSeparate
 		}

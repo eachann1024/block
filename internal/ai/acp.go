@@ -46,6 +46,9 @@ func usesMCPBridge(kind model.BackendKind) bool {
 
 func blockMCPToolNames(webSearch, pluginMode bool) []string {
 	names := []string{"loadSkill", "listPages", "searchNotes", "readPage", "executeBatchPlan"}
+	if !pluginMode {
+		names = append(names, "readCurrentFile")
+	}
 	if webSearch {
 		names = append(names, "webSearch", "webFetch")
 	}

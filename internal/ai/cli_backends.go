@@ -1843,7 +1843,7 @@ func startMCPBridge(ctrl *Controller, turn *assistantTurn) (*mcpBridgeServer, er
 					}
 				}
 			} else {
-				defs := builtinToolDefinitionsFor(turn.webSearch, false, nil)
+				defs := turn.toolDefinitions(nil)
 				for _, d := range defs {
 					if dm, ok := d.(map[string]any); ok {
 						if fn, ok := dm["function"].(map[string]any); ok && fn["name"] != "askUserQuestion" {
@@ -2003,6 +2003,7 @@ func (c *Controller) startExternalTurn(turn *assistantTurn, kind model.BackendKi
 			}
 		}
 	}
+	prompt += turn.external.prompt()
 	selectedModel := c.effectiveBackendModelLocked(kind)
 	st := c.ensureRunStateLocked(turn.convID)
 	st.resetPartialLocked()
@@ -2026,7 +2027,7 @@ func (c *Controller) startExternalTurn(turn *assistantTurn, kind model.BackendKi
 		if err != nil {
 			st.turnError = err.Error()
 			c.recordTurnOutcomeForConvLocked(turn.convID, "failed")
-			c.restoreFailedDraftForConvLocked(turn.convID)
+			c.restoreFailedDraftForConvLocked(turn)
 		} else {
 			steps := append([]model.ProcessStep(nil), st.partialSteps...)
 			if think := strings.TrimSpace(partialThink); think != "" {
@@ -2380,7 +2381,7 @@ func trimBlockMCPToolPrefix(name string) (string, bool) {
 		}
 	}
 	switch name {
-	case "loadSkill", "listPages", "searchNotes", "readPage", "executeBatchPlan", "webSearch", "webFetch":
+	case "loadSkill", "listPages", "searchNotes", "readCurrentFile", "readPage", "executeBatchPlan", "webSearch", "webFetch":
 		return name, true
 	}
 	if isKnownPluginToolName(name) {

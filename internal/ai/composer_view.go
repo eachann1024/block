@@ -685,7 +685,9 @@ func pickerTooltipBody(hint string) string {
 }
 
 func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, fullscreen bool, panelW float32, centered bool) {
-	c.mu.RLock()
+	c.mu.Lock()
+	file := c.externalFileLocked()
+	choice := c.external
 	draft := c.draftText
 	refs := append([]string(nil), c.draftRefs...)
 	skills := append([]string(nil), c.draftSkills...)
@@ -715,7 +717,10 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 		pickerOpen = false
 	}
 	onPickAttachments := c.onPickAttachments
-	c.mu.RUnlock()
+	c.mu.Unlock()
+	if file.Path != "" {
+		sel = nil
+	}
 	var notebook string
 	if host != nil {
 		if root := host.ActiveNotebook(); root != "" {
@@ -812,6 +817,15 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					c.renderComposerAttachments(cUI, pal, atts)
 				})
 				if attWrap.PressedInside() {
+					chipOrActionPressed = true
+				}
+			}
+			if file.Path != "" {
+				row := ui.Column(cUI.Key("ai-external-file")).FillWidth().Gap(theme.Space6)
+				row.Children(func() {
+					c.renderExternalFile(cUI, pal, file, choice, !busy && (strings.TrimSpace(draft) != "" || len(atts) > 0))
+				})
+				if row.PressedInside() {
 					chipOrActionPressed = true
 				}
 			}
@@ -1101,6 +1115,18 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 								dest = hostLbl
 							}
 						}
+						if file.Path != "" && !pluginMode {
+							switch choice.mode {
+							case externalInclude:
+								scope = theme.Tr("随消息发送当前外部文件的只读快照", "Includes a read-only snapshot of the external file")
+							case externalSkip:
+								scope = theme.Tr("不附上外部文件", "Excludes the external file")
+							default:
+								if file.Read != nil {
+									scope = theme.Tr("发送前选择是否附上外部文件", "Choose whether to include the file before sending")
+								}
+							}
+						}
 						sendTip := bui.TooltipSpec{
 							Placement: bui.TooltipAbove,
 							Rows: []bui.TooltipRow{
@@ -1367,4 +1393,58 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 		}
 	}
 	return btn
+}
+
+func (c *Controller) renderExternalFile(u *ui.Context, pal theme.Palette, f ExternalFile, choice externalChoice, canSend bool) {
+	name := filepath.Base(f.Path)
+	if f.Unavailable != "" {
+		bui.FadeText(u, f.Unavailable).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+		return
+	}
+	included := choice.mode == externalInclude
+	label := theme.Tr("外部文件", "External file")
+	if f.Selection != "" {
+		label = theme.Tr("仅选区", "Selection only")
+	}
+	if included {
+		label += theme.Tr("（只读）", " (read-only)")
+	}
+	if choice.mode == externalSkip {
+		label = theme.Tr("未附上", "Excluded")
+	}
+	chip := bui.ChipSurface(ui.Row(u.Key("ai-external-chip")), included).MaxWidthPercent(100).MinWidth(0).Gap(theme.Space6)
+	bui.Probe(chip, "ai-external-chip")
+	tip := theme.Tr("附上后，每次发送都会将最新文本交给当前模型。只读，不会添加到笔记本。", "When included, the latest text goes to the selected model with each message. Read-only. No notebook is added.")
+	bui.Tooltip(u, chip, name+"\n"+tip)
+	chip.Children(func() {
+		icons.Draw(u, icons.FileIconOrDefault(name), theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)).Shrink(0)
+		bui.FadeText(u, name).FontSize(theme.FontSmall).TextColor(pal.Text)
+		ui.Text(u, label).SingleLine().Shrink(0).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+		icon, action, mode := icons.Plus, theme.Tr("附上当前文件", "Include current file"), externalInclude
+		if f.Selection != "" {
+			action = theme.Tr("仅附上选区", "Include selection only")
+		}
+		if choice.mode != externalSkip {
+			icon, action, mode = icons.Close, theme.Tr("不附上外部文件", "Exclude external file"), externalSkip
+		}
+		btn := bui.IconButton(u, icon, bui.IconButtonOptions{ID: "ai-external-toggle", Label: action, Tooltip: action, Size: theme.HeightMicro - theme.Space4, IconSize: theme.IconMicro, Radius: theme.RadiusXS}).Shrink(0)
+		if btn.Clicked() {
+			c.chooseExternal(choice.key, mode, false)
+		}
+	})
+	if choice.mode == externalConfirm && canSend {
+		msg := theme.Tr("将最新正文发给当前模型？后续提问沿用此选择。", "Send the latest text to this model? This also applies to follow-ups.")
+		if f.Selection != "" {
+			msg = theme.Tr("仅将选中内容发给当前模型？", "Send only the selected text to this model?")
+		}
+		ui.Text(u, msg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+		ui.Row(u).FillWidth().Justify(ui.End).Children(func() {
+			include, skip := bui.InlineConfirm(u, bui.InlineConfirmOptions{ID: "ai-external", ConfirmLabel: theme.Tr("附上并发送", "Include & send"), CancelLabel: theme.Tr("仅发问题", "Skip file")})
+			if include {
+				c.chooseExternal(choice.key, externalInclude, true)
+			} else if skip {
+				c.chooseExternal(choice.key, externalSkip, true)
+			}
+		})
+	}
 }

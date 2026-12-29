@@ -222,6 +222,7 @@ type ChatMessage struct {
 	DurationMs          int64              `json:"durationMs,omitempty"`
 	Refs                []string           `json:"refs,omitempty"`
 	Skills              []string           `json:"skills,omitempty"`
+	ExternalLabel       string             `json:"external_label,omitempty"`
 	ActivePage          string             `json:"active_page,omitempty"`
 	Attachments         []Attachment       `json:"attachments,omitempty"`
 	AttachmentsSeparate bool               `json:"attachmentsSeparate,omitempty"`
