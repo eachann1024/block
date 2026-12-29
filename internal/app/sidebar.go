@@ -1303,21 +1303,6 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			p.State.SortFilterOpen = next
 		}
 
-		folderBtn := bui.IconButton(c, icons.FolderPlus, bui.IconButtonOptions{
-			ID:          "new-folder",
-			Size:        28,
-			IconSize:    16,
-			Radius:      theme.RadiusSM,
-			Tooltip:     theme.Tr("新建文件夹", "New folder"),
-			Shortcut:    bui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
-			Disabled:    p.ActiveNotebook == "",
-			ChromeHover: !p.FloatingCard,
-			RestColor:   mutedFG,
-		})
-		if folderBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewFolder != nil {
-			p.OnNewFolder()
-		}
-
 		noteBtn := bui.IconButton(c, icons.NotePlus, bui.IconButtonOptions{
 			ID:          "new-note",
 			Size:        28,
