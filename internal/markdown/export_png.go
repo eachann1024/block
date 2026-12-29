@@ -136,6 +136,11 @@ func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channel
 		ch := make(chan pngBand)
 		bands[i] = ch
 		wg.Go(func() {
+			var renderer *paperRenderer
+			if nativePaperFrames && channels == 3 {
+				renderer = &paperRenderer{}
+				defer renderer.close()
+			}
 			var buf bytes.Buffer
 			z, err := flate.NewWriter(&buf, flate.BestSpeed)
 			if err != nil {
@@ -149,7 +154,7 @@ func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channel
 				buf.Reset()
 				z.Reset(&buf)
 				part := pngBand{}
-				band, err := r.drawBand(ctx, index*r.BandHeight, channels == 3)
+				band, err := r.drawBand(ctx, index*r.BandHeight, renderer)
 				if err == nil {
 					part, err = compressPNGBand(ctx, band, channels, index == count-1, z, &buf)
 				}
@@ -205,8 +210,7 @@ func compressPNGBand(ctx context.Context, band paperBand, channels int, last boo
 	var img *image.RGBA
 	var straight *image.NRGBA
 	red, blue := 0, 2
-	if band.releaseBGRA != nil {
-		defer band.releaseBGRA()
+	if band.bgra {
 		red, blue = 2, 0
 	} else if channels == 4 {
 		img = band.rgba()
@@ -227,7 +231,11 @@ func compressPNGBand(ctx context.Context, band paperBand, channels int, last boo
 			draw.Draw(straight, straight.Rect, img, image.Pt(0, y), draw.Src)
 			row = straight.Pix
 		}
-		filterPNGRow(row, channels, red, blue)
+		if band.bgra && channels == 3 && band.width >= 16 && band.width%16 == 0 && filterBGRA16 != nil {
+			filterBGRA16(&row[0], band.width/16)
+		} else {
+			filterPNGRow(row, channels, red, blue)
+		}
 		if _, err := w.Write(sub); err != nil {
 			return pngBand{}, err
 		}
@@ -246,6 +254,9 @@ func compressPNGBand(ctx context.Context, band paperBand, channels int, last boo
 	}
 	return pngBand{compressed: bytes.Clone(buf.Bytes()), checksum: sum.Sum32(), size: (width + 1) * band.height}, nil
 }
+
+// Optional native BGRA to RGB Sub filter. Other widths and formats use the scalar path.
+var filterBGRA16 func(*byte, int)
 
 // Subtract the preceding pixel in place. RGB output advances by three
 // bytes and never overwrites an unread pixel in the four-byte input.

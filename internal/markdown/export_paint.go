@@ -31,6 +31,7 @@ type substrateTile struct {
 // and let us read its final BGRA frame. Keep the copy and text lock for
 // stock MyGo, where the run delegates are still process-global.
 type nativePaperFrame interface {
+	BlockInvalidateExport()
 	BlockExportBGRA() (pixels []byte, width, height int, release func())
 }
 
@@ -177,18 +178,11 @@ func NewExportRaster(ctx context.Context, doc *model.Doc, notePath string, prefs
 	return &ExportRaster{scene: sc, tiles: buildSubstrateTiles(sc.pal, sc.legacy), Width: w, Height: h, BandHeight: 512, Scale: exportScale}, nil
 }
 
-// Borrowed pixels are BGRA until releaseBGRA is called. Owned pixels
-// are always RGBA and can outlive the renderer (e.g. a preview bitmap).
+// BGRA rows belong to the worker until its next draw. RGBA rows are owned.
 type paperBand struct {
 	pixels        []byte
 	width, height int
-	releaseBGRA   func()
-}
-
-func (b paperBand) release() {
-	if b.releaseBGRA != nil {
-		b.releaseBGRA()
-	}
+	bgra          bool
 }
 
 func (b paperBand) rgba() *image.RGBA {
@@ -196,14 +190,14 @@ func (b paperBand) rgba() *image.RGBA {
 }
 
 func (r *ExportRaster) Band(ctx context.Context, top int) (*image.RGBA, error) {
-	b, err := r.drawBand(ctx, top, false)
+	b, err := r.drawBand(ctx, top, nil)
 	if err != nil {
 		return nil, err
 	}
 	return b.rgba(), nil
 }
 
-func (r *ExportRaster) drawBand(ctx context.Context, top int, borrow bool) (paperBand, error) {
+func (r *ExportRaster) drawBand(ctx context.Context, top int, worker *paperRenderer) (paperBand, error) {
 	if top < 0 || top >= r.Height {
 		return paperBand{}, errors.New("invalid raster band")
 	}
@@ -215,22 +209,25 @@ func (r *ExportRaster) drawBand(ctx context.Context, top int, borrow bool) (pape
 	bleed := (128 + r.Scale - 1) / r.Scale
 	bottom := min(top+r.BandHeight, r.Height)
 	start, end := max(top-bleed, 0), min(bottom+bleed, r.Height)
-	frame := drawExportFrame(ctx, r.scene, start, end-start, float32(r.Scale), r.tiles)
+	borrow := worker != nil
+	if !borrow {
+		worker = &paperRenderer{}
+		defer worker.close()
+	}
+	frame := worker.draw(ctx, r.scene, start, end-start, float32(r.Scale), r.tiles)
 	var b paperBand
 	if native, ok := any(frame).(nativePaperFrame); ok {
-		b.pixels, b.width, b.height, b.releaseBGRA = native.BlockExportBGRA()
+		b.pixels, b.width, b.height, worker.release = native.BlockExportBGRA()
+		b.bgra = borrow
 	}
 	if err := ctx.Err(); err != nil {
-		b.release()
 		return paperBand{}, err
 	}
-	if !borrow || b.releaseBGRA == nil {
+	if !b.bgra {
 		img := frame.Image()
-		b.release()
 		b = paperBand{pixels: img.Pix, width: img.Rect.Dx(), height: img.Rect.Dy()}
 	}
 	if b.width != r.Width*r.Scale || b.height != (end-start)*r.Scale || len(b.pixels) != 4*b.width*b.height {
-		b.release()
 		return paperBand{}, errors.New("incomplete raster band")
 	}
 	off := (top - start) * r.Scale * 4 * b.width
@@ -240,7 +237,7 @@ func (r *ExportRaster) drawBand(ctx context.Context, top int, borrow bool) (pape
 }
 
 func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale float32, tiles []substrateTile) *image.RGBA {
-	return drawExportFrame(ctx, sc, top, h, scale, tiles).Image()
+	return new(paperRenderer).draw(ctx, sc, top, h, scale, tiles).Image()
 }
 
 // Each node bounds a contiguous run in paint order. Tall or overlapping
@@ -285,9 +282,28 @@ func (tree paintBandIndex) visit(i int, from, to, pad float32, yield func(int) b
 	return tree.visit(i*2, from, to, pad, yield) && tree.visit(i*2+1, from, to, pad, yield)
 }
 
-func drawExportFrame(ctx context.Context, sc exportScene, top, h int, scale float32, tiles []substrateTile) *ui.Tester {
+// One per encoder worker. Only the vertical span changes between strips.
+// The worker consumes the borrowed BGRA rows before drawing the next strip.
+type paperRenderer struct {
+	frame       *ui.Tester
+	top, height int
+	release     func()
+}
+
+func (w *paperRenderer) close() {
+	if w.release != nil {
+		w.release()
+	}
+}
+
+func (w *paperRenderer) draw(ctx context.Context, sc exportScene, top, h int, scale float32, tiles []substrateTile) *ui.Tester {
 	width, height := int(sc.width), h
-	transform := ui.Translation(0, -float32(top))
+	w.top, w.height = top, h
+	if w.frame != nil {
+		any(w.frame).(nativePaperFrame).BlockInvalidateExport()
+		w.frame.SetSize(width, height)
+		return w.frame
+	}
 	// The headless renderer measures at 1x before switching to output density.
 	// Build the scene only at output density. Bundled builds animate newly
 	// mounted content, but this renderer has a fixed clock. Disable motion
@@ -297,7 +313,9 @@ func drawExportFrame(ctx context.Context, sc exportScene, top, h int, scale floa
 		if !ready {
 			return
 		}
-		ui.Box(c).Size(float32(width), float32(height)).Draw(func(p *ui.Painter, _ ui.Rect) {
+		top, h := w.top, w.height
+		transform := ui.Translation(0, -float32(top))
+		ui.Box(c).Size(float32(width), float32(h)).Draw(func(p *ui.Painter, _ ui.Rect) {
 			if !nativePaperFrames {
 				exportTextMu.Lock()
 				defer exportTextMu.Unlock()
@@ -314,6 +332,7 @@ func drawExportFrame(ctx context.Context, sc exportScene, top, h int, scale floa
 	}, width, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	ready = true
 	t.SetScale(scale)
+	w.frame = t
 	return t
 }
 

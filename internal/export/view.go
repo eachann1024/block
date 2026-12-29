@@ -1544,7 +1544,10 @@ type exportSizeKey struct {
 	format     model.ExportFormat
 }
 
-type exportMetrics struct{ words, reading, size string }
+type exportMetrics struct {
+	words, reading, size string
+	png                  bool
+}
 
 func (c *Controller) currentSizeKeyLocked() exportSizeKey {
 	return exportSizeKey{c.exportDataRev, c.previewFontEpoch, c.format}
@@ -1594,10 +1597,14 @@ func (c *Controller) metricsLocked() exportMetrics {
 	if size == "" {
 		size = theme.Tr("计算中…", "Sizing…")
 		if c.format == model.ExportPNG {
-			size = fmt.Sprintf(theme.Tr("生成中 %d%%", "Rendering %d%%"), c.sizeProgress)
+			digits := strconv.Itoa(c.sizeProgress)
+			if c.sizeProgress < 10 {
+				digits = "\u2007" + digits
+			}
+			size = theme.Tr("生成中 ", "Rendering ") + digits + "%"
 		}
 	}
-	return exportMetrics{words, fmt.Sprintf(theme.Tr("阅读约 %d 分钟", "~%d min read"), minutes), size}
+	return exportMetrics{words, fmt.Sprintf(theme.Tr("阅读约 %d 分钟", "~%d min read"), minutes), size, c.format == model.ExportPNG}
 }
 
 // Only one background encode may run at a time. Discard stale results and
@@ -1665,20 +1672,37 @@ func (c *Controller) measureExportSize(key exportSizeKey) {
 	c.pngSave.smallLabel = exportSizeLabel(req.format, len(small))
 }
 
+// Reserve the same slot for every percentage and the final file size.
+// The glass header also uses this width to decide whether the title fits.
+func (m exportMetrics) sizeWidth(ctx *ui.Context) float32 {
+	measure := func(label string) float32 {
+		w, _ := ctx.MeasureText(0, ui.Span{Text: label, Size: theme.FontSmall, Weight: theme.WeightControl})
+		return w
+	}
+	if !m.png {
+		return measure(m.size)
+	}
+	return max(measure(theme.Tr("生成中 100%", "Rendering 100%")), measure("8888.8 MB"))
+}
+
 func (m exportMetrics) width(ctx *ui.Context) float32 {
 	w := float32(4*theme.Space6 + 2*theme.Space8)
-	for _, label := range []string{m.words, m.reading, m.size} {
+	for _, label := range []string{m.words, m.reading} {
 		tw, _ := ctx.MeasureText(0, ui.Span{Text: label, Size: theme.FontSmall, Weight: theme.WeightControl})
 		w += tw
 	}
-	return w
+	return w + m.sizeWidth(ctx)
 }
 
 func (m exportMetrics) render(ctx *ui.Context, pal theme.Palette) {
 	ui.Row(ctx).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 		bui.SemanticTag(ctx, bui.TagOptions{Label: m.words, Tone: bui.TagNeutral, Compact: true, Pill: true})
 		ui.Text(ctx, m.reading).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-		bui.SemanticTag(ctx, bui.TagOptions{Label: m.size, Tone: bui.TagNeutral, Compact: true, Pill: true})
+		bui.SemanticTag(ctx, bui.TagOptions{Tone: bui.TagNeutral, Compact: true, Pill: true, Leading: func(fg ui.Color) {
+			ui.Text(ctx, m.size).Width(m.sizeWidth(ctx)).TextAlign(ui.Center).
+				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).
+				FontFeatures(append(theme.UIFontFeatures(), "tnum")...).TextColor(fg).SingleLine()
+		}})
 	})
 }
 

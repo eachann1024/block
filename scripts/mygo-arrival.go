@@ -106,3 +106,7 @@ func (p *Painter) BlockPaperPainter(scale float32) *Painter {
 	q.transform = p.transform.Pixels(1 / scale)
 	return &q
 }
+
+// BlockInvalidateExport forces a complete redraw after PNG filtering has
+// overwritten the previous frame in place. Retain the pixel allocation.
+func (t *Tester) BlockInvalidateExport() { t.h.img.Invalidate() }
