@@ -84,13 +84,13 @@ type PluginViewState struct {
 	AutosaveMessage        string
 	BackgroundError        *BackgroundError
 
-	RetryKind         RetryKind
-	FailedActionID    string
-	FailedNotePath    string
-	FailedNoteRoot    string
-	SavePausedConfirm bool
-	failedSaves       map[string]string
-	failedSaveEvents  map[string]failedNoteEvent
+	RetryKind           RetryKind
+	FailedActionID      string
+	FailedNotePath      string
+	FailedNoteRoot      string
+	SavePausedConfirm   bool
+	failedSaves         map[string]string
+	failedSaveEvents    map[string]failedNoteEvent
 	savePausedConfirm   map[string]bool
 	queuedSaves         map[string]*noteSaveRequest
 	queuedRenames       []noteRenameRequest
@@ -127,6 +127,7 @@ type PluginViewState struct {
 }
 
 type SupervisorConfig struct {
+	FirstRun             bool
 	AppDataDir           string
 	HostVersion          string
 	GetNotebookRoot      func() string
@@ -347,13 +348,21 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	}
 	s.contrib.onMenubarChanged = s.notifyMenubarChanged
 	sm.beforeReplace = s.preparePluginReplacement
-	s.publishDisplayPreferences(&displayPreferences{
-		Preferred: map[string]string{},
-		Hidden:    map[string]bool{},
-		Themes:    &themePair{},
-	})
+	initial := &themePair{}
+	if cfg.FirstRun && cfg.AppDataDir != "" {
+		_, markerErr := os.Lstat(filepath.Join(sm.DataRoot, shellMarker))
+		_, displayErr := os.Lstat(filepath.Join(cfg.AppDataDir, "plugins", "display.json"))
+		if errors.Is(markerErr, os.ErrNotExist) && errors.Is(displayErr, os.ErrNotExist) {
+			initial.Light, initial.Dark = vellumKey(), vellumKey()
+		}
+	}
+	s.publishDisplayPreferences(&displayPreferences{Preferred: map[string]string{}, Hidden: map[string]bool{}, Themes: initial})
 	if cfg.DeferredInit {
-		ApplyCachedStartupSkin(cfg.AppDataDir)
+		if initial.Light != "" {
+			theme.SetActiveSkin(solidShellID, solidShellSpec)
+		} else {
+			ApplyCachedStartupSkin(cfg.AppDataDir)
+		}
 		return s
 	}
 	s.Hydrate()
@@ -426,6 +435,17 @@ func (s *Supervisor) Hydrate() {
 		installed, listErr, prefs := d.installed, d.err, d.prefs
 		if listErr == nil {
 			installed = sm.preinstallShell(installed)
+			if initial := s.displayPrefs().Themes; prefs.Themes == nil && initial.key(false) == vellumKey() && s.cfg.FirstRun {
+				for _, a := range installed {
+					if a.Manifest.ID == solidShellID && a.Enabled && offersThemes(a) {
+						prefs.Themes = &themePair{Light: vellumKey(), Dark: vellumKey()}
+						if err := saveDisplayPreferences(s.cfg.AppDataDir, prefs); err != nil {
+							files.LogErrorf("save first-run theme: %v", err)
+						}
+						break
+					}
+				}
+			}
 			installed = sm.preinstallCollaboration(installed)
 		} else {
 			files.LogWarnf("list installed plugins at startup: %v", listErr)

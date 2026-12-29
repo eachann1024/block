@@ -10,10 +10,13 @@ import (
 
 // Keys include the contribution ID because a single plugin may ship several palettes.
 type themePair struct {
+	Split bool   `json:"split,omitempty"`
 	Light string `json:"light"`
 	Dark  string `json:"dark"`
 	skins [2]*theme.ThemeSkinSpec
 }
+
+func (p *themePair) split() bool { return p != nil && (p.Split || p.Light != p.Dark) }
 
 func (p *themePair) key(dark bool) string {
 	if p == nil {
@@ -56,6 +59,9 @@ func (s *Supervisor) ThemeChoices() ([]theme.SkinChoice, [2]string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var vellum, options []theme.SkinChoice
+	if !s.hydrated.Load() && s.cfg.FirstRun && s.displayPrefs().Themes.key(false) == vellumKey() {
+		vellum = append(vellum, theme.SkinChoice{ID: vellumKey(), Label: solidShellSeed.Entry.Name.Resolve(loc), Skin: solidShellSpec})
+	}
 	for _, a := range s.installed {
 		m := a.Manifest
 		if m.ID == glassShellID || !offersThemes(a) || s.hidden(m.ID, "themes", "*") {
@@ -81,20 +87,28 @@ func (s *Supervisor) ThemeChoices() ([]theme.SkinChoice, [2]string) {
 		}
 	}
 	pair := s.displayPrefs().Themes
+	vellum = append(vellum, theme.SkinChoice{Label: theme.DefaultThemeLabel()})
 	return append(vellum, options...), [2]string{pair.key(false), pair.key(true)}
 }
 
+func (s *Supervisor) ThemesSplit() bool { return s.displayPrefs().Themes.split() }
+func (s *Supervisor) SplitThemes() error {
+	return s.SetDisplayEntry(DisplayEntry{Kind: "themes"}, "theme-split")
+}
+func (s *Supervisor) SelectSharedTheme(key string) error { return s.selectTheme("theme-both", key) }
 func (s *Supervisor) SelectTheme(dark bool, key string) error {
+	if dark {
+		return s.selectTheme("theme-dark", key)
+	}
+	return s.selectTheme("theme-light", key)
+}
+func (s *Supervisor) selectTheme(action, key string) error {
 	if id, preset, ok := strings.Cut(key, "/"); ok {
 		if a, found := s.GetInstalled(id); found && !a.Enabled && offersThemes(a) && !s.hidden(id, "themes", "*") {
 			if _, valid := a.Manifest.Contributes.themeByID(preset); valid {
 				s.SetPluginEnabled(id, true)
 			}
 		}
-	}
-	action := "theme-light"
-	if dark {
-		action = "theme-dark"
 	}
 	return s.SetDisplayEntry(DisplayEntry{Kind: "themes", ID: key}, action)
 }

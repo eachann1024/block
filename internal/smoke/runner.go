@@ -57,15 +57,13 @@ func clickTarget(tt *ui.Tester, id string) error {
 	return nil
 }
 
-// Body fonts live in the typography subpage of Appearance.
+// Body fonts live in the typography section of Appearance.
 func openBodyFontPicker(ws *app.Workspace, tt *ui.Tester) error {
 	ws.OpenSettings("appearance")
-	for _, id := range []string{"settings-appearance-fonts", "settings-body-font-trigger"} {
-		tt.Frame()
-		tt.Advance(popupSettle)
-		if err := clickTarget(tt, id); err != nil {
-			return err
-		}
+	tt.Frame()
+	tt.Advance(popupSettle)
+	if err := clickTarget(tt, "settings-body-font-trigger"); err != nil {
+		return err
 	}
 	tt.Frame()
 	return nil

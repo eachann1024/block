@@ -53,11 +53,11 @@ func (m *Manager) onboardingLook(c *ui.Context, st model.AppState) {
 	onboardingHeading(c, theme.Tr("选一个喜欢的样子", "Pick a look you like"))
 
 	all, keys := m.appearanceChoices()
-	choices := all[:1]
-	for _, choice := range all[1:] {
-		// Offer the two layouts only; color themes stay in Settings.
-		if s := choice.Skin; s != nil && s.ShellStyle == "solid" && !s.ChromeDark && len(s.Light)+len(s.Dark)+len(s.Surfaces) == 0 {
-			choices = append(choices, choice)
+	// The bundled layouts precede any installed color themes.
+	choices := all
+	for i, choice := range all {
+		if choice.ID == "" {
+			choices = all[:i+1]
 			break
 		}
 	}
@@ -96,10 +96,7 @@ func (m *Manager) onboardingLook(c *ui.Context, st model.AppState) {
 				})
 			})
 			if btn.Clicked() && !active && m.PluginHost != nil {
-				m.themePickError = m.PluginHost.SelectTheme(false, choice.ID) != nil
-				if !m.themePickError {
-					m.themePickError = m.PluginHost.SelectTheme(true, choice.ID) != nil
-				}
+				m.themePickError = m.PluginHost.SelectSharedTheme(choice.ID) != nil
 				m.requestRedraw()
 			}
 		}

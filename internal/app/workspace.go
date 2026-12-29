@@ -427,6 +427,7 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 	w.pluginViewerCtrl = newPluginFileViewerController(w)
 	w.pluginsUI = pluginui.NewController(plugins.NewSupervisor(plugins.SupervisorConfig{
 		AppDataDir:  actualDir,
+		FirstRun:    st.Onboarding > 0,
 		HostVersion: updater.CurrentVersion(),
 		GetNotebookRoot: func() string {
 			return w.State().Folder

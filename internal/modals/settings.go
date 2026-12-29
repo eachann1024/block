@@ -198,7 +198,6 @@ type Manager struct {
 	folderRuleDraft        string
 	folderRuleAdding       bool
 	searchIgnorePicker     bui.DropdownSelectState
-	appearancePage         string
 	accentPicker           bui.DropdownSelectState
 	themePickError         bool
 	onboardStart           time.Time
@@ -424,7 +423,7 @@ func (m *Manager) OpenSettings(tab string) {
 	m.folderRuleError = ""
 	m.folderRuleAdding = false
 	m.searchIgnorePicker = bui.DropdownSelectState{Borderless: true}
-	m.setAppearancePage("")
+	m.resetAppearanceControls()
 	m.themePickError = false
 	m.regexRuleError = ""
 	m.settingsOpen = true
@@ -1095,6 +1094,8 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	canvasBG := pal.ShellChrome().Card
 	if glassShell {
 		canvasBG = pal.Glass(false).SettingsCanvasBG
+	} else if tab == "appearance" {
+		canvasBG = pal.SettingsBG
 	}
 
 	root := ui.Column(c.Key("settings-page")).Grow(1).MinWidth(0).Fill().Background(canvasBG).
@@ -1146,12 +1147,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	var keys [2]string
 	if tab == "appearance" {
 		contentWidth = 688
-		if m.appearancePage == "" {
-			choices, keys = m.appearanceChoices()
-			if len(choices) >= 4 {
-				contentWidth = min(1030, float32(len(choices))*208)
-			}
-		}
+		choices, keys = m.appearanceChoices()
 	}
 	if IsStoreTab(tab) {
 		scrollID, scroll = "settings-store-detail-scroll", &m.storeDetailScroll
@@ -1295,8 +1291,6 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		case m.CloseSettingsTitlebarOverlays():
 		case drawerOpen && onDismissDrawer != nil:
 			onDismissDrawer()
-		case m.appearancePage != "":
-			m.setAppearancePage("")
 		default:
 			m.CloseSettings()
 		}
@@ -1317,7 +1311,7 @@ func (m *Manager) selectSettingsTab(tab string) {
 	m.fontPickerOpen = ""
 	m.searchIgnorePicker.Open = false
 	if previous == "appearance" || tab == "appearance" {
-		m.setAppearancePage("")
+		m.resetAppearanceControls()
 	}
 	m.settingsTab = tab
 	m.syncStoreVisible()
@@ -1372,14 +1366,13 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 	body := ui.Column(c.Key("settings-appearance-body")).FillWidth().MinWidth(0).Gap(settingsGroupGap())
 	width := body.Bounds().W
 	body.Children(func() {
-		switch m.appearancePage {
-		case "":
-			preview := selectedPreviews(choices, keys)
+		preview := pal
+		appearanceGroup(c, theme.Tr("主题与配色", "Theme & color"), func() {
 			curTheme := st.Theme
 			if curTheme == "" {
 				curTheme = theme.CurrentThemeMode()
 			}
-			if picked, changed := appearanceModePicker(c, curTheme, preview, width); changed {
+			if picked, changed := appearanceModePicker(c, curTheme); changed {
 				sysDark := c.Theme().Dark
 				if mygo.App.IsReady() {
 					sysDark = mygo.Theme.IsDark()
@@ -1402,240 +1395,238 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 					s.Theme = picked
 				})
 			}
-			m.appearanceThemes(c, width, choices, keys)
-			m.appearanceLinks(c, st)
-			if m.PluginHost != nil {
-				m.PluginHost.RenderSettingsSections(c, "appearance", m.selectSettingsTab)
-			}
-		case "system":
-			showGlass := theme.WindowGlassSupported()
-			language := func() {
-				active := 0
-				if theme.Language() == model.LangEn {
-					active = 1
-				}
-				if bui.SegmentedControl(c, "settings-lang-seg", &active, []bui.SegmentOption{
-					{ID: "settings-lang-zh", Label: "简体中文"},
-					{ID: "settings-lang-en", Label: "English"},
-				}) {
-					picked := []model.LanguageMode{model.LangZh, model.LangEn}[active]
-					theme.SetLanguage(picked)
-					m.mutateState(func(s *model.AppState) {
-						s.Language = picked
-					})
-				}
-			}
-			decoration := func() {
-				density := st.BrandDeco.EffectiveDensity()
-				decoOn := st.BrandDeco.Mode != model.BrandDecoOff
-				const (
-					off = iota
-					minimal
-					calm
-				)
-				decoVal := calm
-				switch {
-				case !decoOn:
-					decoVal = off
-				case density == model.BrandDecoDensityMinimal:
-					decoVal = minimal
-				}
-				if bui.SegmentedControl(c, "settings-brand-deco-seg", &decoVal, []bui.SegmentOption{
-					{ID: "settings-brand-deco-off", Label: theme.Tr("关闭", "Off")},
-					{ID: "settings-brand-deco-minimal", Label: theme.Tr("简约", "Minimal")},
-					{ID: "settings-brand-deco-calm", Label: theme.Tr("舒缓", "Calm")},
-				}) {
-					m.mutateState(func(s *model.AppState) {
-						s.BrandDeco.Density = density
-						s.BrandDeco.Motion = model.BrandDecoMotionRich
-						if decoVal == off {
-							s.BrandDeco.Mode = model.BrandDecoOff
-							return
-						}
-						if s.BrandDeco.Mode == model.BrandDecoOff {
-							s.BrandDeco.Mode = model.BrandDecoByTime
-						}
-						switch decoVal {
-						case minimal:
-							s.BrandDeco.Density = model.BrandDecoDensityMinimal
-						default:
-							s.BrandDeco.Density = model.BrandDecoDensityCalm
-						}
-					})
-				}
-			}
-			glassOn := st.WindowGlassOn()
-			glassLabel := theme.Tr("窗口透明", "Translucency")
-			needsRestart := showGlass && theme.WindowGlassNeedsRestart(glassOn)
-			glass := func() {
-				if needsRestart {
-					ui.Text(c, theme.Tr("重启后生效", "Applies after restart")).
-						FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-				}
-				if bui.Switch(c, "settings-window-glass", glassLabel, &glassOn) {
-					on := glassOn
-					m.mutateState(func(s *model.AppState) {
-						s.WindowGlass = &on
-					})
-				}
-			}
-			bui.SettingsGroup(c, theme.Tr("界面", "Interface"), nil, func() {
-				bui.SettingsRow(c, theme.Tr("界面语言", "Language"), language)
-				if showGlass {
-					bui.SettingsRow(c, glassLabel, glass)
-				}
-				bui.SettingsRow(c, theme.Tr("侧栏动画", "Sidebar motion"), decoration)
-			})
 
-			bui.SettingsGroup(c, theme.Tr("系统联动", "System integration"), nil, func() {
-				bui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown app"), func() {
-					m.defaultMdAppMu.Lock()
-					checked := m.defaultMdAppChecked
-					isDefault := m.defaultMdAppIsDefault
-					busy := m.defaultMdAppBusy
-					m.defaultMdAppMu.Unlock()
-
-					if !checked {
-						ui.Text(c, theme.Tr("检查中…", "Checking…")).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-						return
-					}
-					if busy {
-						busyLabel := theme.Tr("设置中…", "Setting…")
-						if runtime.GOOS == "windows" {
-							busyLabel = theme.Tr("正在打开…", "Opening…")
-						}
-						ui.Text(c, busyLabel).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-						return
-					}
-					if isDefault {
-						icons.Draw(c, icons.Check, theme.IconInline, pal.MonoIconColors(pal.TextSecondary))
-						ui.Text(c, theme.Tr("已设为默认", "Default")).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-						return
-					}
-					if bui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("设为默认", "Set as default"), nil).Clicked() {
-						m.setDefaultMarkdownAppAsync()
-					}
-				})
-
-				if runtime.GOOS != "darwin" {
-					autoStartOn := st.LaunchAtLogin
-					autoStartLabel := theme.Tr("开机自启动", "Launch at login")
-					bui.SettingsRow(c, autoStartLabel, func() {
-						if bui.Switch(c, "settings-launch-at-login", autoStartLabel, &autoStartOn) {
-							on := autoStartOn
-							if err := systemintegration.SetAutoStart(on); err != nil {
-								files.LogWarnf("set auto start (%v) failed: %v", on, err)
-							} else {
-								m.mutateState(func(s *model.AppState) {
-									s.LaunchAtLogin = on
-								})
-							}
-						}
-					})
-				}
-
-				if !theme.IsMacOS() {
-					closeToTrayOn := st.CloseToTray
-					closeToTrayLabel := theme.Tr("关闭窗口保持后台运行", "Keep running in background on close")
-					bui.SettingsRow(c, closeToTrayLabel, func() {
-						if bui.Switch(c, "settings-close-to-tray", closeToTrayLabel, &closeToTrayOn) {
-							on := closeToTrayOn
-							m.mutateState(func(s *model.AppState) {
-								s.CloseToTray = on
-							})
-						}
-					})
-				}
-			})
-
-		case "fonts":
-			edFont, cdFont, lh := theme.Typography()
-			if strings.TrimSpace(st.EditorFont) != "" {
-				edFont = st.EditorFont
-			}
-			if strings.TrimSpace(st.CodeFont) != "" {
-				cdFont = st.CodeFont
-			}
-			if st.LineHeight != "" {
-				lh = st.LineHeight
-			}
-			curEpoch := theme.FontEpoch()
-			if len(m.fontFamilies) == 0 || m.fontFamiliesEpoch != curEpoch {
-				m.fontFamilies = filterEditorFontFamilies(ui.FontFamilies(), edFont, cdFont)
-				m.fontFamiliesEpoch = curEpoch
-			}
-			isDefaultBody := strings.TrimSpace(edFont) == ""
-			edDisplay := strings.TrimSpace(edFont)
-			if isDefaultBody {
-				edDisplay = defaultBodyFontPrimary(m.fontFamilies)
-			}
-			cdDisplay := strings.TrimSpace(cdFont)
-			if cdDisplay == "" {
-				cdDisplay = resolvedCodeFontName(m.fontFamilies)
-			}
-
-			appearanceTypeSample(c, st, lh)
-			bui.SettingsGroup(c, theme.Tr("字体与排版", "Fonts & typography"), nil, func() {
-				bui.SettingsRow(c, theme.Tr("正文字体", "Body font"), func() {
-					m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay, false)
-				})
-				bui.SettingsRow(c, theme.Tr("代码字体", "Code font"), func() {
-					m.fontPickerTrigger(c, "settings-code-font-trigger", "code", cdDisplay, false)
-				})
-
-				lhIdx := 1
-				switch lh {
-				case model.LineHeightTight:
-					lhIdx = 0
-				case model.LineHeightLoose:
-					lhIdx = 2
-				}
-				bui.SettingsRow(c, theme.Tr("行高", "Line height"), func() {
-					if bui.SegmentedControl(c, "settings-lh-seg", &lhIdx, []bui.SegmentOption{
-						{ID: "settings-lh-tight", Label: theme.Tr("紧凑", "Compact")},
-						{ID: "settings-lh-normal", Label: theme.Tr("标准", "Standard")},
-						{ID: "settings-lh-loose", Label: theme.Tr("宽松", "Relaxed")},
-					}) {
-						modes := []model.LineHeightMode{model.LineHeightTight, model.LineHeightNormal, model.LineHeightLoose}
-						picked := modes[lhIdx]
-						theme.SetTypography(edFont, cdFont, picked)
-						m.mutateState(func(s *model.AppState) {
-							s.LineHeight = picked
-						})
-					}
-				})
-
-				fullWidth := st.FullWidth
-				fullWidthLabel := theme.Tr("全宽正文", "Full-width text")
-				bui.SettingsRow(c, fullWidthLabel, func() {
-					if bui.Switch(c, "settings-full-width", fullWidthLabel, &fullWidth) {
-						on := fullWidth
-						theme.SetFullWidth(on)
-						m.mutateState(func(s *model.AppState) {
-							s.FullWidth = on
-						})
-					}
-				})
-
-				showTitle := st.ShowNoteTitleOn()
-				showTitleLabel := theme.Tr("页面顶部显示标题", "Show note title at top")
-				bui.SettingsRow(c, showTitleLabel, func() {
-					if bui.Switch(c, "settings-show-note-title", showTitleLabel, &showTitle) {
-						on := showTitle
-						m.mutateState(func(s *model.AppState) {
-							s.ShowNoteTitle = &on
-						})
-					}
-				})
-			})
+			preview = m.appearanceThemes(c, width, choices, keys)
+			m.appearanceAccent(c, st)
+		})
+		edFont, cdFont, lh := theme.Typography()
+		if strings.TrimSpace(st.EditorFont) != "" {
+			edFont = st.EditorFont
+		}
+		if strings.TrimSpace(st.CodeFont) != "" {
+			cdFont = st.CodeFont
+		}
+		if st.LineHeight != "" {
+			lh = st.LineHeight
+		}
+		curEpoch := theme.FontEpoch()
+		if len(m.fontFamilies) == 0 || m.fontFamiliesEpoch != curEpoch {
+			m.fontFamilies = filterEditorFontFamilies(ui.FontFamilies(), edFont, cdFont)
+			m.fontFamiliesEpoch = curEpoch
+		}
+		isDefaultBody := strings.TrimSpace(edFont) == ""
+		edDisplay := strings.TrimSpace(edFont)
+		if isDefaultBody {
+			edDisplay = defaultBodyFontPrimary(m.fontFamilies)
+		}
+		cdDisplay := strings.TrimSpace(cdFont)
+		if cdDisplay == "" {
+			cdDisplay = resolvedCodeFontName(m.fontFamilies)
 		}
 
+		appearanceGroup(c, theme.Tr("字体与排版", "Fonts & typography"), func() {
+			appearanceTypeSample(c, st, lh, preview)
+			bui.SettingsRow(c, theme.Tr("正文字体", "Body font"), func() {
+				m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay, false)
+			})
+			bui.SettingsRow(c, theme.Tr("代码字体", "Code font"), func() {
+				m.fontPickerTrigger(c, "settings-code-font-trigger", "code", cdDisplay, false)
+			})
+
+			lhIdx := 1
+			switch lh {
+			case model.LineHeightTight:
+				lhIdx = 0
+			case model.LineHeightLoose:
+				lhIdx = 2
+			}
+			bui.SettingsRow(c, theme.Tr("行高", "Line height"), func() {
+				if bui.SegmentedControl(c, "settings-lh-seg", &lhIdx, []bui.SegmentOption{
+					{ID: "settings-lh-tight", Label: theme.Tr("紧凑", "Compact")},
+					{ID: "settings-lh-normal", Label: theme.Tr("标准", "Standard")},
+					{ID: "settings-lh-loose", Label: theme.Tr("宽松", "Relaxed")},
+				}) {
+					modes := []model.LineHeightMode{model.LineHeightTight, model.LineHeightNormal, model.LineHeightLoose}
+					picked := modes[lhIdx]
+					theme.SetTypography(edFont, cdFont, picked)
+					m.mutateState(func(s *model.AppState) {
+						s.LineHeight = picked
+					})
+				}
+			})
+
+			fullWidth := st.FullWidth
+			fullWidthLabel := theme.Tr("全宽正文", "Full-width text")
+			bui.SettingsRow(c, fullWidthLabel, func() {
+				if bui.Switch(c, "settings-full-width", fullWidthLabel, &fullWidth) {
+					on := fullWidth
+					theme.SetFullWidth(on)
+					m.mutateState(func(s *model.AppState) {
+						s.FullWidth = on
+					})
+				}
+			})
+
+			showTitle := st.ShowNoteTitleOn()
+			showTitleLabel := theme.Tr("页面顶部显示标题", "Show note title at top")
+			bui.SettingsRow(c, showTitleLabel, func() {
+				if bui.Switch(c, "settings-show-note-title", showTitleLabel, &showTitle) {
+					on := showTitle
+					m.mutateState(func(s *model.AppState) {
+						s.ShowNoteTitle = &on
+					})
+				}
+			})
+		})
+		showGlass := theme.WindowGlassSupported()
+		language := func() {
+			active := 0
+			if theme.Language() == model.LangEn {
+				active = 1
+			}
+			if bui.SegmentedControl(c, "settings-lang-seg", &active, []bui.SegmentOption{
+				{ID: "settings-lang-zh", Label: "简体中文"},
+				{ID: "settings-lang-en", Label: "English"},
+			}) {
+				picked := []model.LanguageMode{model.LangZh, model.LangEn}[active]
+				theme.SetLanguage(picked)
+				m.mutateState(func(s *model.AppState) {
+					s.Language = picked
+				})
+			}
+		}
+		decoration := func() {
+			density := st.BrandDeco.EffectiveDensity()
+			decoOn := st.BrandDeco.Mode != model.BrandDecoOff
+			const (
+				off = iota
+				minimal
+				calm
+			)
+			decoVal := calm
+			switch {
+			case !decoOn:
+				decoVal = off
+			case density == model.BrandDecoDensityMinimal:
+				decoVal = minimal
+			}
+			if bui.SegmentedControl(c, "settings-brand-deco-seg", &decoVal, []bui.SegmentOption{
+				{ID: "settings-brand-deco-off", Label: theme.Tr("关闭", "Off")},
+				{ID: "settings-brand-deco-minimal", Label: theme.Tr("简约", "Minimal")},
+				{ID: "settings-brand-deco-calm", Label: theme.Tr("舒缓", "Calm")},
+			}) {
+				m.mutateState(func(s *model.AppState) {
+					s.BrandDeco.Density = density
+					s.BrandDeco.Motion = model.BrandDecoMotionRich
+					if decoVal == off {
+						s.BrandDeco.Mode = model.BrandDecoOff
+						return
+					}
+					if s.BrandDeco.Mode == model.BrandDecoOff {
+						s.BrandDeco.Mode = model.BrandDecoByTime
+					}
+					switch decoVal {
+					case minimal:
+						s.BrandDeco.Density = model.BrandDecoDensityMinimal
+					default:
+						s.BrandDeco.Density = model.BrandDecoDensityCalm
+					}
+				})
+			}
+		}
+		glassOn := st.WindowGlassOn()
+		glassLabel := theme.Tr("窗口透明", "Translucency")
+		needsRestart := showGlass && theme.WindowGlassNeedsRestart(glassOn)
+		glass := func() {
+			if needsRestart {
+				ui.Text(c, theme.Tr("重启后生效", "Applies after restart")).
+					FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+			}
+			if bui.Switch(c, "settings-window-glass", glassLabel, &glassOn) {
+				on := glassOn
+				m.mutateState(func(s *model.AppState) {
+					s.WindowGlass = &on
+				})
+			}
+		}
+		appearanceGroup(c, theme.Tr("界面", "Interface"), func() {
+			bui.SettingsRow(c, theme.Tr("界面语言", "Language"), language)
+			if showGlass {
+				bui.SettingsRow(c, glassLabel, glass)
+			}
+			bui.SettingsRow(c, theme.Tr("侧栏动画", "Sidebar motion"), decoration)
+		})
+
+		appearanceGroup(c, theme.Tr("系统联动", "System integration"), func() {
+			bui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown app"), func() {
+				m.defaultMdAppMu.Lock()
+				checked := m.defaultMdAppChecked
+				isDefault := m.defaultMdAppIsDefault
+				busy := m.defaultMdAppBusy
+				m.defaultMdAppMu.Unlock()
+
+				if !checked {
+					ui.Text(c, theme.Tr("检查中…", "Checking…")).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+					return
+				}
+				if busy {
+					busyLabel := theme.Tr("设置中…", "Setting…")
+					if runtime.GOOS == "windows" {
+						busyLabel = theme.Tr("正在打开…", "Opening…")
+					}
+					ui.Text(c, busyLabel).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+					return
+				}
+				if isDefault {
+					icons.Draw(c, icons.Check, theme.IconInline, pal.MonoIconColors(pal.TextSecondary))
+					ui.Text(c, theme.Tr("已设为默认", "Default")).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+					return
+				}
+				if bui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("设为默认", "Set as default"), nil).Clicked() {
+					m.setDefaultMarkdownAppAsync()
+				}
+			})
+
+			if runtime.GOOS != "darwin" {
+				autoStartOn := st.LaunchAtLogin
+				autoStartLabel := theme.Tr("开机自启动", "Launch at login")
+				bui.SettingsRow(c, autoStartLabel, func() {
+					if bui.Switch(c, "settings-launch-at-login", autoStartLabel, &autoStartOn) {
+						on := autoStartOn
+						if err := systemintegration.SetAutoStart(on); err != nil {
+							files.LogWarnf("set auto start (%v) failed: %v", on, err)
+						} else {
+							m.mutateState(func(s *model.AppState) {
+								s.LaunchAtLogin = on
+							})
+						}
+					}
+				})
+			}
+
+			if !theme.IsMacOS() {
+				closeToTrayOn := st.CloseToTray
+				closeToTrayLabel := theme.Tr("关闭窗口保持后台运行", "Keep running in background on close")
+				bui.SettingsRow(c, closeToTrayLabel, func() {
+					if bui.Switch(c, "settings-close-to-tray", closeToTrayLabel, &closeToTrayOn) {
+						on := closeToTrayOn
+						m.mutateState(func(s *model.AppState) {
+							s.CloseToTray = on
+						})
+					}
+				})
+			}
+		})
+
+		if m.PluginHost != nil {
+			m.PluginHost.RenderSettingsSections(c, "appearance", m.selectSettingsTab)
+		}
 	})
 }
 

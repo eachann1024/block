@@ -18,6 +18,9 @@ import (
 // the original store package even if its display name changes.
 var solidShellID, glassShellID string
 var solidShellSeed builtinSeed
+var solidShellSpec *theme.ThemeSkinSpec
+
+func vellumKey() string { return solidShellID + "/" + solidShellSpec.ID }
 
 //go:embed shells/*
 var shellPackages embed.FS
@@ -48,6 +51,7 @@ func init() {
 		switch skin.ShellStyle {
 		case "solid":
 			solidShellID = entry.ID
+			solidShellSpec = skin
 			solidShellSeed = builtinSeed{Entry: entry, FS: shellPackages, Sub: dir}
 		case "glass":
 			glassShellID = entry.ID

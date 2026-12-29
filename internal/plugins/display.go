@@ -335,8 +335,12 @@ func (s *Supervisor) SetDisplayEntry(e DisplayEntry, action string) error {
 		next.Preferred = map[string]string{}
 	}
 	switch action {
+	case "theme-both":
+		next.Themes = &themePair{Light: e.ID, Dark: e.ID}
+	case "theme-split":
+		next.Themes = &themePair{Light: next.Themes.key(false), Dark: next.Themes.key(true), Split: true}
 	case "theme-light", "theme-dark":
-		pair := themePair{Light: next.Themes.key(false), Dark: next.Themes.key(true)}
+		pair := themePair{Light: next.Themes.key(false), Dark: next.Themes.key(true), Split: next.Themes.split()}
 		if action == "theme-dark" {
 			pair.Dark = e.ID
 		} else {
@@ -383,25 +387,14 @@ func (s *Supervisor) SetDisplayEntry(e DisplayEntry, action string) error {
 			}
 			next.Themes = &themePair{Light: key, Dark: key}
 		}
-		if err := s.loadThemesLocked(&next, action == "theme-light" || action == "theme-dark"); err != nil {
+		if err := s.loadThemesLocked(&next, action == "theme-light" || action == "theme-dark" || action == "theme-both"); err != nil {
 			s.mu.Unlock()
 			return err
 		}
 	}
-	if s.cfg.AppDataDir != "" {
-		dir := filepath.Join(s.cfg.AppDataDir, "plugins")
-		err := os.MkdirAll(dir, 0700)
-		if err == nil {
-			var data []byte
-			data, err = json.MarshalIndent(next, "", "  ")
-			if err == nil {
-				err = files.WriteFileAtomic(filepath.Join(dir, "display.json"), data, 0600)
-			}
-		}
-		if err != nil {
-			s.mu.Unlock()
-			return err
-		}
+	if err := saveDisplayPreferences(s.cfg.AppDataDir, &next); err != nil {
+		s.mu.Unlock()
+		return err
 	}
 	s.publishDisplayPreferences(&next)
 	changed := s.refreshIgnoredDirsLocked()
@@ -550,4 +543,19 @@ func (s *Supervisor) managedFormats(installed []InstalledApp) []InstalledApp {
 		m.Contributes = &c
 	}
 	return apps
+}
+
+func saveDisplayPreferences(root string, next *displayPreferences) error {
+	if root == "" {
+		return nil
+	}
+	dir := filepath.Join(root, "plugins")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return err
+	}
+	return files.WriteFileAtomic(filepath.Join(dir, "display.json"), data, 0600)
 }

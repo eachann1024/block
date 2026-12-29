@@ -304,6 +304,19 @@ func (c *Controller) SelectTheme(dark bool, key string) error {
 	}
 	return c.sup.SelectTheme(dark, key)
 }
+func (c *Controller) ThemesSplit() bool { return c.sup != nil && c.sup.ThemesSplit() }
+func (c *Controller) SplitThemes() error {
+	if c.sup == nil {
+		return nil
+	}
+	return c.sup.SplitThemes()
+}
+func (c *Controller) SelectSharedTheme(key string) error {
+	if c.sup == nil {
+		return nil
+	}
+	return c.sup.SelectSharedTheme(key)
+}
 func (c *Controller) SyncTheme() {
 	if c.sup != nil {
 		c.sup.SyncTheme()

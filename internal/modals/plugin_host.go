@@ -53,6 +53,9 @@ type PluginCommandShortcut struct {
 type PluginSettingsHost interface {
 	ThemeChoices() ([]theme.SkinChoice, [2]string)
 	SelectTheme(dark bool, key string) error
+	SelectSharedTheme(key string) error
+	ThemesSplit() bool
+	SplitThemes() error
 	SyncTheme()
 	SettingsTabChanged(previous, current string)
 	StoreListing(tab string) bool

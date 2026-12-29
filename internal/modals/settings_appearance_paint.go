@@ -1,23 +1,23 @@
 package modals
 
 import (
-	"block/internal/model"
 	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
 
-// Draw the same note at either side of the split so its lines stay continuous.
-func paintMode(p *ui.Painter, r ui.Rect, mode model.ThemeMode, pair [2]theme.Palette) {
-	if r.W <= 0 || r.H <= 0 {
-		return
-	}
-	draw := func(s theme.Palette) {
+func paintThemeWindow(p *ui.Painter, r ui.Rect, s theme.Palette, glass bool) {
+	p.Clip(r, theme.RadiusMD, func() {
 		box := func(x, y, w, h float32, col ui.Color, radius float32) {
 			p.Fill(ui.Rect{X: r.X + x*r.W, Y: r.Y + y*r.H, W: w * r.W, H: h * r.H}, col, radius)
 		}
-		p.Fill(r, s.Paper, 0)
-		box(0, 0, .26, 1, s.Sidebar, 0)
-		p.Line(r.X+r.W*.26, r.Y, r.X+r.W*.26, r.Y+r.H, 1, s.Hairline)
+		if glass {
+			p.Fill(r, s.Sidebar.Mix(s.Accent, .15), 0)
+			box(.26, .18, .70, .76, s.Paper, theme.RadiusXS)
+		} else {
+			p.Fill(r, s.Paper, 0)
+			box(0, 0, .26, 1, s.Sidebar, 0)
+			p.Line(r.X+r.W*.26, r.Y, r.X+r.W*.26, r.Y+r.H, 1, s.Hairline)
+		}
 		for i := range 3 {
 			box(.05+float32(i)*.044, .085, .022, .033, s.TextSecondary.Alpha(.38), theme.RadiusXS)
 		}
@@ -35,22 +35,9 @@ func paintMode(p *ui.Painter, r ui.Rect, mode model.ThemeMode, pair [2]theme.Pal
 			box(.34, .45+float32(i)*.103, w, .039, s.TextSecondary.Alpha(.31), theme.RadiusXS)
 		}
 		box(.682, .639, .011, .079, s.Accent, theme.RadiusXS)
-	}
-	p.Clip(r, theme.RadiusMD, func() {
-		switch mode {
-		case model.ThemeLight:
-			draw(pair[0])
-		case model.ThemeDark:
-			draw(pair[1])
-		default:
-			draw(pair[0])
-			half := r
-			half.W /= 2
-			half.X += half.W
-			p.Clip(half, 0, func() { draw(pair[1]) })
-		}
 	})
 	p.Stroke(r, theme.Ocean().Hairline, theme.RadiusMD, theme.GlassBorderWidth)
+
 }
 
 func paintSwatch(p *ui.Painter, r ui.Rect, s theme.SkinSwatch, pal theme.Palette, active, hover, dark bool) {
