@@ -1061,8 +1061,7 @@ func renderDeepTabs(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 		// The tab labels can span several rows. Keep one native radio group
 		// across all lines, with the same selection feedback as a fixed track.
 		seg := ui.SegmentedBase(cUI.Key(key+"-tabbar"), sel, len(tabs))
-		seg.Track.FillWidth().Wrap().Gap(theme.Space4).Padding(theme.Space2).
-			Background(pal.SegmentedTrackBG()).Radius(theme.RadiusMD).Children(func() {
+		bui.WrappingSegmentTrack(seg.Track).Children(func() {
 			for i, tb := range tabs {
 				label := deepStr(tb, "label", "l", "name", "title")
 				if label == "" {

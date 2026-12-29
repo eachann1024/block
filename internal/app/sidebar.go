@@ -1868,7 +1868,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			btn.Background(rowBG).Border(bdW, rowBD)
 		}
 	} else {
-		if theme.VellumDark() && highlighted && !useSelectionTint && !dragOverHere {
+		if theme.VellumEnabled() && highlighted && !useSelectionTint && !dragOverHere {
 			rowBG = pal.Accent.Alpha(.08)
 			bui.NavigationMark(btn, pal.Accent, 1)
 		}

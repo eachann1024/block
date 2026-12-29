@@ -47,7 +47,7 @@ func menuUITheme(c *ui.Context, scale float32) ui.Theme {
 	t.InverseText = pal.Paper
 
 	t.Spacing = theme.Space4 * scale
-	if theme.VellumDark() {
+	if theme.VellumEnabled() {
 		// MyGo sizes the panel to 45 spacing units and adds two to the row radius.
 		t.Spacing = vellumMenuSpacing * scale
 		t.Radius = theme.RadiusSM
@@ -79,7 +79,7 @@ func NavigationMark(el ui.Element, accent ui.Color, scale float32) {
 // handling while giving the highlighted label the sidebar's focus mark.
 func TableMenuItem(m *ui.Menu, label string) *ui.MenuItem {
 	it := m.Item(label)
-	if !theme.VellumDark() {
+	if !theme.VellumEnabled() {
 		return it
 	}
 	scale := MenuScale()

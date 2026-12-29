@@ -40,7 +40,7 @@ func ContextMenu(el ui.Element, build func(*ui.Menu)) {
 		hover = pal.Glass(false).MenuHoverBG
 	}
 	minWidth := float32(180)
-	if theme.VellumDark() {
+	if theme.VellumEnabled() {
 		minWidth = 152
 	}
 	el.PopoverMenu(build, ui.PopoverMenuOptions{
@@ -72,7 +72,7 @@ func ContextMenu(el ui.Element, build func(*ui.Menu)) {
 					item.Background(selected).TextColor(text)
 				case item.Highlighted():
 					item.Background(hover).TextColor(text)
-					if theme.VellumDark() {
+					if theme.VellumEnabled() {
 						NavigationMark(item, pal.Accent, scale)
 					}
 				default:

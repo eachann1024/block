@@ -895,7 +895,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 			}
 		}
 		var table ui.Element
-		if theme.VellumDark() {
+		if theme.VellumEnabled() {
 			bui.MenuThemed(c).FillWidth().MinHeight(0).Grow(1).Children(func() { table = s.csvGrid(c, g, cell) })
 		} else {
 			table = s.csvGrid(c, g, cell)

@@ -2,12 +2,8 @@ package theme
 
 import "github.com/egoist/mygo/ui"
 
-// VellumDark is scoped to the built-in shell. Other solid themes own their colors.
-func VellumDark() bool {
-	return IsDark() && vellumActive()
-}
-
-func vellumActive() bool {
+// VellumEnabled selects the shell's geometry independently of its color mode.
+func VellumEnabled() bool {
 	skinMu.RLock()
 	defer skinMu.RUnlock()
 	return isVellum(activeSkin)
@@ -44,8 +40,16 @@ func vellumNight(p Palette) Palette {
 	return p
 }
 
+// VellumGroupBG keeps the section distinct from the surrounding paper.
+func (p Palette) VellumGroupBG() ui.Color {
+	if p.Dark {
+		return p.Card
+	}
+	return p.SettingsBG
+}
+
 func NavigationHeight() float32 {
-	if VellumDark() {
+	if VellumEnabled() {
 		return HeightCompact
 	}
 	return HeightControl
@@ -54,7 +58,7 @@ func NavigationHeight() float32 {
 func NavigationPitch() float32 { return NavigationHeight() + (TreeRowPitch - HeightControl) }
 
 func SettingsRowMinHeight() float32 {
-	if VellumDark() {
+	if VellumEnabled() {
 		return 34
 	}
 	return SettingsRowHeight

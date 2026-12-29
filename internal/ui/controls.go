@@ -565,10 +565,10 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 		c.Key(id)
 	}
 	glassMode := theme.GlassShellEnabled()
-	solidToolbar := opts.InCapsule && !glassMode
+	flat := theme.VellumEnabled() || (opts.InCapsule && !glassMode)
 	trackH := opts.TrackHeight
 	if trackH <= 0 {
-		if solidToolbar {
+		if flat {
 			trackH = theme.HeightChrome
 		} else if opts.InCapsule {
 			trackH = theme.GlassCapsuleBtnSize
@@ -578,23 +578,23 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	}
 	trackPad := theme.Space2
 	trackBG := pal.SegmentedTrackBG()
-	if opts.InCapsule {
+	if opts.InCapsule || flat {
 		trackPad = 0
 		trackBG = ui.Transparent
 	}
 	segH := trackH - 2*trackPad
 	labelSize, labelLine := theme.FontBody, theme.LineBody
-	compact := opts.InCapsule || trackH < theme.SegmentedControlHeight
+	compact := flat || opts.InCapsule || trackH < theme.SegmentedControlHeight
 	if compact {
 		labelSize, labelLine = theme.FontSmall, theme.LineSmall
 	}
 	radius := theme.RadiusPill
-	if solidToolbar {
+	if flat {
 		radius = theme.RadiusMD
 	}
 	seg := ui.SegmentedBase(c, active, len(options))
 	track := seg.Track.Height(trackH).Padding(trackPad).AlignItems(ui.Center).Radius(radius).Background(trackBG)
-	if !opts.InCapsule && theme.GlassUsesOpaqueSurface(c.Preferences()) {
+	if !flat && !opts.InCapsule && theme.GlassUsesOpaqueSurface(c.Preferences()) {
 		track.Border(theme.GlassAccessibleBorderWidth, pal.GlassOutlineOn(trackBG))
 		segH -= 2 * theme.GlassAccessibleBorderWidth
 	}
@@ -626,7 +626,7 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 				item.Cursor(ui.CursorPointer)
 			}
 			isAct := i == *active
-			col, weight := segmentSurface(item, isAct, solidToolbar)
+			col, weight := segmentSurface(item, isAct, flat)
 			if opt.ID != "" {
 				Probe(item, opt.ID)
 			}
@@ -653,13 +653,26 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	return *active != prev
 }
 
+// WrappingSegmentTrack keeps a single keyboard group across wrapped lines.
+func WrappingSegmentTrack(track ui.Element) ui.Element {
+	track.FillWidth().Wrap().Gap(theme.Space4).Radius(theme.RadiusMD)
+	if theme.VellumEnabled() {
+		return track.Background(ui.Transparent)
+	}
+	return track.Padding(theme.Space2).Background(theme.Ocean().SegmentedTrackBG())
+}
+
 // SegmentSurface styles a segment on either a fixed or wrapping radio
 // track and returns the foreground and weight for its content.
 func SegmentSurface(item ui.Element, isAct bool) (ui.Color, int) {
-	return segmentSurface(item, isAct, false)
+	flat := theme.VellumEnabled()
+	if flat {
+		item.Radius(theme.RadiusMD).Height(theme.HeightChrome)
+	}
+	return segmentSurface(item, isAct, flat)
 }
 
-func segmentSurface(item ui.Element, isAct, solidToolbar bool) (ui.Color, int) {
+func segmentSurface(item ui.Element, isAct, flat bool) (ui.Color, int) {
 	pal := theme.Ocean()
 	disabled := item.IsDisabled()
 	hovered := item.Hovered() && !disabled
@@ -669,7 +682,7 @@ func segmentSurface(item ui.Element, isAct, solidToolbar bool) (ui.Color, int) {
 	switch {
 	case isAct:
 		bg = pal.SegmentedActiveBG()
-		if solidToolbar {
+		if flat {
 			bg = pal.Selected
 		}
 		weight = theme.WeightTitle
@@ -681,7 +694,7 @@ func segmentSurface(item ui.Element, isAct, solidToolbar bool) (ui.Color, int) {
 	AnimateSurfaceColors(item, bg, ui.Transparent, false)
 	glassControlFocus(item, pal, bg)
 	TactileCard(item, hovered, pressed, isAct, disabled)
-	if isAct && solidToolbar {
+	if isAct && flat {
 		return pal.Accent, weight
 	}
 	if isAct || hovered || pressed {
@@ -834,7 +847,7 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 		glassControlFocus(row, pal, bg)
 	} else {
 		AnimateSurfaceColors(row, bg, ui.Transparent, false)
-		if active && !item.Danger && theme.VellumDark() {
+		if active && !item.Danger && theme.VellumEnabled() {
 			NavigationMark(row, pal.Accent, MenuScale())
 		}
 	}
@@ -968,7 +981,7 @@ func renderMenuRowWithSwitch(
 		applyGlassControlColors(row, pal, c.Preferences(), bg, ui.Transparent)
 	} else {
 		AnimateSurfaceColors(row, bg, ui.Transparent, false)
-		if active && !item.Danger && theme.VellumDark() {
+		if active && !item.Danger && theme.VellumEnabled() {
 			NavigationMark(row, pal.Accent, MenuScale())
 		}
 	}

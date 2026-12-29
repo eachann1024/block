@@ -699,7 +699,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 	styleNavRow := func(btn ui.Element, active, hovered, pressed bool) {
 		if glassShell {
 			bui.GlassListRowSurface(btn, active || pressed, hovered)
-		} else if active && theme.VellumDark() {
+		} else if active && theme.VellumEnabled() {
 			btn.Background(pal.Accent.Alpha(.08))
 			bui.NavigationMark(btn, pal.Accent, 1)
 		} else if active {
@@ -1069,7 +1069,7 @@ func (m *Manager) CloseSettingsTitlebarOverlays() bool {
 }
 
 func settingsGroupGap() float32 {
-	if theme.VellumDark() {
+	if theme.VellumEnabled() {
 		return theme.Space20
 	}
 	if theme.GlassShellEnabled() {
@@ -1149,7 +1149,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 
 	scrollID, scroll := "settings-scroll", &m.settingsScroll
 	contentWidth, padBottom := theme.SettingsContentMaxWidth, theme.SettingsPagePadBottom
-	if theme.VellumDark() && !IsStoreTab(tab) {
+	if theme.VellumEnabled() && !IsStoreTab(tab) {
 		contentWidth = 760
 	}
 	var choices []theme.SkinChoice

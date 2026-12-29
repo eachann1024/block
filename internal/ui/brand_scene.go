@@ -50,15 +50,16 @@ type BrandMotion struct {
 
 // BrandScenePaintOpts configures how PaintBrandSceneBand renders and animates the top band.
 type BrandScenePaintOpts struct {
-	ShowOrb    bool
-	ShowCat    bool
-	SceneWidth float32 // sidebar artwork width; <= 0 paints only the fading sky backdrop
-	Motion     BrandMotion
-	PauseAnim  bool
-	Now        time.Time
-	SkinChrome bool     // a plugin theme skin overrides chrome ground/accents
-	SkinAccent ui.Color // accent color of the active theme skin
-	Glass      bool     // window glass is live: composite with alpha masks over the material
+	CropX, CropY float32 // artwork inset from the source, independent of the band's layout
+	ShowOrb      bool
+	ShowCat      bool
+	SceneWidth   float32 // sidebar artwork width; <= 0 paints only the fading sky backdrop
+	Motion       BrandMotion
+	PauseAnim    bool
+	Now          time.Time
+	SkinChrome   bool     // a plugin theme skin overrides chrome ground/accents
+	SkinAccent   ui.Color // accent color of the active theme skin
+	Glass        bool     // window glass is live: composite with alpha masks over the material
 }
 
 // ResolveBrandMotion converts persisted BrandDeco preferences into runtime motion settings.

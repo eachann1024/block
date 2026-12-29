@@ -101,8 +101,8 @@ func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
 
 func appearanceTypeSample(c *ui.Context, st model.AppState, lh model.LineHeightMode, pal theme.Palette) {
 	sampleBG := pal.Paper
-	if theme.VellumDark() && pal.Paper == theme.Ocean().Paper {
-		sampleBG = pal.Card
+	if theme.VellumEnabled() && pal.Paper == theme.Ocean().Paper {
+		sampleBG = pal.VellumGroupBG()
 	}
 	ui.Column(c.Key("type-sample")).FillWidth().MinWidth(0).Background(sampleBG).Radius(theme.RadiusMenuG).Padding(theme.Space8, 0, theme.Space12, 0).Gap(theme.Space6).Children(func() {
 		if st.ShowNoteTitleOn() {
@@ -171,9 +171,9 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 		}
 	})
 	// Use one column count for every row so a partial last row stays aligned.
-	night := theme.VellumDark()
+	vellum := theme.VellumEnabled()
 	available := width
-	if night {
+	if vellum {
 		available -= 2 * theme.Space12
 	}
 	if theme.GlassShellEnabled() {
@@ -187,7 +187,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 	previewWidth := min(float32(112), max(1, cellWidth-14))
 	previewHeight := min(float32(64), previewWidth*44/72)
 	gap := theme.Space8
-	if night {
+	if vellum {
 		gap = theme.Space12
 		cols = max(1, min(len(choices), int((available+gap)/(96+gap))))
 		cellWidth = max(1, min(96, (available+gap)/float32(cols)-gap))
@@ -209,7 +209,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 					for col := 0; col < cols; col++ {
 						i := start + col
 						if i >= len(choices) {
-							if night {
+							if vellum {
 								break
 							}
 							ui.Box(c).Grow(1).Basis(0).MinWidth(0)
@@ -227,7 +227,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 						}
 						btn := ui.ButtonBase(c.Key(id)).Grow(1).Basis(0).MinWidth(0).Height(previewHeight + 34).Radius(theme.RadiusMenuG).Cursor(ui.CursorPointer).Label(choice.Label)
 						bui.Probe(btn, id)
-						if night {
+						if vellum {
 							btn.Grow(0).Basis(cellWidth).Height(previewHeight + theme.Space24).Radius(theme.RadiusSM)
 						} else {
 							bui.ChoiceRowSurface(btn, active, btn.Hovered(), btn.Pressed(), false)
@@ -241,7 +241,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 								hover := btn.Hovered() || btn.Pressed()
 								ui.Box(c).Size(previewWidth, previewHeight).Draw(func(p *ui.Painter, r ui.Rect) {
 									paintThemeWindow(p, r, sample, choice.Skin == nil || choice.Skin.ShellStyle != "solid")
-									if night && (active || hover) {
+									if vellum && (active || hover) {
 										outline := pal.TextSecondary
 										if active {
 											outline = pal.Accent
