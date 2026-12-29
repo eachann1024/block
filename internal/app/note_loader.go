@@ -803,7 +803,7 @@ func (w *Workspace) loadNotePayloadBackground(
 		// synchronously here and never queues a second, untracked parse.
 		s := NewTabSurfacePreloaded(clean, cf)
 		if cf.Source != nil {
-			s.ensureCodeState()
+			s.prepareSourceBuffer(ctx)
 			// Drop the contiguous read buffer for lightweight sources.
 			res.cf.Source = &s.Source
 		}
@@ -815,6 +815,35 @@ func (w *Workspace) loadNotePayloadBackground(
 		res.surface = s
 	}
 	return res
+}
+
+// The bounded loader owns the tab until it has joined both jobs. The first
+// grid can use the original immutable text while the editor builds its rope.
+func (s *TabSurface) prepareSourceBuffer(ctx context.Context) {
+	v, text := s.csv, s.Source.Text
+	if v == nil || s.showFileSource || s.code != nil || ctx.Err() != nil ||
+		len(text) <= files.HighlightLimit || int64(len(text)) > files.PreviewLimit {
+		s.ensureCodeState()
+		return
+	}
+	sep, detect := v.separator, !v.manualSeparator && !v.fixedSeparator
+	var parsed *csvSheet
+	var size int
+	var job sync.WaitGroup
+	job.Go(func() {
+		// Match the buffer's LF byte offsets. The editor still receives the
+		// original line endings so an unchanged file round-trips exactly.
+		lf := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+		size = len(lf)
+		if ctx.Err() == nil {
+			parsed = parseCSVProjection(lf, sep, detect)
+		}
+	})
+	buf := s.ensureCodeState().Buffer
+	job.Wait()
+	if parsed != nil && size == buf.Len() {
+		v.buffer, v.version, v.ready = buf, buf.Version(), parsed
+	}
 }
 
 func prepareSurfaceOnLoad(path string, cf model.ClassifiedFile) bool {
