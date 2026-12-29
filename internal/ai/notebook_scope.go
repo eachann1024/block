@@ -17,6 +17,9 @@ import (
 )
 
 type notebookScope struct {
+	contextOff      bool
+	itemPath        string
+	folder          bool
 	externalOmitted bool
 	externalConv    uint64
 	externalKey     externalKey
@@ -107,14 +110,7 @@ func resolveNotebook(host model.WorkspaceHost, requested string) (string, string
 	return root, workspaceRoot, nil
 }
 
-func captureNotebook(host model.WorkspaceHost) notebookScope {
-	if host == nil {
-		return notebookScope{}
-	}
-	return scopeForNotebook(host, host.ActiveNotebook())
-}
-
-func scopeForNotebook(host model.WorkspaceHost, rootPath string) notebookScope {
+func scopeForNotebook(host model.WorkspaceHost, rootPath, activePath string) notebookScope {
 	if host == nil || strings.TrimSpace(rootPath) == "" {
 		return notebookScope{}
 	}
@@ -131,7 +127,7 @@ func scopeForNotebook(host model.WorkspaceHost, rootPath string) notebookScope {
 	if err != nil {
 		return notebookScope{}
 	}
-	page, _ := notePageID(root, host.ActiveNotePath())
+	page, _ := notePageID(root, activePath)
 	if name, err := noteFilename(page); err == nil {
 		if _, err := inspectNote(dir, name); err != nil {
 			page = ""
@@ -218,9 +214,19 @@ func formatInitialActivePageContext(notebook *os.Root, page string) string {
 }
 
 func formatTurnContextBlock(scope notebookScope) string {
+	if scope.contextOff {
+		return ""
+	}
 	notebookName := "（无）"
 	if scope.root != "" {
 		notebookName = filepath.Base(scope.root)
+	}
+	if scope.itemPath != "" {
+		kind := "文件"
+		if scope.folder {
+			kind = "文件夹"
+		}
+		return fmt.Sprintf("# 当前上下文\n笔记本：%q\n当前%s（相对路径，仅路径，未附正文）：%q", notebookName, kind, scope.itemPath)
 	}
 	if scope.externalOmitted {
 		return fmt.Sprintf("# 当前上下文\n\n- 笔记本：%s\n- 当前打开的是外部文件，本轮未附上文件内容。若用户询问该文件，请提示在侧栏附上内容，不要搜索或猜测。", notebookName)

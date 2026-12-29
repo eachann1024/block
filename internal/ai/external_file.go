@@ -92,10 +92,10 @@ func (c *Controller) externalFileLocked() ExternalFile {
 
 // Re-evaluate the tab and destination when the click is handled, including
 // confirmation clicks from the previous frame. A stale click grants nothing.
-func (c *Controller) chooseExternal(key externalKey, mode externalMode, send bool) {
+func (c *Controller) sendExternalChoice(key externalKey, mode externalMode) {
 	c.mu.Lock()
 	c.externalFileLocked()
-	if key != c.external.key || key.path == "" {
+	if c.contextOffLocked() || key != c.external.key || key.path == "" {
 		c.mu.Unlock()
 		return
 	}
@@ -103,8 +103,14 @@ func (c *Controller) chooseExternal(key externalKey, mode externalMode, send boo
 	c.external.retry = nil
 	c.clearTurnErrorLocked(c.currentID)
 	c.mu.Unlock()
-	if send {
-		c.SendPrompt("")
+	c.SendPrompt("")
+	// "Skip file" is a one-message choice. Only × disables following the workspace.
+	if mode == externalSkip {
+		c.mu.Lock()
+		if c.external.mode == externalSkip {
+			c.external = externalChoice{}
+		}
+		c.mu.Unlock()
 	}
 	c.requestRedraw()
 }

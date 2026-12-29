@@ -73,3 +73,23 @@ func (w *Workspace) ActiveExternalFile() ai.ExternalFile {
 	}
 	return f
 }
+
+// ActiveNotebookItem only exposes an actual notebook item. Temporary
+// workspaces and unsaved draft tabs have no notebook path to share.
+func (w *Workspace) ActiveNotebookItem() (string, bool) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	root, path := w.state.Folder, w.state.ActiveTab
+	if root == "" || w.temporaryNotebook {
+		return "", false
+	}
+	// An explicit sidebar folder selection takes focus even if the last
+	// document is still visible in the editor.
+	if dir := w.sidebarUI.FocusDir; w.sidebarUI.CursorPath == dir && filepath.IsAbs(dir) && !isExternalFile(dir, root) && !w.sidebarUI.HasMultiSelection() {
+		return dir, true
+	}
+	if filepath.IsAbs(path) && !isDraftTabPath(path) && !isExternalFile(path, root) {
+		return path, false
+	}
+	return root, true
+}

@@ -2109,7 +2109,7 @@ func cliTurnPrompt(scope notebookScope, messages []model.ChatMessage, userIndex 
 		}
 		raw := m.Content
 		if m.Role == "user" {
-			raw = formatHistoricalUserMessage(m)
+			raw = scope.historicalText(m)
 		}
 		if strings.TrimSpace(raw) == "" {
 			continue
@@ -2161,7 +2161,7 @@ func (c *Controller) runCLIAdapterProcess(turn *assistantTurn, kind model.Backen
 	}
 	defer os.RemoveAll(dir)
 	workDir := dir
-	if turn.nativeTools && turn.root != "" {
+	if !turn.contextOff && turn.nativeTools && turn.root != "" {
 		root, err := turn.notebookScope.open(c.host)
 		if err != nil {
 			if !turn.pluginMode {

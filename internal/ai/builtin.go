@@ -2107,7 +2107,7 @@ func (c *Controller) buildBuiltinAPIMessagesLocked(turn *assistantTurn) []map[st
 						continue
 					}
 				} else {
-					content = formatHistoricalUserMessage(m)
+					content = turn.historicalText(m)
 				}
 				msgs = append(msgs, map[string]any{"role": m.Role, "content": content})
 			}

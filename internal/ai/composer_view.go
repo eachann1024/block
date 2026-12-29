@@ -686,14 +686,15 @@ func pickerTooltipBody(hint string) string {
 
 func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, fullscreen bool, panelW float32, centered bool) {
 	c.mu.Lock()
-	file := c.externalFileLocked()
+	current := c.composerContextLocked()
+	file := current.external
 	choice := c.external
 	draft := c.draftText
 	refs := append([]string(nil), c.draftRefs...)
 	skills := append([]string(nil), c.draftSkills...)
 	atts := append([]model.Attachment(nil), c.draftAttachments...)
 	var sel *EditorSelection
-	if c.open && !c.fullscreen && c.providerCfg.Enabled && c.draftSelection != nil {
+	if !current.off && c.open && !c.fullscreen && c.providerCfg.Enabled && c.draftSelection != nil {
 		cp := *c.draftSelection
 		sel = &cp
 	}
@@ -820,10 +821,10 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					chipOrActionPressed = true
 				}
 			}
-			if file.Path != "" && (file.Read != nil || file.Unavailable != "") {
+			if current.path != "" && (file.Path == "" || file.Read != nil || file.Unavailable != "") {
 				row := ui.Column(cUI.Key("ai-external-file")).FillWidth().Gap(theme.Space6)
 				row.Children(func() {
-					c.renderExternalFile(cUI, pal, file, choice, !busy && (strings.TrimSpace(draft) != "" || len(atts) > 0))
+					c.renderContextRow(cUI, pal, current, choice, !busy && (strings.TrimSpace(draft) != "" || len(atts) > 0))
 				})
 				if row.PressedInside() {
 					chipOrActionPressed = true
@@ -1121,7 +1122,11 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 								dest = hostLbl
 							}
 						}
-						if file.Path != "" && !pluginMode {
+						if current.off {
+							scope = theme.Tr("已关闭自动识别，保留聊天记录、手动引用和工具权限", "Automatic context off. History, manual references and tool access remain.")
+						} else if current.folder {
+							scope = theme.Tr("仅附上文件夹位置，不自动读取目录内容", "Includes the folder location without reading its contents")
+						} else if file.Path != "" && !pluginMode {
 							switch choice.mode {
 							case externalInclude:
 								if file.Editable {
@@ -1405,46 +1410,53 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	return btn
 }
 
-func (c *Controller) renderExternalFile(u *ui.Context, pal theme.Palette, f ExternalFile, choice externalChoice, canSend bool) {
-	name := filepath.Base(f.Path)
+func (c *Controller) renderContextRow(u *ui.Context, pal theme.Palette, current composerContext, choice externalChoice, canSend bool) {
+	f := current.external
+	name := filepath.Base(current.path)
 	if f.Unavailable != "" {
 		bui.FadeText(u, f.Unavailable).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 		return
 	}
-	included := choice.mode == externalInclude
+	showAccess := f.Read != nil && (choice.mode == externalInclude || !f.Editable)
 	label := theme.Tr("外部文件", "External file")
 	if f.Selection != "" {
 		label = theme.Tr("仅选区", "Selection only")
 	}
-	if included && f.Editable {
-		label += theme.Tr("（可编辑）", " (editable)")
-	} else if included {
-		label += theme.Tr("（只读）", " (read-only)")
-	}
-	if choice.mode == externalSkip {
-		label = theme.Tr("未附上", "Excluded")
-	}
-	chip := bui.ChipSurface(ui.Row(u.Key("ai-external-chip")), included).MaxWidthPercent(100).MinWidth(0).Gap(theme.Space6)
+	chip := ui.Row(u.Key("ai-external-chip")).FillWidth().Height(theme.HeightChrome).AlignItems(ui.Center).Gap(theme.Space6)
 	bui.Probe(chip, "ai-external-chip")
 	tip := theme.Tr("附上后，每次发送都会将最新文本交给当前模型。只读，不会添加到笔记本。", "When included, the latest text goes to the selected model with each message. Read-only. No notebook is added.")
 	if f.Editable {
 		tip = theme.Tr("发送时附上最新文本，AI 可直接编辑、新建同目录文件或将当前文件移到废纸篓。", "Includes the latest text. AI can edit, create a sibling file or move the current file to Trash.")
 	}
-	bui.Tooltip(u, chip, name+"\n"+tip)
+	leading := icons.Note
+	if current.folder {
+		leading, label = icons.Folder, theme.Tr("文件夹", "Folder")
+		tip = theme.Tr("仅提供文件夹位置，不自动读取目录内容", "Only the folder location is included")
+	} else if f.Path == "" {
+		label = theme.Tr("文件", "File")
+		tip = theme.Tr("提供文件位置，首条消息可附上已保存的 Markdown 正文", "Includes the file location. The first message can include saved Markdown.")
+	}
 	chip.Children(func() {
-		icons.Draw(u, icons.FileIconOrDefault(name), theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)).Shrink(0)
-		bui.FadeText(u, name).FontSize(theme.FontSmall).TextColor(pal.Text)
+		icons.Draw(u, leading, theme.IconRow, pal.DuoIconColors(pal.TextSecondary)).Shrink(0)
+		title := ui.Text(u, name).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).
+			Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+		bui.Tooltip(u, title, current.path+"\n"+tip)
 		ui.Text(u, label).SingleLine().Shrink(0).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
-		icon, action, mode := icons.Plus, theme.Tr("附上当前文件", "Include current file"), externalInclude
-		if f.Selection != "" {
-			action = theme.Tr("仅附上选区", "Include selection only")
+		if showAccess {
+			status, hint := icons.FileLock, theme.Tr("AI 只能读取此文件", "AI can only read this file")
+			if f.Editable {
+				status, hint = icons.Pencil, theme.Tr("AI 可直接编辑此文件", "AI can edit this file directly")
+				if f.Selection != "" {
+					hint = theme.Tr("AI 仅可编辑选区", "AI can edit only the selection")
+				}
+			}
+			glyph := icons.Draw(u, status, theme.IconInline, pal.DuoIconColors(pal.TextSecondary)).Shrink(0).Label(hint)
+			bui.Tooltip(u, glyph, hint)
 		}
-		if choice.mode != externalSkip {
-			icon, action, mode = icons.Close, theme.Tr("不附上外部文件", "Exclude external file"), externalSkip
-		}
-		btn := bui.IconButton(u, icon, bui.IconButtonOptions{ID: "ai-external-toggle", Label: action, Tooltip: action, Size: theme.HeightMicro - theme.Space4, IconSize: theme.IconMicro, Radius: theme.RadiusXS}).Shrink(0)
+		action := theme.Tr("关闭本会话的自动识别，可在模型菜单中恢复", "Turn off automatic context for this chat. Restore it in the model menu.")
+		btn := bui.IconButton(u, icons.Close, bui.IconButtonOptions{ID: "ai-external-toggle", Label: action, Tooltip: action, Size: theme.HeightMicro, IconSize: theme.IconInline, Radius: theme.RadiusXS}).Shrink(0)
 		if btn.Clicked() {
-			c.chooseExternal(choice.key, mode, false)
+			c.setContextOff(true)
 		}
 	})
 	if choice.mode == externalConfirm && canSend {
@@ -1456,9 +1468,9 @@ func (c *Controller) renderExternalFile(u *ui.Context, pal theme.Palette, f Exte
 		ui.Row(u).FillWidth().Justify(ui.End).Children(func() {
 			include, skip := bui.InlineConfirm(u, bui.InlineConfirmOptions{ID: "ai-external", ConfirmLabel: theme.Tr("附上并发送", "Include & send"), CancelLabel: theme.Tr("仅发问题", "Skip file")})
 			if include {
-				c.chooseExternal(choice.key, externalInclude, true)
+				c.sendExternalChoice(choice.key, externalInclude)
 			} else if skip {
-				c.chooseExternal(choice.key, externalSkip, true)
+				c.sendExternalChoice(choice.key, externalSkip)
 			}
 		})
 	}

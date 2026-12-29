@@ -85,7 +85,9 @@ ICO preview and copy use the largest decodable image and support common PNG and 
 
 ### Built-in AI and local agents
 
-Open an external text file and use the AI sidebar. When the file is marked **editable**, each message includes the latest text, including unsaved edits. A selection limits both the text sent and the range edited. Click × to exclude the file or + to include it again. Check the label after changing files, selections, chats or models.
+The row above the AI input shows the current file, folder or external text file. Folders share only their location. The first message can include saved Markdown from a notebook. Other notebook files share only their path. A pencil marks editable external text and a lock marks read-only text. Sending includes the latest external text, even unsaved changes. A selection limits both the text sent and the range edited.
+
+Click × to turn off automatic context for this chat. Later messages omit the current page, folder, external text and selection. History, manual references, attachments and authorized tools remain available. To restore context, enable **Follow files and folders** in the model menu at the bottom left of the composer. New chats start with this enabled.
 
 Try “Change Friday to Saturday”, “Create handover.txt alongside this file” or “Move this file to Trash”. Edits save immediately and the chat reports the result. The AI sidebar has no undo controls. Normal editor undo still works. Creation never overwrites a namesake. Clear the selection before deleting the entire file. Recovery depends on system Trash support. If a conflict occurs, review the latest text and send again.
 

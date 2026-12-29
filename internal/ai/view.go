@@ -858,6 +858,8 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		c.mu.RUnlock()
 		return
 	}
+	showContext := !c.isCurrentPluginModeLocked()
+	follow := !c.contextOffLocked()
 	trigger := c.deckTriggerBox
 	panelBox := c.panelBox
 	visible := c.configuredBackendsLocked()
@@ -992,12 +994,16 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 	// Keep a consistent default minimum height across backends so switching
 	// providers or filtering never shifts the popover under the cursor.
 	listMaxH := theme.Space6 + theme.Space8 + float32(maxRows)*rowH + float32(maxRows-1)*listGap
-	overhead := headerH + footerH + sepW + 2
+	contextH := float32(0)
+	if showContext {
+		contextH = theme.HeightControl + sepW
+	}
+	overhead := headerH + footerH + sepW + 2 + contextH
 	baseListH := min(listMaxH, max(maxH-overhead, 64))
 	effectiveListH := baseListH
 	popH := min(baseListH+overhead, maxH)
 	if len(thinkLevels) == 0 {
-		effectiveListH = max(popH-(headerH+sepW+2), 64)
+		effectiveListH = max(popH-(headerH+sepW+2+contextH), 64)
 	}
 
 	showTopBackendTabs := isMultiBackend && !showLeftRail
@@ -1334,6 +1340,15 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 									files.LogWarnf("ai: save thinking level failed: %v", err)
 								}
 								c.mu.Unlock()
+							}
+						})
+					}
+					if showContext {
+						ui.Row(cUI.Key("ai-auto-context")).FillWidth().Height(contextH).Shrink(0).PaddingX(rowPX).AlignItems(ui.Center).Gap(theme.Space6).BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
+							label := theme.Tr("自动识别文件和文件夹", "Follow files and folders")
+							bui.FadeText(cUI, label).Grow(1).Shrink(1).MinWidth(0).FontSize(theme.FontBody).TextColor(pal.Text)
+							if bui.Switch(cUI, "ai-follow-workspace", label, &follow) {
+								c.setContextOff(!follow)
 							}
 						})
 					}
