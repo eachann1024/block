@@ -654,7 +654,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		}
 		ui.Column(c).Fill().Children(func() {
 			if s.book == nil && !s.csv.fixedSeparator {
-				ui.Row(c).FillWidth().Padding(theme.Space4, theme.Space8).Justify(ui.End).Children(func() {
+				ui.Row(c).FillWidth().Padding(theme.Space4, theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.End).Children(func() {
 					s.renderCSVSeparator(c)
 				})
 			}

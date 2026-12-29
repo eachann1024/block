@@ -135,6 +135,9 @@ func (s *TabSurface) renderCSVSeparator(c *ui.Context) {
 			}
 		}
 	}
+	if v.manualSeparator || len(v.sheet.rows) == 0 {
+		ui.Text(c, theme.Tr("分隔符", "Delimiter")).FontSize(theme.FontSmall).TextColor(theme.Ocean().TextSecondary).SingleLine().Shrink(0)
+	}
 	v.separatorMenu.FitTrigger, v.separatorMenu.Borderless = true, true
 	if bui.DropdownSelect(c, "csv-separator", &choice, options, &v.separatorMenu, theme.Tr("分隔符", "Delimiter")) {
 		s.setCSVSeparator(choice)

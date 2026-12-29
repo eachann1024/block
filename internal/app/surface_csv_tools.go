@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -99,9 +100,14 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 			svc.Invalidate()
 		}
 		m.Separator()
+		// A header outside the selection targets only its own column.
 		for _, tool := range csvTools()[3:6] {
+			selected := tool.action == csvDeleteCols && g.selected.Len() > 0 && slices.Contains(g.selectedCols(), p.col)
+			if tool.action == csvDeleteCols && !selected {
+				tool.label = theme.Tr("删除此列", "Delete this column")
+			}
 			if s.book.axisToolAllowed(tool.action, p) && m.Item(tool.label).Chosen() {
-				s.sheetAction(g, tool.action, p, false, svc)
+				s.sheetAction(g, tool.action, p, selected, svc)
 			}
 		}
 	}
@@ -141,9 +147,6 @@ func (s *TabSurface) renderCSVTools(c *ui.Context, g *csvSheet) {
 		}
 		ui.Box(c).Grow(1)
 		if s.book == nil && !s.csv.fixedSeparator {
-			if tools.LayoutBounds().W >= 520 {
-				ui.Text(c, theme.Tr("分隔符", "Delimiter")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-			}
 			s.renderCSVSeparator(c)
 		}
 		if bui.IconButton(c, icons.FindSearch, bui.IconButtonOptions{ID: "csv-find", Tooltip: theme.Tr("查找单元格", "Find cells"), Active: f.open}).Clicked() {
