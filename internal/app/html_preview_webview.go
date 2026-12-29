@@ -654,11 +654,10 @@ window.addEventListener('keydown',function(e){
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:100%%;height:100%%;overflow:hidden;background:%s;color:%s;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
 body{display:flex;align-items:center;justify-content:center;padding:24px}
-#card{width:min(460px,100%%);padding:24px;border-radius:14px;background:%s;border:1px solid %s;display:flex;flex-direction:column;gap:16px}
-#title{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#card{width:min(460px,100%%);padding:24px;border-radius:14px;background:%s;border:1px solid %s;display:flex}
 audio{width:100%%;outline:none}
 </style></head><body>
-<div id="card"><div id="title">%s</div><audio controls preload="metadata" src="%s"></audio></div>
+<div id="card"><audio aria-label="%s" controls preload="metadata" src="%s"></audio></div>
 <script>
 var card=document.getElementById('card');
 window.__blockSetTheme=function(bg,fg,cardBg,border){

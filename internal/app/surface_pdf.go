@@ -760,7 +760,7 @@ func (s *TabSurface) renderPDFPreview(
 		})
 
 		if !s.inlinePDF {
-			s.renderPDFToolbarDock(c, pal, len(slots), scale, onReveal, onOpenExternal)
+			s.renderPDFToolbarDock(c, pal, len(slots), scale, vpW, onReveal, onOpenExternal)
 		}
 	})
 }
@@ -769,7 +769,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 	c *ui.Context,
 	pal theme.Palette,
 	pageCount int,
-	scale float32,
+	scale, width float32,
 	onReveal func(path string),
 	onOpenExternal func(path string),
 ) {
@@ -777,6 +777,11 @@ func (s *TabSurface) renderPDFToolbarDock(
 	glassMode := theme.GlassShellEnabled()
 	btnSize := theme.GlassCapsuleBtnSize
 	btnIcon := theme.IconInline
+	compact := width < 360
+	if compact {
+		btnSize = theme.HeightMicro
+		btnIcon = theme.IconAction
+	}
 	modPrefix := "Ctrl+"
 	if theme.IsMacOS() {
 		modPrefix = "⌘"
@@ -815,11 +820,20 @@ func (s *TabSurface) renderPDFToolbarDock(
 			}
 
 			pageText := fmt.Sprintf("%d / %d", st.currentPage+1, pageCount)
+			if width < 288 {
+				// The tooltip still reports both the current and total page counts.
+				pageText = fmt.Sprint(st.currentPage + 1)
+			} else if compact {
+				pageText = fmt.Sprintf("%d/%d", st.currentPage+1, pageCount)
+			}
 			pageChip := bui.Chip(c, bui.ChipOptions{
 				ID:    "pdf-page-indicator",
 				Label: pageText,
 				Style: bui.ChipMuted,
 			})
+			if compact {
+				pageChip.PaddingX(theme.Space4)
+			}
 			bui.TooltipShortcut(
 				c,
 				pageChip,
@@ -869,6 +883,9 @@ func (s *TabSurface) renderPDFToolbarDock(
 				Label: fmt.Sprintf("%d%%", pct),
 				Style: bui.ChipDefault,
 			})
+			if compact {
+				zoomChip.PaddingX(theme.Space4)
+			}
 			zoomResetLabel := theme.Tr("恢复 100%", "Actual size (100%)")
 			if st.zoomMode == pdfZoomManual && math.Abs(float64(scale-1.0)) < 0.01 {
 				zoomResetLabel = theme.Tr("适应宽度", "Fit width")
@@ -916,6 +933,10 @@ func (s *TabSurface) renderPDFToolbarDock(
 				c.Invalidate()
 			}
 
+			// File actions remain available from the title bar and its page menu.
+			if width < 420 || (onReveal == nil && onOpenExternal == nil) {
+				return
+			}
 			renderPDFToolbarDivider(c, pal)
 
 			if onReveal != nil {

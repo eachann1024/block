@@ -547,12 +547,8 @@ func (s *TabSurface) ZoomPctString() string {
 	return fmt.Sprintf("%d%%", int(z*100+0.5))
 }
 
-// previewCaptionH is the height of the caption row (filename + dimensions badge)
-// under an image preview plus the gap above it.
-const (
-	previewCaptionH    float32 = 20 + theme.Space10
-	previewCaptionMinW float32 = 160
-)
+// Reserve the dimensions badge and its gap below the image.
+const previewCaptionH = theme.KeycapHeight + theme.Space10
 
 // previewStageSize returns the preview stage's own size from the previous frame:
 // the pane between the sidebar and any side panels, not the whole window. Before
@@ -1076,16 +1072,8 @@ func (s *TabSurface) Render(
 							s.FitScale = scale
 							drawW, drawH = iw*scale, ih*scale
 						}
-						ui.Image(c, imgSrc).Size(max(drawW, 4), max(drawH, 4))
-						captionW := max(drawW, previewCaptionMinW)
-						ui.Row(c).Width(captionW).Height(20).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, filepath.Base(s.Path)).
-								FontSize(theme.FontBody).TextColor(pal.TextSecondary).
-								Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
-							ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-								bui.MetaBadge(c, fmt.Sprintf("%d×%d", int(iw), int(ih)))
-							})
-						})
+						ui.Image(c, imgSrc).Size(max(drawW, 4), max(drawH, 4)).Label(filepath.Base(s.Path))
+						bui.MetaBadge(c, fmt.Sprintf("%d×%d", int(iw), int(ih)))
 					} else {
 						icons.Duo(c, icons.Image, 48, true)
 						ui.Text(c, filepath.Base(s.Path)).FontSize(theme.FontTitle).FontWeight(theme.WeightControl).TextColor(pal.Text)
