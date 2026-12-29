@@ -115,6 +115,7 @@ func (s *Session) restoreEmbedStates() {
 		return
 	}
 	saved := files.GetNoteViewState(s.notePath).Embeds
+	s.restoreWebEmbeds(saved)
 	if len(saved) == 0 {
 		return
 	}

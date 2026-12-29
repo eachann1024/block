@@ -1252,7 +1252,7 @@ func (s *Session) clearInlinePathContextMenuLock() {
 	s.ctxMenuLockedFromPtr = false
 	s.ctxMenuLockedValid = false
 	s.ctxMenuLockedRaw = ""
-	s.ctxMenuWebLink = ""
+	s.ctxMenuWebLink = webTarget{}
 	s.ctxMenuLockedTarget = resolvedPathTarget{}
 	s.ctxMenuOwnerKey = ""
 }

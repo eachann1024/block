@@ -1480,6 +1480,7 @@ func (s *Session) renderBlockBody(c *ui.Context, line ui.Element, idx int, b *mo
 				s.renderFoldedCollabPeersBar(c, b.ID, hiddenPeers)
 			}
 		}
+		s.renderWebEmbeds(c, b.ID)
 		s.renderBlockAnnotationsFoot(c, b)
 	}
 }
@@ -2813,8 +2814,8 @@ func (s *Session) attachLinkTooltip(c *ui.Context, el ui.Element, link string) {
 		linkTrigger = theme.Tr("Ctrl + 点击", "Ctrl + Click")
 	}
 	rows := []bui.TooltipRow{{Trigger: linkTrigger, TriggerTone: bui.TooltipToneAccent, Detail: theme.Tr("访问链接", "Open link")}}
-	if s.canReadBeside(link) {
-		rows = append(rows, bui.TooltipRow{Trigger: theme.Tr("右键", "Right-click"), TriggerTone: bui.TooltipToneAccent, Detail: theme.Tr("在旁边打开", "Open beside note")})
+	if s.canEmbedWeb(link) {
+		rows = append(rows, bui.TooltipRow{Trigger: theme.Tr("右键", "Right-click"), TriggerTone: bui.TooltipToneAccent, Detail: theme.Tr("嵌入或收起网页", "Embed or collapse web page")})
 	}
 	bui.RichTooltip(c, el, bui.TooltipSpec{Pill: len(rows) == 1, Placement: bui.TooltipAbove, Rows: rows})
 }

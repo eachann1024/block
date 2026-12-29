@@ -78,6 +78,11 @@ func (st *fileEmbed) release() {
 }
 
 func (s *Session) releaseEmbeds() {
+	for _, pages := range s.webEmbeds {
+		for _, page := range pages {
+			page.close()
+		}
+	}
 	for id, st := range s.fileEmbeds {
 		st.release()
 		// Detach pending loads from a parked or closed session.
@@ -284,42 +289,47 @@ func (s *Session) renderFileEmbed(c *ui.Context, line ui.Element, idx int, b *mo
 				}
 			}
 		})
-		grip := ui.Box(c.Key("embed-height")).FillWidth().Height(14).Cursor(ui.CursorResizeNS).Focusable().Label(theme.Tr("拖动调整高度，双击恢复默认", "Drag to resize, double-click to reset"))
-		if grip.Focused() {
-			if c.Shortcut(0, ui.KeyDown) {
-				st.height = min(maxEmbedHeight, st.height+20)
-				s.persistEmbedState(id, st)
-				c.Invalidate()
-			}
-			if c.Shortcut(0, ui.KeyUp) {
-				st.height = max(minEmbedHeight, st.height-20)
-				s.persistEmbedState(id, st)
-				c.Invalidate()
-			}
-		}
-		_, dy, held := grip.Dragged()
-		if held {
-			st.resizing = true
-			if dy != 0 {
-				st.height = max(minEmbedHeight, min(maxEmbedHeight, st.height+dy/s.scale(1)))
-				c.Invalidate()
-			}
-		} else if st.resizing {
-			st.resizing = false
-			s.persistEmbedState(id, st)
-		}
-		if grip.DoubleClicked() {
-			st.height = defaultEmbedHeight
-			st.resizing = false
-			s.persistEmbedState(id, st)
+		s.renderEmbedGrip(c, &st.height, &st.resizing, func() { s.persistEmbedState(id, st) })
+	})
+}
+
+func (s *Session) renderEmbedGrip(c *ui.Context, height *float32, resizing *bool, persist func()) {
+	pal := theme.Ocean()
+	grip := ui.Box(c.Key("embed-height")).FillWidth().Height(14).Cursor(ui.CursorResizeNS).Focusable().Label(theme.Tr("拖动调整高度，双击恢复默认", "Drag to resize, double-click to reset"))
+	if grip.Focused() {
+		if c.Shortcut(0, ui.KeyDown) {
+			*height = min(maxEmbedHeight, *height+20)
+			persist()
 			c.Invalidate()
 		}
-		color := pal.TextSecondary
-		if held || grip.Hovered() {
-			color = pal.Accent
+		if c.Shortcut(0, ui.KeyUp) {
+			*height = max(minEmbedHeight, *height-20)
+			persist()
+			c.Invalidate()
 		}
-		grip.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Fill(ui.Rect{X: r.X + (r.W-theme.Space24)/2, Y: r.Y + (r.H-theme.Space4)/2, W: theme.Space24, H: theme.Space4}, color, theme.RadiusPill)
-		})
+	}
+	_, dy, held := grip.Dragged()
+	if held {
+		*resizing = true
+		if dy != 0 {
+			*height = max(minEmbedHeight, min(maxEmbedHeight, *height+dy/s.scale(1)))
+			c.Invalidate()
+		}
+	} else if *resizing {
+		*resizing = false
+		persist()
+	}
+	if grip.DoubleClicked() {
+		*height = defaultEmbedHeight
+		*resizing = false
+		persist()
+		c.Invalidate()
+	}
+	color := pal.TextSecondary
+	if held || grip.Hovered() {
+		color = pal.Accent
+	}
+	grip.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X + (r.W-theme.Space24)/2, Y: r.Y + (r.H-theme.Space4)/2, W: theme.Space24, H: theme.Space4}, color, theme.RadiusPill)
 	})
 }

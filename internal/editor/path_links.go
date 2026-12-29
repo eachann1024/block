@@ -2142,22 +2142,22 @@ func (s *Session) hitInlinePathAtPoint(idx int, b *model.Block, pt ui.Point) (in
 
 // Resolve one target at the pointer, even when the caret or a selection
 // belongs to a different link. Explicit web links take priority over path-like labels.
-func (s *Session) contextLinksAt(pt ui.Point) (web, path string) {
+func (s *Session) contextLinksAt(pt ui.Point) (web webTarget, path string) {
 	if s.doc == nil || len(s.doc.Blocks) == 0 {
-		return "", ""
+		return webTarget{}, ""
 	}
 	pos := s.hitPositionAtPoint(pt.X, pt.Y)
 	if pos.Block < 0 || pos.Block >= len(s.doc.Blocks) {
-		return "", ""
+		return webTarget{}, ""
 	}
 	b := &s.doc.Blocks[pos.Block]
-	if link := s.hitExplicitLinkAtPoint(pos.Block, b, pt); s.canReadBeside(link) {
-		return link, ""
+	if link := s.hitExplicitLinkAtPoint(pos.Block, b, pt); s.canEmbedWeb(link) {
+		return webTarget{b.ID, link}, ""
 	}
 	if cand, ok := s.hitInlinePathAtPoint(pos.Block, b, pt); ok {
-		return "", cand.raw
+		return webTarget{}, cand.raw
 	}
-	return "", ""
+	return webTarget{}, ""
 }
 
 func (s *Session) inlinePathCandidateAtCaret() (inlinePathCandidate, bool) {
@@ -2190,15 +2190,6 @@ func revealPathMenuLabel() string {
 	default:
 		return theme.Tr("在文件管理器中显示", "Show in File Manager")
 	}
-}
-
-type webReaderHost interface {
-	OpenLinkBeside(string)
-}
-
-func (s *Session) canReadBeside(raw string) bool {
-	_, ok := s.host.(webReaderHost)
-	return ok && s.previewMedia == nil && media.ReaderHost(raw) != ""
 }
 
 func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, ownerKey string) {
@@ -2238,7 +2229,7 @@ func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, owner
 		s.ctxMenuOwnerKey = ownerKey
 		s.ctxMenuLocked = true
 		s.ctxMenuLockedFromPtr = false
-		s.ctxMenuWebLink = ""
+		s.ctxMenuWebLink = webTarget{}
 		s.ctxMenuLockedSel = s.selHead
 		s.ctxMenuLockedValid = false
 		s.ctxMenuLockedRaw = ""
@@ -2252,14 +2243,15 @@ func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, owner
 			}
 		}
 	}
-	if link := s.ctxMenuWebLink; link != "" {
+	if target := s.ctxMenuWebLink; target.link != "" {
 		m.Separator()
-		label := theme.Tr("在旁边打开", "Open beside note") + "  " + media.ReaderHost(link)
-		if m.Item(label).ID(fmt.Sprintf("web-reader:%d", s.ctxMenuSeq)).Chosen() {
+		label := theme.Tr("嵌入网页", "Embed web page")
+		if s.webEmbedFor(target) != nil {
+			label = theme.Tr("收起网页", "Collapse web page")
+		}
+		if m.Item(label + "  " + media.ReaderHost(target.link)).ID(fmt.Sprintf("web-embed:%d", s.ctxMenuSeq)).Chosen() {
 			s.clearInlinePathContextMenuLock()
-			if host, ok := s.host.(webReaderHost); ok {
-				host.OpenLinkBeside(link)
-			}
+			s.toggleWebEmbed(target)
 		}
 		return
 	}

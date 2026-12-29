@@ -232,13 +232,15 @@ Show the diff against the current note. After approval pass that proposal unchan
 
 ## patterns/network HTTP requests, live data in a Stage and browser login
 
-> Plugins can call online and local services through `host.http.request`. A Stage can show the response. Use the system browser to interact with a third-party site.
+> Plugins can call online and local services through `host.http.request`. A Stage can show the response. Users can interact with a site directly in the note.
 
-**Keep a site beside your notes**
+**Embed a web page in a note**
 
-Write `[Graph](https://www.desmos.com/calculator)` in the note. On desktop, right-click an HTTPS link in the text or a table and choose **Open beside note**. The page stays in a resizable right panel while you switch notes. No plugin is needed. Markdown stores only the link. To keep a particular graph, paste the site's share link back into the note.
+Write `[Graph](https://www.desmos.com/calculator)` in the note. On desktop, right-click an HTTPS link in the text or a table and choose **Embed web page**. The page appears below that paragraph or table and scrolls with the note. Drag the bottom edge to resize it or click × to collapse it. No plugin is needed.
 
-Closing the panel ends its temporary session. If a cross-site redirect or sign-in is blocked, open the original link in your browser. Plugin buttons can still use `system:open` with `host.system.open_url` to open a link in the system browser. Plugins cannot control the reader, run a third-party site in the note body or create native windows.
+Markdown stores only the original link. Block remembers the placement and height on this device. After reopening the note, click **Load web page** to connect. Collapsing the page ends its temporary session. To keep a particular graph, paste the site's share link back into the note.
+
+If a cross-site redirect or sign-in is blocked, open the original link in your browser. Plugin buttons can use `system:open` with `host.system.open_url` to open a link in the system browser. Plugins cannot load or control embedded pages or create native windows.
 
 **Call a service**
 

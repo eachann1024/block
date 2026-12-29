@@ -8,7 +8,7 @@ With local tools, start with `list_installed_plugins` and `get_plugin_status` fo
 | --- | --- | --- |
 | Fetch data or call a local service | Declare `network` in the manifest and call `host.http.request` in the entry, see [HTTP example](reference/workflows.md#network) (`patterns/network`) | Optional `network_domains` restricts request and redirect hosts. Prefer a narrow list, e.g. `127.0.0.1:11434` for `patterns/local-ai` |
 | Live data in your own web UI | `stages` with `window.blockView.invoke` → `plugin.stage_action` → `host.http.request` | Stage and file viewer assets load offline. Fetch in the plugin entry. Viewers lack Stage `invoke` |
-| Visit a site or sign in using the system browser | `system:open` with `host.system.open_url` | Requires a user action in a focused window. Opening a link alone needs no `network`. Right-click an HTTPS link in a note and choose **Open beside note** without a plugin. Plugins cannot embed live sites in notes or create native windows |
+| Visit a site or sign in using the system browser | `system:open` with `host.system.open_url` | Requires a user action in a focused window. Opening a link alone needs no `network`. Users can right-click an HTTPS link and choose **Embed web page** in the note. Plugins cannot load or control the embedded site or create native windows |
 | Checklists, fields and cards | `block_types` | [Native block recipe](templates/06-contributes-recipes.md#block-types-meeting-checklist) |
 | Delimited files in the built-in grid | `file_viewers` | [Native table](templates/04-large-file-viewer.md) |
 | Make a plugin discoverable by AI | Describe purpose and side effects in `ai.capabilities` | Reference a visible `commands` ID or guide users via `entry: "settings"`. Metadata grants no authority |

@@ -456,6 +456,7 @@ type Session struct {
 	OnRenderMarkdownCodeBlocksChange func(bool)
 
 	fileEmbeds map[model.BlockID]*fileEmbed
+	webEmbeds  map[model.BlockID][]*webEmbed
 
 	// MindMap block UI
 	mindMapStates              map[model.BlockID]*mindmap.BlockState
@@ -598,7 +599,7 @@ type Session struct {
 	ctxMenuLockedFromPtr bool
 	ctxMenuLockedValid   bool
 	ctxMenuLockedRaw     string
-	ctxMenuWebLink       string
+	ctxMenuWebLink       webTarget
 	ctxMenuLockedTarget  resolvedPathTarget
 	ctxMenuLockedSel     Position
 	ctxMenuOwnerKey      string
@@ -726,6 +727,10 @@ func (s *Session) bumpDocRev() {
 	s.findPlain = nil
 	s.docRev++
 	s.docRevAtomic.Store(s.docRev)
+	// Hidden notes need not render another frame after a source edit.
+	if len(s.webEmbeds) > 0 {
+		s.pruneWebEmbeds()
+	}
 }
 
 func (s *Session) setDirty(v bool) {
@@ -1037,6 +1042,7 @@ func (s *Session) Close() {
 	s.disposeMindMaps()
 	s.releaseEmbeds()
 	clear(s.fileEmbeds)
+	clear(s.webEmbeds)
 	s.resetMedia()
 	s.resetPathProbeCache()
 	clear(s.textLayoutCache)
