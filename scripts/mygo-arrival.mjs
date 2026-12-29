@@ -29,6 +29,16 @@ export function withArrival(root, run) {
       chmodSync(path, 0o644);
       writeFileSync(path, source.replace(anchor, replacement));
     }
+    // AX clients may read AXValue immediately after writing AXSelectedText
+    // and retry as keystrokes if it is stale. Flush the editor's actual edit
+    // and selection through the normal frame, including its secure-field
+    // filtering. Keep the receiver alive if the edit removes its own row.
+    patch(join("..", "internal", "darwin", "access.go"),
+      "el.act(platform.AccessInsertText, stringOf(text))",
+      `defer release(retain(self))
+                if el.act(platform.AccessInsertText, stringOf(text)) && !el.s.accessDead {
+                    el.s.FrameNow()
+                }`);
     // Route complete emoji graphemes to each desktop's system font before
     // shaping. The document, layout cache keys and caret offsets stay intact.
     const text = join("..", "internal", "text");
