@@ -98,7 +98,11 @@ func (c *Controller) ensureBackendCommandsAsync(kind model.BackendKind, force bo
 		return
 	}
 	c.mu.Lock()
-	if c.mockResponder || !c.providerCfg.Enabled || !supportsCLI(kind) || !c.isCLIAvailableLocked(kind) {
+	// Custom commands are discovered from the active session only. Opening
+	// the slash menu must not start another package manager process or
+	// invoke an unrestricted process in a restricted agent’s notebook.
+	opt := c.backendsCfg.Adapters[string(kind)]
+	if isCustomACP(kind) || restrictedAccess(opt.Access) || c.mockResponder || !c.providerCfg.Enabled || !supportsCLI(kind) || !c.isCLIAvailableLocked(kind) {
 		c.mu.Unlock()
 		return
 	}
@@ -131,7 +135,6 @@ func (c *Controller) ensureBackendCommandsAsync(kind model.BackendKind, force bo
 		// so the picker never flashes empty on quick folder switches.
 		c.pickerCache.valid = false
 	}
-	opt := c.backendsCfg.Adapters[string(kind)]
 	if strings.TrimSpace(opt.BinaryPath) != "" {
 		setCustomCLIBinaryPath(kind, opt.BinaryPath)
 	}
@@ -377,10 +380,15 @@ func DiscoverBackendCommands(ctx context.Context, kind model.BackendKind, workDi
 	case model.BackendDsh:
 		return discoverDshCommands(workDir), nil
 	case model.BackendAgy:
-		return discoverACPCommands(ctx, model.BackendAgy, []string{"acp", "--process-per-session"}, "", workDir)
+		return discoverACPCommands(ctx, model.BackendAgy, []string{"acp", "--process-per-session"}, workDir)
 	default:
-		if agent, ok := acpAgents[kind]; ok {
-			return discoverACPCommands(ctx, kind, agent.args, agent.authMethod, workDir)
+		if _, ok := acpAgents[kind]; ok {
+			exe, _ := resolveCLIBinary(string(kind))
+			args, _, err := acpLaunch(kind, exe, nil, true, false, false)
+			if err != nil {
+				return nil, err
+			}
+			return discoverACPCommands(ctx, kind, args, workDir)
 		}
 		return nil, nil
 	}
@@ -503,7 +511,7 @@ func parseACPCommandsUpdate(upd map[string]any) ([]BackendCommand, bool) {
 // discoverACPCommands opens a temporary ACP session, captures `available_commands_update`
 // notifications (including asynchronous notifications pushed right after `session/new`),
 // and closes/deletes the temporary session cleanly before terminating the subprocess.
-func discoverACPCommands(parent context.Context, kind model.BackendKind, args []string, authMethod, workDir string) ([]BackendCommand, error) {
+func discoverACPCommands(parent context.Context, kind model.BackendKind, args []string, workDir string) ([]BackendCommand, error) {
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
 
@@ -638,7 +646,7 @@ func discoverACPCommands(parent context.Context, kind model.BackendKind, args []
 	if err != nil {
 		return nil, err
 	}
-	if authMethod != "" {
+	if authMethod := cursorAuthMethod(kind, initRes); authMethod != "" {
 		if _, err := call(ctx, "authenticate", map[string]any{"methodId": authMethod}); err != nil {
 			return nil, err
 		}

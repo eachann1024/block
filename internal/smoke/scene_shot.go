@@ -477,6 +477,33 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		tt.Frame()
 		tt.Key(0, ui.KeyDown)
 		tt.Key(0, ui.KeyDown)
+	case "settings-agent-catalog", "settings-agent-permissions", "settings-agent-manual", "settings-agent-registry", "settings-agent-grok":
+		ws.AI().SeedModelManagerPreview()
+		ws.OpenSettings("ai")
+		for range 5 {
+			tt.Frame()
+			tt.Advance(100 * time.Millisecond)
+		}
+		ids := []string{"ai-source-local", "ai-add-agent-btn"}
+		switch scene {
+		case "settings-agent-manual":
+			ids = append(ids, "agent-manual")
+		case "settings-agent-grok":
+			ids = append(ids, "ai-agent-driver-Cursor")
+		case "settings-agent-permissions":
+			ids = append(ids, "ai-agent-driver-OpenCode")
+		case "settings-agent-registry":
+			ids = append(ids, "agent-directory")
+		}
+		for _, id := range ids {
+			if err := clickTarget(tt, id); err != nil {
+				return SceneShotResult{}, err
+			}
+			for range 6 {
+				tt.Frame()
+				tt.Advance(80 * time.Millisecond)
+			}
+		}
 	case "settings-ai":
 		ws.OpenSettings("ai")
 		tt.Frame()

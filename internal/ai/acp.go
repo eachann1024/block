@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,12 +21,11 @@ import (
 // acpAgent describes a CLI that speaks the Agent Client Protocol over stdio.
 type acpAgent struct {
 	args       []string
-	authMethod string // authenticate before session/new when set
-	canIsolate bool   // can run with Block's note tools only
+	canIsolate bool // can run with Block's note tools only
 }
 
 var acpAgents = map[model.BackendKind]acpAgent{
-	model.BackendCursor:    {args: []string{"acp"}, authMethod: "cursor_login", canIsolate: true},
+	model.BackendCursor:    {args: []string{"agent", "stdio"}},
 	model.BackendCopilot:   {args: []string{"--acp"}, canIsolate: true},
 	model.BackendOpenCode:  {args: []string{"acp"}, canIsolate: true},
 	model.BackendCodeBuddy: {args: []string{"--acp"}, canIsolate: true},
@@ -36,7 +36,7 @@ var acpAgents = map[model.BackendKind]acpAgent{
 
 func isACPAgent(kind model.BackendKind) bool {
 	_, ok := acpAgents[kind]
-	return ok
+	return ok || isCustomACP(kind)
 }
 
 // usesMCPBridge reports whether kind reaches notes through Block's per-turn MCP server.
@@ -55,11 +55,28 @@ func blockMCPToolNames(webSearch, pluginMode bool) []string {
 	return names
 }
 
-// acpLaunch returns the arguments and extra environment for one turn. dir is the
-// per-turn temp directory, which is also the working directory when isolated.
-func acpLaunch(kind model.BackendKind, dir string, nativeTools, webSearch, pluginMode bool) (args, env []string, err error) {
+// The unified CLI also installs a cursor-agent alias. Retain legacy
+// "acp" for explicit Cursor paths and installations predating Grok Build.
+func legacyCursor(path string) bool {
+	// npm's grok shim can itself be a symlink to a generically named file.
+	if strings.EqualFold(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), "grok") {
+		return false
+	}
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	base := strings.ToLower(filepath.Base(path))
+	return !(base == "grok" || strings.HasPrefix(base, "grok.") || base == "agent-host" || base == "agent-host.exe" || strings.Contains(filepath.ToSlash(path), "/.grok/"))
+}
+
+func acpLaunch(kind model.BackendKind, executable string, customArgs []string, nativeTools, webSearch, pluginMode bool) (args, env []string, err error) {
 	agent := acpAgents[kind]
-	args = append(args, agent.args...)
+	args = slices.Clone(agent.args)
+	if isCustomACP(kind) {
+		args = slices.Clone(customArgs)
+	} else if kind == model.BackendCursor && legacyCursor(executable) {
+		args = []string{"acp"}
+	}
 	if kind == model.BackendCodeBuddy {
 		// Deferred loading hides MCP tools behind a tool that isolated mode denies.
 		env = append(env, "CODEBUDDY_DEFER_TOOL_LOADING=false")
@@ -80,17 +97,6 @@ func acpLaunch(kind model.BackendKind, dir string, nativeTools, webSearch, plugi
 		return strings.Join(names, ",")
 	}
 	switch kind {
-	case model.BackendCursor:
-		cfg, _ := json.Marshal(map[string]any{"permissions": map[string]any{
-			"allow": []string{"Mcp(block:*)"},
-			"deny":  []string{"Shell(*)", "Read(**)", "Write(**)", "WebFetch(*)"},
-		}})
-		if err := os.MkdirAll(filepath.Join(dir, ".cursor"), 0o700); err != nil {
-			return nil, nil, err
-		}
-		if err := os.WriteFile(filepath.Join(dir, ".cursor", "cli.json"), cfg, 0o600); err != nil {
-			return nil, nil, err
-		}
 	case model.BackendCopilot:
 		args = append(args, "--disable-builtin-mcps", "--no-custom-instructions",
 			"--available-tools="+withPrefix("block-"), "--allow-tool=block")
@@ -114,6 +120,9 @@ func acpLaunch(kind model.BackendKind, dir string, nativeTools, webSearch, plugi
 }
 
 func acpSignInMessage(kind model.BackendKind) string {
+	if isCustomACP(kind) {
+		return theme.Tr("请先在终端登录此 Agent。", "Sign in to this agent in a terminal first.")
+	}
 	_, login := AgentDriverGuide(kind)
 	return fmt.Sprintf(theme.Tr("请先在终端运行 %s 完成登录", "Run %s in a terminal to sign in first"), login)
 }
@@ -195,9 +204,18 @@ func (a *acpConn) open(dir string, mcpServers []map[string]any) (init, session m
 	if err != nil {
 		return nil, nil, "", err
 	}
-	if method := acpAgents[a.kind].authMethod; method != "" {
+	if method := cursorAuthMethod(a.kind, init); method != "" {
 		if _, err = a.call("authenticate", map[string]any{"methodId": method}); err != nil {
 			return nil, nil, "", err
+		}
+	}
+	if isCustomACP(a.kind) && len(mcpServers) > 0 {
+		caps, _ := init["agentCapabilities"].(map[string]any)
+		mcp, _ := caps["mcpCapabilities"].(map[string]any)
+		if http, _ := mcp["http"].(bool); !http {
+			// HTTP transport is optional in ACP. A stdio-only provider
+			// remains usable for chat without receiving the bridge token.
+			mcpServers = []map[string]any{}
 		}
 	}
 	session, err = a.call("session/new", map[string]any{"cwd": dir, "mcpServers": mcpServers})
@@ -277,7 +295,7 @@ func acpModels(session map[string]any) (opts []ModelOption, current, configID st
 	return opts, current, ""
 }
 
-func listACPModels(parent context.Context, kind model.BackendKind) ([]ModelOption, error) {
+func listACPModels(parent context.Context, kind model.BackendKind, opt model.AIBackendAdapterOptions) ([]ModelOption, error) {
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "block-ai-models-")
@@ -286,7 +304,16 @@ func listACPModels(parent context.Context, kind model.BackendKind) ([]ModelOptio
 	}
 	defer os.RemoveAll(dir)
 
-	cmd := cliCommand(ctx, string(kind), acpAgents[kind].args...)
+	exe, ok := resolveConfiguredCLIBinary(string(kind), opt.BinaryPath)
+	if !ok {
+		return nil, errors.New("ACP executable unavailable")
+	}
+	args, env, err := acpLaunch(kind, exe, opt.ACPArgs, !restrictedAccess(opt.Access), false, false)
+	if err != nil {
+		return nil, err
+	}
+	cmd := cliCommandAt(ctx, exe, args...)
+	cmd.Env = append(cmd.Env, env...)
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
 	stdin, err := cmd.StdinPipe()
@@ -366,9 +393,10 @@ func (c *Controller) streamACP(turn *assistantTurn, kind model.BackendKind, scan
 		if frame["method"] != "session/request_permission" {
 			return nil
 		}
-		// Isolated agents get Block's tools preapproved, so anything they ask for is outside the policy.
+		// Only grandfathered built-in adapters had automatic approval.
+		// In particular a third-party ACP request must never enable itself.
 		want := []string{"reject_once", "reject_always"}
-		if turn.nativeTools {
+		if turn.nativeTools && !isCustomACP(kind) && turn.acpAccess == "" {
 			want = []string{"allow_once", "allow_always"}
 		}
 		params, _ := frame["params"].(map[string]any)
@@ -427,20 +455,19 @@ func (c *Controller) streamACP(turn *assistantTurn, kind model.BackendKind, scan
 		c.handleCLIStreamFrame(turn.convID, turn.serial, frame)
 	}
 
-	_, session, sessionID, err := conn.open(dir, []map[string]any{{
-		"type": "http", "name": "block", "url": bridge.addr,
-		"headers": []map[string]string{{"name": "Authorization", "value": "Bearer " + bridge.token}},
-	}})
+	servers := []map[string]any{}
+	if bridge != nil {
+		servers = append(servers, map[string]any{
+			"type": "http", "name": "block", "url": bridge.addr,
+			"headers": []map[string]string{{"name": "Authorization", "value": "Bearer " + bridge.token}},
+		})
+	}
+	_, session, sessionID, err := conn.open(dir, servers)
 	if err != nil {
 		return err
 	}
 	c.handleCLIStreamFrame(turn.convID, turn.serial, map[string]any{"type": "session", "id": sessionID})
 
-	if kind == model.BackendCursor && !turn.nativeTools {
-		if _, err := conn.call("session/set_mode", map[string]any{"sessionId": sessionID, "modeId": "ask"}); err != nil {
-			return err
-		}
-	}
 	_, current, modelConfig := acpModels(session)
 	if modelName != "" && modelName != "default" && modelName != current {
 		if modelConfig != "" {
@@ -500,4 +527,19 @@ func probeACPAgent(ctx context.Context, kind model.BackendKind) BackendStatus {
 		return BackendStatus{State: BackendStateUnauth, Version: ver, Message: acpSignInMessage(kind)}
 	}
 	return BackendStatus{State: BackendStateReady, Version: ver}
+}
+
+// Authenticate only if the legacy Cursor method is explicitly advertised.
+// New Grok Build installations instead use the existing grok login session.
+func cursorAuthMethod(kind model.BackendKind, init map[string]any) string {
+	if kind == model.BackendCursor {
+		methods, _ := init["authMethods"].([]any)
+		for _, raw := range methods {
+			method, _ := raw.(map[string]any)
+			if method["id"] == "cursor_login" {
+				return "cursor_login"
+			}
+		}
+	}
+	return ""
 }

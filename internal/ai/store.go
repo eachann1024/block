@@ -421,8 +421,7 @@ type Controller struct {
 	addAgentHasStatus bool
 	addAgentCopiedCmd string
 	addAgentErr       string
-	addAgentShowAll   bool
-	addAgentScroll    ui.ScrollState
+	agentPicker       agentPickerState
 
 	annotCfg            model.AnnotationConfig
 	deepAI              bool
@@ -500,12 +499,12 @@ func PrepareController(dataDir string) func(model.WorkspaceHost, model.MarkdownC
 		backendsCfg := ctrl.readBackendsFile()
 		statuses := make(map[model.BackendKind]BackendStatus)
 		// Cache the initial PATH lookup while the full background probe is pending.
-		for _, kind := range model.AllBackends {
+		for _, kind := range allBackendKinds(backendsCfg) {
 			if kind == model.BackendBuiltin || !backendsCfg.Adapters[string(kind)].Added {
 				continue
 			}
 			state := BackendStateMissing
-			if isCLIInstalled(kind) {
+			if _, ok := resolveConfiguredCLIBinary(string(kind), backendsCfg.Adapters[string(kind)].BinaryPath); ok {
 				state = BackendStateInstalled
 			}
 			statuses[kind] = BackendStatus{State: state}
@@ -605,12 +604,12 @@ func PrepareControllerAsync(dataDir string) func(model.WorkspaceHost, model.Mark
 			normCfg := normalizeProviderConfig(cfg)
 			backendsCfg := ctrl.readBackendsFile()
 			statuses := make(map[model.BackendKind]BackendStatus)
-			for _, kind := range model.AllBackends {
+			for _, kind := range allBackendKinds(backendsCfg) {
 				if kind == model.BackendBuiltin || !backendsCfg.Adapters[string(kind)].Added {
 					continue
 				}
 				state := BackendStateMissing
-				if isCLIInstalled(kind) {
+				if _, ok := resolveConfiguredCLIBinary(string(kind), backendsCfg.Adapters[string(kind)].BinaryPath); ok {
 					state = BackendStateInstalled
 				}
 				statuses[kind] = BackendStatus{State: state}
@@ -880,7 +879,12 @@ func (c *Controller) readBackendsFile() model.AIBackendsConfig {
 		cfg.Selected = model.BackendBuiltin
 	}
 	if cfg.Adapters != nil {
+		oldNames := map[model.BackendKind]string{model.BackendCursor: "Cursor", model.BackendClaude: "Claude", model.BackendCopilot: "Copilot", model.BackendAgy: "agy", model.BackendDsh: "dsh"}
 		for k, opt := range cfg.Adapters {
+			if old, ok := oldNames[model.BackendKind(k)]; ok && opt.Name == old {
+				opt.Name = ""
+				cfg.Adapters[k] = opt
+			}
 			if k != string(model.BackendBuiltin) && opt.Enabled != nil && *opt.Enabled {
 				opt.Added = true
 				cfg.Adapters[k] = opt
@@ -2094,49 +2098,13 @@ func (c *Controller) SetBackendEnabled(kind model.BackendKind, on bool) error {
 
 // AddAgentEntry registers and enables a local CLI agent instance (T3 Code style provider onboarding).
 func (c *Controller) AddAgentEntry(kind model.BackendKind, displayName string) error {
-	if kind == "" || kind == model.BackendBuiltin {
+	if kind == "" || isCustomACP(kind) {
 		return errors.New("invalid local agent kind")
 	}
-	c.mu.Lock()
-	if c.backendsCfg.Adapters == nil {
-		c.backendsCfg.Adapters = make(map[string]model.AIBackendAdapterOptions)
-	}
-	opt := c.backendsCfg.Adapters[string(kind)]
-	on := true
-	opt.Added = true
-	opt.Enabled = &on
-	opt.Name = strings.TrimSpace(displayName)
-	c.backendsCfg.Adapters[string(kind)] = opt
-	setCustomCLIBinaryPath(kind, opt.BinaryPath)
-	if opt.BinaryPath != "" {
-		if st, ok := c.backendStatuses[kind]; ok && st.State == BackendStateMissing {
-			delete(c.backendStatuses, kind)
-		}
-	}
-	c.ensureValidSelectionLocked()
-	err := c.writeJSONFile("ai-backends.json", c.backendsCfg)
-	shouldProbe := !c.mockResponder
-	if _, hasOv := c.statusOverrides[kind]; hasOv {
-		shouldProbe = false
-	}
-	c.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	if shouldProbe {
-		go func() {
-			st := ProbeBackend(kind)
-			c.mu.Lock()
-			c.backendStatuses[kind] = st
-			c.ensureValidSelectionLocked()
-			_, _ = c.ensureValidAnnotationConfigLocked()
-			c.mu.Unlock()
-			c.refreshModelsAsync(kind)
-			c.requestRedraw()
-		}()
-	}
-	c.requestRedraw()
-	return nil
+	c.mu.RLock()
+	access := c.backendsCfg.Adapters[string(kind)].Access
+	c.mu.RUnlock()
+	return c.AddConfiguredAgent(kind, displayName, "", nil, access)
 }
 
 // RemoveAgentEntry removes a local CLI agent from the added list.
@@ -2152,11 +2120,27 @@ func (c *Controller) RemoveAgentEntry(kind model.BackendKind) error {
 	if c.backendsCfg.Adapters == nil {
 		c.backendsCfg.Adapters = make(map[string]model.AIBackendAdapterOptions)
 	}
-	opt := c.backendsCfg.Adapters[string(kind)]
-	off := false
-	opt.Added = false
-	opt.Enabled = &off
-	c.backendsCfg.Adapters[string(kind)] = opt
+	prev := cloneBackendsConfig(c.backendsCfg)
+	if isCustomACP(kind) {
+		delete(c.backendsCfg.Adapters, string(kind))
+		c.backendsCfg.Priority = slices.DeleteFunc(c.backendsCfg.Priority, func(k model.BackendKind) bool { return k == kind })
+	} else {
+		opt := c.backendsCfg.Adapters[string(kind)]
+		off := false
+		opt.Added = false
+		opt.Enabled = &off
+		c.backendsCfg.Adapters[string(kind)] = opt
+	}
+	c.ensureValidSelectionLocked()
+	if err := c.writeJSONFile("ai-backends.json", c.backendsCfg); err != nil {
+		c.backendsCfg = prev
+		c.mu.Unlock()
+		return err
+	}
+	delete(c.backendCommands.entries, kind)
+	if isCustomACP(kind) {
+		delete(c.backendStatuses, kind)
+	}
 	if c.modelMgrOpen && !c.modelMgrIsAPI && c.modelMgrBackend == kind {
 		c.modelMgrOpen = false
 	}
@@ -2164,14 +2148,14 @@ func (c *Controller) RemoveAgentEntry(kind model.BackendKind) error {
 	c.invalidateModelCacheLocked(kind)
 	c.ensureValidSelectionLocked()
 	_, needAnnotRefresh := c.ensureValidAnnotationConfigLocked()
-	err := c.writeJSONFile("ai-backends.json", c.backendsCfg)
+
 	canRefreshAnnot := needAnnotRefresh != "" && c.providerCfg.Enabled && !c.mockResponder
 	c.mu.Unlock()
-	if err == nil && canRefreshAnnot {
+	if canRefreshAnnot {
 		c.refreshAnnotationModelsAsync(needAnnotRefresh)
 	}
 	c.requestRedraw()
-	return err
+	return nil
 }
 
 func (c *Controller) resetAgentProbeStateLocked(kind model.BackendKind) {
@@ -2653,7 +2637,19 @@ func (c *Controller) SendPrompt(text string) {
 		pluginMode = existingConv.Mode == model.ConvModePlugin
 	}
 	opt := c.backendsCfg.Adapters[string(backend)]
-	nativeTools := supportsCLI(backend)
+	if existingConv != nil && isCustomACP(existingConv.Backend) && (existingConv.Backend != backend || !c.isBackendConfiguredLocked(backend)) {
+		c.setTurnErrorLocked(c.currentID, theme.Tr("原来的 Agent 已不可用。请新建对话以使用其他 Agent。", "The original agent is unavailable. Start a new chat to use another agent."), false)
+		c.mu.Unlock()
+		c.requestRedraw()
+		return
+	}
+	if isACPAgent(backend) && (!validAgentAccess(backend, opt.Access) || (pluginMode && restrictedAccess(opt.Access)) || (isCustomACP(backend) && !opt.Added)) {
+		c.setTurnErrorLocked(c.currentID, theme.Tr("此 Agent 的访问权限不支持当前操作，请更换 Agent。", "This agent's permissions do not allow this operation. Switch agents."), false)
+		c.mu.Unlock()
+		c.requestRedraw()
+		return
+	}
+	nativeTools := supportsCLI(backend) && !restrictedAccess(opt.Access)
 	if pluginMode {
 		nativeTools = true
 	}
@@ -2788,7 +2784,7 @@ func (c *Controller) SendPrompt(text string) {
 		sel == nil
 
 	isFirstTurn := existingConv == nil || (retryMatch && c.retryDraft.MessageIndex == 0)
-	if isFirstTurn && !pluginMode && notebook != nil && scope.page != "" && !activePageReferenced {
+	if isFirstTurn && opt.Access != "chat" && !pluginMode && notebook != nil && scope.page != "" && !activePageReferenced {
 		if activeCtx := formatInitialActivePageContext(notebook, scope.page); activeCtx != "" {
 			ctxBuf.WriteString(activeCtx)
 		}
@@ -2877,6 +2873,13 @@ func (c *Controller) SendPrompt(text string) {
 		if backend != model.BackendBuiltin {
 			if cliPath, ok := resolveConfiguredCLIBinary(string(backend), opt.BinaryPath); ok {
 				turn.cliPath = cliPath
+				if isACPAgent(backend) {
+					turn.acpAccess = opt.Access
+					turn.acpArgs = slices.Clone(opt.ACPArgs)
+					if restrictedAccess(opt.Access) {
+						turn.webSearch = false
+					}
+				}
 			}
 		}
 		st.turn = turn
@@ -3936,6 +3939,7 @@ func cloneBackendsConfig(cfg model.AIBackendsConfig) model.AIBackendsConfig {
 				b := *v.Enabled
 				v.Enabled = &b
 			}
+			v.ACPArgs = slices.Clone(v.ACPArgs)
 			v.HiddenModels = slices.Clone(v.HiddenModels)
 			v.PinnedModels = slices.Clone(v.PinnedModels)
 			cp.Adapters[k] = v

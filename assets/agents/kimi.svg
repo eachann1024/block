@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><!-- Kimi Code icon: lobehub/lobe-icons, MIT. --><title>Kimi Code</title><g fill="black" fill-rule="evenodd" stroke="none"><path d="M3.15 5.1H6.1V12.7L13.8 5.1H17.85L10.35 12.55L15.55 16.35Q16.8 17.25 18.2 17.35V20.45Q15.85 20.25 13.8 18.75L8.1 14.65L6.1 16.65V20.35H3.15ZM19.3 5.95V4.15A1.85 1.85 0 1 1 21.15 6Z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- https://cdn.agentclientprotocol.com/registry/v1/latest/kimi-code.svg (Apache-2.0, 2026-12-29); normalized for monochrome rendering. -->
+  <title>Kimi Code</title>
+  <path fill="black" d="M18.888 7.73C19.068 8.207 19.163 8.712 19.165 9.222C19.165 12.453 15.665 14.472 12.867 12.856C11.568 12.106 10.769 10.721 10.769 9.222C10.769 6.176 13.911 4.145 16.689 5.394C14.988 4.092 12.907 3.39 10.767 3.394C5.374 3.396 1.005 7.766 1 13.16C1.002 18.552 5.374 22.925 10.767 22.927C16.16 22.923 20.53 18.552 20.534 13.16C20.536 11.226 19.963 9.337 18.888 7.73ZM14.604 5.277C14.604 8.509 18.102 10.529 20.9 8.913C22.2 8.163 23 6.777 23 5.277C23 2.045 19.502 0.028 16.703 1.641C15.405 2.393 14.604 3.778 14.604 5.277"/>
+</svg>

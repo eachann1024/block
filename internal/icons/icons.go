@@ -762,3 +762,14 @@ func Mascot(c *ui.Context, state MascotState, size float32) ui.Element {
 	})
 	return root
 }
+
+// RegistryMark only loads reviewed artwork packaged with Block.
+func RegistryMark(c *ui.Context, id string, size float32, tint ui.Color) ui.Element {
+	switch id {
+	case "gemini", "kiro", "minimax-code":
+		if s := loadSVG("agents/" + id + ".svg"); s != nil {
+			return ui.Icon(c, s).Size(size, size).Shrink(0).TextColor(tint)
+		}
+	}
+	return Duo(c, ToolTerminal, size, false)
+}

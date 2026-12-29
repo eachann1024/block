@@ -87,6 +87,10 @@ ICO preview and copy use the largest decodable image and support common PNG and 
 
 The custom prompt and MCP servers in Settings → AI Agent → Built-in AI apply only to built-in chats. Paste a Streamable HTTP URL such as `https://example.com/mcp`. Expand Headers to add `Authorization` or `X-API-Key` when required. Headers go in the OS keychain. URLs go in local settings, so keep secrets out of URLs. Enabled servers expose all their tools without further prompts. Tool arguments go to the server and results go to the model provider.
 
+Choose **Settings → AI Agent → Local agents → Add** to search installed tools or browse **More agents**. Block downloads the ACP Registry index and searches locally. Grok Build uses the previous Cursor configuration. Choose **Add manually** for an ACP command over standard input and output. Enter the executable separately and one literal argument per line. Arguments are stored locally in plain text. Keep secrets out of them. Confirm the source before granting access. A proposed npx command downloads and runs the package after confirmation.
+
+Where offered, **Chat only** omits the implicit active note and Block note tools. Previous messages, selections and attachments can still be sent. **Current notebook** enables direct edits to the active notebook through Block tools. These limits rely on the agent’s tool settings. Full access allows programs to use files and the terminal outside the notebook. Custom commands require full access.
+
 Models discover tools with `searchMCPTools`, following `nextOffset` for more pages. They pass the current turn’s `server` number, `name` and `arguments` to `callMCPTool`. Annotations and plugins use an API provider model. Configure local agents’ prompts and MCP servers in each agent. The composer remembers their model choices separately.
 
 Inline AI sends the instruction, selection or current block (the draft if empty), and up to 1,000 characters immediately before the target. An interrupted or malformed response stops pending tool calls for that round.

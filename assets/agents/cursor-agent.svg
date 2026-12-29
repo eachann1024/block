@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><!-- Cursor icon: lobehub/lobe-icons, MIT. --><title>Cursor</title><g fill="black" fill-rule="evenodd" stroke="none"><path d="M12 2L20.7 7V17L12 22L3.3 17V7ZM4.9 7.8H19.1L12 20.2V12Z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- https://cdn.agentclientprotocol.com/registry/v1/latest/cursor.svg (Apache-2.0, 2026-12-29); normalized for monochrome rendering. Matches grok-build-light.svg in T3 Nightly 20261229.6965. -->
+  <title>Grok Build</title>
+  <path fill="black" d="M21.264 6.207 12.457 1.122C12.174 0.959 11.825 0.959 11.542 1.122L2.736 6.207C2.498 6.344 2.351 6.598 2.351 6.873V17.127C2.351 17.402 2.498 17.656 2.736 17.793L11.543 22.878C11.826 23.041 12.174 23.041 12.457 22.878L21.264 17.793C21.502 17.656 21.649 17.402 21.649 17.127V6.873C21.649 6.598 21.502 6.344 21.264 6.207H21.264ZM20.711 7.284 12.209 22.01C12.151 22.109 12 22.069 12 21.954V12.312C12 12.119 11.897 11.941 11.73 11.844L3.379 7.023C3.28 6.966 3.321 6.814 3.436 6.814H20.44C20.681 6.814 20.832 7.075 20.711 7.285H20.711V7.284Z"/>
+</svg>

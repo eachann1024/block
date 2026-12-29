@@ -40,6 +40,8 @@ type assistantTurn struct {
 	remotes          []turnRemote
 	attachmentImages []map[string]any
 	cliPath          string
+	acpAccess        string
+	acpArgs          []string
 	userIndex        int
 	historyEnd       int
 	questionIndex    int

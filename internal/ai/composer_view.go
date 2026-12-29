@@ -703,7 +703,8 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	isDraftPlugin := c.currentID == 0 && c.draftPluginMode
 	backend := c.selectedBackendLocked()
 	provider := c.effectiveBuiltinExecutionConfigLocked()
-	nativeTools := supportsCLI(backend)
+	access := c.backendsCfg.Adapters[string(backend)].Access
+	nativeTools := supportsCLI(backend) && !restrictedAccess(access)
 	if pluginMode {
 		nativeTools = true
 	}
@@ -1080,7 +1081,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 						}
 					} else {
 						canSend := strings.TrimSpace(draft) != "" || len(atts) > 0
-						dest := backend.DisplayName()
+						dest := c.agentLabel(backend)
 						scope := theme.Tr("发送聊天文字与附件", "Sends chat text and attachments")
 						if pluginMode {
 							scope = theme.Tr("使用无沙箱本机与 Block 插件工具自动构建并安装", "Uses unsandboxed local and Block plugin tools to build and install")
@@ -1089,7 +1090,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 							case model.BackendBuiltin:
 								scope = theme.Tr("发送聊天文字、附件、当前页名称与本轮笔记工具结果", "Sends chat text, attachments, the current page name, and this turn’s notebook tool results")
 							default:
-								if !usesMCPBridge(backend) {
+								if access == "chat" || !usesMCPBridge(backend) {
 									break
 								}
 								scope = theme.Tr("发送聊天文字、附件与本轮笔记工具结果", "Sends chat text, attachments, and this turn’s notebook tool results")
@@ -1120,7 +1121,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 								},
 							},
 						}
-						if !pluginMode && notebook != "" && (backend == model.BackendBuiltin || usesMCPBridge(backend)) {
+						if access != "chat" && !pluginMode && notebook != "" && (backend == model.BackendBuiltin || usesMCPBridge(backend)) {
 							label := fmt.Sprintf(theme.Tr("Block 笔记工具可读取「%s」内已保存的 Markdown", "Block’s note tools may read saved Markdown in %s"), notebook)
 							sendTip.Rows = append(sendTip.Rows, bui.TooltipRow{Detail: label})
 						}
@@ -1278,7 +1279,7 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 		c.refreshModelsAsync(kind)
 	}
 
-	label := backendLabel(kind)
+	label := c.agentLabel(kind)
 	if mdlLbl != "" {
 		label = mdlLbl
 	}

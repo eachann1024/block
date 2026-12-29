@@ -1,6 +1,9 @@
 package model
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 type BackendKind string
 
@@ -41,17 +44,17 @@ func (b BackendKind) DisplayName() string {
 	case BackendCodex:
 		return "Codex"
 	case BackendClaude:
-		return "Claude"
+		return "Claude Code"
 	case BackendDsh:
-		return "dsh"
+		return "DeepSeek dsh"
 	case BackendPi:
 		return "Pi"
 	case BackendAgy:
-		return "agy"
+		return "Antigravity"
 	case BackendCursor:
-		return "Cursor"
+		return "Grok Build"
 	case BackendCopilot:
-		return "Copilot"
+		return "GitHub Copilot"
 	case BackendOpenCode:
 		return "OpenCode"
 	case BackendCodeBuddy:
@@ -61,6 +64,9 @@ func (b BackendKind) DisplayName() string {
 	case BackendQwen:
 		return "Qwen Code"
 	default:
+		if strings.HasPrefix(string(b), "acp:") {
+			return "ACP"
+		}
 		return string(b)
 	}
 }
@@ -108,6 +114,8 @@ type AIProviderConfig struct {
 
 // AIBackendAdapterOptions stores per-CLI-adapter preferences in ai-backends.json.
 type AIBackendAdapterOptions struct {
+	ACPArgs       []string `json:"acpArgs,omitempty"`
+	Access        string   `json:"access,omitempty"`
 	Added         bool     `json:"added,omitempty"`
 	Name          string   `json:"name,omitempty"`
 	BinaryPath    string   `json:"binaryPath,omitempty"`

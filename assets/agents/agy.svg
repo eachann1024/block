@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><!-- Antigravity icon: lobehub/lobe-icons, MIT; see LICENSE-lobe-icons. --><title>Agy</title><g fill="black" fill-rule="evenodd" stroke="none"><path d="M2.1 19.85C6.85 15.1 6.05 2.55 12 2.55C17.95 2.55 17.15 15.1 21.9 19.85C23.35 21.35 21.7 22.02 20.45 21.05C15.95 17.85 16.05 12.6 12 12.6C7.95 12.6 8.05 17.85 3.55 21.05C2.3 22.02 .65 21.35 2.1 19.85Z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- @lobehub/icons-static-svg 1.107.0, antigravity.svg (MIT); normalized for monochrome rendering. -->
+  <title>Antigravity</title>
+  <path fill="black" fill-rule="evenodd" d="M20.938 21.673C22.167 22.595 24.009 21.98 22.321 20.291C17.252 15.379 18.329 1.867 12.034 1.867C5.739 1.867 6.813 15.379 1.747 20.292C-0.096 22.134 1.9 22.594 3.128 21.672C7.888 18.448 7.581 12.768 12.034 12.768C16.486 12.768 16.179 18.448 20.938 21.673Z"/>
+</svg>

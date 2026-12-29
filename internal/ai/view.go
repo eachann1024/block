@@ -453,7 +453,7 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 								c.SelectConversation(convID)
 							}
 
-							ui.Text(cUI, backendLabel(conv.Backend)).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+							ui.Text(cUI, c.agentLabel(conv.Backend)).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 
 							delID := fmt.Sprintf("conv-del-%d", convID)
 							delBtn := bui.IconButton(cUI, icons.Trash, bui.IconButtonOptions{
@@ -1007,8 +1007,8 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		}
 		btn := ui.ButtonBase(cUI.Key(cardID)).Size(sz, sz).Shrink(0).Center().
 			Radius(btnRad).Cursor(ui.CursorPointer).
-			Label(backendLabel(k))
-		bui.Tooltip(cUI, btn, backendLabel(k))
+			Label(c.agentLabel(k))
+		bui.Tooltip(cUI, btn, c.agentLabel(k))
 		hovered := btn.Hovered()
 		pressed := btn.Pressed()
 		bg := ui.Transparent
@@ -1171,7 +1171,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 								return false
 							}))
 						} else {
-							hdrTitle := backendLabel(selected)
+							hdrTitle := c.agentLabel(selected)
 							if len(visible) == 0 {
 								hdrTitle = theme.Tr("模型", "Models")
 							}
@@ -1687,7 +1687,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 						toggleID := "ai-backend-toggle-" + suffix
 						lbl := strings.TrimSpace(opt.Name)
 						if lbl == "" {
-							lbl = backendLabel(k)
+							lbl = c.agentLabel(k)
 						}
 
 						c.mu.RLock()
@@ -1713,7 +1713,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 								bui.Probe(nameRow, cardID)
 								nameRow.Children(func() {
 									ui.Box(cUI).Size(20, 20).Shrink(0).Center().Children(func() {
-										icons.Brand(cUI, k, theme.IconRow, pal.Text)
+										icons.Brand(cUI, k, theme.IconRow, pal.AgentMark(string(k)))
 									})
 									bui.FadeText(cUI, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 										FontWeight(theme.WeightRegular).TextColor(pal.Text).
@@ -1722,6 +1722,11 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 								})
 
 								ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+									edit := bui.IconButton(cUI, icons.Sliders, bui.IconButtonOptions{ID: "agent-edit-" + suffix, Label: theme.Tr("配置 Agent", "Configure agent"), Tooltip: theme.Tr("配置 Agent", "Configure agent"), Variant: bui.IconPlain})
+									if edit.Clicked() {
+										c.openAddAgentModal()
+										c.editAgent(k, registryAgent{})
+									}
 									delAg := bui.IconButton(cUI, icons.Trash, bui.IconButtonOptions{
 										ID:      "ai-agent-delete-" + suffix,
 										Label:   theme.Tr("移除 Agent", "Remove agent"),
@@ -2458,8 +2463,7 @@ func (c *Controller) openAddAgentModal() {
 	c.addAgentHasStatus = hasSt
 	c.addAgentCopiedCmd = ""
 	c.addAgentErr = ""
-	c.addAgentShowAll = false
-	c.addAgentScroll = ui.ScrollState{}
+	c.agentPicker = agentPickerState{index: c.agentPicker.index}
 	shouldProbe := !c.mockResponder
 	c.mu.Unlock()
 
@@ -2516,7 +2520,6 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 	hasCurStatus := c.addAgentHasStatus
 	copiedCmd := c.addAgentCopiedCmd
 	errMsg := c.addAgentErr
-	showAll := c.addAgentShowAll
 	isMock := c.mockResponder
 	if !hasCurStatus {
 		if st, ok := c.backendStatuses[selKind]; ok {
@@ -2524,26 +2527,6 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 		} else if ov, ok := c.statusOverrides[selKind]; ok {
 			curStatus, hasCurStatus = ov, true
 		}
-	}
-	var detectedDrivers, undetectedDrivers []model.BackendKind
-	if open && step <= 1 {
-		for _, k := range model.AllBackends {
-			if k == model.BackendBuiltin {
-				continue
-			}
-			if c.isCLIDetectedLocked(k) {
-				detectedDrivers = append(detectedDrivers, k)
-			} else {
-				undetectedDrivers = append(undetectedDrivers, k)
-			}
-		}
-	}
-	statuses := make(map[model.BackendKind]BackendStatus, len(c.backendStatuses)+len(c.statusOverrides))
-	for k, v := range c.backendStatuses {
-		statuses[k] = v
-	}
-	for k, v := range c.statusOverrides {
-		statuses[k] = v
 	}
 	_, hasSelOverride := c.statusOverrides[selKind]
 	c.mu.RUnlock()
@@ -2556,185 +2539,23 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 	}
 
 	modalOpen := open
-	title := theme.Tr("添加本机 Agent", "Add local agent")
-	ais := pal.AISurface()
-
-	bui.Dialog(cUI, "ai-add-agent-modal", title, &modalOpen, bui.ModalLayout{
-		Width:     440,
-		MaxHeight: 580,
-		Centered:  true,
-	}, func() {
+	p := &c.agentPicker
+	manual := selKind == "" || isCustomACP(selKind)
+	title := theme.Tr("添加 Agent", "Add agent")
+	width := float32(612)
+	if step == 2 {
+		width = 486
+	}
+	modalID := "ai-add-agent-modal"
+	if step == 2 {
+		modalID += "-details"
+	}
+	bui.Dialog(cUI, modalID, title, &modalOpen, bui.ModalLayout{Width: width, MaxHeight: 720, Centered: true}, func() {
 		ui.Column(cUI).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(theme.Space12).Children(func() {
-			// Step 1: T3 Code style Agent Catalog picker -> clicking any row advances to Step 2 configuration.
 			if step == 1 {
-				ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
-					ui.Text(cUI, title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine()
-					closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
-						ID:      "ai-add-agent-close",
-						Label:   theme.Tr("关闭", "Close"),
-						Variant: bui.IconPlain,
-					})
-					if closeBtn.Clicked() {
-						modalOpen = false
-					}
-				})
-
-				if len(detectedDrivers) == 0 {
-					ui.Column(cUI.Key("ai-agent-none")).FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space4).
-						Radius(theme.RadiusMD).Background(ais.RailBG).Children(func() {
-						ui.Text(cUI, theme.Tr("未检测到本机 CLI Agent", "No local CLI agents detected")).
-							FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
-						ui.Text(cUI, theme.Tr("Block 通过命令行版（CLI）接入，不含桌面客户端；选择下方工具可查看安装命令。", "Block connects to CLI tools (not desktop apps). Pick an agent below to view its install command.")).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
-					})
-				}
-
-				drivers := detectedDrivers
-				if len(detectedDrivers) == 0 || showAll {
-					drivers = make([]model.BackendKind, 0, len(detectedDrivers)+len(undetectedDrivers))
-					drivers = append(drivers, detectedDrivers...)
-					drivers = append(drivers, undetectedDrivers...)
-				}
-
-				listMaxH := float32(360)
-				if len(detectedDrivers) == 0 {
-					listMaxH = 300
-				}
-				bui.Scroll(cUI.Key("ai-add-agent-step1-scroll"), &c.addAgentScroll).FillWidth().MaxHeight(listMaxH).Children(func() {
-					step1Card := ui.Column(cUI.Key("ai-add-agent-step1")).FillWidth().MinWidth(0).Clip()
-					if theme.GlassShellEnabled() {
-						bui.GroupCardSurface(step1Card)
-					} else {
-						step1Card.Radius(theme.RadiusLG).Background(pal.Card)
-					}
-					step1Card.Children(func() {
-						for _, drv := range drivers {
-							k := drv
-							suffix := backendProbeSuffix(k)
-							alreadyAdded := backends.Adapters[string(k)].Added
-							lbl := backendLabel(k)
-							rowID := "ai-agent-driver-" + suffix
-
-							st, hasSt := statuses[k]
-							badge := ""
-							if alreadyAdded {
-								badge = theme.Tr("已添加", "Added")
-							} else if hasSt {
-								switch st.State {
-								case BackendStateReady, BackendStateInstalled:
-									ver := formatBackendVersionTag(st, true)
-									if ver != "" {
-										badge = ver
-									} else {
-										badge = theme.Tr("已就绪", "Ready")
-									}
-								case BackendStateUnauth:
-									badge = theme.Tr("未登录", "Sign in")
-								case BackendStateError:
-									badge = theme.Tr("需检查", "Check")
-								case BackendStateMissing:
-									badge = theme.Tr("未安装", "Not installed")
-								}
-							} else if _, ok := resolveAutoCLIBinary(string(k)); ok {
-								badge = theme.Tr("已安装", "Installed")
-							} else {
-								badge = theme.Tr("未安装", "Not installed")
-							}
-
-							btn := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(40).PaddingX(theme.Space12).Gap(theme.Space10).
-								AlignItems(ui.Center).Justify(ui.SpaceBetween).Cursor(ui.CursorPointer).Label(lbl)
-							hov := btn.Hovered()
-							prs := btn.Pressed()
-							bg := ui.Transparent
-							if prs {
-								bg = ais.SelectedBG
-							} else if hov {
-								bg = pal.Hover
-							}
-							bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-							bui.Probe(btn, rowID)
-							btn.Children(func() {
-								ui.Row(cUI).Gap(theme.Space10).AlignItems(ui.Center).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Children(func() {
-									ui.Box(cUI).Size(28, 28).Shrink(0).Center().Radius(theme.RadiusSM).
-										Background(ais.CapsuleBG).Children(func() {
-										icons.Brand(cUI, k, 16, pal.Text)
-									})
-									bui.FadeText(cUI, lbl).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).
-										Grow(1).MinWidth(0)
-								})
-
-								ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-									trailingMetaBadge(cUI, badge)
-									ui.Box(cUI).Shrink(0).Center().Children(func() {
-										icons.DrawAnimated(cUI, icons.ChevronRight, 14, pal.DuoIconColors(pal.TextSecondary), hov || prs)
-									})
-								})
-							})
-							if btn.Clicked() {
-								opt := backends.Adapters[string(k)]
-								nm := strings.TrimSpace(opt.Name)
-								if nm == "" {
-									nm = backendLabel(k)
-								}
-								c.mu.Lock()
-								c.addAgentKind = k
-								c.addAgentStep = 2
-								c.addAgentName = nm
-								c.addAgentStatus = statuses[k]
-								_, c.addAgentHasStatus = statuses[k]
-								c.addAgentCopiedCmd = ""
-								c.addAgentErr = ""
-								shouldProbe := !c.mockResponder
-								c.mu.Unlock()
-								if shouldProbe {
-									c.runAddAgentProbeAsync()
-								}
-							}
-						}
-					})
-				})
-
-				ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
-					ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-						rescanIc := icons.Refresh
-						rescanBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
-							ID:       "ai-add-agent-rescan",
-							Label:    theme.Tr("重新扫描", "Rescan"),
-							Leading:  &rescanIc,
-							Style:    bui.ButtonSecondary,
-							Height:   theme.HeightCompact,
-							PaddingX: theme.Space10,
-						})
-						if rescanBtn.Clicked() && !isMock {
-							c.probeAllBackendsAsync()
-						}
-						if len(detectedDrivers) > 0 && len(undetectedDrivers) > 0 {
-							toggleLbl := theme.Tr("查看全部支持", "Show all")
-							if showAll {
-								toggleLbl = theme.Tr("仅看已检测", "Detected only")
-							}
-							toggleBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
-								ID:       "ai-add-agent-toggle-all",
-								Label:    toggleLbl,
-								Style:    bui.ButtonSecondary,
-								Height:   theme.HeightCompact,
-								PaddingX: theme.Space10,
-							})
-							if toggleBtn.Clicked() {
-								c.mu.Lock()
-								c.addAgentShowAll = !c.addAgentShowAll
-								c.mu.Unlock()
-							}
-						}
-					})
-					cancelBtn := bui.BtnCancel(cUI, "ai-add-agent-cancel", bui.PresetOptions{})
-					if cancelBtn.Clicked() {
-						modalOpen = false
-					}
-				})
+				c.renderAgentCatalog(cUI, pal, backends, &modalOpen)
 				return
 			}
-
 			// Step 2: environment check + display name
 			ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
 				ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
@@ -2750,8 +2571,14 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 						c.addAgentErr = ""
 						c.mu.Unlock()
 					}
-					icons.Brand(cUI, selKind, 18, pal.Text)
-					bui.FadeText(cUI, backendLabel(selKind)).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
+					label := backendLabel(selKind)
+					if manual {
+						label = theme.Tr("配置 ACP Agent", "Configure ACP agent")
+						icons.Duo(cUI, icons.ToolTerminal, 18, false)
+					} else {
+						icons.Brand(cUI, selKind, 18, pal.AgentMark(string(selKind)))
+					}
+					bui.FadeText(cUI, label).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
 				})
 				closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 					ID:      "ai-add-agent-close",
@@ -2763,118 +2590,126 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 				}
 			})
 
-			autoBin, hasAutoBin := resolveAutoCLIBinary(string(selKind))
-			installCmd, loginCmd := AgentDriverGuide(selKind)
-			ui.Column(cUI).FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space8).Radius(theme.RadiusMD).
-				Background(ais.RailBG).Children(func() {
-				statusLine := theme.Tr("正在检测本机 CLI 环境…", "Checking local CLI environment…")
-				var actionCmd, tag, binPath string
-				if probing {
-					statusLine = theme.Tr("正在检测可执行文件与登录状态…", "Verifying binary and login status…")
-				} else if hasCurStatus {
-					ver := formatBackendVersionTag(curStatus, true)
-					switch curStatus.State {
-					case BackendStateReady, BackendStateInstalled:
-						statusLine = theme.Tr("已检测到可用 CLI", "CLI detected and ready")
-						tag = ver
-					case BackendStateUnauth:
-						statusLine = theme.Tr("已检测到 CLI，请先在终端完成登录", "CLI installed; sign in via terminal")
-						if loginCmd == "" && curStatus.Message != "" {
+			var autoBin string
+			var hasAutoBin bool
+			if !manual {
+				autoBin, hasAutoBin = resolveAutoCLIBinary(string(selKind))
+			}
+			if manual {
+				c.renderManualCommand(cUI, pal)
+			} else {
+				installCmd, loginCmd := AgentDriverGuide(selKind)
+				ui.Column(cUI).FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space8).Radius(theme.RadiusMD).
+					Background(pal.AISurface().RailBG).Children(func() {
+					statusLine := theme.Tr("正在检测本机 CLI 环境…", "Checking local CLI environment…")
+					var actionCmd, tag, binPath string
+					if probing {
+						statusLine = theme.Tr("正在检测可执行文件与登录状态…", "Verifying binary and login status…")
+					} else if hasCurStatus {
+						ver := formatBackendVersionTag(curStatus, true)
+						switch curStatus.State {
+						case BackendStateReady, BackendStateInstalled:
+							statusLine = theme.Tr("已检测到 CLI", "CLI detected")
+							tag = ver
+						case BackendStateUnauth:
+							statusLine = theme.Tr("已检测到 CLI，请先在终端完成登录", "CLI installed; sign in via terminal")
+							if loginCmd == "" && curStatus.Message != "" {
+								statusLine = curStatus.Message
+							}
+							tag = theme.Tr("未登录", "Sign in")
+							actionCmd = loginCmd
+						case BackendStateUnsupported:
 							statusLine = curStatus.Message
+							actionCmd = installCmd
+						case BackendStateError:
+							if strings.TrimSpace(curStatus.Message) != "" {
+								statusLine = curStatus.Message
+							} else {
+								statusLine = theme.Tr("CLI 检测失败，请检查安装状态或可执行路径", "CLI verification failed; check installation or path")
+							}
+							tag = theme.Tr("检测失败", "Failed")
+							actionCmd = installCmd
+						default:
+							if strings.TrimSpace(curStatus.Message) != "" {
+								statusLine = curStatus.Message
+							} else {
+								statusLine = theme.Tr("未在系统 PATH 中检测到可执行文件", "CLI not found in system PATH")
+							}
+							if curStatus.State == BackendStateMissing {
+								tag = theme.Tr("未安装", "Not installed")
+							}
+							actionCmd = installCmd
 						}
-						tag = theme.Tr("未登录", "Sign in")
-						actionCmd = loginCmd
-					case BackendStateUnsupported:
-						statusLine = curStatus.Message
-						actionCmd = installCmd
-					case BackendStateError:
-						if strings.TrimSpace(curStatus.Message) != "" {
-							statusLine = curStatus.Message
-						} else {
-							statusLine = theme.Tr("CLI 检测失败，请检查安装状态或可执行路径", "CLI verification failed; check installation or path")
-						}
-						tag = theme.Tr("检测失败", "Failed")
-						actionCmd = installCmd
-					default:
-						if strings.TrimSpace(curStatus.Message) != "" {
-							statusLine = curStatus.Message
-						} else {
-							statusLine = theme.Tr("未在系统 PATH 中检测到可执行文件", "CLI not found in system PATH")
-						}
-						if curStatus.State == BackendStateMissing {
-							tag = theme.Tr("未安装", "Not installed")
-						}
-						actionCmd = installCmd
-					}
-				} else if hasAutoBin {
-					statusLine = theme.Tr("已定位可执行文件", "Located binary")
-					binPath = autoBin
-				} else {
-					statusLine = theme.Tr("未在系统 PATH 中检测到可执行文件", "CLI not found in system PATH")
-					tag = theme.Tr("未安装", "Not installed")
-					actionCmd = installCmd
-				}
-
-				ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-					ic := icons.HelpCircle
-					icCol := pal.TextSecondary
-					if hasCurStatus && (curStatus.State == BackendStateReady || curStatus.State == BackendStateInstalled) {
-						ic = icons.Check
-						icCol = pal.Accent
-					}
-					if binPath != "" {
-						ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Shrink(0).Children(func() {
-							icons.Draw(cUI, ic, 15, pal.DuoIconColors(icCol))
-							ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-						})
-						pathText := ui.Text(cUI, binPath).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
-						bui.Tooltip(cUI, pathText, binPath)
+					} else if hasAutoBin {
+						statusLine = theme.Tr("已定位可执行文件", "Located binary")
+						binPath = autoBin
 					} else {
-						ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Children(func() {
-							icons.Draw(cUI, ic, 15, pal.DuoIconColors(icCol))
-							ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+						statusLine = theme.Tr("未在系统 PATH 中检测到可执行文件", "CLI not found in system PATH")
+						tag = theme.Tr("未安装", "Not installed")
+						actionCmd = installCmd
+					}
+
+					ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+						ic := icons.HelpCircle
+						icCol := pal.TextSecondary
+						if hasCurStatus && (curStatus.State == BackendStateReady || curStatus.State == BackendStateInstalled) {
+							ic = icons.Check
+							icCol = pal.Accent
+						}
+						if binPath != "" {
+							ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Shrink(0).Children(func() {
+								icons.Draw(cUI, ic, 15, pal.DuoIconColors(icCol))
+								ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+							})
+							pathText := ui.Text(cUI, binPath).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+							bui.Tooltip(cUI, pathText, binPath)
+						} else {
+							ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Children(func() {
+								icons.Draw(cUI, ic, 15, pal.DuoIconColors(icCol))
+								ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+							})
+							trailingMetaBadge(cUI, tag)
+						}
+					})
+
+					if actionCmd != "" {
+						cmdRow := ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+							Padding(6, 10)
+						if theme.GlassShellEnabled() {
+							g := pal.Glass(false)
+							cmdRow.Radius(theme.RadiusListG).Background(g.ControlBG).Border(1, g.ControlBorder)
+						} else {
+							cmdRow.Radius(theme.RadiusSM).Background(pal.Card)
+						}
+						cmdRow.Children(func() {
+							ui.Text(cUI, actionCmd).Font("monospace").FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
+								Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+							cpLbl := theme.Tr("复制", "Copy")
+							cpIc := icons.Copy
+							if copiedCmd == actionCmd {
+								cpLbl = theme.Tr("已复制", "Copied")
+								cpIc = icons.Check
+							}
+							cpBtn := bui.ActionButton(cUI, "ai-add-agent-copy-cmd", cpLbl, &cpIc, bui.ButtonSecondary, false)
+							if cpBtn.Clicked() {
+								cUI.WriteClipboard(actionCmd)
+								c.mu.Lock()
+								c.addAgentCopiedCmd = actionCmd
+								c.mu.Unlock()
+							}
 						})
-						trailingMetaBadge(cUI, tag)
 					}
 				})
 
-				if actionCmd != "" {
-					cmdRow := ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-						Padding(6, 10)
-					if theme.GlassShellEnabled() {
-						g := pal.Glass(false)
-						cmdRow.Radius(theme.RadiusListG).Background(g.ControlBG).Border(1, g.ControlBorder)
-					} else {
-						cmdRow.Radius(theme.RadiusSM).Background(pal.Card)
-					}
-					cmdRow.Children(func() {
-						ui.Text(cUI, actionCmd).Font("monospace").FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
-							Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
-						cpLbl := theme.Tr("复制", "Copy")
-						cpIc := icons.Copy
-						if copiedCmd == actionCmd {
-							cpLbl = theme.Tr("已复制", "Copied")
-							cpIc = icons.Check
-						}
-						cpBtn := bui.ActionButton(cUI, "ai-add-agent-copy-cmd", cpLbl, &cpIc, bui.ButtonSecondary, false)
-						if cpBtn.Clicked() {
-							cUI.WriteClipboard(actionCmd)
-							c.mu.Lock()
-							c.addAgentCopiedCmd = actionCmd
-							c.mu.Unlock()
-						}
-					})
-				}
-			})
-
+			}
 			ui.Column(cUI).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
 				ui.Column(cUI.Key("ai-add-agent-name-col")).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 					ui.Text(cUI, theme.Tr("显示名称", "Display name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 					nm := draftName
 					nmFrame, nmIn := bui.TextInput(cUI, &nm, bui.TextInputOptions{
 						ID:          "ai-add-agent-name",
-						Placeholder: backendLabel(selKind),
+						Placeholder: theme.Tr("Agent 名称", "Agent name"),
 						Height:      theme.HeightControl,
 					})
 					nmFrame.FillWidth().MinWidth(0).Radius(theme.RadiusMD)
@@ -2887,6 +2722,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 
 			})
 
+			c.renderAgentAccess(cUI, pal, selKind)
 			if errMsg != "" {
 				ui.Box(cUI.Key("ai-add-agent-err")).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space12).Radius(theme.RadiusMD).
 					Background(pal.DangerSurface).Children(func() {
@@ -2895,23 +2731,27 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 			}
 
 			ui.Row(cUI.Key("ai-add-agent-footer")).FillWidth().MinWidth(0).Wrap().Padding(theme.Space4, 0, 0, 0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				reLbl := theme.Tr("重新检测", "Verify")
-				if probing {
-					reLbl = theme.Tr("检测中…", "Checking…")
-				}
-				reIc := icons.Refresh
-				reBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
-					ID:       "ai-add-agent-probe",
-					Label:    reLbl,
-					Leading:  &reIc,
-					Style:    bui.ButtonSecondary,
-					Disabled: probing,
-					Loading:  probing,
-				})
-				if reBtn.Clicked() && !probing {
-					c.runAddAgentProbeAsync()
-				}
+				if !manual {
+					reLbl := theme.Tr("重新检测", "Verify")
+					if probing {
+						reLbl = theme.Tr("检测中…", "Checking…")
+					}
+					reIc := icons.Refresh
+					reBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
+						ID:       "ai-add-agent-probe",
+						Label:    reLbl,
+						Leading:  &reIc,
+						Style:    bui.ButtonSecondary,
+						Disabled: probing,
+						Loading:  probing,
+					})
+					if reBtn.Clicked() && !probing {
+						c.runAddAgentProbeAsync()
+					}
 
+				} else {
+					ui.Box(cUI).Grow(1)
+				}
 				ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 					backIc := icons.ArrowLeft
 					backBtn := bui.ActionButton(cUI, "ai-add-agent-step1-btn", theme.Tr("上一步", "Back"), &backIc, bui.ButtonSecondary, false)
@@ -2926,16 +2766,21 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 						subLbl = theme.Tr("保存配置", "Save")
 					}
 					subIc := icons.Check
-					submitBtn := bui.ActionButton(cUI, "ai-add-agent-submit", subLbl, &subIc, bui.ButtonPrimary, false)
-					if submitBtn.Clicked() {
+					disabled := probing || (p.access == "full" && !p.consent) || (manual && (strings.TrimSpace(p.command) == "" || strings.TrimSpace(draftName) == ""))
+					submitBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{ID: "ai-add-agent-submit", Label: subLbl, Leading: &subIc, Style: bui.ButtonPrimary, Disabled: disabled})
+					if submitBtn.Clicked() && !disabled {
 						hasCustomBin := strings.TrimSpace(backends.Adapters[string(selKind)].BinaryPath) != ""
-						if !isMock && !hasSelOverride && !hasAutoBin && !hasCustomBin && (!hasCurStatus || curStatus.State == BackendStateMissing) {
+						if !manual && !isMock && !hasSelOverride && !hasAutoBin && !hasCustomBin && (!hasCurStatus || curStatus.State == BackendStateMissing) {
 							c.mu.Lock()
 							c.addAgentErr = theme.Tr("未检测到 CLI，请先执行上方安装命令，再点「重新检测」", "CLI not found; run the install command above, then click Verify")
 							c.mu.Unlock()
 							return
 						}
-						if err := c.AddAgentEntry(selKind, draftName); err != nil {
+						var args []string
+						if manual && p.args != "" {
+							args = strings.Split(strings.ReplaceAll(p.args, "\r\n", "\n"), "\n")
+						}
+						if err := c.AddConfiguredAgent(selKind, draftName, p.command, args, p.access); err != nil {
 							c.mu.Lock()
 							c.addAgentErr = err.Error()
 							c.mu.Unlock()
@@ -2976,7 +2821,7 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 		c.refreshProviderModelsAsync(annotCfg.Provider, false)
 	}
 	if lbl == "" {
-		lbl = backendLabel(kind)
+		lbl = c.agentLabel(kind)
 	}
 	thinkLbl := thinkingDisplayLabel(effAnnotThinking)
 	if tipModel == "" {
