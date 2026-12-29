@@ -1369,6 +1369,40 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 	body := ui.Column(c.Key("settings-appearance-body")).FillWidth().MinWidth(0).Gap(settingsGroupGap())
 	width := body.Bounds().W
 	body.Children(func() {
+		preview := pal
+		bui.SettingsGroup(c, theme.Tr("主题与配色", "Theme & color"), nil, func() {
+			curTheme := st.Theme
+			if curTheme == "" {
+				curTheme = theme.CurrentThemeMode()
+			}
+			if picked, changed := appearanceModePicker(c, curTheme); changed {
+				sysDark := c.Theme().Dark
+				if mygo.App.IsReady() {
+					sysDark = mygo.Theme.IsDark()
+				}
+				theme.SetThemeMode(picked, sysDark)
+				if mygo.App.IsReady() {
+					switch picked {
+					case model.ThemeDark:
+						mygo.Theme.SetSource(mygo.ThemeDark)
+					case model.ThemeLight:
+						mygo.Theme.SetSource(mygo.ThemeLight)
+					default:
+						mygo.Theme.SetSource(mygo.ThemeSystem)
+					}
+				}
+				if m.PluginHost != nil {
+					m.PluginHost.SyncTheme()
+				}
+				m.mutateState(func(s *model.AppState) {
+					s.Theme = picked
+				})
+			}
+
+			preview = m.appearanceThemes(c, width, choices, keys)
+			m.appearanceAccent(c, st)
+		})
+
 		showGlass := theme.WindowGlassSupported()
 		language := func() {
 			value := string(theme.Language())
@@ -1431,39 +1465,6 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 			}
 		})
 
-		preview := pal
-		bui.SettingsGroup(c, theme.Tr("主题与配色", "Theme & color"), nil, func() {
-			curTheme := st.Theme
-			if curTheme == "" {
-				curTheme = theme.CurrentThemeMode()
-			}
-			if picked, changed := appearanceModePicker(c, curTheme); changed {
-				sysDark := c.Theme().Dark
-				if mygo.App.IsReady() {
-					sysDark = mygo.Theme.IsDark()
-				}
-				theme.SetThemeMode(picked, sysDark)
-				if mygo.App.IsReady() {
-					switch picked {
-					case model.ThemeDark:
-						mygo.Theme.SetSource(mygo.ThemeDark)
-					case model.ThemeLight:
-						mygo.Theme.SetSource(mygo.ThemeLight)
-					default:
-						mygo.Theme.SetSource(mygo.ThemeSystem)
-					}
-				}
-				if m.PluginHost != nil {
-					m.PluginHost.SyncTheme()
-				}
-				m.mutateState(func(s *model.AppState) {
-					s.Theme = picked
-				})
-			}
-
-			preview = m.appearanceThemes(c, width, choices, keys)
-			m.appearanceAccent(c, st)
-		})
 		edFont, cdFont, lh := theme.Typography()
 		if strings.TrimSpace(st.EditorFont) != "" {
 			edFont = st.EditorFont
