@@ -597,6 +597,7 @@ type Session struct {
 	ctxMenuLockedFromPtr bool
 	ctxMenuLockedValid   bool
 	ctxMenuLockedRaw     string
+	ctxMenuWebLink       string
 	ctxMenuLockedTarget  resolvedPathTarget
 	ctxMenuLockedSel     Position
 	ctxMenuOwnerKey      string

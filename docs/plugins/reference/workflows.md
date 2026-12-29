@@ -236,7 +236,9 @@ Show the diff against the current note. After approval pass that proposal unchan
 
 **Keep a site beside your notes**
 
-For example, a button can open `https://www.desmos.com/calculator` via `host.system.open_url` so the user can arrange the browser beside Block. A Stage covers the note. The current plugin API cannot run an external site inside a note or create a separate native window.
+Write `[Graph](https://www.desmos.com/calculator)` in the note. On desktop, right-click an HTTPS link in the text or a table and choose **Open beside note**. The page stays in a resizable right panel while you switch notes. No plugin is needed. Markdown stores only the link. To keep a particular graph, paste the site's share link back into the note.
+
+Closing the panel ends its temporary session. If a cross-site redirect or sign-in is blocked, open the original link in your browser. Plugin buttons can still use `system:open` with `host.system.open_url` to open a link in the system browser. Plugins cannot control the reader, run a third-party site in the note body or create native windows.
 
 **Call a service**
 

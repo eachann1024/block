@@ -1751,7 +1751,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 						hover = &bui.ReadLinkHover{
 							At:     ui.Point{X: pt.X - rect.X, Y: pt.Y - rect.Y},
 							Links:  runs.links,
-							Attach: func(el ui.Element) { s.attachLinkTooltip(c, el) },
+							Attach: func(el ui.Element, link string) { s.attachLinkTooltip(c, el, link) },
 						}
 					}
 				}
@@ -2796,12 +2796,12 @@ func (s *Session) renderDisplaySpansChildren(c *ui.Context, _ int, b *model.Bloc
 			if el.Hovered() {
 				el.Underline()
 			}
-			s.attachLinkTooltip(c, el)
+			s.attachLinkTooltip(c, el, spanLinks[i])
 		}
 	}
 }
 
-func (s *Session) attachLinkTooltip(c *ui.Context, el ui.Element) {
+func (s *Session) attachLinkTooltip(c *ui.Context, el ui.Element, link string) {
 	if s.readOnly || c.Modifiers() == ui.Cmd {
 		el.Cursor(ui.CursorPointer)
 	}
@@ -2811,15 +2811,11 @@ func (s *Session) attachLinkTooltip(c *ui.Context, el ui.Element) {
 	} else if !theme.IsMacOS() {
 		linkTrigger = theme.Tr("Ctrl + 点击", "Ctrl + Click")
 	}
-	bui.RichTooltip(c, el, bui.TooltipSpec{
-		Pill:      true,
-		Placement: bui.TooltipAbove,
-		Rows: []bui.TooltipRow{{
-			Trigger:     linkTrigger,
-			TriggerTone: bui.TooltipToneAccent,
-			Detail:      theme.Tr("访问链接", "open link"),
-		}},
-	})
+	rows := []bui.TooltipRow{{Trigger: linkTrigger, TriggerTone: bui.TooltipToneAccent, Detail: theme.Tr("访问链接", "Open link")}}
+	if s.canReadBeside(link) {
+		rows = append(rows, bui.TooltipRow{Trigger: theme.Tr("右键", "Right-click"), TriggerTone: bui.TooltipToneAccent, Detail: theme.Tr("在旁边打开", "Open beside note")})
+	}
+	bui.RichTooltip(c, el, bui.TooltipSpec{Pill: len(rows) == 1, Placement: bui.TooltipAbove, Rows: rows})
 }
 
 func (s *Session) blockHasInlineRewrite(idx int) bool {

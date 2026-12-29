@@ -68,8 +68,9 @@ type Workspace struct {
 	pluginChordTaker     func(mods ui.Modifiers, key ui.Key) bool
 	chatDockP            float32 // docked AI slot reveal progress last frame; render goroutine only
 	feedbackDockOpen     bool    // feedback owned the right dock last frame; render goroutine only
-	chatDockOwner        int     // who filled the right dock last frame (0 none, 1 AI, 2 plugin, 3 feedback); render goroutine only
+	chatDockOwner        int     // who filled the right dock last frame (0 none, 1 AI, 2 plugin, 3 feedback, 4 web reader); render goroutine only
 	feedbackPanelW       float32
+	reader               linkReader
 	zoomPct              int
 	appZoomPct           int
 	zoomEditor           atomic.Bool
@@ -1800,6 +1801,7 @@ func (w *Workspace) CleanupPluginStage() {
 	if w.stageCtrl != nil {
 		w.stageCtrl.Destroy()
 	}
+	w.reader.close()
 	if w.htmlPreviewCtrl != nil {
 		w.htmlPreviewCtrl.DestroyAll()
 	}
@@ -4282,6 +4284,7 @@ func (w *Workspace) setNotebook(folder string, deferActiveLoad bool) error {
 				w.mu.Unlock()
 			}
 		}
+		w.reader.close()
 		if w.htmlPreviewCtrl != nil {
 			w.htmlPreviewCtrl.DestroyAll()
 		}
@@ -4606,6 +4609,7 @@ func (w *Workspace) ForgetNotebook(root string) {
 				w.videoSurf = nil
 			}
 			w.persistRecentNotes()
+			w.reader.close()
 			if w.htmlPreviewCtrl != nil {
 				w.htmlPreviewCtrl.DestroyAll()
 			}
@@ -7069,6 +7073,7 @@ func (w *Workspace) CloseAllTabs() {
 	for _, sf := range closedSurfaces {
 		sf.releasePDF()
 	}
+	w.reader.close()
 	if w.htmlPreviewCtrl != nil {
 		w.htmlPreviewCtrl.DestroyAll()
 	}
@@ -8531,7 +8536,14 @@ func (w *Workspace) shellInputLocked(winW float32) ShellInput {
 	}
 	pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
 	feedbackOpen := !aiOpen && !pluginPanelOpen && w.modals.IsFeedbackOpen()
+	readerOpen := !aiOpen && !pluginPanelOpen && !feedbackOpen && w.reader.page.Load() != nil
 	chatDesiredW := w.ai.PanelWidth()
+	if readerOpen {
+		chatDesiredW = w.reader.width
+		if chatDesiredW == 0 {
+			chatDesiredW = NoteFloor
+		}
+	}
 	if pluginPanelOpen {
 		chatDesiredW = w.pluginUI.panelWidth()
 	}
@@ -8545,7 +8557,7 @@ func (w *Workspace) shellInputLocked(winW float32) ShellInput {
 		SidebarVisible:  sidebarVisible,
 		SidebarPinned:   w.sidebarPinned || renameVisible,
 		SidebarDesiredW: w.sidebarWidth,
-		ChatVisible:     aiOpen || pluginPanelOpen || feedbackOpen,
+		ChatVisible:     aiOpen || pluginPanelOpen || feedbackOpen || readerOpen,
 		ChatFullscreen:  aiOpen && w.ai.IsFullscreen(),
 		ChatDesiredW:    chatDesiredW,
 	}
@@ -9196,8 +9208,11 @@ func (w *Workspace) Render(c *ui.Context) {
 
 	shell := w.isStartupEmptyShell()
 	if !shell {
-		w.zoomEditor.Store(w.zoomTargetsEditor(c))
-		w.handleEditorZoomShortcuts(c)
+		readerFocused := w.reader.focused(c)
+		w.zoomEditor.Store(!readerFocused && w.zoomTargetsEditor(c))
+		if !readerFocused {
+			w.handleEditorZoomShortcuts(c)
+		}
 	}
 
 	zoom := float32(w.ZoomPct()) / 100.0
@@ -9213,6 +9228,7 @@ func (w *Workspace) Render(c *ui.Context) {
 
 	theme.WithSurface("chrome", func() {
 		w.renderWorkspaceChrome(c)
+		w.syncReaderVisibility(c)
 		bui.EndWindowChrome(c)
 		syncTrafficLights(appZoom)
 		bui.RenderWindowControls(c)
@@ -9389,7 +9405,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		vpW = 1100
 	}
 
-	w.handleAppShortcuts(c, vpW)
+	if !w.reader.focused(c) && w.reader.replace == "" {
+		w.handleAppShortcuts(c, vpW)
+	}
+	w.syncLinkReader(c)
 	w.flushOrScheduleDirtySessions()
 	w.syncFeedbackDock()
 
@@ -10191,6 +10210,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						}
 						pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
 						feedbackOpen := !aiOpen && !pluginPanelOpen && w.modals.IsFeedbackOpen()
+						readerOpen := !aiOpen && !pluginPanelOpen && !feedbackOpen && w.reader.page.Load() != nil
 						// One panel replacing another in the right dock hands the dock
 						// over in place instead of closing and opening side by side.
 						dockOwner := 0
@@ -10202,6 +10222,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							dockOwner = 2
 						case feedbackOpen:
 							dockOwner = 3
+						case readerOpen:
+							dockOwner = 4
 						}
 						dockHandoff := bui.DockHandoff{
 							Active: dockOwner != 0 && w.chatDockOwner != 0 && dockOwner != w.chatDockOwner,
@@ -10215,7 +10237,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						useWebView := activeSurf != nil && ((activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
 							activeSurf.IsAudio || (activeSurf.IsPDF && !pdf.NativeSupported()) || activeSurf.IsPluginViewer() ||
 							(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !bui.IsProbeEnabled()))
-						if !useWebView && activeStage == nil {
+						if !useWebView && activeStage == nil && !readerOpen {
 							bui.ClearWebViewHoles()
 						}
 
@@ -10369,7 +10391,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												activeSess.SetNotifyFunc(w.notify)
 												activeSess.SetInlineTitleEnabled(stSnap.ShowNoteTitleOn())
 												activeSess.SetCanvasTopPad(0)
-												activeSess.SetExternalFocus(w.sidebarUI.OwnsEditorYield(c))
+												activeSess.SetExternalFocus(w.sidebarUI.OwnsEditorYield(c) || w.reader.focused(c))
 												if w.sidebarUI.RenamingPath != "" && activeSess.HasInlineTitleDraft() {
 													activeSess.CancelInlineTitleEdit()
 												}
@@ -10441,6 +10463,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										w.chatDockP = max(w.chatDockP, w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout, 0, dockHandoff, nil))
 									}
 									w.chatDockP = max(w.chatDockP, w.renderFeedbackDock(c, layout.ChatDocked && feedbackOpen, layout, 0, dockHandoff, nil))
+									w.chatDockP = max(w.chatDockP, w.renderLinkDock(c, layout.ChatDocked && readerOpen, layout, 0, dockHandoff, nil))
 								}
 							})
 						})
@@ -10472,6 +10495,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							feedbackP := w.renderFeedbackDock(c, layout.ChatDocked && feedbackOpen, layout, dockGap, dockHandoff,
 								func(el ui.Element) ui.Element { return bui.GlassSlabSurface(el, glassActive) })
 							w.chatDockP = max(w.chatDockP, feedbackP)
+							w.chatDockP = max(w.chatDockP, w.renderLinkDock(c, layout.ChatDocked && readerOpen, layout, dockGap, dockHandoff,
+								func(el ui.Element) ui.Element { return bui.GlassSlabSurface(el, glassActive) }))
 						}
 					}
 					if glassShell {
@@ -10589,6 +10614,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 		// 3. Modal Overlays (Search, About, Performance, Updater, Collab).
 		w.modals.RenderModals(c)
+		w.confirmLinkReplacement(c)
 		w.renderCollabOverlay(c, activeTab, tbSurface == SurfaceNote, !inSettings && !aiImmersive && (tbSurface == SurfaceNote || w.hasAnyActiveCollab()))
 		dockID := bui.CornerDockEditor
 		switch {

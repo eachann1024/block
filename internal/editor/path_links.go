@@ -2140,17 +2140,24 @@ func (s *Session) hitInlinePathAtPoint(idx int, b *model.Block, pt ui.Point) (in
 	return cand, found
 }
 
-func (s *Session) inlinePathCandidateAtPointer(pt ui.Point) (inlinePathCandidate, bool) {
-	if s == nil || s.previewMedia != nil || s.doc == nil || len(s.doc.Blocks) == 0 {
-		return inlinePathCandidate{}, false
+// Resolve one target at the pointer, even when the caret or a selection
+// belongs to a different link. Explicit web links take priority over path-like labels.
+func (s *Session) contextLinksAt(pt ui.Point) (web, path string) {
+	if s.doc == nil || len(s.doc.Blocks) == 0 {
+		return "", ""
 	}
 	pos := s.hitPositionAtPoint(pt.X, pt.Y)
-	if pos.Block >= 0 && pos.Block < len(s.doc.Blocks) {
-		if cand, ok := s.hitInlinePathAtPoint(pos.Block, &s.doc.Blocks[pos.Block], pt); ok {
-			return cand, true
-		}
+	if pos.Block < 0 || pos.Block >= len(s.doc.Blocks) {
+		return "", ""
 	}
-	return inlinePathCandidate{}, false
+	b := &s.doc.Blocks[pos.Block]
+	if link := s.hitExplicitLinkAtPoint(pos.Block, b, pt); s.canReadBeside(link) {
+		return link, ""
+	}
+	if cand, ok := s.hitInlinePathAtPoint(pos.Block, b, pt); ok {
+		return "", cand.raw
+	}
+	return "", ""
 }
 
 func (s *Session) inlinePathCandidateAtCaret() (inlinePathCandidate, bool) {
@@ -2185,6 +2192,15 @@ func revealPathMenuLabel() string {
 	}
 }
 
+type webReaderHost interface {
+	OpenLinkBeside(string)
+}
+
+func (s *Session) canReadBeside(raw string) bool {
+	_, ok := s.host.(webReaderHost)
+	return ok && s.previewMedia == nil && media.ReaderHost(raw) != ""
+}
+
 func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, ownerKey string) {
 	if s == nil || s.previewMedia != nil {
 		return
@@ -2206,11 +2222,13 @@ func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, owner
 		s.ctxMenuLockedValid = false
 		s.ctxMenuLockedRaw = ""
 		s.ctxMenuLockedTarget = resolvedPathTarget{}
-		if cand, ok := s.inlinePathCandidateAtPointer(pt); ok {
-			res, ready := s.probeInlinePath(cand.raw)
+		web, path := s.contextLinksAt(pt)
+		s.ctxMenuWebLink = web
+		if path != "" {
+			res, ready := s.probeInlinePath(path)
 			if !ready || res.exists {
 				s.ctxMenuLockedValid = true
-				s.ctxMenuLockedRaw = cand.raw
+				s.ctxMenuLockedRaw = path
 				s.ctxMenuLockedTarget = res
 			}
 		}
@@ -2220,6 +2238,7 @@ func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, owner
 		s.ctxMenuOwnerKey = ownerKey
 		s.ctxMenuLocked = true
 		s.ctxMenuLockedFromPtr = false
+		s.ctxMenuWebLink = ""
 		s.ctxMenuLockedSel = s.selHead
 		s.ctxMenuLockedValid = false
 		s.ctxMenuLockedRaw = ""
@@ -2232,6 +2251,17 @@ func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, owner
 				s.ctxMenuLockedTarget = res
 			}
 		}
+	}
+	if link := s.ctxMenuWebLink; link != "" {
+		m.Separator()
+		label := theme.Tr("在旁边打开", "Open beside note") + "  " + media.ReaderHost(link)
+		if m.Item(label).ID(fmt.Sprintf("web-reader:%d", s.ctxMenuSeq)).Chosen() {
+			s.clearInlinePathContextMenuLock()
+			if host, ok := s.host.(webReaderHost); ok {
+				host.OpenLinkBeside(link)
+			}
+		}
+		return
 	}
 	if !s.ctxMenuLockedValid || s.ctxMenuLockedRaw == "" {
 		return

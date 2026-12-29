@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"golang.org/x/net/idna"
 )
 
 var ErrInvalid = errors.New("invalid or out-of-scope media")
@@ -34,6 +36,33 @@ func WebLink(raw string) string {
 		}
 	}
 	return ""
+}
+
+// ReaderHost validates a link before showing an action or loading a web page.
+// HTTP and mail links keep their usual external handlers.
+func ReaderHost(raw string) string {
+	if raw == "" || WebLink(raw) != raw {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || strings.Contains(u.Host, "%") {
+		return ""
+	}
+	// Match the browser's ASCII host, including internationalized names.
+	// An explicit default port usually disappears after navigation.
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	} else {
+		host, err = idna.Lookup.ToASCII(host)
+		if err != nil || len(host) == 0 || len(host) > 253 {
+			return ""
+		}
+	}
+	if port := u.Port(); port != "" && port != "443" {
+		host += ":" + port
+	}
+	return host
 }
 
 func validReference(s string) bool {

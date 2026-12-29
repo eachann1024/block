@@ -1033,7 +1033,7 @@ func (line *hanLine) paint(p *ui.Painter, x, baseline float32, color ui.Color) {
 type ReadLinkHover struct {
 	At     ui.Point
 	Links  []RichLinkRange
-	Attach func(ui.Element)
+	Attach func(ui.Element, string)
 }
 
 // The rows in this path contain only Han ideographs. A rune here is
@@ -1203,7 +1203,7 @@ func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span
 			q.hovered = link
 			box.Children(func() {
 				anchor := ui.Box(c.Key(link.Start)).Absolute().Left(rect.X).Top(rect.Y).Width(rect.W).Height(rect.H)
-				hover.Attach(anchor)
+				hover.Attach(anchor, link.URL)
 			})
 		}
 	}
