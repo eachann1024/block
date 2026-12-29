@@ -1408,6 +1408,11 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 				}
 			}
 			body := sizeBlockBody(ui.Column(c.Key("body")), bodyMaxW)
+			// Switching from renderPlainBlock mounts this column around existing
+			// text. Keep the whole subtree visible on focus and selection.
+			if b.Kind == model.BlockParagraph || b.Kind.IsList() || b.Kind.IsHeading() {
+				body.Opacity(1)
+			}
 			body.Children(func() {
 				if isCollapsedDrag {
 					s.renderCollapsedDragBlock(c, idx, b)
