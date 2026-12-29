@@ -37,6 +37,23 @@ func (t *Tester) BlockExportBGRA() (pixels []byte, width, height int, release fu
 	return m.Pix, m.W, m.H, t.h.img.Release
 }
 
+// A thumb jump can retire a whole viewport of table cells. Reuse the
+// already-cleared states for the next jump, without preallocating them
+// or retaining the larger pool when the user leaves the sheet.
+func (rt *engine) blockFreeLimit(frame uint64) int {
+	if frame != 0 && rt.blockGridFrame == frame {
+		return 2048
+	}
+	return maxFree
+}
+
+func (rt *engine) blockTrimFree() {
+	if limit := rt.blockFreeLimit(rt.frame); len(rt.free) > limit {
+		clear(rt.free[limit:])
+		rt.free = rt.free[:limit]
+	}
+}
+
 // Called during the existing top-down commit, before laidX/Y are updated.
 // No extra tree walk or global registry. Only the outer newly mounted node
 // fades, so a deep subtree has the same opacity as one label.
@@ -50,6 +67,9 @@ func (rt *engine) blockCommitArrival(e *node) {
 	// item count is an arrival. Recycled viewport rows paint immediately.
 	if list := e.list; list != nil {
 		list.s.blockScroller = e.id
+		if list.flat && list.n >= 1000 {
+			rt.blockGridFrame = rt.frame
+		}
 		s.blockGrew = int32(list.n) > s.blockRows
 		s.blockRows = int32(list.n)
 	}

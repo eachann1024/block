@@ -83,9 +83,14 @@ export function withArrival(root, run) {
     patch("runtime.go", "s.laidX, s.laidY = s.scrollX, s.scrollY", "rt.blockCommitArrival(e)\n\ts.laidX, s.laidY = s.scrollX, s.scrollY");
     patch("paint.go", "styled := e.styleFn != nil || r != nil", "styled := e.styleFn != nil || r != nil || e.st.blockArrival != 0");
     patch("paint.go", "if e.flags&flagInvisible != 0 || e.backface", "if e.st.blockArrival != 0 && !e.effecting { p.blockPaintArrival(e) }\n\tif e.flags&flagInvisible != 0 || e.backface");
+    patch("runtime.go", "type engine struct {", "type engine struct {\n\tblockWindowPress bool\n\tblockGridFrame uint64");
+    // Key undoes a provisional lookup during build, before the new tree
+    // commits. Use the last committed pool there and this frame's at prune.
+    patch("context.go", "if len(rt.free) < maxFree {", "if len(rt.free) < rt.blockFreeLimit(rt.frame-1) {");
+    patch("runtime.go", "if len(rt.free) < maxFree {", "if len(rt.free) < rt.blockFreeLimit(rt.frame) {");
+    patch("runtime.go", "rt.prune()", "$&\n\trt.blockTrimFree()");
     // MyGo normally starts a window drag only on an empty DragWindow region.
     // Keep button clicks until the same movement threshold used for data drags.
-    patch("runtime.go", "type engine struct {", "type engine struct {\n\tblockWindowPress bool");
     patch("input.go", "rt.downing++", "rt.blockWindowPress = false\n\trt.downing++");
     patch("input.go", "rt.pressDragger = pressDragger(rt, chain, target)",
       "$&\n\trt.blockWindowPress = button == 0 && rt.pressDragger == 0 && rt.blockWindowButton(chain, target)");
