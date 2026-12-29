@@ -1350,6 +1350,10 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 		Gap(0).
 		HandleInput(s.ForwardDocumentScroll)
 	bui.Probe(rail, "outline-rail")
+	if len(ticks) < len(items) {
+		// Sampling replaces tick IDs as the active section moves.
+		bui.SkipContentArrival(rail)
+	}
 
 	// Keep the hit rows still. Only the ink follows the pointer, continuously
 	// between adjacent rows, including in a downsampled outline.

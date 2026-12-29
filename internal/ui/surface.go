@@ -559,6 +559,15 @@ func GroupCardSurface(el ui.Element) ui.Element {
 	return el
 }
 
+// SkipContentArrival paints a virtual viewport and its children immediately.
+// The desktop build adds the automatic fade. Plain MyGo already paints
+// immediately. Explicit hover and selection animations work in both.
+func SkipContentArrival(el ui.Element) {
+	if v, ok := any(el).(interface{ BlockSkipArrival() }); ok {
+		v.BlockSkipArrival()
+	}
+}
+
 // GlassTopScrollEdge returns a soft macOS-style scroll edge overlay element that
 // fades scrolling paper content gently underneath floating titlebar capsules.
 func GlassTopScrollEdge(c *ui.Context, key string, bg ui.Color) ui.Element {

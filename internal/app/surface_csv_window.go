@@ -64,9 +64,15 @@ func (g *csvSheet) prepareColumns(c *ui.Context, enabled bool, part *workbookShe
 	if width <= 0 {
 		return
 	}
-	// Bounds describe the previous frame. A precise wheel event has
-	// already moved the table, so build its destination columns directly.
-	if prev != nil && prev.wheelX != 0 {
+	// Desktop builds expose the current offset before layout, including
+	// thumb jumps. On plain MyGo project precise input from the old bounds.
+	if live, ok := any(&g.list).(interface {
+		BlockScrollX(*ui.Context) (float32, bool)
+	}); ok {
+		if offset, valid := live.BlockScrollX(c); valid {
+			x = offset
+		}
+	} else if prev != nil && prev.wheelX != 0 {
 		x = max(0, min(x+prev.wheelX, prev.edges[len(prev.edges)-1]-width))
 	}
 	pad := max(160, width/5)
@@ -76,19 +82,26 @@ func (g *csvSheet) prepareColumns(c *ui.Context, enabled bool, part *workbookShe
 		columns: make([]ui.TableColumn, 0, 24), starts: make([]int, 0, 25),
 		edges: make([]float32, len(g.columns)+1), widths: make([]float32, len(g.columns)), part: part,
 	}
-	var left, startX float32
 	start := 0
 	emit := func(end int) {
-		if end <= start {
-			return
+		for start < end {
+			col := g.columns[start]
+			next := end
+			for next > start+1 {
+				// A rounded spacer width can move every later column and
+				// change the scroll limit. Split until adding it back lands
+				// exactly on the same float32 edge as the full row.
+				width := w.edges[next] - w.edges[start]
+				if w.edges[start]+width == w.edges[next] {
+					col = ui.TableColumn{ID: col.ID, Width: width, Fixed: true}
+					break
+				}
+				next = (start + next) / 2
+			}
+			w.columns = append(w.columns, col)
+			w.starts = append(w.starts, start)
+			start = next
 		}
-		col := g.columns[start]
-		if end > start+1 {
-			col = ui.TableColumn{ID: col.ID, Width: left - startX, Fixed: true}
-		}
-		w.columns = append(w.columns, col)
-		w.starts = append(w.starts, start)
-		start, startX = end, left
 	}
 	for i, col := range g.columns {
 		size := col.Width
@@ -99,6 +112,7 @@ func (g *csvSheet) prepareColumns(c *ui.Context, enabled bool, part *workbookShe
 			return
 		}
 		w.widths[i] = max(size, col.MinWidth, 16)
+		left := w.edges[i]
 		right := left + w.widths[i]
 		w.edges[i+1] = right
 		// Pin the cursor's neighbors for keyboard navigation, even when
@@ -110,9 +124,6 @@ func (g *csvSheet) prepareColumns(c *ui.Context, enabled bool, part *workbookShe
 		}
 		if keep {
 			emit(i)
-		}
-		left = right
-		if keep {
 			emit(i + 1)
 		}
 	}

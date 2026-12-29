@@ -77,6 +77,8 @@ export function withArrival(root, run) {
             defer e.blockRuns.pinner.Unpin()
         }
         typesetter = e.newTypesetter(`);
+    patch("element.go", "opacitySet bool", "opacitySet bool\n\tblockNoArrival bool");
+    patch("list.go", "type ListState struct {", "type ListState struct {\n\tblockScroller uint64");
     patch("context.go", "type state struct {", "type state struct {\n\tblockArrival int64\n\tblockRows int32\n\tblockSkip, blockEmpty, blockGrew bool");
     patch("runtime.go", "s.laidX, s.laidY = s.scrollX, s.scrollY", "rt.blockCommitArrival(e)\n\ts.laidX, s.laidY = s.scrollX, s.scrollY");
     patch("paint.go", "styled := e.styleFn != nil || r != nil", "styled := e.styleFn != nil || r != nil || e.st.blockArrival != 0");

@@ -9,6 +9,26 @@ import "time"
 // sidebar can render its first shadow on a worker while another draws text.
 func init() { linkTextShadows() }
 
+// BlockSkipArrival applies to this build only. Recycled viewport content
+// must be visible on the first paint, including cells mounted a pass later.
+func (el Element) BlockSkipArrival() {
+	if e := el.node(); e != nil {
+		e.blockNoArrival = true
+	}
+}
+
+// BlockScrollX reads the live offset after a wheel or thumb event. The
+// list's public Handle names its table, whose bounds still describe the
+// previous layout. Keep only the scroller ID across builds.
+func (l *ListState) BlockScrollX(c *Context) (float32, bool) {
+	if rt := c.runtime(); rt != nil && l != nil {
+		if s := rt.states[l.blockScroller]; s != nil && s.list == l {
+			return float32(s.scrollX), true
+		}
+	}
+	return 0, false
+}
+
 // BlockExportBGRA lends the final software frame to Block's PNG encoder.
 // The caller may modify its pixels and must release them when done. The
 // bound Release method keeps the mapped memory alive until that point.
@@ -23,17 +43,24 @@ func (t *Tester) BlockExportBGRA() (pixels []byte, width, height int, release fu
 func (rt *engine) blockCommitArrival(e *node) {
 	s, parent := e.st, e.parent
 	if parent == nil {
-		s.blockSkip = s.w != e.w || s.h != e.h || rt.instant() || rt.preferences().ReduceMotion
+		s.blockSkip = e.blockNoArrival || s.w != e.w || s.h != e.h || rt.instant() || rt.preferences().ReduceMotion
 		return
 	}
 	// Lists also mount rows while scrolling. Only an actual increase in
 	// item count is an arrival. Recycled viewport rows paint immediately.
 	if list := e.list; list != nil {
+		list.s.blockScroller = e.id
 		s.blockGrew = int32(list.n) > s.blockRows
 		s.blockRows = int32(list.n)
 	}
 	fresh := s.born == rt.frame
-	s.blockSkip = parent.st.blockSkip || (e.listRow && fresh && !parent.st.blockGrew) ||
+	// Table rows read their hover in the paint style. Tell rehover on
+	// the first pass so a stationary pointer over a new row doesn't
+	// rebuild the entire window before the first hover paint.
+	if fresh && e.listRow && e.role == RoleRow && e.styleFn != nil && e.flags&flagHover != 0 {
+		s.hoverLook = true
+	}
+	s.blockSkip = e.blockNoArrival || parent.st.blockSkip || (e.listRow && fresh && !parent.st.blockGrew) ||
 		e.kind == kindInput || e.takesText || e.flags&flagEditable != 0 || e.leaving != 0 ||
 		(e.flags&(flagScrollX|flagScrollY) != 0 && (s.laidX != s.scrollX || s.laidY != s.scrollY))
 	if start := parent.st.blockArrival; start != 0 && rt.c.now.UnixNano()-start < int64(ContentArrival) {

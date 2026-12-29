@@ -982,6 +982,10 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 			}
 		}
 		window := s.prepareCSVTable(c, g, &pal)
+		if window != nil || len(g.order) >= 1000 {
+			// Columns can mount as late as the frame after a thumb jump.
+			bui.SkipContentArrival(stage)
+		}
 		cell := func(row, slot int) {
 			col, end := window.span(slot)
 			if end > col+1 {

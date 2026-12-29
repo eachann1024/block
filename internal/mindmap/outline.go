@@ -339,8 +339,10 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 	scr := bui.Scroll(c.Key("mm-out-scroll-"+id), &st.OutlineScroll).Fill().Padding(padY, padX, padBottom, padX)
 	// In a long outline, allow a direct thumb grab without a preceding
 	// wheel or hover event, even inside the note's own scroll view.
-	if st.OutlineScroll.MaxY >= 1000*theme.LineTitle {
+	longOutline := st.OutlineScroll.MaxY >= 1000*theme.LineTitle
+	if longOutline {
 		scr.Scrollbars(true).KeepScrollbars(true)
+		bui.SkipContentArrival(scr)
 	}
 	if !glassShell {
 		scr.Background(pal.CodeBG)
@@ -442,10 +444,16 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 
 	if glassShell && !c.Preferences().ReduceTransparency {
 		if st.OutlineScroll.Y > theme.Space2 {
-			bui.GlassTopScrollEdge(c, "mm-outline-top-edge-"+id, pal.CodeBG).Height(theme.Space16).ZIndex(0)
+			edge := bui.GlassTopScrollEdge(c, "mm-outline-top-edge-"+id, pal.CodeBG).Height(theme.Space16).ZIndex(0)
+			if longOutline {
+				bui.SkipContentArrival(edge)
+			}
 		}
 		if st.OutlineScroll.MaxY-st.OutlineScroll.Y > theme.Space2 {
-			bui.GlassBottomScrollEdge(c, "mm-outline-bottom-edge-"+id, pal.CodeBG, theme.Space16)
+			edge := bui.GlassBottomScrollEdge(c, "mm-outline-bottom-edge-"+id, pal.CodeBG, theme.Space16)
+			if longOutline {
+				bui.SkipContentArrival(edge)
+			}
 		}
 	}
 
