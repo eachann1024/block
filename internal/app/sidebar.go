@@ -528,7 +528,7 @@ func renderTreeEntries(c *ui.Context, p SidebarProps, allRows []flatTreeRow, ent
 		var drawerH, drawerTopMargin, slideY float32
 		if animating {
 			visCount := countVisibleDescendants(e.Children, p.State.ExpandedDirs)
-			totalH := float32(visCount) * theme.TreeRowPitch * progress
+			totalH := float32(visCount) * theme.NavigationPitch() * progress
 			drawerH = max(totalH-rowGap, 0)
 			if totalH < rowGap {
 				drawerTopMargin = totalH - rowGap
@@ -754,7 +754,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						anyDragOver := false
 						suppressHover := bui.IsScrollingForHover(c, treeScroll)
 						p.PauseDecoration = p.PauseDecoration || suppressHover
-						rowGap := theme.TreeRowPitch - theme.HeightControl
+						rowGap := theme.NavigationPitch() - theme.NavigationHeight()
 						canVirtTree, suppressTreeArrival := p.State.syncVirtTree(c.Now(), len(rows), bui.IsProbeEnabled())
 						firstIdx, lastIdx := 0, len(rows)
 						if canVirtTree {
@@ -763,8 +763,8 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 								vpH = 900
 							}
 							scrollY := max(p.State.treeScroll.Y, 0)
-							firstIdx = max(int((scrollY-320)/theme.TreeRowPitch), 0)
-							lastIdx = min(int((scrollY+vpH+320)/theme.TreeRowPitch)+1, len(rows))
+							firstIdx = max(int((scrollY-320)/theme.NavigationPitch()), 0)
+							lastIdx = min(int((scrollY+vpH+320)/theme.NavigationPitch())+1, len(rows))
 							if firstIdx >= lastIdx {
 								firstIdx = max(lastIdx-1, 0)
 							}
@@ -794,7 +794,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						// Blank area below rows: a drag lands at the end of the notebook root;
 						// plain left-click clears multi-selection while keeping tree focus.
 						// This area is clickable, so a right-click never reaches the tree focus.
-						contentH := float32(len(rows))*theme.TreeRowPitch + theme.Space16
+						contentH := float32(len(rows))*theme.NavigationPitch() + theme.Space16
 						rootDropMinH := max(scrollBounds.H-contentH, theme.Space24)
 						c.Key("tree-root-drop")
 						rootDrop := ui.Box(c).FillWidth().MinHeight(rootDropMinH).
@@ -1310,8 +1310,8 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 		return
 	}
 	pageStep := 10
-	if scrollH > theme.TreeRowPitch*2 {
-		pageStep = max(int(scrollH/theme.TreeRowPitch)-1, 1)
+	if scrollH > theme.NavigationPitch()*2 {
+		pageStep = max(int(scrollH/theme.NavigationPitch())-1, 1)
 	}
 	switch act {
 	case bui.TreeKeyUp:
@@ -1614,7 +1614,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		// Mirror the normal row's padding, gap, chevron and icon box so the
 		// label does not jump sideways when entering or leaving rename.
 		c.Key("tree-rename:" + entry.Path)
-		box := ui.Row(c).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, rowLeftPad).Gap(rowGap).AlignItems(ui.Center)
+		box := ui.Row(c).FillWidth().Height(theme.NavigationHeight()).Padding(0, theme.Space8, 0, rowLeftPad).Gap(rowGap).AlignItems(ui.Center)
 		if suppressArrival {
 			box.Opacity(1)
 		}
@@ -1702,7 +1702,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	pickerEnabled = pickerEnabled && relPath != ""
 
 	c.Key(treeRowKey(entry.Path))
-	btn := ui.ButtonBase(c).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, rowLeftPad).Gap(rowGap).
+	btn := ui.ButtonBase(c).FillWidth().Height(theme.NavigationHeight()).Padding(0, theme.Space8, 0, rowLeftPad).Gap(rowGap).
 		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 		FocusRing(false).Role(ui.RoleTreeItem).AccessSelected(accessSelected).Label(entry.Name)
 	if isCut {
@@ -1776,7 +1776,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		}
 		h := btn.Bounds().H
 		if h <= 0 {
-			h = theme.HeightControl
+			h = theme.NavigationHeight()
 		}
 		return resolveTreeRowDrop(&p, rows, r, dragged, py, h)
 	}
@@ -1868,6 +1868,10 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			btn.Background(rowBG).Border(bdW, rowBD)
 		}
 	} else {
+		if theme.VellumDark() && highlighted && !useSelectionTint && !dragOverHere {
+			rowBG = pal.Accent.Alpha(.08)
+			bui.NavigationMark(btn, pal.Accent, 1)
+		}
 		bui.AnimateSurfaceColors(btn, rowBG, rowBD, true)
 	}
 

@@ -1034,6 +1034,9 @@ func Ocean() Palette {
 
 // OceanForMode resolves a preview with the active palette and skin without changing the window theme.
 func OceanForMode(dark bool) Palette {
+	if dark && vellumActive() {
+		return vellumPalette()
+	}
 	if !SkinControlsColors() {
 		if pair := builtInAppearance.Load(); pair != nil {
 			if dark {

@@ -340,7 +340,7 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 		if count <= 0 {
 			return
 		}
-		h := float32(count)*theme.TreeRowPitch - rowGap
+		h := float32(count)*theme.NavigationPitch() - rowGap
 		ui.Box(c.Key(key)).FillWidth().Height(max(h, 0)).Opacity(1)
 	}
 

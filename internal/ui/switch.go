@@ -900,7 +900,7 @@ func PluckSwitchRow(c *ui.Context, id, label string, value *bool, opts SwitchOpt
 	}
 	var changed bool
 	ui.Column(c.Key("pluck-row-" + id)).FillWidth().MinWidth(0).Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
+		ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.SettingsRowMinHeight()).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space16).Children(func() {
 			FadeText(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				FontWeight(theme.WeightRegular).TextColor(pal.Text).MinWidth(0).Shrink(1)

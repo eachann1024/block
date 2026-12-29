@@ -39,11 +39,15 @@ func ContextMenu(el ui.Element, build func(*ui.Menu)) {
 	if glassMode {
 		hover = pal.Glass(false).MenuHoverBG
 	}
+	minWidth := float32(180)
+	if theme.VellumDark() {
+		minWidth = 152
+	}
 	el.PopoverMenu(build, ui.PopoverMenuOptions{
 		Panel: func(panel ui.Element) {
 			WithMenuScale(scale, func() {
 				MenuSurface(panel.Background(ui.Transparent).NoShadow()).
-					MinWidth(MenuPx(180)).
+					MinWidth(MenuPx(minWidth)).
 					AttachedOrigin()
 				Probe(panel, "context-menu-panel")
 			})
@@ -68,6 +72,9 @@ func ContextMenu(el ui.Element, build func(*ui.Menu)) {
 					item.Background(selected).TextColor(text)
 				case item.Highlighted():
 					item.Background(hover).TextColor(text)
+					if theme.VellumDark() {
+						NavigationMark(item, pal.Accent, scale)
+					}
 				default:
 					item.TextColor(text)
 				}

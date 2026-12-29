@@ -47,11 +47,11 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 			g.choose(p)
 		}
 		allowed := !s.Source.ReadOnly && (s.book == nil || s.book.current().formInput(p))
-		if allowed && m.Item(theme.Tr("编辑单元格", "Edit cell")).Chosen() {
+		if allowed && bui.TableMenuItem(m, theme.Tr("编辑单元格", "Edit cell")).Chosen() {
 			g.choose(p)
 			s.startCSVEdit(g)
 		}
-		if m.Item(theme.Tr("复制", "Copy")).Chosen() {
+		if bui.TableMenuItem(m, theme.Tr("复制", "Copy")).Chosen() {
 			s.copyCSV(g, svc)
 		}
 		if s.pluginMenu != nil {
@@ -60,10 +60,10 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 		if s.Source.ReadOnly {
 			return
 		}
-		if allowed && m.Item(theme.Tr("剪切", "Cut")).Chosen() {
+		if allowed && bui.TableMenuItem(m, theme.Tr("剪切", "Cut")).Chosen() {
 			s.cutCSV(g, svc)
 		}
-		if allowed && m.Item(theme.Tr("粘贴", "Paste")).Chosen() {
+		if allowed && bui.TableMenuItem(m, theme.Tr("粘贴", "Paste")).Chosen() {
 			s.pasteClipboardCSV(g, svc)
 		}
 		for i, tool := range csvTools() {
@@ -73,7 +73,7 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 			if i%3 == 0 {
 				m.Separator()
 			}
-			if m.Item(tool.label).Chosen() {
+			if bui.TableMenuItem(m, tool.label).Chosen() {
 				s.sheetAction(g, tool.action, p, true, svc)
 			}
 		}
@@ -86,7 +86,7 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 			return
 		}
 		p := csvPoint{g.headerCount(), col - 1}
-		if m.Item(theme.Tr("选择整列", "Select column")).Chosen() {
+		if bui.TableMenuItem(m, theme.Tr("选择整列", "Select column")).Chosen() {
 			g.choose(p)
 			for i := range g.order {
 				g.selected.Add(i)
@@ -94,7 +94,7 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 			s.RequestFocus()
 		}
 
-		if g.header && m.Item(theme.Tr("编辑表头", "Edit header")).Chosen() {
+		if g.header && bui.TableMenuItem(m, theme.Tr("编辑表头", "Edit header")).Chosen() {
 			// HeaderMenu runs inside Table's own layout pass. Rebuilding its
 			// ListState there invalidates the columns the table is walking.
 			g.editHeader = col
@@ -107,7 +107,7 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 			if tool.action == csvDeleteCols && !selected {
 				tool.label = theme.Tr("删除此列", "Delete this column")
 			}
-			if s.book.axisToolAllowed(tool.action, p) && m.Item(tool.label).Chosen() {
+			if s.book.axisToolAllowed(tool.action, p) && bui.TableMenuItem(m, tool.label).Chosen() {
 				s.sheetAction(g, tool.action, p, selected, svc)
 			}
 		}

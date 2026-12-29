@@ -25,7 +25,7 @@ func (clock *sidebarClock) tick(now time.Time, paused bool) float64 {
 // Keep artwork out of the tree. Only the faded background extends under the footer.
 func SidebarScene(c *ui.Context, scene theme.SidebarArt, deco model.BrandDeco, footerH float32, rows int, paused bool) bool {
 	_, winH := c.Size()
-	available := winH - float32(rows)*theme.TreeRowPitch - footerH - theme.GlassTopOverlayClear - theme.Space24
+	available := winH - float32(rows)*theme.NavigationPitch() - footerH - theme.GlassTopOverlayClear - theme.Space24
 	return SidebarSceneWithSpace(c, scene, deco, footerH, max(44, available), paused)
 }
 

@@ -9,8 +9,8 @@ import (
 
 // Keep stock palettes immutable. Theme plugins can use the same accent on a different paper.
 type appearancePair struct {
-	accent      model.AccentColor
-	light, dark Palette
+	accent              model.AccentColor
+	light, dark, vellum Palette
 }
 
 var builtInAppearance atomic.Pointer[appearancePair]
@@ -23,6 +23,7 @@ func SetAppearance(accent model.AccentColor) {
 	pair := &appearancePair{accent: accent, light: OceanLight, dark: OceanDark}
 	pair.light.applyAccent(accent)
 	pair.dark.applyAccent(accent)
+	pair.vellum = vellumNight(pair.dark)
 	builtInAppearance.Store(pair)
 }
 

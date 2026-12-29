@@ -9623,6 +9623,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			brandBand := ui.Box(c.Key(key)).
 				Absolute().Left(0).Top(0).Right(0).Height(bui.BrandBandHeight).
 				IgnoreInput(true).ZIndex(-1).Clip()
+			if theme.VellumDark() {
+				brandBand.Top(-theme.Space24).Height(TitlebarHeight + theme.Space24)
+				if !inSettings {
+					// Leave the back and forward buttons clear of the moon.
+					brandBand.Left(-theme.Space24 - theme.Space12)
+				}
+			}
 			if reveal.Active && !glassShell {
 				brandBand.Opacity(reveal.Opacity)
 			}
@@ -10148,6 +10155,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									Transition(bui.SurfaceStageTransition()),
 								theme.ElevationCard,
 							)
+							if theme.VellumDark() {
+								settingsCard.NoShadow().Border(1, pal.Hairline)
+							}
 							if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
 								settingsCard.Border(0.5, pal.Glass(false).PaperBorder)
 							}
@@ -10223,6 +10233,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							)
 							if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
 								panelCard.Border(theme.GlassBorderWidth, pal.Glass(false).PaperBorder)
+							}
+							if theme.VellumDark() {
+								panelCard.NoShadow().Border(1, pal.Hairline)
 							}
 							bui.Probe(panelCard, "workspace-panel-card")
 							paperEdgeBG := chrome.Card

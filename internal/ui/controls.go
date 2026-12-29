@@ -834,6 +834,9 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 		glassControlFocus(row, pal, bg)
 	} else {
 		AnimateSurfaceColors(row, bg, ui.Transparent, false)
+		if active && !item.Danger && theme.VellumDark() {
+			NavigationMark(row, pal.Accent, MenuScale())
+		}
 	}
 	if item.Danger && active {
 		muted = fg
@@ -965,6 +968,9 @@ func renderMenuRowWithSwitch(
 		applyGlassControlColors(row, pal, c.Preferences(), bg, ui.Transparent)
 	} else {
 		AnimateSurfaceColors(row, bg, ui.Transparent, false)
+		if active && !item.Danger && theme.VellumDark() {
+			NavigationMark(row, pal.Accent, MenuScale())
+		}
 	}
 	if item.Danger && active {
 		muted = fg

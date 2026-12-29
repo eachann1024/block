@@ -34,7 +34,9 @@ func SettingsSection(c *ui.Context, children func()) ui.Element {
 		}
 	}()
 	col := ui.Column(c).FillWidth().MinWidth(0)
-	if !nested && theme.GlassShellEnabled() {
+	if !nested && theme.VellumDark() {
+		col.Background(theme.Ocean().Card).Radius(theme.RadiusMD).Padding(theme.Space2, theme.Space12)
+	} else if !nested && theme.GlassShellEnabled() {
 		GroupCardSurface(col).Padding(theme.Space4, theme.GlassGroupPadX, theme.Space4, theme.GlassGroupPadX)
 	}
 	return col.Children(children)
@@ -49,7 +51,7 @@ func SettingsGroup(c *ui.Context, title string, trailing func(), children func()
 
 // SettingsGroupWithIcon is SettingsGroup with an optional leading icon slot.
 func SettingsGroupWithIcon(c *ui.Context, leading func(), title string, trailing func(), children func()) ui.Element {
-	if !theme.GlassShellEnabled() {
+	if !theme.GlassShellEnabled() && !theme.VellumDark() {
 		return SettingsSection(c, func() {
 			if title != "" || leading != nil || trailing != nil {
 				SettingsSectionTitleWithIcon(c, leading, title, trailing)
@@ -88,7 +90,10 @@ func SettingsSectionTitleWithIcon(c *ui.Context, leading func(), title string, t
 	titleSize, titleLine := theme.FontBody, theme.LineBody
 	titleWeight := theme.WeightTitle
 	titleColor := pal.Text
-	if theme.GlassShellEnabled() && !inCard {
+	if theme.VellumDark() && !inCard {
+		hdr.MinHeight(theme.HeightMicro).Margin(0, 0, theme.Space4, 0)
+		titleWeight = theme.WeightControl
+	} else if theme.GlassShellEnabled() && !inCard {
 		hdr.Padding(0, theme.Space4)
 		titleSize, titleLine = theme.FontSmall, theme.LineSmall
 		titleWeight = theme.WeightControl
@@ -114,9 +119,11 @@ func SettingsRowFrame(el ui.Element) ui.Element {
 	if n := len(settingsSectionRows); n > 0 {
 		isFirst := settingsSectionRows[n-1] == 0
 		settingsSectionRows[n-1]++
-		el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
+		el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowMinHeight()).
 			AlignItems(ui.Center).Gap(theme.Space16)
-		if !isFirst && theme.GlassShellEnabled() {
+		if !isFirst && theme.VellumDark() {
+			el.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).BorderColor(theme.Ocean().Hairline)
+		} else if !isFirst && theme.GlassShellEnabled() {
 			el.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).
 				BorderColor(theme.Ocean().Glass(false).SettingsRowDivider)
 		}
@@ -125,7 +132,7 @@ func SettingsRowFrame(el ui.Element) ui.Element {
 	if settingsStandaloneHasTitle {
 		settingsStandaloneRows++
 	}
-	el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
+	el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowMinHeight()).
 		AlignItems(ui.Center).Gap(theme.Space16)
 	return el
 }

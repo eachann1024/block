@@ -837,7 +837,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		if s.book == nil && s.csv.edit == nil {
 			g.list.RowHeight = theme.HeightControl
 		}
-		table := s.csvGrid(c, g, func(row, col int) {
+		cell := func(row, col int) {
 			rec := g.order[row]
 			e := grid.edit
 			editing := e != nil && e.row == rec && e.col == col-1
@@ -893,7 +893,14 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 			if s.book != nil {
 				s.book.current().paintCell(g, row, col, value, box, text, &pal)
 			}
-		}).Label(label)
+		}
+		var table ui.Element
+		if theme.VellumDark() {
+			bui.MenuThemed(c).FillWidth().MinHeight(0).Grow(1).Children(func() { table = s.csvGrid(c, g, cell) })
+		} else {
+			table = s.csvGrid(c, g, cell)
+		}
+		table.Label(label)
 		if g.enforceCellSelection() {
 			c.Invalidate()
 		}

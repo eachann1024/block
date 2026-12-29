@@ -586,6 +586,9 @@ func (c SkinChoice) Swatch(dark bool) SkinSwatch {
 
 // PreviewSkin resolves a settings thumbnail without changing the active window.
 func PreviewSkin(dark bool, skin *ThemeSkinSpec) Palette {
+	if dark && isVellum(skin) {
+		return vellumPalette()
+	}
 	base := OceanLight
 	if dark {
 		base = OceanDark
