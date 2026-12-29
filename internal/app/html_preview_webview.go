@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -38,6 +39,9 @@ const (
 	htmlPreviewVideoPosterName  = "__block_poster.jpg"
 	htmlPreviewPathPrefix       = "/__p/"
 )
+
+//go:embed html_preview_links.js
+var htmlPreviewLinksScript string
 
 const htmlPreviewPreloadScript = `(function(){
   var imgCount = 0;
@@ -995,6 +999,7 @@ type htmlPreviewEntry struct {
 	lastZoomFit bool
 	zoomSynced  bool
 	surf        atomic.Pointer[TabSurface]
+	linkStarted atomic.Int64
 
 	extraMu     sync.Mutex
 	extraTokens map[string]string
@@ -1202,7 +1207,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		SwipeNavigation:  true,
 	}
 	if kind == previewKindHTML {
-		pageOpts.PreloadScript = htmlPreviewPreloadScript
+		pageOpts.PreloadScript = htmlPreviewPreloadScript + "\n" + htmlPreviewLinksScript
 	}
 
 	wv, err := win.NewWebView(mygo.WebViewOptions{
@@ -1256,11 +1261,28 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		getTheme:    c.currentTheme,
 	})
 
+	// Ordinary links go through OnWillNavigate. LoadURL (including _blank)
+	// bypasses it, so start feedback at both entry points.
+	startLink := func(target string) {
+		if kind != previewKindHTML || entry.isLocalURL(target) {
+			return
+		}
+		if base, _, fragment := strings.Cut(target, "#"); fragment {
+			if current, _, _ := strings.Cut(page.URL(), "#"); base == current {
+				return
+			}
+		}
+		entry.linkStarted.Store(time.Now().UnixMilli())
+		win.Invalidate()
+	}
+
 	// 像浏览器一样：链接（含 target=_blank / window.open）都在预览区原地打开，
 	// 靠顶栏前进后退、Cmd+[ / Cmd+]、双指轻扫回来。
 	page.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
 		if isExternalHTTPURL(req.URL) {
+			startLink(req.URL)
 			if err := page.LoadURL(req.URL); err != nil {
+				entry.linkStarted.Store(0)
 				files.LogWarnf("open html preview link %s failed: %v", req.URL, err)
 			}
 		} else if u, err := url.Parse(strings.TrimSpace(req.URL)); err == nil && strings.EqualFold(u.Scheme, "file") && kind == previewKindHTML {
@@ -1285,7 +1307,10 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 			return
 		}
 		switch strings.ToLower(u.Scheme) {
-		case "http", "https", "about", "data", "blob", "javascript", "":
+		case "http", "https":
+			startLink(e.URL)
+			return
+		case "about", "data", "blob", "javascript", "":
 			return
 		case "file":
 			// file:// 链接转成本地预览地址，继续在预览区里打开。
@@ -1316,16 +1341,12 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		}
 		e.Menu = nil
 	})
-	var redraw func()
-	if c.w != nil {
-		redraw = c.w.RequestRedraw
-	}
-	unsubDid := page.OnDidNavigate(func(string) {
-		if redraw != nil {
-			redraw()
-		}
-	})
+	unsubDid := page.OnDidNavigate(func(string) { win.Invalidate() })
+	unsubFinish := page.OnDidFinishLoad(win.Invalidate)
+	unsubFail := page.OnDidFailLoad(func(*mygo.LoadError) { win.Invalidate() })
 	entry.unsubNav = func() {
+		unsubFinish()
+		unsubFail()
 		unsubMenu()
 		unsubWill()
 		unsubDid()
@@ -1624,6 +1645,21 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 			DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				bui.SetWebViewHole(r)
 			})
+		// A short minimum keeps fast navigations visible and bridges the
+		// interval before the native WebView sets its loading flag.
+		if started := entry.linkStarted.Load(); started != 0 {
+			left := 300*time.Millisecond - uiCtx.Now().Sub(time.UnixMilli(started))
+			if left > 0 {
+				uiCtx.After(left)
+			}
+			if left > 0 || entry.page.IsLoading() {
+				bui.ProgressBarIndeterminate(uiCtx, "html-link-load", theme.Space2, pal.Accent).
+					Absolute().Top(0).Left(0).IgnoreInput(true).
+					Label(theme.Tr("正在加载网页", "Loading page"))
+			} else {
+				entry.linkStarted.CompareAndSwap(started, 0)
+			}
+		}
 	})
 	handleWebViewSurfaceShortcuts(uiCtx, surf, entry.wv, entry.page, entry.kind == previewKindImage)
 }
