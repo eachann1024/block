@@ -98,6 +98,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	s.framePathHover = nil
 	s.frameTabChildFocused = false
 	s.frameCodeComposing = false
+	s.frameCodeInput = nil
 	s.frameImageToolbarBlock = 0
 	s.mindMapHistoryTarget = 0
 	s.frameDeferredMutations = s.frameDeferredMutations[:0]
@@ -3289,7 +3290,8 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					Font(cdFont).FontSize(codeFontSz).LineHeight(1.5).MinHeight(codeMinLineH).TextColor(codeFG).
 					Placeholder(codePlaceholder).PlaceholderColor(pal.Placeholder).
 					SelectionColor(pal.EditorSelectionBG()).CaretColor(pal.Accent).CaretWidth(2).Bind(&handle)
-				bui.AutoHideScrollbars(c, ta)
+				codeInput.id = id
+				bui.AutoHideScrollbars(c, ta, &codeInput.scroll)
 				bui.ContextMenu(ta, func(m *ui.Menu) {
 					m.EditItems()
 					if !s.canOpenCodeActions() {
@@ -3317,7 +3319,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					}
 					return false
 				})
-				s.recordBlockTextLayoutBounds(id, ta)
+				if !codeInput.window {
+					s.recordBlockTextLayoutBounds(id, ta)
+				}
 				taDragging := s.updateFocusedInputDrag(c, s.frameRoot, ta, idx)
 				s.restoreCodeClickSelection(ta, idx)
 				syncSel := s.selSyncPending && s.selAnchor.Block == idx && s.selHead.Block == idx
@@ -3341,6 +3345,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					codeText := draft
 					lo, hi := codeSelLo, codeSelHi
 					ta.Draw(func(p *ui.Painter, r ui.Rect) {
+						r.Y -= codeInput.top
 						if r.W <= 0 {
 							return
 						}
@@ -3355,11 +3360,15 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						}
 					})
 				}
+				s.sizeCodeInput(c, ta, codeInput, draft, codeMinLineH, syncSel, drawCodeOverlay)
 				ranges := s.cachedCodeSyntaxFor(id, draft, canon, dark, false).ranges
 				if len(ranges) > 0 {
-					ta.TextRanges(s.visibleCodeColors(c, ta, draft, ranges, codeMinLineH, syncSel)...)
+					ta.TextRanges(s.visibleCodeColors(c, ta, codeInput, draft, ranges, codeMinLineH, syncSel)...)
 				}
-				s.sizeCodeInput(c, ta, codeInput, draft, codeMinLineH, syncSel, drawCodeOverlay)
+
+				if codeInput.window {
+					card.HandleInput(s.ForwardDocumentScroll)
+				}
 				isFullCodeBlockSelected := func(textLen int) bool {
 					if textLen <= 0 {
 						return true

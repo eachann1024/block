@@ -43,13 +43,15 @@ type mdPreviewNestedCode struct {
 	displayCode  string
 	langLabel    string
 	tokens       []syntaxToken
+	colors       syntaxColorKey
+	spans        []ui.Span
 	omittedLines int
 }
 
 type markdownCodePreviewData struct {
 	blocks         []model.Block
 	numbers        []int
-	nestedCodes    map[int]mdPreviewNestedCode
+	nestedCodes    map[int]*mdPreviewNestedCode
 	inputTruncated bool
 	blocksOmitted  int
 }
@@ -83,7 +85,7 @@ func buildMarkdownCodePreview(src string) *markdownCodePreviewData {
 
 		if blk.Kind == model.BlockCode || blk.Kind == model.BlockRawHTML {
 			if out.nestedCodes == nil {
-				out.nestedCodes = make(map[int]mdPreviewNestedCode)
+				out.nestedCodes = make(map[int]*mdPreviewNestedCode)
 			}
 			out.nestedCodes[i] = prepareMarkdownPreviewNestedCode(blk)
 		}
@@ -235,7 +237,7 @@ func updateMarkdownFenceState(line string, curChar byte, curLen int, curPrefix s
 	return curChar, curLen, curPrefix
 }
 
-func prepareMarkdownPreviewNestedCode(b model.Block) mdPreviewNestedCode {
+func prepareMarkdownPreviewNestedCode(b model.Block) *mdPreviewNestedCode {
 	rawLang := strings.TrimSpace(b.Language)
 	canon := codepreview.CanonicalLanguage(rawLang)
 	langLabel := ""
@@ -260,7 +262,7 @@ func prepareMarkdownPreviewNestedCode(b model.Block) mdPreviewNestedCode {
 	if displayCode != "" {
 		tokens = tokenizeCode(displayCode, canon)
 	}
-	return mdPreviewNestedCode{
+	return &mdPreviewNestedCode{
 		displayCode:  displayCode,
 		langLabel:    langLabel,
 		tokens:       tokens,
@@ -743,7 +745,7 @@ func (s *Session) renderMarkdownPreviewTable(
 
 // renderMarkdownPreviewNestedCode always renders nested code blocks (including markdown,
 // mermaid, mindmap, latex, csv, plugin languages, and raw HTML) as static read-only code.
-func (s *Session) renderMarkdownPreviewNestedCode(c *ui.Context, nc mdPreviewNestedCode, pal theme.Palette) {
+func (s *Session) renderMarkdownPreviewNestedCode(c *ui.Context, nc *mdPreviewNestedCode, pal theme.Palette) {
 	codeCols := pal.CodeBlock()
 	codeSz := s.codeFontSize() * 0.94
 
@@ -765,7 +767,13 @@ func (s *Session) renderMarkdownPreviewNestedCode(c *ui.Context, nc mdPreviewNes
 			})
 		}
 
-		spans := buildNestedCodeSpans(nc.displayCode, nc.tokens, pal.Dark)
+		synPal := syntaxPalette(pal.Dark)
+		colors := syntaxColorKey{syn: synPal.Syntax(), add: synPal.DiffAddFG, del: synPal.DiffDelFG}
+		if nc.spans == nil || nc.colors != colors {
+			nc.spans = codeTokenSpans(nc.displayCode, nc.tokens, colors)
+			nc.colors = colors
+		}
+		spans := nc.spans
 		if len(spans) == 0 {
 			ui.Text(c, " ").Font(resolvedCodeFont()).FontSize(codeSz).LineHeight(1.45).
 				TextColor(codeCols.TextFG)
@@ -784,15 +792,13 @@ func (s *Session) renderMarkdownPreviewNestedCode(c *ui.Context, nc mdPreviewNes
 	})
 }
 
-func buildNestedCodeSpans(code string, toks []syntaxToken, dark bool) []ui.Span {
+func codeTokenSpans(code string, toks []syntaxToken, colors syntaxColorKey) []ui.Span {
 	if code == "" {
 		return nil
 	}
 	if len(toks) == 0 {
 		return []ui.Span{{Text: code}}
 	}
-	synPal := syntaxPalette(dark)
-	colors := syntaxColorKey{syn: synPal.Syntax(), add: synPal.DiffAddFG, del: synPal.DiffDelFG}
 	r := []rune(code)
 	spans := make([]ui.Span, 0, len(toks)*2+1)
 	cursor := 0

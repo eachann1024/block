@@ -381,6 +381,7 @@ type Session struct {
 	outlineRevealPending   bool
 	outlineInputComposing  bool
 	frameCodeComposing     bool
+	frameCodeInput         *codeInputBuffer
 	outlineJumpLockID      model.BlockID
 	outlineJumpLockUntil   time.Time
 	outlineLastClickedID   model.BlockID
@@ -1093,6 +1094,7 @@ func (s *Session) TrimInactiveCaches() {
 	clear(s.textLayoutCache)
 	s.tablePointerLayout = cachedCellLayout{}
 	clear(s.codeSyntaxCache)
+	s.frameCodeInput = nil
 	for _, st := range s.codeVirtCache {
 		st.trim()
 	}

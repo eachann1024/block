@@ -33,6 +33,23 @@ func (s *TabSurface) sourceWrap() bool {
 // No bytes are flattened and short lines between probes can be skipped.
 func sourceHasLongLine(snap codeed.Snapshot) bool {
 	for pos := files.RichLineBytes; pos < snap.Len(); {
+		// Any newline in this window proves every line up to it fits.
+		// Search a small rope slice first: resolving a line number counts
+		// runes and UTF-16 units in the leaf, even for ordinary short lines.
+		start := pos - 4096
+		found := false
+		snap.Chunks(start, pos+1, func(piece string) bool {
+			if i := strings.IndexByte(piece, '\n'); i >= 0 {
+				pos = start + i + 1 + files.RichLineBytes
+				found = true
+				return false
+			}
+			start += len(piece)
+			return true
+		})
+		if found {
+			continue
+		}
 		line := snap.LineOf(pos)
 		end := snap.LineEnd(line)
 		if end-snap.LineStart(line) > files.RichLineBytes {
