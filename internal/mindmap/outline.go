@@ -86,22 +86,16 @@ func (st *BlockState) outlineHasAnyExpanded() bool {
 	if root == nil {
 		return false
 	}
-	found := false
-	var walk func(n *Node)
-	walk = func(n *Node) {
-		if found {
-			return
-		}
+	var walk func(*Node) bool
+	walk = func(n *Node) bool {
 		for _, ch := range n.Children {
-			if len(ch.Children) > 0 && !ch.Folded {
-				found = true
-				return
+			if len(ch.Children) > 0 && (!ch.Folded || walk(ch)) {
+				return true
 			}
-			walk(ch)
 		}
+		return false
 	}
-	walk(root)
-	return found
+	return walk(root)
 }
 
 func (st *BlockState) outlineToggleFoldAll() {
@@ -343,6 +337,11 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 		padBottom = padY + theme.GlassCapsuleHeight + theme.Space16
 	}
 	scr := bui.Scroll(c.Key("mm-out-scroll-"+id), &st.OutlineScroll).Fill().Padding(padY, padX, padBottom, padX)
+	// In a long outline, allow a direct thumb grab without a preceding
+	// wheel or hover event, even inside the note's own scroll view.
+	if st.OutlineScroll.MaxY >= 1000*theme.LineTitle {
+		scr.Scrollbars(true).KeepScrollbars(true)
+	}
 	if !glassShell {
 		scr.Background(pal.CodeBG)
 	}
@@ -388,7 +387,7 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 					sections = activeRoot.Children
 				}
 				window := st.outlineWindow(scr, activeRoot, sections, fullscreen, cb.ReadOnly, padY)
-				for secIdx, section := range sections {
+				for secIdx, section := range window.visible(c, sections, true) {
 					if secIdx > 0 && !glassShell {
 						ui.Box(c.Key(fmt.Sprintf("mm-out-sec-gap-%s-%d", id, section.ID))).FillWidth().Height(theme.Space16)
 					}
@@ -788,23 +787,7 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 
 func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node, depth int, fullscreen bool, focusJustMoved *bool, cb Callbacks, window *outlineWindow) {
 	pal := theme.Ocean()
-	var skipped float32
-	flush := func() {
-		if skipped > 0 {
-			ui.Box(c).FillWidth().Height(skipped - theme.Space2).Shrink(0)
-			skipped = 0
-		}
-	}
-	for _, ch := range parent.Children {
-		if window != nil {
-			m := window.rows[ch.ID]
-			if !m.pinned && (m.y+m.subtree < window.top || m.y > window.bottom) {
-				skipped += m.subtree + theme.Space2
-				continue
-			}
-			flush()
-		}
-		node := ch
+	for _, node := range window.visible(c, parent.Children, false) {
 		hasKids := len(node.Children) > 0
 		focused := st.OutlineFocusID == node.ID
 
@@ -1224,7 +1207,6 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 			}
 		})
 	}
-	flush()
 }
 
 func (st *BlockState) renderOutlineBullet(c *ui.Context, id string, node *Node, depth int, hasKids, focused bool) {
