@@ -648,7 +648,7 @@ type preparedNoteLoad struct {
 	cf          model.ClassifiedFile
 	doc         *model.Doc
 	sess        *editor.Session // built off the UI thread, unshared until installed
-	surface     *TabSurface     // large source buffer prepared before the UI adopts it
+	surface     *TabSurface     // source buffer or table, private until the UI adopts it
 	fingerprint int64
 	verified    model.VerifiedFileTarget
 	prep        model.PreparedTabTarget
@@ -797,13 +797,43 @@ func (w *Workspace) loadNotePayloadBackground(
 	if cf.Kind == model.OpenKindMarkdown {
 		res.doc = w.codec.Parse(cf.Text)
 		res.fingerprint = files.TextFingerprint(cf.Text, false)
-	} else if cf.Source != nil && cf.Source.Lightweight {
-		res.surface = NewTabSurfacePreloaded(clean, cf)
-		res.surface.ensureCodeState()
-		// Drop the contiguous read buffer before queueing the result.
-		res.cf.Source = &res.surface.Source
+	} else if prepareSurfaceOnLoad(clean, cf) {
+		// Finish parsing the verified snapshot on the loader's bounded worker.
+		// The surface has no window callbacks yet, so csvSnapshot completes
+		// synchronously here and never queues a second, untracked parse.
+		s := NewTabSurfacePreloaded(clean, cf)
+		if cf.Source != nil {
+			s.ensureCodeState()
+			// Drop the contiguous read buffer for lightweight sources.
+			res.cf.Source = &s.Source
+		}
+		if s.csv != nil && !s.showFileSource && ctx.Err() == nil {
+			if g := s.csvSnapshot(); g != nil && len(g.rows) != 0 {
+				g.arrange()
+			}
+		}
+		res.surface = s
 	}
 	return res
+}
+
+func prepareSurfaceOnLoad(path string, cf model.ClassifiedFile) bool {
+	if cf.Source != nil && cf.Source.Lightweight {
+		return true
+	}
+	switch cf.Kind {
+	case model.OpenKindPreview:
+		spec, ok := files.MatchPath(path)
+		return ok && spec.RendererKind == files.RendererWorkbook
+	case model.OpenKindSource:
+		if cf.Source == nil {
+			return false
+		}
+		spec, _ := files.MatchPath(path)
+		return spec.RendererKind != files.RendererPluginViewer &&
+			(len(spec.TableSeparator) == 1 || defaultCSVSeparator(path) != 0)
+	}
+	return false
 }
 
 func (w *Workspace) installPreparedNoteOnMain(res preparedNoteLoad) {

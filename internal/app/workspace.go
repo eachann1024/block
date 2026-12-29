@@ -3561,11 +3561,15 @@ func (w *Workspace) canOpenSyncFastWithInfo(clean string, info os.FileInfo) bool
 	if !info.Mode().IsRegular() {
 		return false
 	}
-	limit := syncOpenThresholdBytes
 	if isMarkdownExtPath(clean) {
-		limit = syncOpenMarkdownThresholdBytes
+		return info.Size() <= syncOpenMarkdownThresholdBytes
 	}
-	return info.Size() <= limit
+	if info.Size() > syncOpenThresholdBytes {
+		return false
+	}
+	// Even a small compressed workbook can expand into a large worksheet.
+	spec, _ := files.MatchPath(clean)
+	return spec.RendererKind != files.RendererWorkbook
 }
 
 // OpenNoteAtTabIndex opens a note in a new tab (or activates it if already open)
