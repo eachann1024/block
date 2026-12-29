@@ -46,6 +46,7 @@ type Callbacks struct {
 	OnSaveExportFile  func(defaultName, ext string, data []byte, onDone func(savedPath string, err error))
 	OnNotify          func(msg, tone string)
 	OnRequestFocus    func()
+	OnInsertBelow     func() bool
 	OnDocumentScroll  func(ui.InputEvent) bool
 	OnHostNavKey      func(key ui.Key, mods ui.Modifiers) bool
 	OnTutorialSeen      func()
@@ -7272,6 +7273,11 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 				st.setSingleSelection(st.rootTopicID())
 				st.EnsureVisiblePending = true
 				return true
+			case ui.KeyEnter:
+				if !cb.ReadOnly && !st.Fullscreen && !st.FindOpen && st.selectedMarkID == "" &&
+					!st.BoxSelecting && !st.Panning && !st.DragActive && st.DragNodeID == 0 && cb.OnInsertBelow != nil {
+					return cb.OnInsertBelow()
+				}
 			case ui.KeyBackspace, ui.KeyDelete:
 				return true
 			case ui.KeyF3:

@@ -863,6 +863,14 @@ func clearTableRangeAt(tbl *model.TableData, startRune, endRune int, insertFirst
 	return actRow, actCol, caretOffset, ok
 }
 
+func (s *Session) insertParagraphAfterBlock(idx int) {
+	s.pushUndo()
+	nb := model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph, Dirty: true}
+	s.spliceBlocks(idx+1, idx+1, []model.Block{nb})
+	s.FocusBlock(idx + 1)
+	s.markDirty()
+}
+
 func (s *Session) handleFocusedAtomicInput(svc ui.Services, ev ui.InputEvent) bool {
 	idx := s.focusedBlock
 	if idx < 0 || idx >= len(s.doc.Blocks) {
@@ -965,11 +973,7 @@ func (s *Session) handleFocusedAtomicInput(svc ui.Services, ev ui.InputEvent) bo
 			s.OpenMediaLightbox(s.doc.Blocks[idx].ID)
 			return true
 		case !s.readOnly && s.detachedCompose == "" && (ev.Mods == 0 || ev.Mods == ui.Shift) && ev.Key == ui.KeyEnter:
-			s.pushUndo()
-			nb := model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph, Dirty: true}
-			s.spliceBlocks(idx+1, idx+1, []model.Block{nb})
-			s.FocusBlock(idx + 1)
-			s.markDirty()
+			s.insertParagraphAfterBlock(idx)
 			return true
 		case ev.Key == ui.KeyTab && (ev.Mods == 0 || ev.Mods == ui.Shift):
 			return true
@@ -1087,7 +1091,15 @@ func (s *Session) handleMultiSelectionInput(svc ui.Services, ev ui.InputEvent) b
 			return s.DeleteSelection()
 		case (s.hasMenuPopupOpen() && ev.Mods == 0 && (ev.Key == ui.KeyUp || ev.Key == ui.KeyDown || ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight || ev.Key == ui.KeyEnter || ev.Key == ui.KeyEscape)) || (s.outlinePanelCapturesNav(nil) && isOutlineNavKey(ev.Key, ev.Mods)):
 			return false
-		case !s.readOnly && s.detachedCompose == "" && ev.Mods == 0 && ev.Key == ui.KeyEnter:
+		case !s.readOnly && s.detachedCompose == "" && (ev.Mods == 0 || ev.Mods == ui.Shift) && ev.Key == ui.KeyEnter:
+			if s.hasWholeAtomicSelection() {
+				a, _ := s.orderedSelection()
+				s.insertParagraphAfterBlock(a.Block)
+				return true
+			}
+			if ev.Mods == ui.Shift {
+				return s.ReplaceSelectionWithText("\n")
+			}
 			if !s.DeleteSelection() {
 				return false
 			}
@@ -1096,18 +1108,6 @@ func (s *Session) handleMultiSelectionInput(svc ui.Services, ev ui.InputEvent) b
 				s.handleEnterOnBlock(idx, s.doc.Blocks[idx].PlainText(), s.selHead.Offset)
 			}
 			return true
-		case !s.readOnly && s.detachedCompose == "" && ev.Mods == ui.Shift && ev.Key == ui.KeyEnter:
-			if s.hasWholeAtomicSelection() {
-				a, _ := s.orderedSelection()
-				idx := clampInt(a.Block, 0, len(s.doc.Blocks)-1)
-				s.pushUndo()
-				nb := model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph, Dirty: true}
-				s.spliceBlocks(idx+1, idx+1, []model.Block{nb})
-				s.FocusBlock(idx + 1)
-				s.markDirty()
-				return true
-			}
-			return s.ReplaceSelectionWithText("\n")
 		case ev.Mods == 0 && (ev.Key == ui.KeyLeft || ev.Key == ui.KeyUp):
 			a, _ := s.orderedSelection()
 			s.focusedBlock = a.Block

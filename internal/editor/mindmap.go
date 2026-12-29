@@ -758,6 +758,16 @@ func (s *Session) renderMindMapCodeBlock(c *ui.Context, idx int, b *model.Block,
 	cb := s.mindMapCallbacks(c, b.ID, readOnly)
 	cb.LocalClientID = s.collabLocalClientID()
 	cb.PeerSelections = s.collabMindMapPeers(idx)
+	blockID := b.ID
+	cb.OnInsertBelow = func() bool {
+		i := s.blockIndexByID(blockID)
+		if readOnly || s.readOnly || i < 0 || s.hasMenuPopupOpen() || s.hasNonEmptySelection() {
+			return false
+		}
+		st.ClearFocus()
+		s.insertParagraphAfterBlock(i)
+		return true
+	}
 	cb.OnHostNavKey = func(key ui.Key, mods ui.Modifiers) bool {
 		if !s.outlinePanelCapturesNav(nil) || !isOutlineNavKey(key, mods) {
 			return false
