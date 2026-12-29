@@ -117,7 +117,9 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 func (s *TabSurface) renderCSVTools(c *ui.Context, g *csvSheet) {
 	pal := theme.Ocean()
 	f := &s.csv.find
-	tools := ui.Row(c).FillWidth().Shrink(0).Height(theme.HeightControl + theme.Space4).PaddingX(theme.Space8).Gap(theme.Space4).AlignItems(ui.Center)
+	// Keep Find stationary while a titlebar popup temporarily hides the intro.
+	right := max(theme.Space8, s.introInset)
+	tools := ui.Row(c).FillWidth().Shrink(0).Height(theme.HeightControl+theme.Space4).Padding(0, right, 0, theme.Space8).Gap(theme.Space4).AlignItems(ui.Center)
 	tools.Children(func() {
 		canEdit := !s.Source.ReadOnly
 		if b := s.book; b != nil {

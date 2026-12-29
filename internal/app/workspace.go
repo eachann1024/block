@@ -10304,6 +10304,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
 												activeSurf.SetShortcutsAllowed(w.allowSurfaceShortcuts(c))
+												activeSurf.introInset = w.mindMapIntro.toolbarInset(effMainW)
 												if activeSurf.IsPluginViewer() {
 													w.RenderPluginFileViewer(c, paperPal, activeSurf)
 												} else if useWebView {
@@ -10940,6 +10941,13 @@ func resolveWindowCornerDockAnchor(c *ui.Context, stage windowCornerStage, tbPro
 	}
 }
 
+func editorDockInset(width float32) float32 {
+	if theme.GlassShellEnabled() || (width > 0 && width < 420) {
+		return theme.Space8
+	}
+	return theme.Space20
+}
+
 func resolveEditorCornerDockAnchor(c *ui.Context, paneRect ui.Rect, tbProps TitlebarProps) bui.CornerDockAnchor {
 	winW, winH := c.Size()
 	if winW <= 0 {
@@ -10961,10 +10969,7 @@ func resolveEditorCornerDockAnchor(c *ui.Context, paneRect ui.Rect, tbProps Titl
 	minTop := vp.Y + theme.Space8
 	maxTop := max(vp.Y+vp.H-bui.FindBarHeight(false)-theme.Space6, minTop)
 	top := min(max(vp.Y+topOffset, minTop), maxTop)
-	insetRight := float32(20)
-	if glassShell || (vp.W > 0 && vp.W < 420) {
-		insetRight = theme.Space8
-	}
+	insetRight := editorDockInset(vp.W)
 	right := max(winW-(vp.X+vp.W), 0) + insetRight
 	if glassShell {
 		// paneRect is last frame's: keep clear of a right panel docking in now.

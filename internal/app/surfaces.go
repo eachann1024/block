@@ -152,6 +152,7 @@ type TabSurface struct {
 	findOpen         bool
 	focusPending     bool
 	shortcutsAllowed bool
+	introInset       float32
 	saveState        sourceSaveState
 }
 

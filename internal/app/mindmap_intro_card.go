@@ -9,6 +9,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const introMinWidth = 232
+
+func (m *mindMapIntro) toolbarInset(width float32) float32 {
+	inset := editorDockInset(width)
+	if m == nil || !m.offer || width-2*inset < introMinWidth {
+		return 0
+	}
+	return inset + theme.HeightControl + theme.PopoverGap
+}
+
 // titlebarPopupOpen reports a menu or panel occupying the top-right corner.
 // Corner docks paint above those, so the intro offer steps aside meanwhile.
 func (w *Workspace) titlebarPopupOpen() bool {
@@ -37,7 +47,7 @@ func (w *Workspace) renderIntroCard(c *ui.Context) {
 	if limit > 0 {
 		width = min(width, limit)
 	}
-	if width < 232 {
+	if width < introMinWidth {
 		return
 	}
 	now := c.Now()
