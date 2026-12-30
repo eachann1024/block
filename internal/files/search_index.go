@@ -309,7 +309,7 @@ func (b *searchBuffer) read(path string, size int64) ([]byte, error) {
 func buildIndexedFile(d discoveredSearchFile, allowBody bool, scratch *searchBuffer) *indexedFile {
 	f := &indexedFile{
 		path: d.fullPath, notebook: d.notebook, stem: d.stem, relStem: d.relStem,
-		size: d.info.Size(), modTimeNano: d.info.ModTime().UnixNano(),
+		size: d.size, modTimeNano: d.modified,
 	}
 	if f.size > maxSearchFileBytes {
 		f.tooLargeOrBinary = true
@@ -348,11 +348,11 @@ func buildIndexedFileFromBytes(fullPath, stem, relStem, notebook string, modTime
 }
 
 type discoveredSearchFile struct {
-	fullPath string
-	stem     string
-	relStem  string
-	notebook string
-	info     os.FileInfo
+	fullPath       string
+	stem           string
+	relStem        string
+	notebook       string
+	size, modified int64
 }
 
 func collectRootSearchFiles(ctx context.Context, root string, opts ScanOptions) ([]discoveredSearchFile, error) {
@@ -411,7 +411,7 @@ func collectRootSearchFiles(ctx context.Context, root string, opts ScanOptions) 
 				continue
 			}
 			fullPath := filepath.Join(dir, rawName)
-			var fileInfo os.FileInfo
+			var size, modified int64
 			if mode&os.ModeSymlink != 0 {
 				if !opts.ShowHidden {
 					linkInfo, _ := entry.Info()
@@ -423,18 +423,25 @@ func collectRootSearchFiles(ctx context.Context, root string, opts ScanOptions) 
 				if statErr != nil || !st.Mode().IsRegular() {
 					continue
 				}
-				fileInfo = st
+				size, modified = st.Size(), st.ModTime().UnixNano()
 			} else if !mode.IsRegular() {
 				continue
 			} else {
-				info, infoErr := entry.Info()
-				if infoErr != nil {
+				var hidden, ok bool
+				if !opts.ShowHidden {
+					size, modified, hidden, ok = searchFileAttrs(fullPath)
+				}
+				if !ok {
+					info, infoErr := entry.Info()
+					if infoErr != nil {
+						continue
+					}
+					hidden = !opts.ShowHidden && nativeEntryHidden(fullPath, info)
+					size, modified = info.Size(), info.ModTime().UnixNano()
+				}
+				if hidden {
 					continue
 				}
-				if !opts.ShowHidden && nativeEntryHidden(fullPath, info) {
-					continue
-				}
-				fileInfo = info
 			}
 			if seen[fullPath] {
 				continue
@@ -450,7 +457,8 @@ func collectRootSearchFiles(ctx context.Context, root string, opts ScanOptions) 
 				stem:     stem,
 				relStem:  relStem,
 				notebook: notebookName,
-				info:     fileInfo,
+				size:     size,
+				modified: modified,
 			})
 		}
 		return nil
@@ -484,12 +492,12 @@ func scanIndexedRoot(ctx context.Context, cleanRoot, optsKey string, opts ScanOp
 
 	var totalSize int64
 	for i, d := range discovered {
-		if d.info.Size() <= maxSearchFileBytes {
-			totalSize += d.info.Size()
+		if d.size <= maxSearchFileBytes {
+			totalSize += d.size
 		}
 		if old := byPath[d.fullPath]; old != nil &&
 			old.stem == d.stem && old.relStem == d.relStem && old.notebook == d.notebook &&
-			old.modTimeNano == d.info.ModTime().UnixNano() && old.size == d.info.Size() {
+			old.modTimeNano == d.modified && old.size == d.size {
 			files[i] = old
 			cachedBytes.Add(int64(len(old.data)))
 			continue
@@ -514,7 +522,7 @@ func scanIndexedRoot(ctx context.Context, cleanRoot, optsKey string, opts ScanOp
 				}
 				i := toRead[pos]
 				d := discovered[i]
-				size := d.info.Size()
+				size := d.size
 				allow := size <= maxSearchFileBytes
 				if allow && cachedBytes.Add(size) > bodyBudget {
 					cachedBytes.Add(-size)
