@@ -654,7 +654,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 	root.Children(func() {
 		col := ui.Column(c.Key("sidebar-body")).Grow(1).MinWidth(0).FillHeight()
 		if glassShell && !p.FloatingCard {
-			bui.DockedSidebar(col, glassActive)
+			bui.GlassSlabSurface(col, glassActive)
 		}
 		allowFileDrop := p.OnDropFiles != nil
 		fileDragOver := allowFileDrop && col.FileDragOver()
@@ -1140,6 +1140,8 @@ func renderSidebarFileDropOverlay(c *ui.Context, p SidebarProps, pal theme.Palet
 	drop := pal.SidebarDrop()
 	outerRad := float32(0)
 	switch {
+	case glassShell && !p.FloatingCard:
+		outerRad = theme.RadiusSlab
 	case glassShell && p.FloatingCard:
 		outerRad = theme.ModalRadius
 	case p.FloatingCard:
@@ -1215,6 +1217,10 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 	}
 
 	hdrPadT, hdrPadL, hdrPadR, hdrGap := theme.Space4, float32(12), float32(8), float32(2)
+	if !p.FloatingCard && theme.VellumEnabled() && p.BrandDeco.Mode != model.BrandDecoOff && pal.SidebarArt().Scene == "" {
+		// Let the landscape fade before the search and sort controls.
+		hdrPadT = theme.Space24
+	}
 	hdrBar := ui.Row(c.Key("sidebar-header-bar")).FillWidth().Shrink(0).
 		Padding(hdrPadT, hdrPadR, theme.Space6, hdrPadL).Gap(hdrGap).AlignItems(ui.Center)
 	hdrBar.Children(func() {

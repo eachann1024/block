@@ -904,17 +904,19 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 	tb := bui.TitleBar(c)
 	vpW, _ := c.Size()
 
-	leftLead := theme.Space16
+	leftLead := theme.GlassShellPad
 	if bui.MacTrafficLightClear() {
-		leftLead = max(theme.TrafficLeadingMacOS+theme.Space8, tb.Left+theme.Space8)
+		leftLead = max(theme.TrafficLeadingMacOS, tb.Left-theme.GlassShellPad+theme.Space8)
 	} else if tb.Left > 0 {
-		leftLead = max(leftLead, tb.Left+theme.Space12)
+		leftLead = max(leftLead, tb.Left-theme.GlassShellPad+theme.Space12)
 	}
 	collapsedLead := leftLead
 	leftLead += (theme.GlassShellPad - leftLead) * p.sidebarReveal
 	rightLead := theme.GlassShellPad
 	if bui.WindowControlsDrawn() {
-		rightLead = tb.Right + theme.Space8
+		// tb.Right is in window coordinates and this row sits inside the card,
+		// GlassShellPad in: the conversion and the capsule gap cancel out.
+		rightLead = tb.Right
 	} else if !theme.IsMacOS() && tb.Right > 0 {
 		rightLead = tb.Right + theme.Space8
 	}
@@ -940,7 +942,7 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 	bounds := bar.LayoutBounds()
 	availW := bounds.W
 	if availW <= 0 && vpW > 0 {
-		availW = max(vpW-leftLead-rightLead, 1)
+		availW = max(vpW-leftLead-rightLead-2*theme.GlassShellPad, 1)
 	}
 	p.updateSlot = planTitlebarUpdate(c, bar, p)
 	// Decide what fits in the expanding slot at its final width. Using the
@@ -1063,12 +1065,9 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 				return
 			}
 			c.Key("titlebar-tabs")
-			centerCap := ui.Row(c).Shrink(1).MinWidth(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center).Clip()
-			if !p.InSettings || p.RenderSettingsTrailing != nil {
-				bui.GlassToolbarCapsuleSurface(centerCap)
-			} else {
-				centerCap.Height(theme.GlassCapsuleHeight).DragWindow()
-			}
+			centerCap := bui.GlassToolbarCapsuleSurface(
+				ui.Row(c).Shrink(1).MinWidth(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center).Clip(),
+			)
 			if ghostActive {
 				centerCap.Border(1, pal.Accent.Alpha(0.45)).Background(pal.Accent.Alpha(0.06))
 			}

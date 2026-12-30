@@ -75,12 +75,15 @@ func SidebarLimit(in ShellInput) float32 {
 	switch {
 	case in.InSettings:
 		_, maxW := theme.SettingsSidebarRange(in.WindowWidth)
-		maxW = min(maxW, in.WindowWidth-SettingsFloor)
+		maxW = min(maxW, in.WindowWidth-SettingsFloor-3*gap)
 		return max(min(maxW/theme.SettingsSidebarScale(in.WindowWidth), SidebarMaxW), SidebarMinW)
 	case in.ChatVisible && !in.ChatFullscreen:
 		floor = ThreeColumnNoteFloor + ChatMinW + gap
+		if !in.GlassShell {
+			floor += theme.SolidShellInset
+		}
 	}
-	return max(min(in.WindowWidth-floor, SidebarMaxW), SidebarMinW)
+	return max(min(in.WindowWidth-floor-3*gap, SidebarMaxW), SidebarMinW)
 }
 
 // ClampChatWidth clamps a user-dragged AI panel width to [320, 720].
@@ -115,6 +118,7 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	bodyW, gap := winW, float32(0)
 	if in.GlassShell {
 		gap = theme.GlassShellPad
+		bodyW = max(winW-2*gap, 0)
 	}
 	floor := NoteFloor
 	if in.InSettings {
@@ -139,7 +143,7 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 		out.ChatWidth = bodyW
 		return out
 	}
-	sidebarSlot := sbW
+	sidebarSlot := sbW + gap
 	if !chatVis {
 		if in.SidebarVisible {
 			if sidebarSlot+floor <= bodyW+0.5 {
@@ -159,7 +163,13 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	}
 
 	threeColFloor := max(floor, ThreeColumnNoteFloor)
-	canDockSidebar := in.SidebarVisible && sidebarSlot+threeColFloor+ChatMinW+gap <= bodyW+0.5
+	// The solid shell shares one paper card with the dock. Reserve the
+	// exposed card edges before deciding whether the sidebar fits.
+	rightInset, leftInset := float32(0), float32(0)
+	if !in.GlassShell {
+		rightInset, leftInset = theme.SolidShellInset, theme.SolidShellInset
+	}
+	canDockSidebar := in.SidebarVisible && sidebarSlot+threeColFloor+ChatMinW+gap+rightInset <= bodyW+0.5
 	if canDockSidebar {
 		out.SidebarDocked = true
 	} else if in.SidebarVisible {
@@ -172,10 +182,11 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	if out.SidebarDocked {
 		dockedSidebar = sidebarSlot
 		pageFloor = threeColFloor
+		leftInset = 0
 	}
 
-	free := bodyW - dockedSidebar - pageFloor - gap
-	out.ChatMaxWidth = min(max(free, ChatMinW), ChatMaxW, max(bodyW-gap, 0))
+	free := bodyW - dockedSidebar - pageFloor - gap - leftInset - rightInset
+	out.ChatMaxWidth = min(max(free, ChatMinW), ChatMaxW, max(bodyW-gap-leftInset-rightInset, 0))
 	out.ChatDocked = true
 	out.ChatOverlay = false
 	out.ChatWidth = min(desiredChat, out.ChatMaxWidth)
@@ -187,4 +198,15 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	out.MainWidth = mainW
 	out.ShowOutline = !in.InSettings && winW >= OutlineShowMin && mainW >= 620
 	return out
+}
+
+// Glass uses the window padding. Solid paper shares its left edge with the dock.
+func (l ShellLayout) paperInsets(glass bool) (left, right, bottom float32) {
+	if glass {
+		return 0, 0, 0
+	}
+	if !l.SidebarDocked {
+		left = theme.SolidShellInset
+	}
+	return left, theme.SolidShellInset, theme.SolidShellInset
 }

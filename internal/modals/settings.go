@@ -202,7 +202,6 @@ type Manager struct {
 	accentPicker                 bui.DropdownSelectState
 	themePickError               bool // onboarding
 	themeErrorTarget             string
-	themesExpanded               bool
 	modePicker, lineHeightPicker bui.DropdownSelectState
 	onboardStart                 time.Time
 	onboardDone                  bool
@@ -662,7 +661,7 @@ func (m *Manager) RenderDockedSettingsSidebar(c *ui.Context, sbW, winW float32, 
 	ui.Row(c.Key("settings-sidebar-dock")).Shrink(0).FillHeight().Children(func() {
 		if theme.GlassShellEnabled() {
 			slab := ui.Column(c.Key("settings-sidebar-slab")).Width(sbW).FillHeight().Shrink(0)
-			bui.DockedSidebar(slab, glassActive).Children(func() {
+			bui.GlassSlabSurface(slab, glassActive).Children(func() {
 				if header != nil {
 					header()
 				}
@@ -808,6 +807,8 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 				sbPadTop, sbPadLeft := theme.Space4, theme.Space12
 				if glassShell {
 					sbPadTop, sbPadLeft = 0, theme.Space8
+				} else if !isDrawer && theme.VellumEnabled() && m.currentState().BrandDeco.Mode != model.BrandDecoOff && pal.SidebarArt().Scene == "" {
+					sbPadTop = theme.Space24
 				}
 				nav := ui.Column(c.Key("settings-sidebar-content")).FillWidth().Padding(sbPadTop, theme.Space8, theme.Space8, sbPadLeft).Gap(theme.Space2)
 				navHeight = nav.Bounds().H
@@ -1307,9 +1308,6 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 			m.accentPicker.Open = false
 		case m.searchIgnorePicker.Open:
 			m.searchIgnorePicker.Open = false
-		case m.themesExpanded && m.ActiveSettingsTab() == "appearance":
-			m.themesExpanded = false
-			m.themeErrorTarget = ""
 		case m.folderRuleAdding && m.ActiveSettingsTab() == "folders":
 			m.folderRuleAdding = false
 			m.folderRuleDraft = ""

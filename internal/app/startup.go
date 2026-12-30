@@ -756,32 +756,14 @@ func (w *Workspace) renderStartupEmptyShell(
 						bui.GlassSlabSurface(sb, glassActive)
 					}
 				}
-				cardLeft := theme.SolidShellInset
-				if layout.SidebarDocked || glassShell {
-					cardLeft = 0
-				}
-				cardPadRight, cardPadBottom := theme.SolidShellInset, theme.SolidShellInset
-				if glassShell {
-					cardPadRight, cardPadBottom = 0, 0
-				}
+				cardLeft, cardPadRight, cardPadBottom := layout.paperInsets(glassShell)
 				ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().
 					Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
 					cardElev := theme.ElevationCard
 					if pal.Dark && pal.SkinRepaintsShell() {
 						cardElev = theme.ElevationDialog
 					}
-					cardRad := theme.RadiusLG
-					if glassShell {
-						cardRad = theme.RadiusSlab
-					}
-					panelCard := bui.Elevate(
-						ui.Row(c.Key("workspace-panel-card")).Fill().Radius(cardRad).Clip().
-							Background(chrome.Card),
-						cardElev,
-					)
-					if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
-						panelCard.Border(theme.GlassBorderWidth, pal.Glass(false).PaperBorder)
-					}
+					panelCard := bui.ShellPaperSurface(c, ui.Row(c.Key("workspace-panel-card")), chrome.Card, cardElev)
 					bui.Probe(panelCard, "workspace-panel-card")
 					panelCard.Children(func() {
 						theme.WithSurface("paper", func() {

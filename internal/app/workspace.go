@@ -9597,12 +9597,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	c.Key("workspace-root")
 	root := ui.Column(c).Fill().Background(shellGround).TextColor(pal.Text).Clip()
 	if glassShell && !aiImmersive {
-		root.Padding(theme.GlassShellPad, 0, 0, 0)
-		if inSettings {
-			root.Background(pal.Glass(false).SettingsCanvasBG)
-		} else {
-			root.Background(pal.Paper)
-		}
+		root.Padding(theme.GlassShellPad)
 	}
 	if feats := theme.UIFontFeatures(); len(feats) > 0 {
 		root.FontFeatures(feats...)
@@ -9674,15 +9669,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			brandBand := ui.Box(c.Key(key)).
 				Absolute().Left(0).Top(0).Right(0).Height(bui.BrandBandHeight).
 				IgnoreInput(true).ZIndex(-1).Clip()
-			var cropX, cropY float32
-			if theme.VellumEnabled() {
-				brandBand.Height(TitlebarHeight)
-				cropY = theme.Space24
-				if !inSettings {
-					// Leave the back and forward buttons clear of the moon.
-					cropX = theme.Space24 + theme.Space12
-				}
-			}
 			if reveal.Active && !glassShell {
 				brandBand.Opacity(reveal.Opacity)
 			}
@@ -9690,7 +9676,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				ShowOrb:    sidebarWide && !stSnap.BrandDeco.HideOrb,
 				ShowCat:    !stSnap.BrandDeco.HideCat,
 				SceneWidth: sceneW,
-				CropX:      cropX, CropY: cropY,
 				Motion:     bui.ResolveBrandMotion(stSnap.BrandDeco),
 				PauseAnim:  pauseBrandAnim,
 				Now:        now,
@@ -10148,7 +10133,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						glassBrandFn = func() { renderBrandBand("sidebar-brand-band", headerWidth) }
 					}
 					dockOpen := layout.SidebarDocked && !layout.SidebarDrawer
-					tbProps.sidebarReveal = bui.DockPanelGapSnap(c, "docked-sidebar-slot", dockOpen, layout.SidebarWidth, 0, false, exitedAIImmersive, func() {
+					tbProps.sidebarReveal = bui.DockPanelGapSnap(c, "docked-sidebar-slot", dockOpen, layout.SidebarWidth, dockGap, false, exitedAIImmersive, func() {
 						if layout.SidebarDrawer {
 							ui.Box(c.Key("docked-sidebar-drawer-placeholder")).Width(layout.SidebarWidth).FillHeight()
 							return
@@ -10179,26 +10164,25 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						sidebarHeader.Opacity(smoothStep(tbProps.sidebarReveal)).IgnoreInput(true)
 					}
 
-					// The native window owns the outside edge. Only floating drawers
-					// and popovers need a second rounded surface.
+					// Right Floating Paper Card (Settings Canvas, or Note Editor + Docked AI Panel).
+					cardLeft, cardPadRight, cardPadBottom := layout.paperInsets(glassShell)
 					aiEligible := aiEnabled && !inSettings && w.ai.IsOpen() && activeSurf == nil && activeSess != nil && activeSess.IsMarkdownNote()
 					if !aiEligible {
 						w.syncAIEditorSelectionHidden(activeTab)
 					}
 					if inSettings {
-						minMainW := max(min(layout.ContentFloor, vpW), 0)
+						minMainW := max(min(layout.ContentFloor, vpW)-cardLeft-cardPadRight, 0)
 						if glassShell {
 							minMainW = 0
 						}
-						ui.Box(c.Key("stage-settings-slot")).Grow(1).MinWidth(minMainW).FillHeight().Children(func() {
+						ui.Box(c.Key("stage-settings-slot")).Grow(1).MinWidth(minMainW).FillHeight().
+							Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
 							settingsBG := chrome.Card
 							if glassShell {
 								settingsBG = pal.Glass(false).SettingsCanvasBG
 							}
-							settingsCard := ui.Column(c.Key("stage-settings")).Fill().Clip().Background(settingsBG).Transition(bui.SurfaceStageTransition())
-							if layout.SidebarDocked {
-								settingsCard.InsetShadow(1, 0, 0, 0, pal.Hairline)
-							}
+							settingsCard := bui.ShellPaperSurface(c, ui.Column(c.Key("stage-settings")), settingsBG, theme.ElevationCard).
+								Transition(bui.SurfaceStageTransition())
 							settingsCard.Children(func() {
 								bui.ClearWebViewHoles()
 								ui.Column(c.Key("stage-settings-body")).Fill().Children(func() {
@@ -10212,12 +10196,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							})
 						})
 					} else {
-						effMainW := max(layout.MainWidth, 0)
+						cardHorizMargin := cardLeft + cardPadRight
+						effMainW := max(layout.MainWidth-cardHorizMargin, 0)
 						minMainW := float32(0)
 						// Keep the floor off until the AI slot finishes closing, or it would
 						// shove the closing panel out instead of letting it slide away.
 						if !glassShell && !layout.ChatDocked && w.chatDockP <= 0 {
-							minMainW = max(min(layout.ContentFloor, vpW), 0)
+							minMainW = max(min(layout.ContentFloor, vpW)-cardHorizMargin, 0)
 						}
 						aiOpen := w.ai.IsOpen()
 						if aiOpen && w.pluginUI != nil {
@@ -10253,11 +10238,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							bui.ClearWebViewHoles()
 						}
 
-						ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().Children(func() {
-							panelCard := ui.Row(c.Key("workspace-panel-card")).Fill().Clip().Background(chrome.Card)
-							if layout.SidebarDocked {
-								panelCard.InsetShadow(1, 0, 0, 0, pal.Hairline)
+						ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().
+							Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
+							cardElev := theme.ElevationCard
+							if pal.Dark && pal.SkinRepaintsShell() {
+								cardElev = theme.ElevationDialog
 							}
+							panelCard := bui.ShellPaperSurface(c, ui.Row(c.Key("workspace-panel-card")), chrome.Card, cardElev)
 							bui.Probe(panelCard, "workspace-panel-card")
 							paperEdgeBG := chrome.Card
 							panelCard.Children(func() {

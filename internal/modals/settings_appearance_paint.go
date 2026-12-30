@@ -14,9 +14,8 @@ func paintThemeWindow(p *ui.Painter, r ui.Rect, s theme.Palette, glass bool) {
 			p.Fill(r, s.Sidebar.Mix(s.Accent, .15), 0)
 			box(.26, .18, .70, .76, s.Paper, theme.RadiusXS)
 		} else {
-			p.Fill(r, s.Paper, 0)
-			box(0, 0, .26, 1, s.Sidebar, 0)
-			p.Line(r.X+r.W*.26, r.Y, r.X+r.W*.26, r.Y+r.H, 1, s.Hairline)
+			p.Fill(r, s.Shell, 0)
+			box(.26, .18, .72, .79, s.Paper, theme.RadiusXS)
 		}
 		for i := range 3 {
 			box(.05+float32(i)*.044, .085, .022, .033, s.TextSecondary.Alpha(.38), theme.RadiusXS)

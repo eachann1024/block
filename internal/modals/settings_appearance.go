@@ -14,7 +14,7 @@ func (m *Manager) resetAppearanceControls() {
 	picker := bui.DropdownSelectState{FitTrigger: true, Borderless: true}
 	m.languagePicker, m.motionPicker, m.accentPicker = picker, picker, picker
 	m.modePicker, m.lineHeightPicker = picker, picker
-	m.themesExpanded, m.themeErrorTarget = false, ""
+	m.themeErrorTarget = ""
 
 	m.settingsScroll.ScrollTo(0, 0, ui.Animation{})
 }
@@ -106,33 +106,6 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 		return pal
 	}
 	split := host.ThemesSplit()
-	key := keys[0]
-	if split && pal.Dark {
-		key = keys[1]
-	}
-	current := theme.DefaultThemeLabel()
-	for _, choice := range choices {
-		if choice.ID == key {
-			current = choice.Label
-			break
-		}
-	}
-	title := theme.Tr("主题", "Theme")
-	bui.SettingsRow(c, title, func() {
-		trigger := bui.DropdownTrigger(c, bui.DropdownTriggerOptions{
-			ID: "settings-themes-expand", Label: current, Open: m.themesExpanded, Borderless: true,
-		}).MinWidth(0).MaxWidthPercent(100).Shrink(1)
-		trigger.Label(title + " " + current)
-		bui.Tooltip(c, trigger, current)
-		if trigger.Clicked() {
-			m.themesExpanded = !m.themesExpanded
-			m.themeErrorTarget = ""
-			m.requestRedraw()
-		}
-	})
-	if !m.themesExpanded {
-		return pal
-	}
 	apply := func(id string, err error) {
 		m.themeErrorTarget = ""
 		if err != nil {
@@ -144,7 +117,8 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 		ui.Text(c, theme.Tr("主题应用失败，请重试", "Theme failed. Retry.")).FontSize(theme.FontSmall).TextColor(pal.Danger)
 	}
 	label := theme.Tr("分设深浅主题", "Separate light and dark")
-	bui.SettingsRow(c, label, func() {
+	bui.SettingsRow(c, theme.Tr("主题", "Theme"), func() {
+		bui.FadeText(c, label).MinWidth(0).Shrink(1).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 		next := split
 		if bui.Switch(c, "settings-theme-split", label, &next) {
 			if next {

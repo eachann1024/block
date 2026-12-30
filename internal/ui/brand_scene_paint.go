@@ -379,18 +379,9 @@ func paintBrandSceneSpill(p *ui.Painter, bandRect ui.Rect, fr *brandSceneFrame, 
 	spill(fr.curSc, fr.alphaIn)
 }
 
-// Clip the source artwork inside the title bar without moving its layout box.
-func (opts BrandScenePaintOpts) sourceRect(r ui.Rect) ui.Rect {
-	r.X -= opts.CropX
-	r.Y -= opts.CropY
-	r.W += opts.CropX
-	r.H += opts.CropY
-	return r
-}
-
 func paintBrandSceneOpaque(p *ui.Painter, st *brandSceneState, ground ui.Color, opts BrandScenePaintOpts, fr *brandSceneFrame) {
-	p.Clip(fr.bandRect, 0, func() {
-		bandRect := opts.sourceRect(fr.bandRect)
+	bandRect := fr.bandRect
+	p.Clip(bandRect, 0, func() {
 		effGround := ground
 		// Smoothly dissolve backdrop ground during Light <-> Dark theme switches.
 		if st.transProg < 1 && fr.prevSc != nil && fr.prevSc.ground != ground && fr.alphaOut > 0.002 {
@@ -578,10 +569,10 @@ func PaintBrandSceneBand(c *ui.Context, el ui.Element, id BrandSceneID, ground u
 					fr.requestAnim(p)
 				}
 				if fr.prevSc != nil && fr.alphaOut > 0.002 {
-					paintSceneSky(p, fr.prevSc, opts.sourceRect(r), fr.alphaOut*skyScale(fr.prevSc), fr.effGround, fr.prevRemap)
+					paintSceneSky(p, fr.prevSc, r, fr.alphaOut*skyScale(fr.prevSc), fr.effGround, fr.prevRemap)
 				}
 				if fr.curSc != nil && fr.alphaIn > 0.002 {
-					paintSceneSky(p, fr.curSc, opts.sourceRect(r), fr.alphaIn*skyScale(fr.curSc), fr.effGround, fr.curRemap)
+					paintSceneSky(p, fr.curSc, r, fr.alphaIn*skyScale(fr.curSc), fr.effGround, fr.curRemap)
 				}
 			})
 		}
@@ -602,7 +593,7 @@ func PaintBrandSceneBand(c *ui.Context, el ui.Element, id BrandSceneID, ground u
 						return
 					}
 					fr.requestAnim(p)
-					paintBrandSceneArtLayers(p, opts.sourceRect(r), fr, opts, 1.0)
+					paintBrandSceneArtLayers(p, r, fr, opts, 1.0)
 				})
 			})
 		}
@@ -616,7 +607,7 @@ func PaintBrandSceneBand(c *ui.Context, el ui.Element, id BrandSceneID, ground u
 						return
 					}
 					fr.requestAnim(p)
-					paintBrandSceneSpill(p, opts.sourceRect(r), fr, spillScale)
+					paintBrandSceneSpill(p, r, fr, spillScale)
 				})
 		}
 	})
@@ -701,6 +692,12 @@ func paintSceneSky(p *ui.Painter, sc *compiledScene, r ui.Rect, alpha float32, g
 func paintSceneArt(p *ui.Painter, sc *compiledScene, rc sceneRenderCtx) {
 	if rc.alpha <= 0.002 {
 		return
+	}
+	// Keep the orb and its surrounding landscape clear of the right fade
+	// when the sidebar is narrower than the scene's natural composition.
+	if shift := brandOrbX + brandSceneArtFeatherW + theme.Space12 - rc.w; shift > 0 {
+		rc.ox -= shift
+		rc.w += shift
 	}
 	tr := sc.ensureTerrain(rc.w)
 	switch sc.id {

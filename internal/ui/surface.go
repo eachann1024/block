@@ -200,10 +200,22 @@ func FloatingSurface(el ui.Element, kind FloatingKind) ui.Element {
 	}
 }
 
-// DockedSidebar sits flush against the document, without a floating outline.
-func DockedSidebar(el ui.Element, vibrancy bool) ui.Element {
+// ShellPaperSurface keeps the startup, editor and settings cards aligned.
+func ShellPaperSurface(c *ui.Context, el ui.Element, bg ui.Color, elevation theme.Elevation) ui.Element {
 	pal := theme.Ocean()
-	return glassSurfaceFill(el, nil, pal.Glass(vibrancy).SlabBG, pal.Sidebar).Clip()
+	el.Fill().Clip().Background(bg)
+	if theme.GlassShellEnabled() {
+		el.Radius(theme.RadiusSlab)
+		if theme.GlassUsesOpaqueSurface(c.Preferences()) {
+			el.Border(theme.GlassBorderWidth, pal.Glass(false).PaperBorder)
+		}
+	} else {
+		el.Radius(theme.RadiusLG)
+		if theme.VellumEnabled() {
+			return el.NoShadow().Border(1, pal.Hairline)
+		}
+	}
+	return Elevate(el, elevation)
 }
 
 // GlassSlabSurface styles el as a Scheme C floating glass slab (sidebar, AI panel,
