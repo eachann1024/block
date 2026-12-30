@@ -4754,6 +4754,7 @@ func (s *Session) storeCachedImageLocked(src string, decoded ui.ImageSource) {
 	if w, h := ui.ImageSize(decoded); w > 0 && h > 0 {
 		s.imageAspect[src] = h / w
 	}
+	delete(s.localBitmaps, src)
 	s.imageCache[src] = decoded
 	s.touchImageOrderLocked(src)
 	s.trimImageCacheLocked(src)
@@ -4780,6 +4781,7 @@ func (s *Session) trimImageCacheLocked(keep string) {
 		if img, ok := s.imageCache[evict]; ok {
 			w, h := ui.ImageSize(img)
 			pixels -= int(w * h)
+			delete(s.localBitmaps, evict)
 			delete(s.imageCache, evict)
 		}
 		delete(s.imageLastFrame, evict)
@@ -4867,7 +4869,7 @@ func (s *Session) isImageLoading(src string) bool {
 		return false
 	}
 	s.imageMu.Lock()
-	loading := s.imageLoading[src]
+	loading := s.imageLoading[src] != nil
 	s.imageMu.Unlock()
 	return loading
 }
@@ -4952,6 +4954,19 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 		s.imageMu.Unlock()
 		return nil, false
 	}
+	if s.imageLoading[src] != nil || s.imageInFlight >= maxConcurrentImageLoad {
+		s.imageMu.Unlock()
+		return nil, false
+	}
+	if s.imageLoading == nil {
+		s.imageLoading = make(map[string]*localBitmap)
+	}
+	previous := s.localBitmaps[src]
+	// The request identity survives invalidation in the worker. Only the
+	// current request may publish a bitmap, a failure or remove its mapping.
+	next := &localBitmap{}
+	s.imageLoading[src] = next
+	s.imageInFlight++
 	loadImg := func() (ui.ImageSource, error) {
 		switch {
 		case isData:
@@ -4959,49 +4974,42 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 		case isRemote:
 			return loadRemoteImage(src)
 		default:
-			return loadLocalImageInScope(dir, projectRoot, src, false)
+			return loadLocalImageInScope(dir, projectRoot, src, false, previous, next)
 		}
 	}
-	if s.host != nil && !testing.Testing() && !bui.IsProbeEnabled() {
-		if s.imageLoading == nil {
-			s.imageLoading = make(map[string]bool)
-		}
-		if s.imageLoading[src] || len(s.imageLoading) >= maxConcurrentImageLoad {
-			s.imageMu.Unlock()
+	s.imageMu.Unlock()
+	load := func() (ui.ImageSource, bool) {
+		decoded, err := loadImg()
+		s.imageMu.Lock()
+		defer s.imageMu.Unlock()
+		s.imageInFlight--
+		if s.imageLoading[src] != next {
 			return nil, false
 		}
-		s.imageLoading[src] = true
-		epoch := s.imageEpoch
-		s.imageMu.Unlock()
+		delete(s.imageLoading, src)
+		if err != nil {
+			delete(s.localBitmaps, src)
+			s.imageFailed[src] = true
+			return nil, false
+		}
+		s.storeCachedImageLocked(src, decoded)
+		if next.bytes > 0 {
+			if s.localBitmaps == nil {
+				s.localBitmaps = make(map[string]*localBitmap)
+			}
+			s.localBitmaps[src] = next
+		}
+		return decoded, true
+	}
+	if s.host != nil && !testing.Testing() && !bui.IsProbeEnabled() {
 		go func() {
-			decoded, err := loadImg()
-			s.imageMu.Lock()
-			if s.imageEpoch != epoch {
-				s.imageMu.Unlock()
-				return
-			}
-			delete(s.imageLoading, src)
-			if err != nil {
-				s.imageFailed[src] = true
-			} else {
-				s.storeCachedImageLocked(src, decoded)
-			}
-			s.imageMu.Unlock()
+			load()
+			// Even a discarded result frees a slot for a waiting visible image.
 			s.requestRedraw()
 		}()
 		return nil, false
 	}
-	s.imageMu.Unlock()
-
-	decoded, err := loadImg()
-	s.imageMu.Lock()
-	defer s.imageMu.Unlock()
-	if err != nil {
-		s.imageFailed[src] = true
-		return nil, false
-	}
-	s.storeCachedImageLocked(src, decoded)
-	return decoded, true
+	return load()
 }
 
 func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFocused, readOnly bool) {

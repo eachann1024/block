@@ -315,7 +315,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 				s.imageMu.Lock()
 				item.Unavailable = s.imageFailed[entry.src] || !resolvable
 				// Queued for a decode slot counts as loading, not as failed.
-				item.Loading = !item.Unavailable && (dist <= lightboxImageWindow || s.imageLoading[entry.src])
+				item.Loading = !item.Unavailable && (dist <= lightboxImageWindow || s.imageLoading[entry.src] != nil)
 				s.imageMu.Unlock()
 			}
 		}

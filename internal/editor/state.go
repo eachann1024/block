@@ -494,12 +494,13 @@ type Session struct {
 	imageMu                sync.Mutex
 	imagePrefetch          *imagePrefetch
 	imageCache             map[string]ui.ImageSource
+	localBitmaps           map[string]*localBitmap
 	imageOrder             []string
 	imageLastFrame         map[string]uint64
 	imageAspect            map[string]float32
 	imageFrameGen          uint64
-	imageLoading           map[string]bool
-	imageEpoch             uint64
+	imageLoading           map[string]*localBitmap
+	imageInFlight          int // Includes invalidated requests until their workers return.
 	imageFailed            map[string]bool
 	videoPlayers           map[string]*ui.VideoPlayer
 	videoCtrlStates        map[string]*bui.VideoControlState
@@ -701,7 +702,7 @@ func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host
 		imageCache:               make(map[string]ui.ImageSource),
 		imageLastFrame:           make(map[string]uint64),
 		imageAspect:              make(map[string]float32),
-		imageLoading:             make(map[string]bool),
+		imageLoading:             make(map[string]*localBitmap),
 		imageFailed:              make(map[string]bool),
 		videoPlayers:             make(map[string]*ui.VideoPlayer),
 		videoAspect:              make(map[string]float32),
@@ -1078,6 +1079,9 @@ func (s *Session) ParkInactive() {
 	s.flushPersistedViewState()
 	s.closeTransientOverlays()
 	s.ClearFocus()
+	s.imageMu.Lock()
+	s.dropSessionImagesLocked()
+	s.imageMu.Unlock()
 	for _, p := range s.videoPlayers {
 		if p != nil && p.Playing() {
 			p.Pause()
@@ -1087,7 +1091,7 @@ func (s *Session) ParkInactive() {
 	s.releaseEmbeds()
 }
 
-// TrimInactiveCaches drops decoded bitmaps and transient layout caches on background tabs
+// TrimInactiveCaches bounds inactive bitmaps and drops transient layout caches
 // while preserving document content, selection, and undo history.
 func (s *Session) TrimInactiveCaches() {
 	if s == nil {
@@ -1102,8 +1106,8 @@ func (s *Session) TrimInactiveCaches() {
 	s.releaseFileEmbeds()
 	s.imageMu.Lock()
 	s.imagePrefetch = nil
-	s.imageEpoch++
 	clear(s.imageLoading)
+	s.parkLocalBitmapsLocked()
 	clear(s.imageCache)
 	clear(s.imageLastFrame)
 	s.imageOrder = nil

@@ -405,12 +405,13 @@ func (s *Session) prefetchLocalImages(paths []string) {
 		s.imageMu.Unlock()
 		return
 	}
-	if len(paths) == 0 {
+	if len(paths) == 0 || s.imageInFlight >= maxConcurrentImageLoad {
 		s.imageMu.Unlock()
 		return
 	}
 	p := &imagePrefetch{paths: paths}
 	s.imagePrefetch = p
+	s.imageInFlight++
 	s.imageMu.Unlock()
 	dir, root := s.mediaDir(), s.projectRootDir()
 	go func() {
@@ -424,20 +425,25 @@ func (s *Session) prefetchLocalImages(paths []string) {
 				s.touchImageOrderLocked(src)
 				continue
 			}
-			if s.imageLoading[src] || s.imageFailed[src] {
+			if s.imageLoading[src] != nil || s.imageFailed[src] {
 				continue
 			}
 			s.imageMu.Unlock()
-			img, err := loadLocalImageInScope(dir, root, src, true)
+			img, err := loadLocalImageInScope(dir, root, src, true, nil, nil)
 			s.imageMu.Lock()
-			if s.imagePrefetch == p && err == nil && img != nil && s.imageCache[src] == nil && !s.imageLoading[src] && !s.imageFailed[src] {
+			if s.imagePrefetch == p && err == nil && img != nil && s.imageCache[src] == nil && s.imageLoading[src] == nil && !s.imageFailed[src] {
 				s.storeCachedImageLocked(src, img)
 			}
 		}
 		if s.imagePrefetch == p {
 			s.imagePrefetch = nil
 		}
+		saturated := s.imageInFlight == maxConcurrentImageLoad
+		s.imageInFlight--
 		s.imageMu.Unlock()
+		if saturated {
+			s.requestRedraw()
+		}
 	}()
 }
 

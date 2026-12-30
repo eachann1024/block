@@ -2,6 +2,7 @@ package editor
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/xml"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"block/internal/media"
 
@@ -27,7 +29,7 @@ func stripMediaQueryFragment(raw string) string {
 	return s
 }
 
-func loadLocalImageInScope(dir, projectRoot, src string, prefetch bool) (ui.ImageSource, error) {
+func loadLocalImageInScope(dir, projectRoot, src string, prefetch bool, previous, next *localBitmap) (ui.ImageSource, error) {
 	limit := int64(media.MaxImageBytes)
 	if prefetch {
 		limit = min(limit, 512<<10)
@@ -48,7 +50,21 @@ func loadLocalImageInScope(dir, projectRoot, src string, prefetch bool) (ui.Imag
 		}
 		return ui.DecodeBitmap(raw)
 	}
-	return decodeEditorImage(raw, filepath.Ext(f.Name()), "")
+	next.digest = sha256.Sum256(raw)
+	if previous != nil && previous.digest == next.digest && time.Now().Before(previous.expires) {
+		if b := previous.parked.Swap(nil); b != nil {
+			if _, _, err := media.ImageConfig(raw); err != nil {
+				return nil, err
+			}
+			next.bytes = previous.bytes
+			return b, nil
+		}
+	}
+	img, err := decodeEditorImage(raw, filepath.Ext(f.Name()), "")
+	if b, ok := img.(*ui.Bitmap); ok && b != nil && err == nil {
+		next.bytes = localBitmapBytes(b, cap(raw))
+	}
+	return img, err
 }
 
 func openLocalImageFile(dir, projectRoot, src string, limit int64) (*os.File, error) {

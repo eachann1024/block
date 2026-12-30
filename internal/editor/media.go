@@ -312,6 +312,8 @@ func (s *Session) invalidateImageCache(src string) {
 	}
 	s.imageMu.Lock()
 	s.imagePrefetch = nil
+	delete(s.imageLoading, src)
+	delete(s.localBitmaps, src)
 	delete(s.imageCache, src)
 	s.imageOrder = slices.DeleteFunc(s.imageOrder, func(key string) bool { return key == src })
 	delete(s.imageLastFrame, src)
@@ -665,15 +667,19 @@ func (s *Session) resetMedia() {
 	s.lightbox.Open = false
 	s.closeVideoPlayers()
 	s.imageMu.Lock()
-	s.imageEpoch++
+	s.dropSessionImagesLocked()
+	clear(s.imageAspect)
+	clear(s.imageFailed)
+	s.imageMu.Unlock()
+}
+
+func (s *Session) dropSessionImagesLocked() {
 	s.imagePrefetch = nil
+	s.localBitmaps = nil
 	clear(s.imageCache)
 	clear(s.imageLastFrame)
-	clear(s.imageAspect)
 	clear(s.imageLoading)
-	clear(s.imageFailed)
 	s.imageOrder = nil
-	s.imageMu.Unlock()
 }
 
 func (s *Session) closeVideoPlayers() {
