@@ -395,6 +395,30 @@ func ScoreFields(query, primary string, secondary ...string) (int, bool) {
 	return Score(query, []string{primary}, secondary, true)
 }
 
+// SingleFieldScorer prepares a query once for repeated ScoreFields(query, name) calls.
+func SingleFieldScorer(query string) func(string) (int, bool) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return func(string) (int, bool) { return 1, true }
+	}
+	folded := foldString(q)
+	// Neither case folding nor pinyin can synthesize a Han character or digit.
+	// Every scoring fallback still requires these literals, even across tokens.
+	// Check just the last one, which often distinguishes a typed suffix.
+	var required rune
+	for _, r := range folded {
+		if ('0' <= r && r <= '9') || (0x4e00 <= r && r <= 0x9fff) {
+			required = r
+		}
+	}
+	return func(name string) (int, bool) {
+		if required != 0 && !strings.ContainsRune(name, required) {
+			return 0, false
+		}
+		return scoreFolded(folded, []string{name}, nil, true)
+	}
+}
+
 // Score evaluates how well query matches primary and secondary candidate texts.
 // Score bands are strictly separated so weaker tiers can never outrank stronger tiers:
 //   - exact match on primary:              10000
@@ -412,7 +436,10 @@ func Score(query string, primary, secondary []string, fuzzySecondary bool) (int,
 		return 1, true
 	}
 
-	foldedQ := foldString(q)
+	return scoreFolded(foldString(q), primary, secondary, fuzzySecondary)
+}
+
+func scoreFolded(foldedQ string, primary, secondary []string, fuzzySecondary bool) (int, bool) {
 	if foldedQ == "" {
 		return 0, false
 	}

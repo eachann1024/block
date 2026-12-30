@@ -110,12 +110,13 @@ func (m *Manager) CloseQuickOpen() {
 func (q *quickOpenState) filter() {
 	q.matches = q.matches[:0]
 	query := strings.TrimSpace(q.query)
+	scoreName := fuzzy.SingleFieldScorer(query)
 	for _, file := range q.files {
 		if query == "" {
 			if file.recent > 0 {
 				q.matches = append(q.matches, file)
 			}
-		} else if score, ok := fuzzy.ScoreFields(query, file.name); ok {
+		} else if score, ok := scoreName(file.name); ok {
 			file.score = score
 			q.matches = append(q.matches, file)
 		}
