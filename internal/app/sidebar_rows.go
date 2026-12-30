@@ -175,14 +175,33 @@ func (s *SidebarUIState) findFlatRowIndex(rows []flatTreeRow, path string) int {
 	if s.pinRowPath == clean && s.pinRowIdx >= 0 && s.pinRowIdx < len(rows) && filepath.Clean(rows[s.pinRowIdx].Entry.Path) == clean {
 		return s.pinRowIdx
 	}
+	base := filepath.Base(clean)
 	for i := range rows {
-		if rows[i].Entry.Path == path || filepath.Clean(rows[i].Entry.Path) == clean {
+		if flatRowPathMatches(rows[i].Entry.Path, path, clean, base) {
 			s.pinRowPath = clean
 			s.pinRowIdx = i
 			return i
 		}
 	}
 	return -1
+}
+
+func flatRowPathMatches(raw, path, clean, base string) bool {
+	// Windows Clean can rewrite separators and volume paths. An empty
+	// path becomes "." on all platforms.
+	if filepath.Separator != '/' || raw == "" {
+		return raw == path || filepath.Clean(raw) == clean
+	}
+	// Unix Clean can only shorten nonempty paths or leave them unchanged.
+	if len(raw) <= len(clean) {
+		return raw == clean
+	}
+	// An ordinary final component survives cleaning, unlike a trailing
+	// separator, "." or "..".
+	if last := raw[len(raw)-1]; last != '/' && last != '.' && !strings.HasSuffix(raw, base) {
+		return false
+	}
+	return filepath.Clean(raw) == clean
 }
 
 func findEntrySiblings(entries []model.FileEntry, cleanTarget string) ([]model.FileEntry, int) {
