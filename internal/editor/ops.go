@@ -5375,8 +5375,9 @@ func (s *Session) handleShiftEnterOnTableCell(blockIdx, rIdx, cIdx int, blockID 
 		return false
 	}
 	cell := &b.Table.Rows[rIdx][cIdx]
-	if !cell.PlainTextEquals(text) {
-		cell.Spans = spliceSpansByTextEdit(cell.Spans, cell.PlainText(), text)
+	original := cell.PlainText()
+	if original != text {
+		cell.Spans = spliceSpansByTextEdit(cell.Spans, original, text)
 		b.Dirty = true
 		b.CleanSource = ""
 	}
@@ -5397,7 +5398,7 @@ func (s *Session) handleShiftEnterOnTableCell(blockIdx, rIdx, cIdx int, blockID 
 		}
 	}
 
-	base := tableCellStartOffset(b.Table, rIdx, cIdx)
+	base := s.cellStartOffset(b.Table, key)
 	hadSel := false
 	if s.hasNonEmptySelection() {
 		a, endPos := s.orderedSelection()
@@ -5460,12 +5461,11 @@ func (s *Session) handleShiftEnterOnTableCell(blockIdx, rIdx, cIdx int, blockID 
 	b.Dirty = true
 	b.CleanSource = ""
 
-	newBase := tableCellStartOffset(b.Table, rIdx, cIdx)
 	s.focusedBlock = blockIdx
 	s.tableActiveBlock = b.ID
 	s.tableActiveRow = rIdx
 	s.tableActiveCol = cIdx
-	s.selAnchor = Position{Block: blockIdx, Offset: newBase + newCaret}
+	s.selAnchor = Position{Block: blockIdx, Offset: base + newCaret}
 	s.selHead = s.selAnchor
 	if st, ok := s.tableInputs[key]; ok && st != nil {
 		st.Sync(cell.PlainText(), newCaret, newCaret)
@@ -5473,7 +5473,7 @@ func (s *Session) handleShiftEnterOnTableCell(blockIdx, rIdx, cIdx int, blockID 
 	s.focusPending = true
 	s.selSyncPending = true
 	s.multiSelFocusPending = false
-	s.markDirty()
+	s.markTableCellDirty(key, b.Table, original)
 	s.reuseTextEditIndexes(blockIdx, b, before, rev)
 	return true
 }
