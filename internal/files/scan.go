@@ -244,9 +244,8 @@ func readScanLevel(dir string, opts ScanOptions, depth int, sem chan struct{}) (
 
 	const parallelFileThreshold = 256
 	if len(dirEntries) >= parallelFileThreshold {
-		results := make([]model.FileEntry, len(dirEntries))
-		valid := make([]bool, len(dirEntries))
-		isDirSlot := make([]bool, len(dirEntries))
+		// Each worker owns disjoint slots in the output buffer.
+		results := out[:len(dirEntries)]
 
 		chunkSize := max(len(dirEntries)/cap(sem), 64)
 		var fileWG sync.WaitGroup
@@ -278,13 +277,10 @@ func readScanLevel(dir string, opts ScanOptions, depth int, sem chan struct{}) (
 						ModUnix:    modUnix,
 						Identity:   identity,
 					}
-					valid[i] = true
-					isDirSlot[i] = true
 					continue
 				}
 				if entry, ok := scanFileDirEntry(dir, de, opts); ok {
 					results[i] = entry
-					valid[i] = true
 				}
 			}
 		}
@@ -307,16 +303,22 @@ func readScanLevel(dir string, opts ScanOptions, depth int, sem chan struct{}) (
 		}
 		fileWG.Wait()
 
+		// Compact after Wait. Skipped slots have no path, and writes never pass i.
+		n := 0
 		for i := range results {
-			if !valid[i] {
+			if results[i].Path == "" {
 				continue
 			}
-			outIdx := len(out)
-			out = append(out, results[i])
-			if isDirSlot[i] {
-				pendingDirs = append(pendingDirs, pendingDir{idx: outIdx, fullPath: results[i].Path})
+			if n != i {
+				results[n] = results[i]
 			}
+			if results[n].IsDir {
+				pendingDirs = append(pendingDirs, pendingDir{idx: n, fullPath: results[n].Path})
+			}
+			n++
 		}
+		clear(results[n:])
+		out = results[:n]
 	} else {
 		for _, de := range dirEntries {
 			rawName := de.Name()
