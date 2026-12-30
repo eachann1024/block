@@ -58,6 +58,101 @@ func tableWidthKey(spans []model.Span, weight int) uint64 {
 	return key
 }
 
+// Learn advances only from layouts already required by a cache miss.
+// A digit's advance includes its kerning with the next digit. Keep the
+// two boundaries separate because Han spacing and the styled suffix vary.
+type tableNumberMetrics struct {
+	start, end [10]float32
+	seen       [10]bool
+	pair       [10][10]float32
+}
+
+type tableNumbers map[uint64]*tableNumberMetrics
+
+func (labels tableNumbers) lookup(cell []model.Span, weight int) (*tableNumberMetrics, string) {
+	if len(cell) == 0 || len(cell) > 8 {
+		return nil, ""
+	}
+	first := cell[0]
+	if first != (model.Span{Text: first.Text, Marks: first.Marks}) || first.Marks != 0 && first.Marks != model.MarkBold || len(first.Text) > 96 {
+		return nil, ""
+	}
+	n := len(first.Text)
+	for n > 0 && first.Text[n-1] >= '0' && first.Text[n-1] <= '9' {
+		n--
+	}
+	digits := first.Text[n:]
+	if len(digits) < 3 || len(digits) > 12 {
+		return nil, ""
+	}
+	first.Text = first.Text[:n]
+	for _, r := range first.Text {
+		if r < 0x4e00 || r > 0x9fff {
+			return nil, ""
+		}
+	}
+	if len(cell) > 1 && !strings.HasPrefix(cell[1].Text, " ") {
+		return nil, ""
+	}
+	for _, sp := range cell[1:] {
+		if len(sp.Text) > 96 {
+			return nil, ""
+		}
+		for _, r := range sp.Text {
+			if r < ' ' || r > '~' {
+				return nil, ""
+			}
+		}
+	}
+	key := tableWidthKey(cell[1:], weight) ^ maphash.Comparable(tableWidthSeed, first)
+	m, seen := labels[key]
+	if !seen {
+		if len(labels) < 16 {
+			labels[key] = nil
+		}
+		return nil, ""
+	}
+	if m == nil {
+		m = &tableNumberMetrics{}
+		labels[key] = m
+	}
+	return m, digits
+}
+
+func (m *tableNumberMetrics) width(digits string) (float32, bool) {
+	a, b := digits[0]-'0', digits[len(digits)-1]-'0'
+	if m.seen[a] && m.end[b] != 0 {
+		w := m.start[a] + m.end[b]
+		for i := 1; i < len(digits); i++ {
+			d := m.pair[digits[i-1]-'0'][digits[i]-'0']
+			if d == 0 {
+				return 0, false
+			}
+			w += d
+		}
+		// Defer to native shaping near an integer ceiling. Allow for
+		// float32 subtraction and accumulation across all twelve digits.
+		if math.Abs(float64(w)-math.Round(float64(w))) > .002 {
+			return w, true
+		}
+	}
+	return 0, false
+}
+
+func (m *tableNumberMetrics) learn(digits string, offset int, lay *ui.TextLayout) {
+	a, b := digits[0]-'0', digits[len(digits)-1]-'0'
+	w, _ := lay.Size()
+	x := lay.Caret(offset).X
+	m.start[a] = x
+	m.seen[a] = true
+	for i := 1; i < len(digits); i++ {
+		next := lay.Caret(offset + i).X
+		m.pair[digits[i-1]-'0'][digits[i]-'0'] = next - x
+		x = next
+	}
+	m.end[b] = w - x
+}
+
 type tableGridGeom struct {
 	scrollClip     ui.Rect // horizontal viewport of a wide table, in window coordinates
 	docY           float32
@@ -190,8 +285,10 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 		// Share widths within one measurement pass, with font and zoom fixed.
 		var recent map[uint64]tableCellWidth
 		var advances bui.ShortTextAdvances
+		var labels tableNumbers
 		if runtime.GOOS == "darwin" && edFont == theme.DefaultEditorFontStack() && len(tbl.Rows)*cols >= 1024 {
 			advances = make(bui.ShortTextAdvances)
+			labels = make(tableNumbers)
 		}
 		measure := func(r, c int, prev tableCellWidth) tableCellWidth {
 			cell := &tbl.Rows[r][c]
@@ -253,7 +350,21 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 				} else {
 					cellBlk := model.Block{ID: id, Kind: model.BlockParagraph, Spans: cell.Spans}
 					spans := s.buildPureDisplaySpans(&cellBlk, tFontSz, weight)
-					lay = ui.ShapeRichTextWith(spans, fnt, ui.TextShape{Width: 1e5})
+					var metrics *tableNumberMetrics
+					var digits string
+					if labels != nil && prev.width == 0 && weight == theme.WeightRegular && len(spans) == len(cell.Spans) {
+						metrics, digits = labels.lookup(cell.Spans, weight)
+						if metrics != nil {
+							tw, fast = metrics.width(digits)
+						}
+					}
+					if !fast {
+						lay = ui.ShapeRichTextWith(spans, fnt, ui.TextShape{Width: 1e5})
+						if metrics != nil && lay != nil {
+							// Only BMP Han and ASCII are eligible, so rune and UTF-16 offsets agree.
+							metrics.learn(digits, utf8.RuneCountInString(cell.Spans[0].Text)-len(digits), lay)
+						}
+					}
 				}
 				if lay != nil {
 					tw, th = lay.Size()
@@ -263,7 +374,7 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 				result.width = max(tMinColW, min(float32(math.Ceil(float64(tw)))+2*tPadX+4, tMaxColW))
 				result.singleLine = plain && result.width < tMaxColW && th <= tFontSz*lhFactor+1
 			}
-			if recent != nil && (!fast || len(recent) < 128) {
+			if recent != nil && (!plain || !fast || len(recent) < 128) {
 				if len(recent) >= 512 {
 					clear(recent)
 				}
