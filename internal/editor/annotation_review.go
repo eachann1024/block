@@ -191,7 +191,7 @@ func (s *Session) annotationReviewPanel(c *ui.Context, r *annotationReview, rows
 				return
 			}
 			bui.Divider(c)
-			ui.Text(c, theme.Tr("AI 会收到勾选的批注和本篇正文。", "AI receives the selected annotations and note text.")).FillWidth().FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			ui.Text(c, theme.Tr("AI 会收到所选批注和全文。", "AI receives selected annotations and the full note.")).FillWidth().FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 			var selected []*model.Annotation
 			for _, a := range rows {
 				if r.selected[a.ID] && s.canSendAnnotation(a) {

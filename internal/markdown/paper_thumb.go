@@ -10,6 +10,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// MyGo v0.9 installs global paint hooks on the first shadow. Initialize them
+// before thumbnail workers can race the main window’s text renderer.
+var terminalThumbShadow = ui.NewTextShadow(0, 0, 5, rgbaHex(0x7ee787, 0.55))
+
 type themeThumbCacheKey struct {
 	theme model.ExportTheme
 	lang  model.LanguageMode
@@ -374,7 +378,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			f := ui.Font{Family: fontMono, Size: 10, Weight: 600, LineHeight: 1.2}
 			lay := ui.ShapeRichTextWith([]ui.Span{{
 				Text: "$ cat", Font: fontMono, Size: 10, Weight: 600,
-				Shadow: ui.NewTextShadow(0, 0, 5, rgbaHex(0x7ee787, 0.55)),
+				Shadow: terminalThumbShadow,
 			}}, f, ui.TextShape{Width: frame.W - 16})
 			lw, lh := lay.Size()
 			tx, ty := frame.X+7, frame.Y+14

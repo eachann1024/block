@@ -108,9 +108,9 @@ func (s *TabSurface) renderChanges(c *ui.Context) {
 		}
 	}
 	if len(v.rows) == 0 {
-		msg := theme.Tr("未找到完整的统一差异片段。", "No complete unified diff hunks found.")
+		msg := theme.Tr("无完整统一差异片段", "No complete unified diff")
 		if v.tooLarge {
-			msg = theme.Tr("文件超出差异预览范围。", "This file exceeds the diff preview limits.")
+			msg = theme.Tr("文件超出预览上限", "File exceeds preview limit")
 		}
 		s.renderFilePreviewError(c, msg)
 		return

@@ -157,13 +157,13 @@ func updaterModalTitle(snap updater.Snapshot, showEn bool) string {
 		return updaterTr(showEn, "新版本已就绪", "Update ready")
 	case updater.StatusDownloading:
 		if snap.Preparing {
-			return updaterTr(showEn, "正在准备更新…", "Preparing update…")
+			return updaterTr(showEn, "准备更新…", "Preparing…")
 		}
-		return updaterTr(showEn, "正在下载更新", "Downloading update")
+		return updaterTr(showEn, "下载更新…", "Downloading…")
 	case updater.StatusAvailable, updater.StatusInstalling:
 		return updaterTr(showEn, "发现新版本", "Update available")
 	case updater.StatusUpToDate:
-		return updaterTr(showEn, "已是最新版本", "Up to date")
+		return updaterTr(showEn, "已是最新", "Up to date")
 	default:
 		return updaterTr(showEn, "检查更新", "App updates")
 	}
@@ -196,7 +196,7 @@ func updaterSourceDisplay(snap updater.Snapshot, showEn bool) (label, modeBadge 
 		case updater.ChannelGitHub:
 			return "GitHub", updaterTr(showEn, "自动", "Auto")
 		default:
-			return updaterTr(showEn, "智能自动", "Smart auto"), ""
+			return updaterTr(showEn, "自动择优", "Auto-select"), ""
 		}
 	}
 }
@@ -270,6 +270,13 @@ func updaterSignalStyle(
 	}
 }
 
+// Reserve a separate source row when both translated actions and the
+// connection badge would crowd one another.
+func stackedUpdaterFooter(c *ui.Context, status updater.Status) bool {
+	w, _ := c.Size()
+	return w > 0 && w < theme.UpdaterModalWidth && status != updater.StatusDownloading && status != updater.StatusInstalling
+}
+
 func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 	pal := theme.Ocean()
 	uPal := pal.UpdaterColors()
@@ -290,10 +297,15 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 		NoScroll:  glassShell,
 	}
 	notesMaxHeight := theme.UpdaterNotesMaxHeight
-	if glassShell {
-		if _, winH := c.Size(); winH > 0 {
-			const chromeHeight = theme.Space20*3 + theme.Space16 + theme.UpdaterHeaderIconBox + theme.HeightLarge
-			notesMaxHeight = max(1, min(notesMaxHeight, min(layout.MaxHeight, winH-2*theme.ModalMarginCentered)-chromeHeight))
+	if _, winH := c.Size(); winH > 0 {
+		// Keep header and actions visible while the release notes scroll in either shell.
+		chromeHeight := theme.Space20*3 + theme.Space16 + theme.UpdaterHeaderIconBox + theme.HeightLarge
+		if stackedUpdaterFooter(c, snap.Status) {
+			chromeHeight += theme.HeightLarge + theme.Space8
+		}
+		notesMaxHeight = max(theme.LineBody, min(notesMaxHeight, min(layout.MaxHeight, winH-2*theme.ModalMarginCentered)-chromeHeight))
+		if winH < 2*theme.ModalMarginCentered+chromeHeight+theme.LineBody {
+			layout.NoScroll = false
 		}
 	}
 
@@ -323,10 +335,10 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 					if snap.Status != updater.StatusDownloading && snap.Notes.VersionCount > 1 {
 						isByVer := snap.ViewMode == updater.ViewByVersion
 						toggleIc := icons.History
-						toggleTip := updaterTr(showEn, "按版本查看", "By version")
+						toggleTip := updaterTr(showEn, "按版本", "By version")
 						if isByVer {
 							toggleIc = icons.ListBullet
-							toggleTip = updaterTr(showEn, "按分类查看", "By category")
+							toggleTip = updaterTr(showEn, "按分类", "By category")
 						}
 						toggleBtn := bui.IconButton(c, toggleIc, bui.IconButtonOptions{
 							ID:      "updater-view-toggle",
@@ -369,13 +381,13 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 				notesScroll.Children(func() {
 					if snap.Status == updater.StatusError {
 						if snap.AllRoutesUnavailable() {
-							errMsg := updaterTr(showEn, "更新源均不可用", "All update sources offline")
+							errMsg := updaterTr(showEn, "无可用更新源", "No update sources")
 							ui.Text(c, errMsg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								TextColor(uPal.BadgeDangerFG).FillWidth()
 						} else {
 							errMsg := strings.TrimSpace(snap.ErrorMessage)
 							if errMsg == "" {
-								errMsg = updaterTr(showEn, "更新请求失败，请检查网络或切换更新源", "Update failed; check network or switch update source")
+								errMsg = updaterTr(showEn, "更新失败，请查网络或换源", "Update failed. Check network or change source.")
 							}
 							errEl := ui.Text(c, errMsg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								TextColor(pal.Danger).FillWidth()
@@ -401,7 +413,7 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 						bui.Probe(hintRow, "updater-waiting-stable-hint")
 						hintRow.Children(func() {
 							msg := fmt.Sprintf(
-								updaterTr(showEn, "已切回稳定版，等稳定版追上 v%s 后再更新", "Switched to Stable; updates resume once Stable reaches v%s"),
+								updaterTr(showEn, "已回稳定版，v%s 起恢复更新", "Stable updates resume at v%s."),
 								snap.CurrentVersion,
 							)
 							ui.Text(c, msg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
@@ -437,9 +449,9 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 							if snap.Status == updater.StatusError {
 								return
 							}
-							emptyMsg := updaterTr(showEn, "暂无可展示的更新日志", "No release notes available yet")
+							emptyMsg := updaterTr(showEn, "暂无更新日志", "No release notes")
 							if snap.Status == updater.StatusChecking {
-								emptyMsg = updaterTr(showEn, "正在获取更新日志…", "Loading release notes…")
+								emptyMsg = updaterTr(showEn, "加载更新日志…", "Loading release notes…")
 							}
 							ui.Row(c).FillWidth().PaddingY(theme.Space16).Justify(ui.Center).Children(func() {
 								ui.Text(c, emptyMsg).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
@@ -572,7 +584,7 @@ func renderVersionHangingList(
 
 			ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space8).Children(func() {
 				if len(flat) == 0 {
-					ui.Text(c, updaterTr(showEn, "常规稳定性与性能维护。", "Routine stability and maintenance improvements.")).
+					ui.Text(c, updaterTr(showEn, "稳定性与性能优化", "Stability and speed improvements")).
 						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).FillWidth()
 					return
 				}
@@ -650,6 +662,13 @@ func (m *Manager) renderUpdaterFooter(
 	pal theme.Palette,
 	uPal theme.UpdaterPalette,
 ) {
+	footer := func(key string) ui.Element {
+		row := ui.Row(c.Key(key)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
+		if stackedUpdaterFooter(c, snap.Status) {
+			row.Wrap().Justify(ui.End)
+		}
+		return row
+	}
 	switch snap.Status {
 	case updater.StatusDownloading:
 		ui.Row(c.Key("updater-footer-downloading")).FillWidth().Justify(ui.End).Children(func() {
@@ -666,7 +685,7 @@ func (m *Manager) renderUpdaterFooter(
 		})
 
 	case updater.StatusInstalling:
-		label := updaterTr(showEn, "正在保存笔记并重启…", "Saving notes and restarting…")
+		label := updaterTr(showEn, "保存笔记并重启…", "Saving notes and restarting…")
 		track := ui.Box(c.Key("updater-progress-track")).FillWidth().Height(theme.HeightLarge).
 			Radius(theme.RadiusMD).Background(uPal.ProgressFill).Center().Role(ui.RoleProgress).Label(label)
 		track.Children(func() {
@@ -676,7 +695,7 @@ func (m *Manager) renderUpdaterFooter(
 		bui.Probe(track, "updater-progress-track")
 
 	case updater.StatusReady:
-		ui.Row(c.Key("updater-footer-ready")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
+		footer("updater-footer-ready").Children(func() {
 			m.renderUpdaterSourcePicker(c, snap, showEn, pal, uPal)
 			ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
 				if snap.AllRoutesUnavailable() {
@@ -716,7 +735,7 @@ func (m *Manager) renderUpdaterFooter(
 		})
 
 	case updater.StatusAvailable:
-		ui.Row(c.Key("updater-footer-available")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
+		footer("updater-footer-available").Children(func() {
 			m.renderUpdaterSourcePicker(c, snap, showEn, pal, uPal)
 			ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
 				if snap.AllRoutesUnavailable() {
@@ -747,13 +766,13 @@ func (m *Manager) renderUpdaterFooter(
 		})
 
 	case updater.StatusError:
-		ui.Row(c.Key("updater-footer-error")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
+		footer("updater-footer-error").Children(func() {
 			m.renderUpdaterSourcePicker(c, snap, showEn, pal, uPal)
 			ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
 				if snap.AllRoutesUnavailable() {
 					fbBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "updater-feedback",
-						Label:    updaterTr(showEn, "反馈问题", "Feedback"),
+						Label:    updaterTr(showEn, "反馈", "Feedback"),
 						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightLarge,
 						PaddingX: theme.Space12,
@@ -795,13 +814,13 @@ func (m *Manager) renderUpdaterFooter(
 		})
 
 	default:
-		ui.Row(c.Key("updater-footer-idle")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
+		footer("updater-footer-idle").Children(func() {
 			m.renderUpdaterSourcePicker(c, snap, showEn, pal, uPal)
 			if snap.AllRoutesUnavailable() {
 				ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
 					fbBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "updater-feedback",
-						Label:    updaterTr(showEn, "反馈问题", "Feedback"),
+						Label:    updaterTr(showEn, "反馈", "Feedback"),
 						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightLarge,
 						PaddingX: theme.Space12,
@@ -857,7 +876,7 @@ func renderUpdaterAvailablePrimaryButton(c *ui.Context, m *Manager, snap updater
 	if snap.PackageManaged {
 		btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 			ID:       "updater-submit",
-			Label:    updaterTr(showEn, "前往下载页", "Open releases"),
+			Label:    updaterTr(showEn, "打开下载页", "Open releases"),
 			Style:    bui.ButtonPrimary,
 			Height:   theme.HeightLarge,
 			PaddingX: theme.Space12,
@@ -1006,6 +1025,9 @@ func (m *Manager) renderUpdaterSourcePicker(
 		},
 	}).Height(theme.HeightLarge).Padding(0, theme.Space8, 0, theme.Space10).Gap(theme.Space6).
 		Justify(ui.Start).MinWidth(0).Shrink(1)
+	if stackedUpdaterFooter(c, snap.Status) {
+		btn.FillWidth()
+	}
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		m.updaterSourceMenu.TriggerRect = r
 		if bui.IsProbeEnabled() {
@@ -1101,7 +1123,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 				reprobeBtn := ui.ButtonBase(c.Key("updater-source-reprobe")).
 					Height(theme.UpdaterSourcePopoverHeader).PaddingX(theme.Space6).
 					Gap(theme.Space4).AlignItems(ui.Center).Radius(theme.RadiusSM).
-					Cursor(ui.CursorPointer).Label(updaterTr(showEn, "重新测速", "Retest"))
+					Cursor(ui.CursorPointer).Label(updaterTr(showEn, "重测", "Retest"))
 				rHover := reprobeBtn.Hovered()
 				rPress := reprobeBtn.Pressed()
 				rBG := ui.Transparent
@@ -1136,7 +1158,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 
 			// 2. Smart Auto 2-line Card.
 			isAuto := snap.SourceMode == updater.SourceAuto
-			autoSub := updaterTr(showEn, "自动择优", "Fastest route")
+			autoSub := updaterTr(showEn, "最快线路", "Fastest route")
 			autoSubCol := pal.TextSecondary
 			switch {
 			case anyProbing:
@@ -1158,7 +1180,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 				FillWidth().Height(theme.UpdaterSourceAutoCardH).
 				Padding(theme.Space8, theme.Space10).Gap(theme.Space8).
 				AlignItems(ui.Start).Radius(theme.RadiusLG).Cursor(ui.CursorPointer).
-				Label(updaterTr(showEn, "智能自动", "Smart auto")).Checked(isAuto)
+				Label(updaterTr(showEn, "自动择优", "Auto-select")).Checked(isAuto)
 			aHover := autoBtn.Hovered()
 			aPress := autoBtn.Pressed()
 			aBG := ui.Transparent
@@ -1191,7 +1213,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 					icons.Draw(c, icons.Zap, theme.IconInline, zapColors)
 				})
 				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
-					ui.Text(c, updaterTr(showEn, "智能自动", "Smart auto")).
+					ui.Text(c, updaterTr(showEn, "自动择优", "Auto-select")).
 						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 						FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…")
 					ui.Text(c, autoSub).

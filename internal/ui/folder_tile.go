@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"unicode/utf8"
-
 	"block/internal/icons"
 	"block/internal/theme"
 
@@ -16,13 +14,26 @@ type FolderTileSpec struct {
 	Note               string
 }
 
-// FolderTileGrid renders a 3-column equal-width grid for folder tiles.
+// Keep the name and its status legible beside one another even in narrow
+// settings panes. The viewport alone does not account for a docked sidebar.
 func FolderTileGrid(c *ui.Context, id string, children func()) ui.Element {
-	return ui.Grid(c.Key(id)).
-		Columns(theme.FolderTileColumns).
-		Gap(theme.Space12).
-		FillWidth().
-		Children(children)
+	grid := ui.Grid(c.Key(id)).Gap(theme.Space12).FillWidth()
+	columns := func(width float32) int {
+		const minTile = 128
+		return min(theme.FolderTileColumns, max(1, int((width+theme.Space12)/(minTile+theme.Space12))))
+	}
+	width := grid.LayoutBounds().W
+	if width <= 0 {
+		width, _ = c.Size()
+	}
+	n := columns(width)
+	svc := c.Services()
+	grid.DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
+		if bounds.W > 0 && columns(bounds.W) != n {
+			svc.Invalidate()
+		}
+	})
+	return grid.Columns(n).Children(children)
 }
 
 // FolderTile renders a folder card with a hover/focus-revealed remove button.
@@ -60,10 +71,8 @@ func FolderTile(c *ui.Context, s FolderTileSpec) (removed bool) {
 	}
 	AnimateSurfaceColors(tile, bg, bd, hasBorder)
 
-	if s.FullName != "" && (s.FullName != s.Name || utf8.RuneCountInString(s.Name) > 16) {
-		RichTooltip(c, tile, TooltipSpec{
-			Rows: []TooltipRow{{Trigger: s.FullName}},
-		})
+	if s.FullName != "" {
+		WrappedTooltip(c, tile, s.FullName)
 	}
 
 	removeOpacity := float32(0)

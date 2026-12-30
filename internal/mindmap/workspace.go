@@ -395,7 +395,7 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 	}
 	if op == "delete" {
 		if peer, locked := st.lockedSheetPeer(i); locked {
-			st.showNotice(time.Now(), fmt.Sprintf(theme.Tr("%s 正在此画布编辑，暂不可删除", "%s is editing this sheet; delete locked"), mindMapPeerDisplayName(peer.Name)))
+			st.showNotice(time.Now(), fmt.Sprintf(theme.Tr("%s 正在编辑，不能删除画布", "%s is editing. Can't delete sheet."), mindMapPeerDisplayName(peer.Name)))
 			return
 		}
 	}
@@ -809,14 +809,14 @@ func (st *BlockState) addMarker(now time.Time, kind string, cb Callbacks) {
 	}
 	if kind == "relation" && len(nodes) > 2 {
 		st.resetTools()
-		st.showNotice(now, theme.Tr("关联线需要两个主题", "A relation needs two topics"))
+		st.showNotice(now, theme.Tr("关联需要两个主题", "A relation needs two topics"))
 		return
 	}
 	if kind != "relation" && len(nodes) > 1 {
 		for i, n := range nodes {
 			if n.Parent != nodes[0].Parent || n.Dir != nodes[0].Dir || n.IndexInParent() != nodes[0].IndexInParent()+i {
 				st.resetTools()
-				st.showNotice(now, theme.Tr("请选择相邻的同级主题", "Select adjacent sibling topics"))
+				st.showNotice(now, theme.Tr("请选择相邻同级主题", "Select adjacent siblings"))
 				return
 			}
 		}

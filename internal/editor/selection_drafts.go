@@ -8,7 +8,7 @@ import (
 )
 
 func draftTargetChangedMessage() string {
-	return theme.Tr("原选区已变化，请复制草稿后重新选择", "Selection changed. Copy your draft and select again.")
+	return theme.Tr("选区已变，复制草稿后重选", "Selection changed. Copy your draft and select again.")
 }
 
 func draftRecoveryAnchor(vp ui.Rect) ui.Rect {

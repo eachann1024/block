@@ -415,7 +415,7 @@ func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs 
 	}
 
 	if outcome == "failed" {
-		return appendTools(theme.Tr("执行失败", "Execution failed")), toolTags
+		return appendTools(theme.Tr("执行失败", "Failed")), toolTags
 	}
 	if outcome == "stopped" {
 		return appendTools(theme.Tr("已停止", "Stopped")), toolTags
@@ -423,7 +423,7 @@ func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs 
 
 	switch {
 	case thinkCount > 0 && thinkSecs > 0:
-		headline = appendTools(fmt.Sprintf(theme.Tr("思考了 %d 秒", "Thought for %ds"), thinkSecs))
+		headline = appendTools(fmt.Sprintf(theme.Tr("思考 %d 秒", "Thought for %ds"), thinkSecs))
 	case thinkCount > 0:
 		headline = appendTools(theme.Tr("已思考", "Thought"))
 	case toolCount > 0:
@@ -494,7 +494,7 @@ func renderThinkingLiveInner(cUI *ui.Context, pal theme.Palette, turnKey string,
 		}
 		hdr.Children(func() {
 			bui.ThinkOrbitLoader(cUI, theme.IconInline, pal.TextSecondary)
-			bui.ShimmerText(cUI, theme.Tr("正在思考…", "Thinking…"), theme.FontBody, theme.WeightControl, pal.TextSecondary, pal.Text)
+			bui.ShimmerText(cUI, theme.Tr("思考中…", "Thinking…"), theme.FontBody, theme.WeightControl, pal.TextSecondary, pal.Text)
 			if thinkSecs > 0 {
 				ui.Text(cUI, fmt.Sprintf("%ds", thinkSecs)).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
@@ -962,7 +962,7 @@ func (c *Controller) SeedSlashPickerPreview(selectedIdx int) {
 	c.draftText = "/"
 	c.pickerDismissed = false
 	c.pickerInjected = true
-	c.pickerLoading = false
+	c.cancelPickerScanLocked()
 	c.pickerSkills = []model.SkillSpec{
 		parseSkillMarkdown("skills/orchestration/SKILL", "---\nname: orchestration\ndescription: >-\n  分派 Orca worker 并收回结果。在独立的 Orca worker 智能体里跑任务，再把结果收回来。\n---\n# orchestration\n"),
 		parseSkillMarkdown("skills/paseo/SKILL", "---\nname: paseo\ndescription: >-\n  查阅 Paseo 用法。Paseo 参考说明，用来管理主机、项目、工作区、工作区脚本、智能体与定时任务。\n---\n# paseo\n"),

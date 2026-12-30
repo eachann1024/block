@@ -228,17 +228,17 @@ func validatePlatformCustomBinary(cand string) (string, string) {
 	}
 	info, err := os.Stat(cand)
 	if err != nil {
-		return "", theme.Tr("指定的可执行文件不存在", "Specified executable path does not exist")
+		return "", theme.Tr("找不到可执行文件", "Executable not found")
 	}
 	if info.IsDir() {
-		return "", theme.Tr("指定路径是文件夹，请填写可执行文件路径", "Specified path is a directory; enter an executable path")
+		return "", theme.Tr("请选择程序，不能选目录", "Choose an executable, not a folder")
 	}
 	if !isWindowsExecExt(ext) {
-		return "", theme.Tr("Windows 请选择 .exe、.cmd 或 .bat 可执行文件", "On Windows, select an .exe, .cmd, or .bat executable")
+		return "", theme.Tr("Windows 仅限 .exe、.cmd、.bat", "Windows only supports .exe, .cmd or .bat")
 	}
 	abs, err := filepath.Abs(cand)
 	if err != nil {
-		return "", theme.Tr("指定的可执行文件路径无效", "Specified executable path is invalid")
+		return "", theme.Tr("可执行路径无效", "Invalid executable path")
 	}
 	return abs, ""
 }

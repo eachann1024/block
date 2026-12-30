@@ -179,7 +179,7 @@ func (c *Controller) RenderPanelWithOptions(cUI *ui.Context, opts PanelRenderOpt
 func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fullscreen bool, blocked bool, panelW float32, opts PanelRenderOptions) {
 	c.mu.RLock()
 	pluginMode := c.isCurrentPluginModeLocked()
-	title := theme.Tr("新会话", "New chat")
+	title := theme.Tr("新对话", "New chat")
 	if conv := c.findConvLocked(c.currentID); conv != nil {
 		title = displayConversationTitle(*conv)
 	} else if pluginMode {
@@ -202,8 +202,8 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 		if !blocked {
 			newBtn := bui.IconButton(cUI, icons.AiPlus, bui.IconButtonOptions{
 				ID:      "ai-new-chat",
-				Label:   theme.Tr("新建会话", "New chat"),
-				Tooltip: theme.Tr("新建会话", "New chat"),
+				Label:   theme.Tr("新对话", "New chat"),
+				Tooltip: theme.Tr("新对话", "New chat"),
 				Size:    btnSize,
 				Radius:  btnRad,
 			})
@@ -215,8 +215,8 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 		if !blocked {
 			histBtn := bui.IconButton(cUI, icons.History, bui.IconButtonOptions{
 				ID:      "ai-history-toggle",
-				Label:   theme.Tr("历史会话", "Chat history"),
-				Tooltip: theme.Tr("历史会话", "Chat history"),
+				Label:   theme.Tr("对话历史", "Chat history"),
+				Tooltip: theme.Tr("对话历史", "Chat history"),
 				Active:  histOpen,
 				Size:    btnSize,
 				Radius:  btnRad,
@@ -238,7 +238,7 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 			}
 		}
 
-		closeID, closeTip := "ai-panel-close", theme.Tr("收起 AI 面板", "Close AI panel")
+		closeID, closeTip := "ai-panel-close", theme.Tr("收起 AI", "Close AI panel")
 		if opts.OnClose != nil {
 			closeID, closeTip = "ai-overlay-close", theme.Tr("关闭面板", "Close panel")
 		} else {
@@ -246,7 +246,7 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 			fsTip := theme.Tr("全屏", "Fullscreen")
 			if fullscreen {
 				fsIcon = icons.WindowRestore
-				fsTip = theme.Tr("切回侧栏", "Switch to sidebar")
+				fsTip = theme.Tr("返回侧栏", "Back to sidebar")
 			}
 			fsBtn := bui.IconButton(cUI, fsIcon, bui.IconButtonOptions{
 				ID:      "ai-fullscreen-toggle",
@@ -403,7 +403,7 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 
 		panel.Children(func() {
 			if len(convs) == 0 {
-				bui.EmptyList(cUI, theme.Tr("暂无历史会话", "No chat history"), 0)
+				bui.EmptyList(cUI, theme.Tr("暂无对话", "No chats"), 0)
 				return
 			}
 
@@ -590,14 +590,14 @@ func (c *Controller) deleteConversation(id uint64) {
 }
 
 func (c *Controller) renderBlockedCover(cUI *ui.Context, pal theme.Palette, fullscreen bool, enabled bool) {
-	title := theme.Tr("先完成 AI Agent 配置", "Configure AI Agent")
-	cta := theme.Tr("前往设置", "Open AI Agent settings")
+	title := theme.Tr("配置 AI Agent", "Set up AI Agent")
+	cta := theme.Tr("打开设置", "Open settings")
 	mascot := icons.MascotAIGreeting
 	if icons.HasIllustration(icons.MascotAIDisabled, pal) {
 		mascot = icons.MascotAIDisabled
 	}
 	if !enabled {
-		title = theme.Tr("先启用 AI Agent", "Enable AI Agent")
+		title = theme.Tr("启用 AI", "Enable AI")
 		mascot = icons.MascotAIDisabled
 	}
 	width := theme.EmptyActionWidth
@@ -640,7 +640,7 @@ func (c *Controller) renderEmptySuggestions(cUI *ui.Context, pal theme.Palette, 
 		}
 		col.Children(func() {
 			greeting()
-			ui.Text(cUI, theme.Tr("我们来做些什么？", "What shall we work on?")).
+			ui.Text(cUI, theme.Tr("想做什么？", "How can I help?")).
 				FontSize(theme.FontPage).FixedLineHeight(theme.LinePage).FontWeight(theme.WeightTitle).TextColor(pal.Text).TextAlign(ui.Center)
 		})
 		return
@@ -656,7 +656,7 @@ func (c *Controller) renderEmptySuggestions(cUI *ui.Context, pal theme.Palette, 
 	}
 	col.Children(func() {
 		greeting()
-		ui.Text(cUI, theme.Tr("我们来做些什么？", "What shall we work on?")).
+		ui.Text(cUI, theme.Tr("想做什么？", "How can I help?")).
 			FontSize(titleFont).FixedLineHeight(titleLine).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).TextAlign(ui.Center)
 	})
 }
@@ -1042,7 +1042,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.isConvStreamingLocked(c.currentID) {
-			c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
+			c.setTurnErrorLocked(c.currentID, theme.Tr("回复后可换模型", "Wait for the reply to switch models"), false)
 			return
 		}
 		if err := c.setBackendModelLocked(selected, value); err != nil {
@@ -1109,7 +1109,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		if btn.Clicked() {
 			c.mu.Lock()
 			if c.isConvStreamingLocked(c.currentID) {
-				c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换 Agent", "Wait for the current response before changing agent"), false)
+				c.setTurnErrorLocked(c.currentID, theme.Tr("回复后可换 Agent", "Wait for the reply to switch agents"), false)
 				c.mu.Unlock()
 			} else {
 				changed := c.selectedBackendLocked() != k
@@ -1190,7 +1190,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							q := search
 							sInput := bui.InlineInput(cUI, &q, bui.TextInputOptions{
 								ID: "ai-deck-search", Height: theme.Space24, AutoFocus: true,
-								Placeholder: theme.Tr("搜索模型…", "Search models…"),
+								Placeholder: theme.Tr("搜索模型", "Search models"),
 							}).CaretWidth(2).Bind(&c.deckSearchHandle)
 							if sInput.Changed() {
 								*deckCursor = 0
@@ -1247,9 +1247,9 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							}
 
 							isLoading := mStatus == "loading"
-							refLbl := theme.Tr("刷新模型列表", "Refresh models")
+							refLbl := theme.Tr("刷新模型", "Refresh models")
 							if isLoading {
-								refLbl = theme.Tr("正在刷新模型…", "Refreshing models…")
+								refLbl = theme.Tr("刷新中…", "Refreshing…")
 							}
 							refBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
 								ID:       "ai-deck-refresh",
@@ -1263,7 +1263,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 								c.forceRefreshModelsAsync(selected)
 							}
 
-							setLbl := theme.Tr("AI Agent 设置", "AI Agent settings")
+							setLbl := theme.Tr("AI 设置", "AI settings")
 							setBtn := bui.IconButton(cUI, icons.Sliders, bui.IconButtonOptions{
 								ID:       "ai-deck-settings",
 								Tooltip:  setLbl,
@@ -1289,7 +1289,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 					deckList.Children(func() {
 						emptyDeckH := max(effectiveListH-theme.Space6-theme.Space8-2, 48)
 						if len(visible) == 0 {
-							bui.EmptyList(cUI, theme.Tr("暂无已配置供应商", "No configured providers"), emptyDeckH)
+							bui.EmptyList(cUI, theme.Tr("未配置供应商", "No providers"), emptyDeckH)
 							return
 						}
 						if rawModelCount == 0 && mStatus == "loading" {
@@ -1297,11 +1297,11 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							return
 						}
 						if len(filtered) == 0 {
-							msg := theme.Tr("暂无可选模型", "No models available")
+							msg := theme.Tr("暂无模型", "No models")
 							if lowQ != "" {
-								msg = theme.Tr("无匹配模型", "No matching models")
+								msg = theme.Tr("无匹配项", "No matches")
 							} else if strings.HasPrefix(mStatus, "error:") {
-								msg = theme.Tr("无法获取模型", "Models unavailable")
+								msg = theme.Tr("获取模型失败", "Can’t load models")
 							}
 							bui.EmptyList(cUI, msg, emptyDeckH)
 							return
@@ -1324,7 +1324,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 						ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
 							BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
 							thinkTip := ui.Box(cUI).Size(theme.HeightCompact, theme.HeightCompact).Shrink(0).Center()
-							bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking level"))
+							bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Reasoning effort"))
 							thinkTip.Children(func() {
 								icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
 							})
@@ -1339,7 +1339,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 					}
 					if showContext {
 						ui.Row(cUI.Key("ai-auto-context")).FillWidth().Height(contextH).Shrink(0).PaddingX(rowPX).AlignItems(ui.Center).Gap(theme.Space6).BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
-							label := theme.Tr("自动识别文件和文件夹", "Follow files and folders")
+							label := theme.Tr("自动识别文件和目录", "Auto-detect files and folders")
 							bui.FadeText(cUI, label).Grow(1).Shrink(1).MinWidth(0).FontSize(theme.FontBody).TextColor(pal.Text)
 							if bui.Switch(cUI, "ai-follow-workspace", label, &follow) {
 								c.setContextOff(!follow)
@@ -1376,7 +1376,7 @@ func renderDeckModelSkeleton(cUI *ui.Context, pal theme.Palette, rowH, rowPX, li
 	widths := []float32{56, 38, 48, 34, 52, 40, 30}
 	count := min(max(rows, 1), len(widths))
 	skel := ui.Column(cUI.Key("ai-deck-skeleton")).FillWidth().MinWidth(0).Gap(listGap).
-		Opacity(alpha).Role(ui.RoleStatus).Label(theme.Tr("正在获取模型…", "Loading models…"))
+		Opacity(alpha).Role(ui.RoleStatus).Label(theme.Tr("加载模型…", "Loading models…"))
 	bui.Probe(skel, "ai-deck-skeleton")
 	skel.Children(func() {
 		for i := range count {
@@ -1442,7 +1442,7 @@ func formatBackendVersionTag(st BackendStatus, hasStatus bool) string {
 		}
 		return ""
 	case BackendStateUnauth:
-		return theme.Tr("未登录", "Sign in")
+		return theme.Tr("未登录", "Signed out")
 	case BackendStateUnsupported, BackendStateError:
 		return theme.Tr("异常", "Error")
 	default:
@@ -1675,21 +1675,10 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 					if len(cliAgents) == 0 {
 						bui.SettingsRowFrame(ui.Row(cUI.Key("ai-agents-empty"))).MinHeight(theme.SettingsListRowHeight).
 							Justify(ui.SpaceBetween).Children(func() {
-							ui.Text(cUI, theme.Tr("尚未添加本机 Agent", "No local agents added")).
+							ui.Text(cUI, theme.Tr("暂无本机 Agent", "No local agents")).
 								FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).
 								Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-							addIc := icons.AiPlus
-							empBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
-								ID:       "ai-empty-add-agent",
-								Label:    theme.Tr("立即添加", "Add now"),
-								Leading:  &addIc,
-								Style:    bui.ButtonSecondary,
-								Height:   theme.HeightCompact,
-								PaddingX: theme.Space10,
-							})
-							if empBtn.Clicked() {
-								c.openAddAgentModal()
-							}
+
 						})
 						return
 					}
@@ -1710,9 +1699,6 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 						st, hasSt := c.backendStatuses[k]
 						c.mu.RUnlock()
 						verTag := formatBackendVersionTag(st, hasSt)
-						if verTag == "" && hasSt && st.State == BackendStateMissing {
-							verTag = theme.Tr("未检测到 CLI", "CLI not found")
-						}
 
 						agItem := ui.Column(cUI.Key("ag-item-" + suffix)).FillWidth().MinWidth(0)
 						if idx > 0 && glassShell {
@@ -1785,7 +1771,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 				})
 			})
 
-			c.renderLocalAgentScope(cUI, pal)
+			settingsHint(cUI, pal, theme.Tr("聊天栏按 Agent 记忆模型，独立运行用默认值。各自设置提示词和 MCP，内置设置仅限 API。", "Chat saves models per agent. Standalone agents use defaults. Set prompts and MCP per agent. Built-in settings are API-only."))
 		}
 		// Programmatic priority probes for backend promotion.
 		ui.Row(cUI).Height(0).Clip().AccessHidden(true).Children(func() {
@@ -1904,8 +1890,8 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 			}
 			renderProtoControls := func() {
 				if bui.SegmentedControl(cUI, "ai-prov-proto-"+p.ID, &protoIdx, []bui.SegmentOption{
-					{ID: "ai-prov-openai-" + p.ID, Label: theme.Tr("OpenAI 协议", "OpenAI")},
-					{ID: "ai-prov-claude-" + p.ID, Label: theme.Tr("Claude 协议", "Claude")},
+					{ID: "ai-prov-openai-" + p.ID, Label: theme.Tr("OpenAI", "OpenAI")},
+					{ID: "ai-prov-claude-" + p.ID, Label: theme.Tr("Claude", "Claude")},
 				}) {
 					nextProto := model.ProtocolOpenAI
 					if protoIdx == 1 {
@@ -1917,7 +1903,7 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 					resetTestState()
 				}
 			}
-			renderAISettingsField(cUI, pal, theme.Tr("协议类型", "Protocol"), stackFields, renderProtoControls)
+			renderAISettingsField(cUI, pal, theme.Tr("协议", "Protocol"), stackFields, renderProtoControls)
 
 			renderBaseURLInput := func() {
 				u := p.BaseURL
@@ -1997,19 +1983,19 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 				PaddingX: theme.Space10,
 			})
 			if !canDelete {
-				bui.Tooltip(cUI, delBtn, theme.Tr("至少保留一个 API 供应商", "Keep at least one API provider"))
+				bui.Tooltip(cUI, delBtn, theme.Tr("至少保留一家 API 供应商", "Keep at least one provider"))
 			} else if delBtn.Clicked() {
 				_ = c.RemoveProviderEntry(p.ID)
 			}
 
-			testLabel := theme.Tr("连接测试", "Test Connection")
+			testLabel := theme.Tr("测试连接", "Test connection")
 			testIc := icons.Zap
 			testStyle := bui.ButtonSecondary
 			testAlwaysDuo := true
 			if testing {
 				testLabel = theme.Tr("测试中…", "Testing…")
 			} else if testOK {
-				testLabel = theme.Tr("连接正常", "Connected")
+				testLabel = theme.Tr("已连接", "Connected")
 				testIc = icons.Check
 				testStyle = bui.ButtonSuccess
 				testAlwaysDuo = false
@@ -2044,7 +2030,6 @@ func (c *Controller) renderAgentStatusHint(cUI *ui.Context, pal theme.Palette, k
 
 	c.mu.RLock()
 	probing := c.settingsAgentProbing[k]
-	probeErr := c.settingsAgentProbeErr[k]
 	c.mu.RUnlock()
 
 	var text, cmd string
@@ -2052,13 +2037,13 @@ func (c *Controller) renderAgentStatusHint(cUI *ui.Context, pal theme.Palette, k
 	if hasSt {
 		switch st.State {
 		case BackendStateMissing:
-			text = theme.Tr("未检测到 CLI，安装后点「重新检测」", "CLI not found; install it, then verify")
+			text = theme.Tr("缺少 CLI，请安装后重检", "CLI missing. Install and recheck.")
 			if strings.TrimSpace(st.Message) != "" {
 				text = st.Message
 			}
 			cmd = installCmd
 		case BackendStateUnauth:
-			text = theme.Tr("CLI 尚未登录，请在终端执行登录", "Not signed in; run sign-in command in terminal")
+			text = theme.Tr("请在终端登录 CLI", "Sign in via terminal")
 			if loginCmd == "" && strings.TrimSpace(st.Message) != "" {
 				text = st.Message
 			}
@@ -2066,23 +2051,17 @@ func (c *Controller) renderAgentStatusHint(cUI *ui.Context, pal theme.Palette, k
 		case BackendStateUnsupported:
 			text = strings.TrimSpace(st.Message)
 			if text == "" {
-				text = theme.Tr("当前 CLI 版本不受支持，请升级后重试", "This CLI version is not supported; please upgrade and try again")
+				text = theme.Tr("CLI 版本不兼容，请升级重试", "Unsupported CLI. Update and retry")
 			}
 			cmd = installCmd
 			isErr = true
 		case BackendStateError:
 			text = strings.TrimSpace(st.Message)
 			if text == "" {
-				text = probeErr
-			}
-			if text == "" {
-				text = theme.Tr("CLI 检测失败", "CLI verification failed")
+				text = theme.Tr("CLI 检测失败，请检查路径", "CLI check failed. Verify path")
 			}
 			isErr = true
 		}
-	}
-	if text == "" && probeErr != "" {
-		text, isErr = probeErr, true
 	}
 	if text == "" {
 		return
@@ -2094,8 +2073,8 @@ func (c *Controller) renderAgentStatusHint(cUI *ui.Context, pal theme.Palette, k
 
 	ui.Row(cUI.Key("ag-hint-"+suffix)).FillWidth().MinWidth(0).Wrap().
 		Padding(0, 0, theme.Space12, theme.Space24+theme.Space6).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-		ui.Text(cUI, text).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(textCol).Grow(1).MinWidth(120).SingleLine().Ellipsis("…")
-		ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Text(cUI, text).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(textCol).Grow(1).MinWidth(120)
+		ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Wrap().Children(func() {
 			if cmd != "" {
 				cpIc := icons.Copy
 				cpBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
@@ -2110,7 +2089,7 @@ func (c *Controller) renderAgentStatusHint(cUI *ui.Context, pal theme.Palette, k
 					cUI.WriteClipboard(cmd)
 				}
 			}
-			probeLabel := theme.Tr("重新检测", "Verify")
+			probeLabel := theme.Tr("重新检测", "Recheck")
 			if probing {
 				probeLabel = theme.Tr("检测中…", "Checking…")
 			}
@@ -2137,12 +2116,6 @@ func (c *Controller) reprobeSingleBackendAsync(kind model.BackendKind) {
 	if c.settingsAgentProbing == nil {
 		c.settingsAgentProbing = make(map[model.BackendKind]bool)
 	}
-	if c.settingsAgentProbeOK == nil {
-		c.settingsAgentProbeOK = make(map[model.BackendKind]bool)
-	}
-	if c.settingsAgentProbeErr == nil {
-		c.settingsAgentProbeErr = make(map[model.BackendKind]string)
-	}
 	if c.settingsAgentProbeSeq == nil {
 		c.settingsAgentProbeSeq = make(map[model.BackendKind]uint64)
 	}
@@ -2151,8 +2124,6 @@ func (c *Controller) reprobeSingleBackendAsync(kind model.BackendKind) {
 		return
 	}
 	c.settingsAgentProbing[kind] = true
-	delete(c.settingsAgentProbeOK, kind)
-	delete(c.settingsAgentProbeErr, kind)
 	c.settingsAgentProbeSeq[kind]++
 	seq := c.settingsAgentProbeSeq[kind]
 	binPath := c.backendsCfg.Adapters[string(kind)].BinaryPath
@@ -2174,7 +2145,6 @@ func (c *Controller) reprobeSingleBackendAsync(kind model.BackendKind) {
 				time.Sleep(rem)
 			}
 		}
-		refreshModels := false
 		c.mu.Lock()
 		if c.settingsAgentProbeSeq[kind] != seq {
 			c.mu.Unlock()
@@ -2183,28 +2153,7 @@ func (c *Controller) reprobeSingleBackendAsync(kind model.BackendKind) {
 		c.settingsAgentProbing[kind] = false
 		c.backendStatuses[kind] = st
 		c.ensureValidSelectionLocked()
-		switch st.State {
-		case BackendStateReady, BackendStateInstalled:
-			c.settingsAgentProbeOK[kind] = true
-			delete(c.settingsAgentProbeErr, kind)
-			refreshModels = !c.mockResponder
-		default:
-			c.settingsAgentProbeOK[kind] = false
-			msg := strings.TrimSpace(st.Message)
-			if msg == "" {
-				switch st.State {
-				case BackendStateMissing:
-					msg = theme.Tr("未检测到可用的 CLI 可执行文件", "CLI executable not found")
-				case BackendStateUnauth:
-					msg = theme.Tr("CLI 尚未登录，请在终端完成登录", "CLI is not signed in; sign in via terminal")
-				case BackendStateUnsupported:
-					msg = theme.Tr("当前 CLI 版本不受支持", "This CLI version is not supported")
-				default:
-					msg = theme.Tr("CLI 检测失败，请检查可执行路径", "CLI verification failed; check the executable path")
-				}
-			}
-			c.settingsAgentProbeErr[kind] = msg
-		}
+		refreshModels := !c.mockResponder && (st.State == BackendStateReady || st.State == BackendStateInstalled)
 		c.mu.Unlock()
 		if refreshModels {
 			c.refreshModelsAsync(kind)
@@ -2213,240 +2162,298 @@ func (c *Controller) reprobeSingleBackendAsync(kind model.BackendKind) {
 	}()
 }
 
+// Drafts belong to one open dialog. A preset never borrows another preset's key.
+type providerDraft struct {
+	name, url, key string
+	details        bool
+}
+
+func (c *Controller) selectProviderDraftLocked(id string) {
+	if c.addProvPreset == id {
+		return
+	}
+	p := findProviderPreset(id)
+	if p == nil {
+		return
+	}
+	c.resetDraftTestLocked()
+	c.addProvShowKey = false
+	c.addProvPreset = id
+	if _, ok := c.addProvDrafts[id]; !ok {
+		c.addProvDrafts[id] = providerDraft{name: theme.Tr(p.Zh, p.En), url: p.BaseURL}
+	}
+}
+
+func (c *Controller) closeProviderDraftLocked() {
+	c.resetDraftTestLocked()
+	c.addProvModalOpen = false
+	c.addProvShowKey = false
+	c.addProvPreset = ""
+	c.addProvDrafts = nil
+}
+
 func (c *Controller) openAddProviderModal() {
 	c.mu.Lock()
 	c.modelMgrOpen = false
+	c.closeProviderDraftLocked()
 	c.addProvModalOpen = true
-	c.addProvPreset = "openai"
-	c.addProvName = theme.Tr("OpenAI 兼容", "OpenAI compatible")
-	c.addProvProto = model.ProtocolOpenAI
-	c.addProvBaseURL = "https://api.openai.com/v1"
-	c.addProvAPIKey = ""
-	c.addProvShowKey = false
-	c.addProvTesting = false
-	c.addProvTestOK = false
-	c.addProvTestErr = ""
+	c.addProvDrafts = make(map[string]providerDraft)
+	c.selectProviderDraftLocked("openai")
 	c.mu.Unlock()
 	c.requestRedraw()
 }
 
-func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) {
-	c.mu.RLock()
-	open := c.addProvModalOpen
-	selPreset := c.addProvPreset
-	draftName := c.addProvName
-	draftProto := c.addProvProto
-	draftURL := c.addProvBaseURL
-	draftKey := c.addProvAPIKey
-	showKey := c.addProvShowKey
-	testing := c.addProvTesting
-	testOK := c.addProvTestOK
-	testErr := c.addProvTestErr
-	c.mu.RUnlock()
+func (c *Controller) updateProviderDraft(id string, draft providerDraft) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.addProvModalOpen || c.addProvPreset != id {
+		return
+	}
+	prev := c.addProvDrafts[id]
+	if prev.key != draft.key || prev.url != draft.url {
+		c.resetDraftTestLocked()
+	}
+	c.addProvDrafts[id] = draft
+}
 
+const (
+	providerURLField = "ai-add-provider-baseurl"
+	providerKeyField = "ai-add-provider-apikey"
+)
+
+// Test and submit validate the same snapshot before normalizing it. A blank
+// custom URL must never silently fall back to the preset's public endpoint.
+func (c *Controller) checkedProviderDraftLocked() (providerDraft, bool) {
+	if !c.addProvModalOpen || c.addProvTest != nil {
+		return providerDraft{}, false
+	}
+	id := c.addProvPreset
+	d := c.addProvDrafts[id]
+	endpoint, err := providerEndpoint(d.url)
+	if err != nil {
+		d.details = true
+		c.addProvDrafts[id] = d
+		c.addProvErrorField = providerURLField
+		c.addProvFocusField = providerURLField
+		c.addProvTestErr = err.Error()
+		return providerDraft{}, false
+	}
+	if providerKeyRequired(id, endpoint.Hostname()) && strings.TrimSpace(d.key) == "" {
+		c.addProvErrorField = providerKeyField
+		c.addProvFocusField = providerKeyField
+		c.addProvTestErr = theme.Tr("请输入 API 密钥", "Enter an API key")
+		return providerDraft{}, false
+	}
+	c.addProvErrorField = ""
+	c.addProvFocusField = ""
+	c.addProvTestErr = ""
+	return d, true
+}
+
+func (c *Controller) submitProviderDraft() bool {
+	c.mu.Lock()
+	id := c.addProvPreset
+	draft, ok := c.checkedProviderDraftLocked()
+	c.mu.Unlock()
+	if !ok {
+		c.requestRedraw()
+		return false
+	}
+	// The modal submit handler runs synchronously on the UI thread.
+	if _, err := c.AddProviderEntry(id, draft.name, findProviderPreset(id).Protocol, draft.url, draft.key); err != nil {
+		c.mu.Lock()
+		c.resetDraftTestLocked()
+		c.addProvTestErr = err.Error()
+		c.mu.Unlock()
+		c.requestRedraw()
+		return false
+	}
+	return true
+}
+
+func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) {
+	c.mu.Lock()
+	open := c.addProvModalOpen
+	id := c.addProvPreset
+	draft := c.addProvDrafts[id]
+	showKey := c.addProvShowKey
+	testing := c.addProvTest != nil
+	testOK := c.addProvTestOK
+	testErr, errorField := c.addProvTestErr, c.addProvErrorField
+	focusField := c.addProvFocusField
+	c.addProvFocusField = ""
+	c.mu.Unlock()
 	if !open {
 		return
 	}
 
-	modalOpen := open
 	title := theme.Tr("添加供应商", "Add provider")
-	ais := pal.AISurface()
-
-	bui.Dialog(cUI, "ai-add-provider-modal", title, &modalOpen, bui.ModalLayout{
-		Width:     436,
-		MaxHeight: 540,
-		Centered:  true,
+	bui.Dialog(cUI, "ai-add-provider-modal", title, &open, bui.ModalLayout{
+		Width: 436, MaxHeight: 540, Centered: true, NoScroll: true,
 	}, func() {
-		ui.Column(cUI).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(theme.Space12).Children(func() {
-			ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
-				ui.Text(cUI, title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine()
+		ui.Column(cUI).FillWidth().MinWidth(0).MinHeight(0).Padding(theme.Space16).Gap(theme.Space12).Children(func() {
+			ui.Row(cUI).FillWidth().MinWidth(0).Shrink(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+				ui.Text(cUI, title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
 				closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
-					ID:      "ai-add-provider-close",
-					Label:   theme.Tr("关闭", "Close"),
-					Variant: bui.IconPlain,
+					ID: "ai-add-provider-close", Label: theme.Tr("取消", "Cancel"), Variant: bui.IconPlain,
 				})
 				if closeBtn.Clicked() {
-					modalOpen = false
+					open = false
 				}
 			})
 
-			// Exact 3 provider capsules: DeepSeek / OpenAI 兼容 / Claude 协议
-			ui.Row(cUI).FillWidth().MinWidth(0).Wrap().Gap(theme.Space4).Children(func() {
-				for _, preset := range providerPresets {
-					pr := preset
-					isSel := selPreset == pr.ID
-					lbl := theme.Tr(pr.Zh, pr.En)
-					chipID := "ai-preset-" + pr.ID
-					chip := ui.ButtonBase(cUI.Key(chipID)).Grow(1).MinWidth(108).Height(theme.HeightCompact).PaddingX(theme.Space10).Gap(theme.Space6).
-						AlignItems(ui.Center).Justify(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(lbl)
-					hov := chip.Hovered()
-					prs := chip.Pressed()
-					bg := ui.Transparent
-					bd := ui.Transparent
-					if isSel {
-						bg = pal.Selected
-					} else if prs {
-						bg = ais.SelectedBG
-					} else if hov {
-						bg = ais.HoverBG
+			_, vh := cUI.Size()
+			fields := bui.Scroll(cUI.Key("ai-add-provider-scroll")).FillWidth().MinWidth(0).MinHeight(0).Gap(theme.Space12)
+			if vh < 520 {
+				fields.Margin(0, -theme.Space12, 0, 0).Padding(0, theme.Space12, 0, 0)
+			}
+			bui.Probe(fields, "ai-add-provider-scroll")
+			fields.Children(func() {
+				var active int
+				choices := make([]bui.SegmentOption, len(providerPresets))
+				for i, p := range providerPresets {
+					if p.ID == id {
+						active = i
 					}
-					bui.AnimateSurfaceColors(chip, bg, bd, true)
-					bui.TactileCard(chip, hov, prs, isSel, false)
-					bui.Probe(chip, chipID)
-					chip.Children(func() {
-						col := pal.TextSecondary
-						if isSel || hov || prs {
-							col = pal.Text
-						}
-						icons.DrawAnimated(cUI, pr.Icon, 14, pal.MonoIconColors(pr.BrandColor), hov || prs)
-						ui.Text(cUI, lbl).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(col).SingleLine()
-					})
-					if chip.Clicked() {
-						c.mu.Lock()
-						c.addProvPreset = pr.ID
-						c.addProvName = theme.Tr(pr.Zh, pr.En)
-						c.addProvProto = pr.Protocol
-						c.addProvBaseURL = pr.BaseURL
-						c.addProvTestOK = false
-						c.addProvTestErr = ""
-						c.mu.Unlock()
+					label := theme.Tr(p.Zh, p.En)
+					switch p.ID {
+					case "openai":
+						label = "OpenAI"
+					case "anthropic":
+						label = "Claude"
 					}
+					choices[i] = bui.SegmentOption{ID: "ai-preset-" + p.ID, Label: label, Tooltip: theme.Tr(p.Zh, p.En)}
 				}
-			})
-
-			selManaged := managedProviderPreset(selPreset) != nil
-			ui.Column(cUI).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
-				if !selManaged {
-					ui.Column(cUI.Key("ai-add-provider-name-col")).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
-						ui.Text(cUI, theme.Tr("名称", "Name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
-						nm := draftName
-						nmFrame, nmIn := bui.TextInput(cUI, &nm, bui.TextInputOptions{
-							ID:          "ai-add-provider-name",
-							Placeholder: theme.Tr("例如 DeepSeek / 自定义中转", "e.g. DeepSeek / Custom Endpoint"),
-							Height:      theme.HeightControl,
-						})
-						nmFrame.FillWidth().MinWidth(0).Radius(theme.RadiusMD)
-						if nmIn.Changed() {
-							c.mu.Lock()
-							c.addProvName = nm
-							c.mu.Unlock()
-						}
-					})
-
-					ui.Column(cUI.Key("ai-add-provider-url-col")).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
-						ui.Text(cUI, theme.Tr("接口地址", "Base URL")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
-						u := draftURL
-						uFrame, uIn := bui.TextInput(cUI, &u, bui.TextInputOptions{
-							ID:          "ai-add-provider-baseurl",
-							Placeholder: "https://api.example.com/v1",
-							Height:      theme.HeightControl,
-						})
-						uFrame.FillWidth().MinWidth(0).Radius(theme.RadiusMD)
-						if uIn.Changed() {
-							c.mu.Lock()
-							c.addProvBaseURL = u
-							c.addProvTestOK = false
-							c.addProvTestErr = ""
-							c.mu.Unlock()
-						}
-					})
+				if bui.SegmentedControlWithOptions(cUI, "ai-presets", &active, choices, bui.SegmentedControlOptions{
+					AccessibilityLabel: theme.Tr("供应商模板", "Provider preset"), FillWidth: true,
+				}) {
+					c.mu.Lock()
+					c.selectProviderDraftLocked(providerPresets[active].ID)
+					c.mu.Unlock()
+					c.requestRedraw()
+					return
 				}
 
-				ui.Column(cUI.Key("ai-add-provider-apikey-col")).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
-					ui.Text(cUI, theme.Tr("API 密钥", "API key")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
+				renderError := func(field string) {
+					if testErr != "" && errorField == field {
+						msg := ui.Text(cUI, testErr).FillWidth().MinWidth(0).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Danger).Role(ui.RoleStatus)
+						bui.Probe(msg, "ai-add-provider-test-err")
+						if focusField == field || field == "" {
+							bui.RevealOnHighlight(msg, true)
+						}
+					}
+				}
+				preset := findProviderPreset(id)
+				endpoint, endpointErr := providerEndpoint(draft.url)
+				if !preset.KeyOnly {
+					chevron := icons.ChevronRight
+					if draft.details {
+						chevron = icons.ChevronDown
+					}
+					if bui.SettingsTextAction(cUI, "ai-add-provider-details", theme.Tr("接口地址与名称", "Base URL and name"), &chevron).Expanded(draft.details).Clicked() {
+						draft.details = !draft.details
+						if !draft.details && errorField == providerURLField {
+							draft.details = true
+							focusField = providerURLField
+						}
+						c.updateProviderDraft(id, draft)
+					}
+				}
+				ui.Column(cUI.Key("provider-fields-" + id)).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+					if draft.details {
+						for _, field := range []struct {
+							id, label, placeholder string
+							value                  *string
+						}{
+							{providerURLField, theme.Tr("接口地址", "Base URL"), "https://api.example.com/v1", &draft.url},
+							{"ai-add-provider-name", theme.Tr("名称", "Name"), theme.Tr(preset.Zh, preset.En), &draft.name},
+						} {
+							ui.Text(cUI, field.label).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+							frame, in := bui.TextInput(cUI, field.value, bui.TextInputOptions{ID: field.id, Label: field.label, Placeholder: field.placeholder, Height: theme.HeightControl})
+							frame.FillWidth().MinWidth(0)
+							if focusField == field.id {
+								in.Focus()
+							}
+							if in.Changed() {
+								c.updateProviderDraft(id, draft)
+							}
+							renderError(field.id)
+						}
+					} else if endpointErr == nil {
+						target := bui.FadeText(cUI, endpoint.Host).FillWidth().MinWidth(0).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+						bui.Tooltip(cUI, target, draft.url)
+					}
+					keyLabel := theme.Tr("API 密钥", "API key")
+					if endpointErr == nil && !providerKeyRequired(id, endpoint.Hostname()) {
+						keyLabel = theme.Tr("API 密钥（可选）", "API key (optional)")
+					}
+					ui.Text(cUI, keyLabel).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 					ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-						k := draftKey
-						kFrame, kIn := bui.TextInput(cUI, &k, bui.TextInputOptions{
-							ID:          "ai-add-provider-apikey",
-							Placeholder: "sk-…",
-							Password:    !showKey,
-							Height:      theme.HeightControl,
-						})
-						kFrame.Grow(1).MinWidth(0).Radius(theme.RadiusMD)
-						if kIn.Changed() {
-							c.mu.Lock()
-							c.addProvAPIKey = k
-							c.addProvTestOK = false
-							c.addProvTestErr = ""
-							c.mu.Unlock()
+						frame, in := bui.TextInput(cUI, &draft.key, bui.TextInputOptions{ID: providerKeyField, Label: keyLabel, Placeholder: "sk-…", Password: !showKey, Height: theme.HeightControl})
+						frame.Grow(1).Basis(0).MinWidth(0)
+						if focusField == providerKeyField {
+							in.Focus()
 						}
-						lbl := theme.Tr("显示", "Show")
-						visIc := icons.Eye
+						if in.Changed() {
+							c.updateProviderDraft(id, draft)
+						}
+						lbl, eye := theme.Tr("显示密钥", "Show API key"), icons.Eye
 						if showKey {
-							lbl = theme.Tr("隐藏", "Hide")
-							visIc = icons.EyeOff
+							lbl, eye = theme.Tr("隐藏密钥", "Hide API key"), icons.EyeOff
 						}
-						visBtn := bui.ActionButton(cUI, "ai-add-toggle-key", lbl, &visIc, bui.ButtonSecondary, false)
-						if visBtn.Clicked() {
+						if bui.IconButton(cUI, eye, bui.IconButtonOptions{ID: "ai-add-toggle-key", Label: lbl, Tooltip: lbl, Variant: bui.IconPlain}).Clicked() {
 							c.mu.Lock()
 							c.addProvShowKey = !showKey
 							c.mu.Unlock()
 						}
 					})
+					renderError(providerKeyField)
+					renderError("")
 				})
+
 			})
-
-			if testErr != "" {
-				ui.Box(cUI.Key("ai-add-provider-test-err")).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space12).Radius(theme.RadiusMD).
-					Background(pal.DangerSurface).Children(func() {
-					ui.Text(cUI, testErr).FontSize(theme.FontBody).TextColor(pal.Danger)
-				})
+			vw, _ := cUI.Size()
+			stacked := vw < 320
+			footer := ui.Row(cUI.Key("ai-add-provider-footer")).FillWidth().Shrink(0).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+			if stacked {
+				footer.Column()
 			}
-
-			ui.Row(cUI.Key("ai-add-provider-footer")).FillWidth().MinWidth(0).Wrap().Padding(theme.Space4, 0, 0, 0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				tLbl := theme.Tr("连接测试", "Test")
-				tIcon := icons.Zap
-				tStyle := bui.ButtonSecondary
-				tAlwaysDuo := true
+			footer.Children(func() {
+				action := func(id, label string, style bui.ActionButtonStyle, disabled bool) ui.Element {
+					btn := bui.ActionButton(cUI, id, label, nil, style, disabled)
+					if stacked {
+						btn.FillWidth()
+					} else {
+						btn.Basis(0).Grow(1).MinWidth(0)
+					}
+					return btn
+				}
+				label := theme.Tr("测试连接", "Test connection")
+				style := bui.ButtonSecondary
 				if testing {
-					tLbl = theme.Tr("测试中…", "Testing…")
+					label = theme.Tr("停止测试", "Stop test")
 				} else if testOK {
-					tLbl = theme.Tr("连接正常", "Connected")
-					tIcon = icons.Check
-					tStyle = bui.ButtonSuccess
-					tAlwaysDuo = false
+					label, style = theme.Tr("已连接", "Connected"), bui.ButtonSuccess
 				}
-				tBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
-					ID:        "ai-add-provider-test",
-					Label:     tLbl,
-					Leading:   &tIcon,
-					AlwaysDuo: tAlwaysDuo,
-					Style:     tStyle,
-					Disabled:  testing,
-					Loading:   testing,
-				})
-				if tBtn.Clicked() && !testing {
-					c.runAddDraftConnectionTestAsync()
+				if action("ai-add-provider-test", label, style, false).Clicked() {
+					if testing {
+						c.mu.Lock()
+						c.resetDraftTestLocked()
+						c.mu.Unlock()
+						c.requestRedraw()
+					} else {
+						c.runAddDraftConnectionTestAsync()
+					}
 				}
-
-				ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-					cancelBtn := bui.BtnCancel(cUI, "ai-add-provider-cancel", bui.PresetOptions{})
-					if cancelBtn.Clicked() {
-						modalOpen = false
-					}
-					subIc := icons.Check
-					submitBtn := bui.ActionButton(cUI, "ai-add-provider-submit", theme.Tr("添加并启用", "Add & enable"), &subIc, bui.ButtonPrimary, false)
-					if submitBtn.Clicked() {
-						if !selManaged && strings.TrimSpace(draftURL) == "" {
-							c.mu.Lock()
-							c.addProvTestErr = theme.Tr("请填写接口地址", "Please enter a Base URL")
-							c.mu.Unlock()
-						} else if _, err := c.AddProviderEntry(selPreset, draftName, draftProto, draftURL, draftKey); err != nil {
-							c.mu.Lock()
-							c.addProvTestErr = err.Error()
-							c.mu.Unlock()
-						} else {
-							modalOpen = false
-						}
-					}
-				})
+				if action("ai-add-provider-submit", theme.Tr("添加并启用", "Add & enable"), bui.ButtonPrimary, testing).Clicked() && !testing && c.submitProviderDraft() {
+					open = false
+				}
 			})
 		})
 	})
-
-	if !modalOpen {
+	if !open {
 		c.mu.Lock()
-		c.addProvModalOpen = false
+		c.closeProviderDraftLocked()
 		c.mu.Unlock()
 	}
 }
@@ -2474,7 +2481,7 @@ func (c *Controller) openAddAgentModal() {
 	c.addAgentStep = 1
 	c.addAgentKind = pick
 	c.addAgentName = nm
-	c.addAgentProbing = false
+	c.addAgentProbe = nil
 	c.addAgentStatus = st
 	c.addAgentHasStatus = hasSt
 	c.addAgentCopiedCmd = ""
@@ -2489,35 +2496,42 @@ func (c *Controller) openAddAgentModal() {
 	c.requestRedraw()
 }
 
+// Each edit gets a distinct probe, even when reopening the same agent.
+type agentProbe struct {
+	kind model.BackendKind
+	path string
+}
+
 func (c *Controller) runAddAgentProbeAsync() {
 	c.mu.Lock()
-	if c.addAgentProbing {
+	if !c.addAgentModalOpen || c.addAgentStep != 2 || c.addAgentProbe != nil {
 		c.mu.Unlock()
 		return
 	}
 	kind := c.addAgentKind
-	binPath := c.backendsCfg.Adapters[string(kind)].BinaryPath
+	probe := &agentProbe{kind: kind, path: c.backendsCfg.Adapters[string(kind)].BinaryPath}
 	ov, hasOv := c.statusOverrides[kind]
-	c.addAgentProbing = true
+	c.addAgentProbe = probe
 	c.addAgentErr = ""
 	c.mu.Unlock()
 	c.requestRedraw()
 
 	go func() {
-		var st BackendStatus
-		if hasOv && strings.TrimSpace(binPath) == "" {
-			st = ov
-		} else {
-			st = ProbeBackendWithPath(kind, binPath)
+		st := ov
+		if !hasOv || strings.TrimSpace(probe.path) != "" {
+			st = ProbeBackendWithPath(probe.kind, probe.path)
 		}
 		c.mu.Lock()
-		c.addAgentProbing = false
-		if c.addAgentKind == kind {
+		if c.addAgentProbe != probe {
+			c.mu.Unlock()
+			return
+		}
+		c.addAgentProbe = nil
+		if c.backendsCfg.Adapters[string(probe.kind)].BinaryPath == probe.path {
 			c.addAgentStatus = st
 			c.addAgentHasStatus = true
-			// A mistyped draft path says nothing about the installed CLI.
-			if st.State != BackendStateMissing || strings.TrimSpace(binPath) == "" {
-				c.backendStatuses[kind] = st
+			if st.State != BackendStateMissing || strings.TrimSpace(probe.path) == "" {
+				c.backendStatuses[probe.kind] = st
 			}
 		}
 		c.mu.Unlock()
@@ -2531,7 +2545,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 	step := c.addAgentStep
 	selKind := c.addAgentKind
 	draftName := c.addAgentName
-	probing := c.addAgentProbing
+	probing := c.addAgentProbe != nil
 	curStatus := c.addAgentStatus
 	hasCurStatus := c.addAgentHasStatus
 	copiedCmd := c.addAgentCopiedCmd
@@ -2577,19 +2591,20 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 				ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 					backBtn := bui.IconButton(cUI, icons.ChevronLeft, bui.IconButtonOptions{
 						ID:      "ai-add-agent-back",
-						Label:   theme.Tr("返回选择", "Back"),
-						Tooltip: theme.Tr("返回上一步", "Back"),
+						Label:   theme.Tr("返回", "Back"),
+						Tooltip: theme.Tr("返回", "Back"),
 						Variant: bui.IconPlain,
 					})
 					if backBtn.Clicked() {
 						c.mu.Lock()
 						c.addAgentStep = 1
+						c.addAgentProbe = nil
 						c.addAgentErr = ""
 						c.mu.Unlock()
 					}
 					label := backendLabel(selKind)
 					if manual {
-						label = theme.Tr("配置 ACP Agent", "Configure ACP agent")
+						label = theme.Tr("配置 ACP Agent", "Set up ACP agent")
 						icons.Duo(cUI, icons.ToolTerminal, 18, false)
 					} else {
 						icons.Brand(cUI, selKind, 18, pal.AgentMark(string(selKind)))
@@ -2617,51 +2632,47 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 				installCmd, loginCmd := AgentDriverGuide(selKind)
 				ui.Column(cUI).FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space8).Radius(theme.RadiusMD).
 					Background(pal.AISurface().RailBG).Children(func() {
-					statusLine := theme.Tr("正在检测本机 CLI 环境…", "Checking local CLI environment…")
-					var actionCmd, tag, binPath string
+					var statusLine, actionCmd, tag, binPath string
 					if probing {
-						statusLine = theme.Tr("正在检测可执行文件与登录状态…", "Verifying binary and login status…")
+						statusLine = theme.Tr("检测程序与登录状态…", "Checking executable and login…")
 					} else if hasCurStatus {
 						ver := formatBackendVersionTag(curStatus, true)
 						switch curStatus.State {
 						case BackendStateReady, BackendStateInstalled:
-							statusLine = theme.Tr("已检测到 CLI", "CLI detected")
+							statusLine = theme.Tr("已找到 CLI", "CLI found")
 							tag = ver
 						case BackendStateUnauth:
-							statusLine = theme.Tr("已检测到 CLI，请先在终端完成登录", "CLI installed; sign in via terminal")
+							statusLine = theme.Tr("已找到 CLI，请在终端登录", "CLI found. Sign in via terminal.")
 							if loginCmd == "" && curStatus.Message != "" {
 								statusLine = curStatus.Message
 							}
-							tag = theme.Tr("未登录", "Sign in")
 							actionCmd = loginCmd
 						case BackendStateUnsupported:
 							statusLine = curStatus.Message
+							if statusLine == "" {
+								statusLine = theme.Tr("CLI 版本不兼容，请升级重试", "Unsupported CLI. Update and retry")
+							}
 							actionCmd = installCmd
 						case BackendStateError:
 							if strings.TrimSpace(curStatus.Message) != "" {
 								statusLine = curStatus.Message
 							} else {
-								statusLine = theme.Tr("CLI 检测失败，请检查安装状态或可执行路径", "CLI verification failed; check installation or path")
+								statusLine = theme.Tr("未找到 CLI，请检查安装或路径", "CLI missing. Check installation or path.")
 							}
-							tag = theme.Tr("检测失败", "Failed")
 							actionCmd = installCmd
 						default:
 							if strings.TrimSpace(curStatus.Message) != "" {
 								statusLine = curStatus.Message
 							} else {
-								statusLine = theme.Tr("未在系统 PATH 中检测到可执行文件", "CLI not found in system PATH")
-							}
-							if curStatus.State == BackendStateMissing {
-								tag = theme.Tr("未安装", "Not installed")
+								statusLine = theme.Tr("PATH 中未找到 CLI", "CLI not in PATH")
 							}
 							actionCmd = installCmd
 						}
 					} else if hasAutoBin {
-						statusLine = theme.Tr("已定位可执行文件", "Located binary")
+						statusLine = theme.Tr("已找到程序", "Executable found")
 						binPath = autoBin
 					} else {
-						statusLine = theme.Tr("未在系统 PATH 中检测到可执行文件", "CLI not found in system PATH")
-						tag = theme.Tr("未安装", "Not installed")
+						statusLine = theme.Tr("PATH 中未找到 CLI", "CLI not in PATH")
 						actionCmd = installCmd
 					}
 
@@ -2683,7 +2694,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 						} else {
 							ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Children(func() {
 								icons.Draw(cUI, ic, 15, pal.DuoIconColors(icCol))
-								ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+								ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0)
 							})
 							trailingMetaBadge(cUI, tag)
 						}
@@ -2699,8 +2710,9 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 							cmdRow.Radius(theme.RadiusSM).Background(pal.Card)
 						}
 						cmdRow.Children(func() {
-							ui.Text(cUI, actionCmd).Font("monospace").FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
+							cmdText := ui.Text(cUI, actionCmd).Font("monospace").FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
 								Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+							bui.Tooltip(cUI, cmdText, actionCmd)
 							cpLbl := theme.Tr("复制", "Copy")
 							cpIc := icons.Copy
 							if copiedCmd == actionCmd {
@@ -2748,7 +2760,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 
 			ui.Row(cUI.Key("ai-add-agent-footer")).FillWidth().MinWidth(0).Wrap().Padding(theme.Space4, 0, 0, 0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				if !manual {
-					reLbl := theme.Tr("重新检测", "Verify")
+					reLbl := theme.Tr("重新检测", "Recheck")
 					if probing {
 						reLbl = theme.Tr("检测中…", "Checking…")
 					}
@@ -2769,17 +2781,9 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 					ui.Box(cUI).Grow(1)
 				}
 				ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-					backIc := icons.ArrowLeft
-					backBtn := bui.ActionButton(cUI, "ai-add-agent-step1-btn", theme.Tr("上一步", "Back"), &backIc, bui.ButtonSecondary, false)
-					if backBtn.Clicked() {
-						c.mu.Lock()
-						c.addAgentStep = 1
-						c.addAgentErr = ""
-						c.mu.Unlock()
-					}
 					subLbl := theme.Tr("添加并启用", "Add & enable")
 					if backends.Adapters[string(selKind)].Added {
-						subLbl = theme.Tr("保存配置", "Save")
+						subLbl = theme.Tr("保存", "Save")
 					}
 					subIc := icons.Check
 					disabled := probing || (p.access == "full" && !p.consent) || (manual && (strings.TrimSpace(p.command) == "" || strings.TrimSpace(draftName) == ""))
@@ -2788,7 +2792,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 						hasCustomBin := strings.TrimSpace(backends.Adapters[string(selKind)].BinaryPath) != ""
 						if !manual && !isMock && !hasSelOverride && !hasAutoBin && !hasCustomBin && (!hasCurStatus || curStatus.State == BackendStateMissing) {
 							c.mu.Lock()
-							c.addAgentErr = theme.Tr("未检测到 CLI，请先执行上方安装命令，再点「重新检测」", "CLI not found; run the install command above, then click Verify")
+							c.addAgentErr = theme.Tr("未找到 CLI，请运行上方安装命令后重检。", "CLI missing. Run install command above and recheck.")
 							c.mu.Unlock()
 							return
 						}
@@ -2812,6 +2816,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 	if !modalOpen {
 		c.mu.Lock()
 		c.addAgentModalOpen = false
+		c.addAgentProbe = nil
 		c.mu.Unlock()
 	}
 }
@@ -2852,9 +2857,9 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 		lbl = theme.Tr("选择模型", "Select model")
 	}
 	bui.SettingsGroup(cUI, theme.Tr("默认模型", "Default model"), nil, func() {
-		bui.SettingsRow(cUI, theme.Tr("批注与插件", "Annotations and plugins"), func() {
+		bui.SettingsRow(cUI, theme.Tr("批注与插件", "Annotations & plugins"), func() {
 			if annotCfg.Provider == "" && annotCfg.Model == "" {
-				ui.Text(cUI, theme.Tr("请先启用 API 供应商", "Enable an API provider first")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+				ui.Text(cUI, theme.Tr("先启用 API 供应商", "Enable an API provider")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 				return
 			}
 			glassShell := theme.GlassShellEnabled()
@@ -2932,7 +2937,7 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 			ui.Text(cUI, annotErr).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		}
 
-		settingsHint(cUI, pal, theme.Tr("对话模型在聊天栏单独选择。", "Select chat models separately in the composer."))
+		settingsHint(cUI, pal, theme.Tr("聊天栏另选对话模型。", "Choose chat models separately in chat."))
 		c.renderDeepAISettingRow(cUI)
 	})
 }
@@ -3068,7 +3073,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 						icons.Draw(cUI, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 						in := bui.InlineInput(cUI, &c.annotMenuSearch, bui.TextInputOptions{
 							ID: "annotation-model-search", Height: theme.HeightCompact, AutoFocus: true,
-							Placeholder: theme.Tr("搜索模型…", "Search models…"),
+							Placeholder: theme.Tr("搜索模型", "Search models"),
 						}).CaretWidth(2).Bind(&c.annotSearchHandle)
 						if in.Changed() {
 							*annotCursor = 0
@@ -3106,9 +3111,9 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 							return false
 						}))
 						isAnnotLoading := status == "loading"
-						annotRefTip := theme.Tr("刷新模型列表", "Refresh models")
+						annotRefTip := theme.Tr("刷新模型", "Refresh models")
 						if isAnnotLoading {
-							annotRefTip = theme.Tr("正在刷新模型…", "Refreshing models…")
+							annotRefTip = theme.Tr("刷新中…", "Refreshing…")
 						}
 						annotRefBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
 							ID:       "annotation-model-refresh",
@@ -3130,13 +3135,13 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 					models.Children(func() {
 						emptyAnnotH := max(scrollH-theme.Space6-theme.Space8-2, 48)
 						if len(filteredAnnot) == 0 {
-							msg := theme.Tr("暂无可选模型", "No models available")
+							msg := theme.Tr("暂无模型", "No models")
 							if status == "loading" {
-								msg = theme.Tr("正在获取模型…", "Loading models…")
+								msg = theme.Tr("加载模型…", "Loading models…")
 							} else if query != "" && len(choices) > 0 {
-								msg = theme.Tr("无匹配模型", "No matching models")
+								msg = theme.Tr("无匹配项", "No matches")
 							} else if strings.HasPrefix(status, "error:") {
-								msg = theme.Tr("无法获取模型", "Models unavailable")
+								msg = theme.Tr("获取模型失败", "Can’t load models")
 							}
 							bui.EmptyList(cUI, msg, emptyAnnotH)
 							return
@@ -3161,7 +3166,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 						ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
 							BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
 							thinkTip := ui.Box(cUI).Size(theme.HeightCompact, theme.HeightCompact).Shrink(0).Center()
-							bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking level"))
+							bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Reasoning effort"))
 							thinkTip.Children(func() {
 								icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
 							})
@@ -3243,31 +3248,54 @@ func (c *Controller) runProviderConnectionTestAsync(provID string) {
 	}()
 }
 
+// A reopened draft can have identical values. Only its own test may publish.
+type draftConnectionTest struct {
+	cancel context.CancelFunc
+}
+
+func (c *Controller) resetDraftTestLocked() {
+	if c.addProvTest != nil {
+		c.addProvTest.cancel()
+		c.addProvTest = nil
+	}
+	c.addProvTestOK = false
+	c.addProvTestErr = ""
+	c.addProvErrorField = ""
+	c.addProvFocusField = ""
+}
+
 func (c *Controller) runAddDraftConnectionTestAsync() {
 	c.mu.Lock()
-	if c.addProvTesting {
+	d, ok := c.checkedProviderDraftLocked()
+	if !ok {
 		c.mu.Unlock()
+		c.requestRedraw()
 		return
 	}
-	c.addProvTesting = true
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	test := &draftConnectionTest{cancel: cancel}
+	c.addProvTest = test
 	c.addProvTestOK = false
 	c.addProvTestErr = ""
 	draft := model.AIProviderConfig{
 		Enabled:  true,
 		Provider: c.addProvPreset,
-		Protocol: c.addProvProto,
-		BaseURL:  c.addProvBaseURL,
-		APIKey:   c.addProvAPIKey,
+		Protocol: findProviderPreset(c.addProvPreset).Protocol,
+		BaseURL:  d.url,
+		APIKey:   d.key,
 	}
 	c.mu.Unlock()
 	c.requestRedraw()
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		err := testBuiltinConnection(ctx, draft)
 		c.mu.Lock()
-		c.addProvTesting = false
+		if c.addProvTest != test {
+			c.mu.Unlock()
+			return
+		}
+		c.addProvTest = nil
 		if err != nil {
 			c.addProvTestOK = false
 			c.addProvTestErr = err.Error()
@@ -3326,7 +3354,7 @@ func renderSkinAIIndicator(cUI *ui.Context, pal theme.Palette, spec *theme.Theme
 		if streaming {
 			label = theme.Tr("生成中", "Generating")
 		} else {
-			label = theme.Tr("已完成", "Ready")
+			label = theme.Tr("完成", "Ready")
 		}
 	}
 	opacity := float32(1)

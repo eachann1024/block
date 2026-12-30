@@ -284,9 +284,9 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 				s.DiskFingerprint = files.TextFingerprint(string(previewBytes), false)
 				s.Kind = model.OpenKindBlocked
 				s.PreviewBytes = nil
-				s.BlockedReason = theme.Tr("无法完整打开此 Office 文件。请用默认应用检查文件是否损坏、加密或过大。", "Cannot read the complete Office file. Check for damage, encryption or size limits in the default app.")
+				s.BlockedReason = theme.Tr("Office 打开不全。用默认应用检查损坏、加密或大小限制。", "Incomplete Office file. Check damage, encryption or size in default app.")
 				if err == office.ErrNoSlideText {
-					s.BlockedReason = theme.Tr("未提取到幻灯片文字。请用默认应用查看原始画面。", "No slide text found. Use the default app to view the original slides.")
+					s.BlockedReason = theme.Tr("无文本，请用默认应用查看幻灯片", "No text. View slides in default app.")
 				}
 			}
 			return s
@@ -297,7 +297,7 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 			s.DiskFingerprint = files.TextFingerprint(string(previewBytes), false)
 			s.book, s.PreviewBytes = nil, nil
 			s.Kind = model.OpenKindBlocked
-			s.BlockedReason = theme.Tr("无法完整打开工作簿，请用默认应用检查。", "Cannot open the complete workbook. Check it in the default app.")
+			s.BlockedReason = theme.Tr("工作簿不完整，用默认应用检查", "Incomplete workbook. Check in default app.")
 		}
 		return s
 	}
@@ -383,7 +383,7 @@ func (s *TabSurface) ensureImageLoaded() {
 				return nil, err.Error()
 			}
 			if over {
-				return nil, theme.Tr("文件超过预览大小上限", "File exceeds preview size limit")
+				return nil, theme.Tr("超出预览上限", "Preview limit exceeded")
 			}
 		}
 		decoded, decErr := decodePicture(raw)
@@ -906,24 +906,23 @@ func (s *TabSurface) HandlePreviewZoom(delta int) bool {
 	return true
 }
 
-// SourceStatusLabel returns an exceptional status notice (e.g. read-only preview
-// or transient error/status message) for titlebar display. Routine language and
-// encoding metadata stay hidden to keep the titlebar uncluttered.
-func (s *TabSurface) SourceStatusLabel() string {
+// sourceStatus distinguishes operation errors from read-only notices without
+// comparing localized labels. Routine encoding metadata stays in the menu.
+func (s *TabSurface) sourceStatus() (string, bool) {
 	if s == nil {
-		return ""
+		return "", false
 	}
 	s.applyPendingSaveResult()
 	if s.StatusMsg != "" {
-		return s.StatusMsg
+		return s.StatusMsg, true
 	}
 	if s.Source.ReadOnly {
-		return theme.Tr("只读", "Read-only")
+		return theme.Tr("只读", "Read-only"), false
 	}
 	if s.Kind == model.OpenKindPreview && (s.IsSVG || s.IsHTML) && !s.HasSource {
-		return theme.Tr("只读预览", "Read-only")
+		return theme.Tr("只读预览", "Read-only preview"), false
 	}
-	return ""
+	return "", false
 }
 
 // Render draws the non-Markdown file surface inside the main workspace column.
@@ -949,7 +948,7 @@ func (s *TabSurface) Render(
 			bui.EmptyHeading(c, filepath.Base(s.Path))
 			reason := s.BlockedReason
 			if reason == "" {
-				reason = theme.Tr("无法将此文件完整解码为文本。", "This file could not be fully decoded as text.")
+				reason = theme.Tr("文本解码不完整", "Incomplete text decoding")
 			}
 			lead := bui.EmptyLead(c, reason).MaxWidth(theme.EmptyActionWidth)
 			actions := ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Wrap().Margin(theme.Space20, 0, 0, 0)
@@ -1026,7 +1025,7 @@ func (s *TabSurface) Render(
 							ui.Image(c, svgSrc).Size(max(drawW, 4), max(drawH, 4))
 						} else {
 							icons.Duo(c, icons.FileSvg, 42, true)
-							ui.Text(c, theme.Tr("SVG 预览不可用，可切换到源码编辑", "SVG preview unavailable — switch to Source")).
+							ui.Text(c, theme.Tr("SVG 无法预览，可编辑源码", "No SVG preview. Edit source.")).
 								FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 						}
 					})
@@ -1756,7 +1755,7 @@ func (h *PageHistoryView) Render(
 					modeIdx = 1
 				}
 				if bui.SegmentedControl(c, "history-mode-seg", &modeIdx, []bui.SegmentOption{
-					{ID: "history-mode-diff", Label: theme.Tr("差异对比", "Diff")},
+					{ID: "history-mode-diff", Label: theme.Tr("版本对比", "Compare versions")},
 					{ID: "history-mode-clean", Label: theme.Tr("阅读视图", "Clean")},
 				}) {
 					if modeIdx == 1 {
@@ -1772,11 +1771,11 @@ func (h *PageHistoryView) Render(
 				restoreHint := theme.Tr("恢复此版本", "Restore this version")
 				switch {
 				case h.IsReadOnly:
-					restoreHint = theme.Tr("此页面只读，无法恢复。", "This page is read-only; cannot restore.")
+					restoreHint = theme.Tr("只读页无法恢复", "Read-only page. Can’t restore.")
 				case conflict:
-					restoreHint = theme.Tr("页面已更新，请重新对比。", "Page has been updated externally; please re-diff.")
+					restoreHint = theme.Tr("页面已变，请重新对比", "Page changed. Compare again.")
 				case selectedID != "" && selectedText == h.CurrentText:
-					restoreHint = theme.Tr("与当前版本内容相同", "Identical to current version")
+					restoreHint = theme.Tr("与当前版本相同", "Same as current version")
 				}
 				histIc := icons.History
 				resBtn := bui.ActionButton(
@@ -1809,7 +1808,7 @@ func (h *PageHistoryView) Render(
 					ui.Row(c).FillWidth().MinWidth(0).Margin(theme.Space12, bannerMarginX, 0, bannerMarginX).Padding(theme.Space10, theme.Space12, theme.Space10, theme.Space12).
 						Radius(theme.RadiusMD).Background(pal.Shell).Border(1, pal.Hairline).
 						AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12).Children(func() {
-						ui.Text(c, theme.Tr("页面已更新，请重新对比。", "Page has been updated externally; please re-diff.")).
+						ui.Text(c, theme.Tr("页面已变，请重新对比", "Page changed. Compare again.")).
 							FontSize(theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 						refIc := icons.Refresh
 						reBtn := bui.ActionButton(c, "history-error-action", theme.Tr("重新对比", "Re-diff"), &refIc, bui.ButtonSecondary, false)
@@ -1859,7 +1858,7 @@ func (h *PageHistoryView) Render(
 						if len(h.Entries) == 0 {
 							ui.Column(c).FillWidth().PaddingY(2 * theme.Space24).Center().Gap(theme.Space10).Children(func() {
 								icons.Duo(c, icons.History, 36, true)
-								ui.Text(c, theme.Tr("当前笔记还没有历史版本快照（保存修改后自动生成）", "No history snapshots recorded for this note yet.")).
+								ui.Text(c, theme.Tr("暂无快照，保存修改后生成", "No snapshots. Save edits to create one.")).
 									FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 							})
 							return
@@ -1876,7 +1875,7 @@ func (h *PageHistoryView) Render(
 						}
 						if isLoading {
 							ui.Column(c).FillWidth().PaddingY(2 * theme.Space20).Center().Children(func() {
-								ui.Text(c, theme.Tr("正在加载版本…", "Loading snapshot…")).
+								ui.Text(c, theme.Tr("加载版本…", "Loading version…")).
 									FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 							})
 							return
@@ -2022,7 +2021,7 @@ func (h *PageHistoryView) Render(
 					h.ConfirmOpen = false
 				}
 			})
-			ui.Text(c, theme.Tr("当前内容会保留在历史中。", "Current content will be retained in history.")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+			ui.Text(c, theme.Tr("当前内容会存入历史。", "Current content stays in history.")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 			ui.Row(c).FillWidth().Justify(ui.End).Gap(theme.Space8).Children(func() {
 				cancelBtn := bui.BtnCancel(c, "history-cancel-restore", bui.PresetOptions{})
 				if cancelBtn.Clicked() {
@@ -2031,7 +2030,7 @@ func (h *PageHistoryView) Render(
 				histIc := icons.History
 				snapID, txt, ready := h.restoreCandidate()
 				ready = ready && h.ConfirmOpen && h.confirmID == snapID
-				okBtn := bui.ActionButton(c, "history-confirm-restore", theme.Tr("确认恢复", "Restore"), &histIc, bui.ButtonPrimary, !ready)
+				okBtn := bui.ActionButton(c, "history-confirm-restore", theme.Tr("恢复", "Restore"), &histIc, bui.ButtonPrimary, !ready)
 				if okBtn.Clicked() && ready {
 					h.ConfirmOpen = false
 					h.confirmID = ""

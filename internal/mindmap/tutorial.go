@@ -337,7 +337,7 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 		layer.Children(func() {
 			card := ui.Column(c.Key("mm-tut-card-"+id)).
 				Width(modalW).Padding(padY, padX).
-				Role(ui.RoleDialog).Label(theme.Tr("思维导图快捷键教程", "Mind map shortcut guide"))
+				Role(ui.RoleDialog).Label(theme.Tr("导图快捷键教程", "Mind map shortcut guide"))
 			if theme.GlassShellEnabled() {
 				card.Gap(theme.GlassGroupGap)
 			} else {
@@ -359,13 +359,12 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 					btnRadius = theme.RadiusPill
 				}
 				hdr.Children(func() {
-					ui.Text(c, theme.Tr("思维导图快捷键", "Mind map shortcuts")).
+					ui.Text(c, theme.Tr("导图快捷键", "Mind map shortcuts")).
 						FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 						FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
 
 					closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 						ID:       "mm-tut-close-" + id,
-						Label:    theme.Tr("关闭", "Close"),
 						Tooltip:  theme.Tr("关闭", "Close"),
 						Shortcut: "Esc",
 						Size:     theme.HeightChrome,
@@ -393,7 +392,7 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 					// held (and never becomes Ready) until ui.Video attaches it to the frame.
 					if hasPlayer {
 						ui.Video(c, tp.player).Fill().Fit(ui.Contain).
-							Label(theme.Tr("思维导图快捷键演示动画", "Mind map shortcut animation"))
+							Label(theme.Tr("导图快捷键动画", "Mind map shortcut demo"))
 					}
 					if !videoReady {
 						// Zero-flicker Ocean Paper vector frame during warm-up or headless fallback.
@@ -538,8 +537,7 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 
 						replayBtn := bui.IconButton(c, icons.Refresh, bui.IconButtonOptions{
 							ID:       "mm-tut-replay-" + id,
-							Label:    theme.Tr("重播", "Replay"),
-							Tooltip:  theme.Tr("从头播放", "Replay"),
+							Tooltip:  theme.Tr("重播", "Replay"),
 							Size:     theme.HeightCompact,
 							IconSize: theme.IconInline,
 							Radius:   theme.RadiusMD,
@@ -557,15 +555,16 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 							if theme.GlassShellEnabled() {
 								doneRadius = theme.RadiusPill
 							}
+							startLabel := theme.Tr("开始", "Get started")
 							doneBtn := ui.ButtonBase(c.Key("mm-tut-done-"+id)).
 								Height(theme.HeightCompact).PaddingX(theme.Space12).Margin(0, 0, 0, theme.Space4).
 								Radius(doneRadius).Background(pal.Accent).Center().Cursor(ui.CursorPointer).
-								Label(theme.Tr("开始使用", "Get started"))
+								Label(startLabel)
 							if doneBtn.Hovered() || doneBtn.Pressed() {
 								doneBtn.Background(pal.AccentHover)
 							}
 							doneBtn.Children(func() {
-								ui.Text(c, theme.Tr("开始使用", "Get started")).
+								ui.Text(c, startLabel).
 									FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 									TextColor(pal.Paper).SingleLine()
 							})

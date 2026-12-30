@@ -597,8 +597,8 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 						}
 					}
 					replaceNote := theme.Tr(
-						"将替换已安装的 "+replaced+"，改用开发文件夹里的版本",
-						"This will replace the installed "+replaced+" with the version from your development folder.",
+						"将用开发目录的版本替换已安装的 "+replaced+"。",
+						"The development copy will replace the installed "+replaced+".",
 					)
 					ui.Text(ctx, replaceNote).
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
@@ -606,11 +606,10 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 				}
 				if permissionPromptIsThirdParty(prompt) {
 					author := strings.TrimSpace(prompt.author)
-					note := theme.Tr("此插件由第三方开发者独立开发和维护，并非 Block 出品，Block 未审核其代码。请确认你信任它的来源。",
-						"This plugin is built and maintained by an independent developer, not by Block, and Block has not reviewed its code. Install only if you trust its source.")
+					note := theme.Tr("第三方代码未经 Block 审核。仅安装可信插件。", "Block hasn’t reviewed this third-party code. Install only if you trust the source.")
 					if author != "" {
-						note = theme.Tr("此插件由 "+author+" 独立开发和维护，并非 Block 出品，Block 未审核其代码。请确认你信任它的来源。",
-							"This plugin is built and maintained by "+author+", not by Block, and Block has not reviewed its code. Install only if you trust its source.")
+						note = theme.Tr("第三方插件由 "+author+" 开发维护，Block 未审核代码。仅安装可信插件。",
+							"Developed and maintained by "+author+". Block hasn’t reviewed this third-party code. Install only if you trust the source.")
 					}
 					ui.Text(ctx, note).
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
@@ -659,7 +658,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 										TextColor(pal.TextSecondary).MinWidth(0)
 									if examples := plugins.PermissionImpactExamples(p, locale); len(examples) > 0 {
 										ui.Column(ctx).FillWidth().MinWidth(0).Gap(theme.Space2).Children(func() {
-											ui.Text(ctx, theme.Tr("可能的效果：", "What it could do:")).
+											ui.Text(ctx, theme.Tr("可能影响：", "Possible effects:")).
 												FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 												FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).MinWidth(0)
 											for _, ex := range examples {
@@ -675,7 +674,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 										})
 									}
 									if p == plugins.PermNetwork && customReason != "" {
-										ui.Text(ctx, theme.Tr("Block 不在进程层拦截联网，此项为插件自述。", "Self-declared by the plugin; Block does not sandbox outbound network access.")).
+										ui.Text(ctx, theme.Tr("联网权限由插件声明，Block 不拦截进程联网。", "Self-reported. Block doesn’t restrict process network access.")).
 											FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 											TextColor(pal.TextSecondary).MinWidth(0)
 									}
@@ -687,8 +686,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 
 				if permissionPromptNeedsOSConfirmation(prompt.requested) {
 					ui.Text(ctx, theme.Tr(
-						"部分系统能力首次使用时，操作系统还会弹出原生确认框。",
-						"Some system capabilities will also ask for an OS confirmation on first use.",
+						"部分系统权限首次使用时需确认。", "Some permissions need approval on first use.",
 					)).
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).MinWidth(0)

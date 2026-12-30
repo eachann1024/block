@@ -31,6 +31,12 @@ type cachedTableCols struct {
 	fitAvail  float32
 	fitPinned []float32
 	fitWidths []float32
+
+	// Intrinsic widths rounded for horizontal scrolling. Only automatic
+	// columns qualify, so a viewport resize cannot change these widths.
+	scrollWidths []float32
+	scrollX      []float32
+	scrollMin    float32
 }
 
 // Keep only a fingerprint and the measured width, never old cell strings
@@ -134,6 +140,7 @@ func (s *Session) markTableResizeDirty(id model.BlockID, tbl *model.TableData) {
 				cache.wantW[col] = 0
 			}
 		}
+		cache.scrollWidths, cache.scrollX = nil, nil
 		cache.docRev = s.docRev
 		s.tableColCache[id] = cache
 	}
@@ -141,7 +148,7 @@ func (s *Session) markTableResizeDirty(id model.BlockID, tbl *model.TableData) {
 
 // resolveTableColWidths computes shared column widths across all rows of tbl so every row
 // aligns to identical column boundaries, returning per-column interior widths and whether
-// horizontal scrolling is required.
+// horizontal scrolling is required. Callers must treat the returned widths as read-only.
 func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, availGrid float32) (colWidths []float32, needHScroll bool) {
 	if tbl == nil || len(tbl.Rows) == 0 || len(tbl.Rows[0]) == 0 {
 		return nil, false
@@ -163,6 +170,12 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 	// column was not measured, so unpinning must restore natural widths
 	// even if the caller adjusted Widths without changing the revision.
 	fixed := func(col int) bool { return col < len(tbl.Widths) && tbl.Widths[col] > 0 }
+	borderOverhead := float32(cols+1) * bui.TableGridRuleWidth
+	innerAvail := max(availGrid-borderOverhead, float32(cols))
+	if sameTable && cached.docRev == s.docRev && len(tbl.Widths) == 0 &&
+		s.tableResizeBlock != id && cached.scrollWidths != nil && cached.scrollMin > innerAvail {
+		return cached.scrollWidths, true
+	}
 	if sameTable {
 		for c, w := range cached.wantW {
 			if (w == 0) != fixed(c) {
@@ -172,6 +185,7 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 		}
 	}
 	if !sameTable || cached.docRev != s.docRev {
+		cached.scrollWidths, cached.scrollX = nil, nil
 		// Status, category and numeric columns often repeat the same values.
 		// Share widths within one measurement pass, with font and zoom fixed.
 		var recent map[uint64]tableCellWidth
@@ -320,54 +334,44 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 		s.tableColCache[id] = cached
 	}
 
-	borderOverhead := float32(cols+1) * bui.TableGridRuleWidth
-	innerAvail := max(availGrid-borderOverhead, float32(cols))
 	z := s.zoom()
 
-	want := make([]float32, cols)
-	pinned := make([]bool, cols)
-	hasPinned := false
-	for c := 0; c < cols; c++ {
-		want[c] = cached.wantW[c]
-		if fixed(c) {
-			want[c] = max(tbl.Widths[c]*z, tMinColW)
-			pinned[c] = true
-			hasPinned = true
-		}
-		if s.tableResizeBlock == id && s.tableResizeCol == c && s.tableResizeCurW > 0 {
-			want[c] = max(s.tableResizeCurW*z, tMinColW)
-			pinned[c] = true
-			hasPinned = true
-		}
-	}
-
+	// Most tables are automatic. Read their intrinsic widths directly and
+	// only create a private copy when a fixed or dragged column overrides one.
+	want := cached.wantW
+	var pinnedSig []float32
 	var sumWant, sumMin float32
-	for c := 0; c < cols; c++ {
-		sumWant += want[c]
-		if pinned[c] {
-			sumMin += want[c]
+	for c, w := range want {
+		resizing := s.tableResizeBlock == id && s.tableResizeCol == c && s.tableResizeCurW > 0
+		if fixed(c) || resizing {
+			if pinnedSig == nil {
+				pinnedSig = make([]float32, cols)
+				want = slices.Clone(want)
+			}
+			if resizing {
+				w = max(s.tableResizeCurW*z, tMinColW)
+			} else {
+				w = max(tbl.Widths[c]*z, tMinColW)
+			}
+			want[c], pinnedSig[c] = w, w
+			sumMin += w
 		} else {
 			sumMin += tMinColW
 		}
+		sumWant += w
 	}
 
-	pinnedSig := make([]float32, cols)
-	for c := 0; c < cols; c++ {
-		if pinned[c] {
-			pinnedSig[c] = want[c]
-		}
-	}
 	if sumMin <= innerAvail && len(cached.fitWidths) == cols && cached.fitAvail == innerAvail &&
 		slices.Equal(cached.fitPinned, pinnedSig) {
 		fits := true
-		for c := 0; c < cols; c++ {
-			if !pinned[c] && want[c] > cached.fitWidths[c] {
+		for c, w := range want {
+			if (pinnedSig == nil || pinnedSig[c] == 0) && w > cached.fitWidths[c] {
 				fits = false
 				break
 			}
 		}
 		if fits {
-			return slices.Clone(cached.fitWidths), false
+			return cached.fitWidths, false
 		}
 	}
 
@@ -376,11 +380,16 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 		for c, w := range want {
 			colWidths[c] = float32(math.Round(float64(max(w, tMinColW))))
 		}
+		if pinnedSig == nil && len(tbl.Widths) == 0 {
+			cached.scrollWidths, cached.scrollMin = colWidths, sumMin
+			cached.scrollX = tableColumnStarts(colWidths)
+			s.tableColCache[id] = cached
+		}
 		return colWidths, true
 	}
 
-	raw := make([]float32, cols)
-	if !hasPinned {
+	raw := colWidths
+	if pinnedSig == nil {
 		if sumWant <= innerAvail {
 			extra := innerAvail - sumWant
 			for c, w := range want {
@@ -401,7 +410,7 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 		var pinnedSum, unpinnedWant, unpinnedMin float32
 		unpinnedCount := 0
 		for c, w := range want {
-			if pinned[c] {
+			if pinnedSig[c] != 0 {
 				pinnedSum += w
 			} else {
 				unpinnedWant += w
@@ -411,7 +420,7 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 		}
 		rem := max(innerAvail-pinnedSum, unpinnedMin)
 		for c, w := range want {
-			if pinned[c] {
+			if pinnedSig[c] != 0 {
 				raw[c] = w
 				continue
 			}
@@ -445,17 +454,27 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 	}
 	cached.fitAvail = innerAvail
 	cached.fitPinned = pinnedSig
-	cached.fitWidths = slices.Clone(colWidths)
+	cached.fitWidths = colWidths
 	s.tableColCache[id] = cached
 	return colWidths, false
 }
 
 // Keep a small margin on either side of the viewport. The offsets also
 // locate unmounted cells for keyboard navigation and selection geometry.
-func tableColumnWindow(widths []float32, scrollX, viewport float32) (starts []float32, first, end int) {
-	starts = make([]float32, len(widths)+1)
+func tableColumnStarts(widths []float32) []float32 {
+	starts := make([]float32, len(widths)+1)
 	for i, w := range widths {
 		starts[i+1] = starts[i] + w + bui.TableGridRuleWidth
+	}
+	return starts
+}
+
+func (t *cachedTableCols) columnWindow(widths []float32, scrollX, viewport float32) (starts []float32, first, end int) {
+	// A resize or pinned column bypasses the automatic widths cache.
+	if len(widths) > 0 && len(t.scrollWidths) == len(widths) && &widths[0] == &t.scrollWidths[0] {
+		starts = t.scrollX
+	} else {
+		starts = tableColumnStarts(widths)
 	}
 	first, end = tableVisibleColumns(starts, scrollX, viewport)
 	return starts, first, end
@@ -464,14 +483,12 @@ func tableColumnWindow(widths []float32, scrollX, viewport float32) (starts []fl
 func tableVisibleColumns(starts []float32, scrollX, viewport float32) (first, end int) {
 	cols := len(starts) - 1
 	scrollX = clampFloat32(scrollX, 0, max(0, starts[cols]+bui.TableGridRuleWidth-viewport))
-	for first < cols && starts[first+1] < scrollX {
-		first++
-	}
 	if scrollX == 0 {
 		// At the leading edge there is no pending scroll delta. Leave
 		// a small margin for border and subpixel layout differences.
 		return 0, sort.Search(cols, func(i int) bool { return starts[i] > viewport+16 })
 	}
+	first = sort.Search(cols, func(i int) bool { return starts[i+1] >= scrollX })
 	end = first
 	for end < cols && starts[end] <= scrollX+viewport {
 		end++

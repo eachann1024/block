@@ -41,7 +41,7 @@ func IsBinaryPlistFile(path string) bool {
 // indented, human-readable XML property list text.
 func DecodeBinaryPlist(data []byte) (string, error) {
 	if !IsBinaryPlist(data) {
-		return "", errors.New(theme.Tr("不是二进制 Plist 文件", "Not a binary property list"))
+		return "", errors.New(theme.Tr("非二进制 plist", "Not a binary plist"))
 	}
 	var val any
 	format, err := plist.Unmarshal(data, &val)
@@ -49,7 +49,7 @@ func DecodeBinaryPlist(data []byte) (string, error) {
 		return "", err
 	}
 	if format != plist.BinaryFormat {
-		return "", errors.New(theme.Tr("不是二进制 Plist 文件", "Not a binary property list"))
+		return "", errors.New(theme.Tr("非二进制 plist", "Not a binary plist"))
 	}
 	xmlBytes, err := plist.MarshalIndent(val, plist.XMLFormat, "\t")
 	if err != nil {
@@ -68,17 +68,17 @@ func EncodeBinaryPlist(xmlText string) ([]byte, error) {
 	var val any
 	format, err := plist.Unmarshal([]byte(xmlText), &val)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", theme.Tr("Plist XML 格式无效", "Invalid plist XML"), err)
+		return nil, fmt.Errorf("%s: %w", theme.Tr("plist XML 无效", "Invalid plist XML"), err)
 	}
 	if format != plist.XMLFormat {
-		return nil, errors.New(theme.Tr("Plist XML 格式无效，须为 XML 属性列表", "Invalid plist XML: must be an XML property list"))
+		return nil, errors.New(theme.Tr("XML 须为属性列表", "Expected a plist XML document"))
 	}
 	if val == nil {
-		return nil, errors.New(theme.Tr("Plist 内容为空", "Empty plist content"))
+		return nil, errors.New(theme.Tr("plist 为空", "Empty plist"))
 	}
 	out, err := plist.Marshal(val, plist.BinaryFormat)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", theme.Tr("二进制 Plist 编码失败", "Failed to encode binary plist"), err)
+		return nil, fmt.Errorf("%s: %w", theme.Tr("二进制 plist 编码失败", "Binary plist encoding failed"), err)
 	}
 	return out, nil
 }

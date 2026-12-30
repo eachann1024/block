@@ -1584,11 +1584,11 @@ func (s *Session) applyPreparedPathAction(svc ui.Services, act preparedPathActio
 		s.notifyPathPermissionError()
 	case pathActionNotFound:
 		if s.onNotify != nil {
-			s.onNotify(theme.Tr("目标笔记或文件不存在", "Target note or file does not exist"), "warning")
+			s.onNotify(theme.Tr("未找到笔记或文件", "Note or file not found"), "warning")
 		}
 	case pathActionOutsideScope:
 		if s.onNotify != nil {
-			s.onNotify(theme.Tr("链接指向笔记本以外的文件，为安全起见没有打开", "This link points outside the notebook, so it was not opened"), "warning")
+			s.onNotify(theme.Tr("已拦截笔记本外链接", "Link outside notebook blocked"), "warning")
 		}
 	case pathActionRevealPath:
 		s.revealPath(act.path)
@@ -1812,7 +1812,7 @@ func (s *Session) notifyPathPermissionError() {
 		return
 	}
 	if nh, ok := s.host.(pathNotifyHost); ok {
-		nh.NotifyPathError(theme.Tr("无法访问该路径：权限被拒绝", "Cannot access path: permission denied"))
+		nh.NotifyPathError(theme.Tr("无权访问此路径", "Path access denied"))
 	}
 }
 
@@ -2247,7 +2247,7 @@ func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, owner
 		m.Separator()
 		label := theme.Tr("嵌入网页", "Embed web page")
 		if s.webEmbedFor(target) != nil {
-			label = theme.Tr("收起网页", "Collapse web page")
+			label = theme.Tr("收起网页", "Collapse page")
 		}
 		if m.Item(label + "  " + media.ReaderHost(target.link)).ID(fmt.Sprintf("web-embed:%d", s.ctxMenuSeq)).Chosen() {
 			s.clearInlinePathContextMenuLock()

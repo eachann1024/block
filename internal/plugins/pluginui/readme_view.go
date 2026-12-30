@@ -757,7 +757,7 @@ func renderStoreDetailReadme(
 		message := theme.Tr("说明加载失败", "Could not load README")
 		failed := true
 		if errors.Is(preview.result.err, plugins.ErrReadmeUnavailable) {
-			message = theme.Tr("这个应用还没有说明", "This app has no README yet")
+			message = theme.Tr("暂无说明", "No README yet")
 			failed = false
 		}
 		ui.Row(c).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
@@ -783,7 +783,7 @@ func renderStoreReadmeSkeleton(c *ui.Context) {
 		bui.SkeletonBar(c).WidthPercent(pct).Height(h)
 	}
 	ui.Column(c.Key("app-store-readme-skeleton")).FillWidth().MinWidth(0).Gap(theme.Space24).
-		Opacity(alpha).Role(ui.RoleStatus).Label(theme.Tr("正在加载说明…", "Loading README…")).Children(func() {
+		Opacity(alpha).Role(ui.RoleStatus).Label(theme.Tr("加载说明…", "Loading README…")).Children(func() {
 		bar(36, theme.StoreSkeletonTitleH)
 		ui.Column(c).FillWidth().Gap(theme.Space12).Children(func() {
 			bar(94, theme.StoreSkeletonLineH)

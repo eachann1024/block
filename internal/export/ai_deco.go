@@ -35,6 +35,7 @@ type aiDecoDiskCache struct {
 
 func (c *Controller) SetAIProvider(readyFn func() bool, completeFn func(ctx context.Context, systemPrompt, userPrompt string) (string, error)) {
 	c.mu.Lock()
+	c.cancelAIDecoLocked()
 	c.aiReadyFn = readyFn
 	c.aiCompleteFn = completeFn
 	c.mu.Unlock()
@@ -269,6 +270,17 @@ Rules:
 	return sys, promptBody
 }
 
+// Invalidate the generation as well as its context. A provider may finish
+// after cancellation, even after the same document is selected again.
+func (c *Controller) cancelAIDecoLocked() {
+	if c.aiCancel != nil {
+		c.aiGen++
+		c.aiCancel()
+		c.aiCancel = nil
+	}
+	c.aiLoading = false
+}
+
 // ensureAIDecoLocked checks cache or starts an async AI generation when aiDeco is enabled for PNG.
 func (c *Controller) ensureAIDecoLocked() {
 	if !c.aiDeco || !formatSupportsAIDeco(c.format) || !c.open {
@@ -286,7 +298,11 @@ func (c *Controller) ensureAIDecoLocked() {
 	key := aiDecoCacheKey(fullText, lang)
 
 	c.loadAIDecoCacheLocked()
+	if c.aiLoading && c.aiDecoKey == key {
+		return
+	}
 	if entry, ok := c.aiCache[key]; ok {
+		c.cancelAIDecoLocked()
 		cp := cloneAIDeco(&entry.Data)
 		c.aiDecoKey = key
 		c.aiDecoData = cp
@@ -296,9 +312,6 @@ func (c *Controller) ensureAIDecoLocked() {
 		return
 	}
 
-	if c.aiLoading && c.aiDecoKey == key {
-		return
-	}
 	c.startAIDecoGenLocked(key, lang, promptBody, "")
 }
 
@@ -325,9 +338,7 @@ func (c *Controller) startAIDecoGenLocked(key, lang, promptBody, hint string) {
 	if !c.isAIReadyLocked() {
 		return
 	}
-	if c.aiCancel != nil {
-		c.aiCancel()
-	}
+	c.cancelAIDecoLocked()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	c.aiCancel = cancel
 	c.aiDecoKey = key
@@ -379,19 +390,19 @@ func (c *Controller) startAIDecoGenLocked(key, lang, promptBody, hint string) {
 // aiDecoErrReason turns a provider/parse error into a short human reason.
 func aiDecoErrReason(err error) string {
 	if err == nil {
-		return theme.Tr("没有可用内容", "nothing usable")
+		return theme.Tr("无可用内容", "no usable content")
 	}
 	low := strings.ToLower(err.Error())
 	switch {
 	case strings.Contains(low, "402") || strings.Contains(low, "balance") || strings.Contains(low, "quota"):
-		return theme.Tr("AI 账户余额不足", "AI account out of balance")
+		return theme.Tr("AI 余额不足", "Insufficient AI credit")
 	case strings.Contains(low, "401") || strings.Contains(low, "403") || strings.Contains(low, "api key") || strings.Contains(low, "密钥"):
 		return theme.Tr("密钥无效", "invalid API key")
 	case strings.Contains(low, "deadline") || strings.Contains(low, "timeout") || strings.Contains(low, "timed out"):
 		return theme.Tr("请求超时", "timed out")
 	case strings.Contains(low, "invalid character") || strings.Contains(low, "unexpected end") ||
 		strings.Contains(low, "no usable") || strings.Contains(low, "empty response") || strings.Contains(low, "cannot unmarshal"):
-		return theme.Tr("AI 返回格式不对", "unexpected AI reply")
+		return theme.Tr("AI 回复格式有误", "invalid AI response format")
 	default:
 		return truncateRunes(err.Error(), 40)
 	}

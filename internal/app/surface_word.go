@@ -125,7 +125,7 @@ func newWordDocument(pkg *office.Package) (*wordDocument, error) {
 	}
 	body := main.Child("body")
 	if body == nil {
-		return nil, errors.New(theme.Tr("Word 文件缺少正文。", "The Word document has no body."))
+		return nil, errors.New(theme.Tr("Word 正文缺失", "Missing Word body"))
 	}
 	w := &wordDocument{
 		anchor: make(map[*office.Node]int), markers: make(map[*office.Node]string),

@@ -50,7 +50,7 @@ type remoteHeader struct {
 func remoteEndpoint(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-		return nil, errors.New(theme.Tr("请输入完整的 HTTP 或 HTTPS 服务器地址。", "Enter a full HTTP or HTTPS server URL."))
+		return nil, errors.New(theme.Tr("输入完整 HTTP(S) 地址。", "Enter a full HTTP(S) URL."))
 	}
 	return u, nil
 }
@@ -63,11 +63,11 @@ func remoteHeaders(rows []remoteHeader) (http.Header, error) {
 			continue
 		}
 		if !httpguts.ValidHeaderFieldName(key) || val == "" || !httpguts.ValidHeaderFieldValue(val) {
-			return nil, errors.New(theme.Tr("请检查请求头名称和值。", "Check the header names and values."))
+			return nil, errors.New(theme.Tr("请核对请求头名称和值。", "Check header names and values."))
 		}
 		switch http.CanonicalHeaderKey(key) {
 		case "Host", "Content-Length", "Content-Type", "Accept", "Connection", "Transfer-Encoding", "Upgrade", "Trailer", "Mcp-Session-Id", "Mcp-Protocol-Version", "Proxy-Authorization":
-			return nil, errors.New(theme.Tr("该请求头由连接自动管理。", "This header is managed by the connection."))
+			return nil, errors.New(theme.Tr("连接会自动管理此请求头。", "Connection manages this header."))
 		}
 		h.Add(key, val)
 	}
@@ -124,17 +124,17 @@ func (r *remoteTransport) failure(err error) error {
 		return errMCPAuth
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return errors.New(theme.Tr("连接超时，请检查 MCP 服务器。", "MCP server timed out."))
+		return errors.New(theme.Tr("MCP 超时，请检查服务器。", "MCP timeout. Check server."))
 	}
-	return errors.New(theme.Tr("MCP 请求失败，请检查服务器地址和连接。", "MCP request failed. Check the URL and connection."))
+	return errors.New(theme.Tr("MCP 请求失败，请检查地址和连接。", "MCP failed. Check URL and connection."))
 }
 
 func remoteMessage(err error) string {
 	switch {
 	case errors.Is(err, errMCPAuth):
-		return theme.Tr("服务器拒绝访问（401 / 403），请检查请求头。", "Access denied (401 / 403). Check request headers.")
+		return theme.Tr("拒绝访问（401/403），请检查请求头。", "Denied (401/403). Check headers.")
 	case errors.Is(err, errMCPKeychain):
-		return theme.Tr("无法访问系统钥匙串，请检查系统权限。", "Cannot access the system keychain. Check system permissions.")
+		return theme.Tr("钥匙串不可用，请检查权限。", "Keychain unavailable. Check access.")
 	default:
 		return err.Error()
 	}

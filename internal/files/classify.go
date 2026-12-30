@@ -338,13 +338,13 @@ func ClassifyFile(path string) (model.ClassifiedFile, error) {
 func ClassifyFileWithInfo(path string) (model.ClassifiedFile, os.FileInfo, string, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|oNonBlockFlag, 0)
 	if err != nil {
-		return model.ClassifiedFile{}, nil, "", fmt.Errorf("%s: %w", theme.Tr("无法读取", "Cannot read"), err)
+		return model.ClassifiedFile{}, nil, "", fmt.Errorf("%s: %w", theme.Tr("读取失败", "Read failed"), err)
 	}
 	defer func() { _ = f.Close() }()
 
 	info, err := f.Stat()
 	if err != nil {
-		return model.ClassifiedFile{}, nil, "", fmt.Errorf("%s: %w", theme.Tr("无法读取", "Cannot read"), err)
+		return model.ClassifiedFile{}, nil, "", fmt.Errorf("%s: %w", theme.Tr("读取失败", "Read failed"), err)
 	}
 	id := FileIdentityToken(info, f)
 	cf, err := ClassifyFileHandle(path, f, info)
@@ -383,11 +383,11 @@ type classifyHandle func(string, *os.File, os.FileInfo) (model.ClassifiedFile, e
 
 func inspectFileInRoot(confineRoot, confineRel string, expectedRootInfo os.FileInfo, expectedRootID string, expectedFileInfo os.FileInfo, expectedFileID string, classify classifyHandle) (cf model.ClassifiedFile, fInfo os.FileInfo, fID string, rInfo os.FileInfo, rID string, err error) {
 	if strings.TrimSpace(confineRoot) == "" {
-		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("无效的受限目录", "Invalid confined directory"))
+		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("受限目录无效", "Invalid restricted folder"))
 	}
 	cleanRel := filepath.Clean(confineRel)
 	if cleanRel == "." || !filepath.IsLocal(cleanRel) {
-		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("目标路径超出允许范围", "Target path escapes allowed directory"))
+		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("目标路径越界", "Path outside allowed folder"))
 	}
 	root, err := os.OpenRoot(confineRoot)
 	if err != nil {
@@ -400,10 +400,10 @@ func inspectFileInRoot(confineRoot, confineRel string, expectedRootInfo os.FileI
 		return model.ClassifiedFile{}, nil, "", nil, "", err
 	}
 	if expectedRootInfo != nil && !os.SameFile(rInfo, expectedRootInfo) {
-		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("受限目录身份已变化", "Confined root directory identity changed"))
+		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("受限目录身份已变", "Restricted folder identity changed"))
 	}
 	if expectedRootID != "" && rID != expectedRootID {
-		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("受限目录身份已变化", "Confined root directory identity changed"))
+		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("受限目录身份已变", "Restricted folder identity changed"))
 	}
 	if err = verifyNoSymlinkPathInRoot(root, cleanRel); err != nil {
 		return model.ClassifiedFile{}, nil, "", nil, "", err
@@ -422,14 +422,14 @@ func inspectFileInRoot(confineRoot, confineRel string, expectedRootInfo os.FileI
 	defer func() { _ = f.Close() }()
 
 	if !os.SameFile(linfo, fInfo) {
-		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("目标文件身份已变化", "Target file identity changed"))
+		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("目标文件身份已变", "Target file identity changed"))
 	}
 	fID = FileIdentityToken(fInfo, f)
 	if expectedFileInfo != nil && !os.SameFile(fInfo, expectedFileInfo) {
-		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("目标文件身份已变化", "Target file identity changed"))
+		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("目标文件身份已变", "Target file identity changed"))
 	}
 	if expectedFileID != "" && fID != expectedFileID {
-		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("目标文件身份已变化", "Target file identity changed"))
+		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("目标文件身份已变", "Target file identity changed"))
 	}
 	if classify != nil {
 		cf, err = classify(filepath.Join(confineRoot, cleanRel), f, fInfo)
@@ -449,7 +449,7 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 	if !info.Mode().IsRegular() {
 		return model.ClassifiedFile{
 			Kind:   model.OpenKindBlocked,
-			Reason: theme.Tr("此文件类型暂不支持", "This file type is not supported"),
+			Reason: theme.Tr("不支持此文件类型", "Unsupported file type"),
 		}, nil
 	}
 
@@ -478,7 +478,7 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 		if rawSize <= eagerImagePreviewBytes && !IsAnimatedImagePath(path) {
 			data, err := io.ReadAll(io.LimitReader(f, eagerImagePreviewBytes+1))
 			if err != nil {
-				return model.ClassifiedFile{}, fmt.Errorf("%s: %w", theme.Tr("无法读取", "Cannot read"), err)
+				return model.ClassifiedFile{}, fmt.Errorf("%s: %w", theme.Tr("读取失败", "Read failed"), err)
 			}
 			if int64(len(data)) > eagerImagePreviewBytes {
 				size := int64(len(data))
@@ -509,12 +509,12 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 			return model.ClassifiedFile{}, err
 		}
 		if binarySourcePrefix(head[:], rawSize) {
-			return model.ClassifiedFile{Kind: model.OpenKindBlocked, RawSize: rawSize, Reason: theme.Tr("包含二进制内容", "File contains binary data")}, nil
+			return model.ClassifiedFile{Kind: model.OpenKindBlocked, RawSize: rawSize, Reason: binaryTextError()}, nil
 		}
 	}
 	data, err := readFileSnapshot(f, info)
 	if err != nil {
-		return model.ClassifiedFile{}, fmt.Errorf("%s: %w", theme.Tr("无法读取", "Cannot read"), err)
+		return model.ClassifiedFile{}, fmt.Errorf("%s: %w", theme.Tr("读取失败", "Read failed"), err)
 	}
 	return classifyBytes(path, data), nil
 }
@@ -523,7 +523,7 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 // or change during the read must never turn a prefix into an editable document.
 func readFileSnapshot(f *os.File, info os.FileInfo) ([]byte, error) {
 	if info.Size() < 0 || int64(int(info.Size())) != info.Size() {
-		return nil, errors.New(theme.Tr("内存地址空间不足", "File exceeds addressable memory"))
+		return nil, errors.New(theme.Tr("文件超出可寻址内存", "File exceeds addressable memory"))
 	}
 	data := make([]byte, int(info.Size()))
 	for off := 0; off < len(data); {
@@ -538,7 +538,7 @@ func readFileSnapshot(f *os.File, info os.FileInfo) ([]byte, error) {
 		return nil, err
 	}
 	if !os.SameFile(info, after) || after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) {
-		return nil, errors.New(theme.Tr("读取时文件已变化，请重新打开", "File changed while reading. Reopen it."))
+		return nil, errors.New(theme.Tr("读取时文件已变，请重开", "File changed while reading. Reopen."))
 	}
 	return data, nil
 }
@@ -555,10 +555,10 @@ func readVerifiedNote(f *os.File, info os.FileInfo) (string, int64, error) {
 		return "", 0, err
 	}
 	if !utf8.Valid(data) {
-		return "", 0, errors.New(theme.Tr("不是有效的 UTF-8", "Not valid UTF-8"))
+		return "", 0, errors.New(theme.Tr("UTF-8 无效", "Invalid UTF-8"))
 	}
 	if hasBinaryControls(data) {
-		return "", 0, errors.New(theme.Tr("包含二进制内容", "File contains binary data"))
+		return "", 0, errors.New(binaryTextError())
 	}
 	return ownedText(data), fingerprintBytes(data), nil
 }
@@ -603,7 +603,7 @@ func isOfficePath(path string) bool {
 func classifyOffice(data []byte, size int64) model.ClassifiedFile {
 	if size > PreviewLimit || int64(len(data)) > PreviewLimit {
 		return model.ClassifiedFile{Kind: model.OpenKindBlocked, RawSize: size,
-			Reason: theme.Tr("Office 文件超过 16 MiB，请用默认应用打开。", "This Office file exceeds 16 MiB. Open it in the default app.")}
+			Reason: theme.Tr("Office 超过 16 MiB，用默认应用打开", "Over 16 MiB. Open in default app.")}
 	}
 	return model.ClassifiedFile{Kind: model.OpenKindPreview, PreviewBytes: data, RawSize: size}
 }
@@ -645,7 +645,7 @@ func classifySource(path string, data []byte, forced *model.TextEncoding) model.
 			return cf
 		}
 		if !IsMarkdown(path) && !knownTextExts[extOf(path)] {
-			errMsg = theme.Tr("此文件类型暂不支持", "This file type is not supported")
+			errMsg = theme.Tr("不支持此文件类型", "Unsupported file type")
 		}
 		return model.ClassifiedFile{Kind: model.OpenKindBlocked, Reason: errMsg, RawSize: rawSize}
 	}
@@ -669,7 +669,7 @@ func decodeSource(path string, data []byte, svg bool, forced *model.TextEncoding
 	if !svg && !IsMarkdown(path) && IsBinaryPlist(data) {
 		xmlText, err := DecodeBinaryPlist(data)
 		if err != nil {
-			return model.SourceFile{}, false, theme.Tr("无法解析二进制 Plist 文件", "Failed to decode binary plist")
+			return model.SourceFile{}, false, theme.Tr("二进制 Plist 解析失败", "Invalid binary plist")
 		}
 		lang := LanguageTagForPath(path)
 		if lang == "plaintext" {

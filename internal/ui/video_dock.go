@@ -56,7 +56,7 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 			if player.Playing() {
 				playIcon, playTip = svgVidPause, theme.Tr("暂停", "Pause")
 			} else if player.Ended() {
-				playIcon, playTip = svgVidReplay, theme.Tr("重新播放", "Replay")
+				playIcon, playTip = svgVidReplay, theme.Tr("重播", "Replay")
 			}
 			renderVideoSiblingButton(c, opts, theater, false)
 			playBtn := renderVideoPlayButton(c, opts.ID+"-play", playIcon, playTip, theater)
@@ -75,7 +75,7 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 				interact()
 				st.SeekBy(target, -videoSeekStep, now)
 			}
-			if renderVideoGlyphButton(c, opts.ID+"-fwd", svgVidForward, theme.Tr("快进 5 秒（按住 → 3 倍速）", "Forward 5s (Hold → for 3x)"), "→", false, theater).Clicked() {
+			if renderVideoGlyphButton(c, opts.ID+"-fwd", svgVidForward, theme.Tr("快进 5 秒（按住 → 加速至 3 倍）", "Skip 5 s (hold → for 3×)"), "→", false, theater).Clicked() {
 				interact()
 				st.SeekBy(target, videoSeekStep, now)
 			}
@@ -118,8 +118,8 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 			RichTooltip(c, speedBtn, TooltipSpec{
 				Placement: TooltipAbove,
 				Rows: []TooltipRow{
-					{Trigger: theme.Tr("切换播放倍速", "Playback speed"), Shortcut: "< / >"},
-					{Trigger: theme.Tr("按住右键 / → 3x 倍速", "Hold Right / → for 3x")},
+					{Trigger: theme.Tr("调整倍速", "Change speed"), Shortcut: "< / >"},
+					{Trigger: theme.Tr("按住鼠标右键或 → 加速至 3 倍", "Hold right-click or → for 3×")},
 				},
 			})
 			if speedBtn.Clicked() {

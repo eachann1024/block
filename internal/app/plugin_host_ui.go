@@ -1557,7 +1557,7 @@ func (h *pluginHostUI) Complete(ctx context.Context, req plugins.AICompleteReque
 		return plugins.AICompleteResult{}, errors.New(theme.Tr("AI Agent 已关闭", "AI Agent is off"))
 	}
 	if !h.w.ai.IsLiveProviderReady() {
-		return plugins.AICompleteResult{}, errors.New(theme.Tr("AI 供应商尚未配置或未就绪", "AI provider is not configured or ready"))
+		return plugins.AICompleteResult{}, errors.New(theme.Tr("AI 服务未配置或未就绪", "AI provider missing or unavailable"))
 	}
 	apiReq := buildAICompletionRequest(req)
 	res, err := h.w.ai.CompleteMessages(ctx, apiReq)
@@ -1727,7 +1727,7 @@ func (h *pluginHostUI) OpenWithPrompt(req plugins.AIOpenPromptRequest) error {
 	ch := make(chan error, 1)
 	if cerr := h.onMainWait(func() {
 		if h.w.ai.HasComposerDraft() || h.w.ai.IsStreaming() {
-			ch <- errors.New(theme.Tr("请先处理当前 AI 草稿或等待生成结束", "Finish your AI draft or wait for generation to end"))
+			ch <- errors.New(theme.Tr("请先处理 AI 草稿或等生成结束", "Resolve the AI draft or wait for generation."))
 			return
 		}
 		if noteRel := strings.TrimSpace(req.NotePath); noteRel != "" {

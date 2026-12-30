@@ -1653,14 +1653,14 @@ func (q *QuickNoteController) SaveToNotebook() (string, error) {
 	q.mu.Unlock()
 
 	if strings.TrimSpace(raw) == "" {
-		msg := theme.Tr("速记为空，无需保存", "Quick note is empty")
+		msg := theme.Tr("速记为空，未保存", "Empty note. Nothing saved.")
 		q.setNotice(msg, false)
 		return "", errors.New(msg)
 	}
 
 	folder := q.targetNotebookFolder()
 	if folder == "" {
-		msg := theme.Tr("请先在主窗口选择文件夹", "Choose a folder in the main window first")
+		msg := theme.Tr("先在主窗选择文件夹", "Choose a folder in the main window")
 		q.setNotice(msg, false)
 		return "", errors.New(msg)
 	}
@@ -1700,7 +1700,7 @@ func (q *QuickNoteController) SaveToNotebook() (string, error) {
 	}
 	q.mu.Unlock()
 	if err != nil {
-		err = fmt.Errorf(theme.Tr("笔记已创建，速记未清空：%w", "Note created, quick note could not be cleared: %w"), err)
+		err = fmt.Errorf(theme.Tr("已建笔记，速记清空失败：%w", "Note saved. Quick note not cleared: %w"), err)
 		q.setNotice(err.Error(), false)
 		return outPath, err
 	}
@@ -1741,7 +1741,7 @@ func (q *QuickNoteController) copyReferencedAssetsToNotebook(doc *model.Doc, not
 		}
 		seen[rel] = true
 		if copyErr := copyQuickFile(source, dest, rel); copyErr != nil {
-			err = fmt.Errorf(theme.Tr("无法转存附件 %s：%w", "Could not copy attachment %s: %w"), rel, copyErr)
+			err = fmt.Errorf(theme.Tr("附件 %s 转存失败：%w", "Cannot copy %s: %w"), rel, copyErr)
 		}
 	}
 	copySpans := func(spans []model.Span) {
@@ -1817,7 +1817,7 @@ func copyQuickFile(source, dest *os.Root, name string) error {
 	if err != nil {
 		return err
 	}
-	mismatch := errors.New(theme.Tr("同名附件内容不一致", "Attachment contents differ"))
+	mismatch := errors.New(theme.Tr("同名附件内容不同", "Different file with same name"))
 	if !target.Mode().IsRegular() || target.Size() != n {
 		return mismatch
 	}
@@ -1839,7 +1839,7 @@ func copyQuickFile(source, dest *os.Root, name string) error {
 		return err == nil && os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
 	}
 	if !unchanged(source, info) || !unchanged(dest, target) {
-		return errors.New(theme.Tr("转存期间附件已更改", "Attachment changed during copy"))
+		return errors.New(theme.Tr("转存时附件已变", "Attachment changed during transfer"))
 	}
 	return nil
 }
@@ -2041,7 +2041,7 @@ func (q *QuickNoteController) createUniqueQuickNoteFile(folder, title, content s
 		}
 		return cand, nil
 	}
-	return "", errors.New(theme.Tr("无法分配唯一笔记名称", "Could not allocate a unique note name"))
+	return "", errors.New(theme.Tr("无可用笔记名", "No unique name available"))
 }
 
 // RenderView renders the standalone Quick Note panel UI.
@@ -2389,8 +2389,8 @@ func (q *QuickNoteController) renderRenameButton(c *ui.Context, name string) {
 	}
 	btn := ui.ButtonBase(c.Key("quick-rename-btn")).Height(theme.QuickRenameHeight).PaddingX(theme.Space6).
 		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).MinWidth(0).Shrink(1).
-		KeepFocus().Label(theme.Tr("修改便签名称", "Rename note"))
-	bui.Tooltip(c, btn, theme.Tr("点击修改页名", "Click to rename"))
+		KeepFocus().Label(theme.Tr("重命名便签", "Rename quick note"))
+	bui.Tooltip(c, btn, theme.Tr("修改页名", "Rename page"))
 	if btn.Hovered() {
 		btn.Background(qn.SlotHoverBG)
 		color = pal.Text
@@ -2506,11 +2506,11 @@ func (q *QuickNoteController) renderHeaderActions(c *ui.Context, savedFlash bool
 		return btn
 	}
 	ui.Row(c.Key("quick-header-right")).AlignItems(ui.Center).Gap(theme.Space2).Children(func() {
-		label := theme.Tr("存入正式笔记", "Save to note")
+		label := theme.Tr("转为笔记", "Save as note")
 		tip, shortcut := label, bui.FormatShortcutDisplay("cmd-shift-s")
 		glyph, tint := icons.TrayIn, qn.ActionIconFG
 		if savedFlash {
-			tip, shortcut = theme.Tr("已存入正式笔记", "Saved to note"), ""
+			tip, shortcut = theme.Tr("已转为笔记", "Saved as note"), ""
 			glyph, tint = icons.Check, qn.SaveSuccessFG
 		}
 		saveBtn := action("quick-save", label, tip, shortcut, glyph, theme.QuickActionIconSize, tint)
@@ -2522,7 +2522,7 @@ func (q *QuickNoteController) renderHeaderActions(c *ui.Context, savedFlash bool
 			_, _ = q.SaveToNotebook()
 		}
 
-		closeBtn := action("quick-close", theme.Tr("关闭", "Close"), theme.Tr("收起小窗", "Hide quick note"), "Esc",
+		closeBtn := action("quick-close", theme.Tr("关闭", "Close"), theme.Tr("收起速记", "Hide quick note"), "Esc",
 			icons.Close, theme.QuickCloseIconSize, qn.ActionIconFG)
 		bui.Probe(closeBtn, "quick-close")
 		if closeBtn.Clicked() {

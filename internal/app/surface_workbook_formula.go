@@ -45,13 +45,13 @@ var externalFormula = regexp.MustCompile(`(?i)(?:\b(?:WEBSERVICE|HYPERLINK|RTD|D
 func parseWorksheetFormula(expression string) (worksheetFormula, error) {
 	expression = worksheetSpillReferences(strings.TrimSpace(expression))
 	if externalFormula.MatchString(worksheetString.ReplaceAllString(expression, "")) {
-		return "", errors.New(theme.Tr("不支持引用外部工作簿或在线资源。", "External workbooks and online resources are unsupported."))
+		return "", errors.New(theme.Tr("不支持外部工作簿或网络引用", "No external workbook or web references"))
 	}
 	if worksheetFormulaTooLong(expression) {
 		return "", worksheetFormulaLimit()
 	}
 	if len(worksheetTokens(expression)) == 0 {
-		return "", errors.New(theme.Tr("公式不完整，请检查运算符、引号和括号。", "Check the formula’s operators, quotes and parentheses."))
+		return "", errors.New(theme.Tr("公式不完整。检查运算符、引号和括号。", "Incomplete formula. Check operators, quotes and brackets."))
 	}
 	// Excel stores newer worksheet functions in the _xlfn namespace. Add it
 	// only to newly typed calls, never to string literals or an existing XML
@@ -68,7 +68,7 @@ func worksheetFormulaTooLong(expr string) bool {
 }
 
 func worksheetFormulaLimit() error {
-	return errors.New(theme.Tr("公式超过 Excel 的长度限制。", "Formula exceeds Excel’s length limit."))
+	return errors.New(theme.Tr("公式超出 Excel 长度上限", "Excel formula length limit exceeded"))
 }
 
 // Keep malformed input from propagating tokenizer exceptions into the UI.
@@ -301,7 +301,7 @@ type worksheetCalculation struct {
 }
 
 func (calc *worksheetCalculation) result(sheet, cell string) (shown string, success bool) {
-	unavailable := theme.Tr("需在 Excel 中计算", "Calculate in Excel")
+	unavailable := theme.Tr("需用 Excel 计算", "Calculate in Excel")
 	defer func() {
 		if recover() != nil {
 			shown = unavailable

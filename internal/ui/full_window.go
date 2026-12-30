@@ -11,6 +11,13 @@ func FullWindow(c *ui.Context, id string) ui.Element {
 	return fullWindow(c, id, windowPage, FullWindowBounds(c))
 }
 
+// EdgeToEdgePage keeps native window controls and the drag surface while
+// letting the page paint all the way to the window edge.
+func EdgeToEdgePage(c *ui.Context, id string) ui.Element {
+	w, h := c.Size()
+	return fullWindow(c, id, windowPage, ui.Rect{W: w, H: h})
+}
+
 // FullWindowBounds is for views that need a size before the first layout pass.
 func FullWindowBounds(c *ui.Context) ui.Rect {
 	w, h := c.Size()

@@ -657,7 +657,7 @@ func RenderLightboxByIndex(c *ui.Context, id string, st *LightboxState, count in
 						RichTooltip(c, pctBtn, TooltipSpec{
 							Placement: TooltipBelow,
 							Rows: []TooltipRow{{
-								Trigger:  theme.Tr("切换 100% / 适应窗口", "Toggle 100% / fit"),
+								Trigger:  theme.Tr("100% / 适应窗口", "100% / Fit"),
 								Shortcut: "1",
 							}},
 						})
@@ -684,7 +684,7 @@ func RenderLightboxByIndex(c *ui.Context, id string, st *LightboxState, count in
 						}
 
 						fitLabel := theme.Tr("适应", "Fit")
-						fitBtn := ui.ButtonBase(c.Key(id+"-zoom-fit")).
+						fitBtn := ui.ButtonBase(c.Key(id + "-zoom-fit")).
 							Height(zoomButtonH).PaddingX(theme.Space10).
 							Center().Radius(theme.RadiusPill).
 							Cursor(ui.CursorPointer).Label(fitLabel)
@@ -767,7 +767,7 @@ func RenderLightboxByIndex(c *ui.Context, id string, st *LightboxState, count in
 				}
 
 				if !isImageItem && cb.OnOpenURL != nil && item.OpenURL != "" {
-					openBtn := renderLightboxToolbarIcon(c, id+"-open-url-"+itemKey, icons.LinkOpen, theme.Tr("在浏览器中打开", "Open in browser"), "", theme.IconButtonBox, theme.IconAction, darkChrome, false, false, false)
+					openBtn := renderLightboxToolbarIcon(c, id+"-open-url-"+itemKey, icons.LinkOpen, theme.Tr("用浏览器打开", "Open in browser"), "", theme.IconButtonBox, theme.IconAction, darkChrome, false, false, false)
 					Probe(openBtn, id+"-open-url")
 					if openBtn.Clicked() {
 						cb.OnOpenURL(st.Index)
@@ -802,12 +802,12 @@ func RenderLightboxByIndex(c *ui.Context, id string, st *LightboxState, count in
 				helpBtn.Label(theme.Tr("快捷键", "Shortcuts"))
 				if activeVideo {
 					rows := []lightboxShortcutRow{
-						{Label: theme.Tr("播放 / 暂停", "Play / pause"), Keys: []string{theme.Tr("空格", "Space")}},
-						{Label: theme.Tr("后退 / 快进 5 秒", "Seek ±5s"), Keys: []string{"←", "→"}},
-						{Label: theme.Tr("3x 倍速播放", "Hold for 3x"), Keys: []string{theme.Tr("按住 →", "Hold →"), theme.Tr("右键", "Right-click")}},
-						{Label: theme.Tr("调节音量", "Volume"), Keys: []string{"↑", "↓"}},
+						{Label: theme.Tr("播放/暂停", "Play/pause"), Keys: []string{theme.Tr("空格", "Space")}},
+						{Label: theme.Tr("前后跳 5 秒", "Seek ±5s"), Keys: []string{"←", "→"}},
+						{Label: theme.Tr("3 倍速", "3× speed"), Keys: []string{theme.Tr("按住 →", "Hold →"), theme.Tr("右键", "Right-click")}},
+						{Label: theme.Tr("音量", "Volume"), Keys: []string{"↑", "↓"}},
 						{Label: theme.Tr("静音 / 循环", "Mute / loop"), Keys: []string{"M", "R"}},
-						{Label: theme.Tr("调节倍速", "Speed"), Keys: []string{"<", ">"}},
+						{Label: theme.Tr("倍速", "Speed"), Keys: []string{"<", ">"}},
 					}
 					if canWinFS {
 						rows = append(rows, lightboxShortcutRow{
@@ -828,8 +828,8 @@ func RenderLightboxByIndex(c *ui.Context, id string, st *LightboxState, count in
 					renderLightboxShortcutTooltip(c, helpBtn, theme.Tr("视频快捷键", "Video shortcuts"), rows, darkChrome)
 				} else if canZoom {
 					rows := []lightboxShortcutRow{
-						{Label: theme.Tr("切换 100% / 适应窗口", "Toggle 100% / fit"), Keys: []string{theme.Tr("点击图片", "Click")}},
-						{Label: theme.Tr("平移大图", "Pan image"), Keys: []string{theme.Tr("拖拽", "Drag")}},
+						{Label: theme.Tr("100% / 适应窗口", "100% / Fit"), Keys: []string{theme.Tr("点击图片", "Click")}},
+						{Label: theme.Tr("平移", "Pan"), Keys: []string{theme.Tr("拖拽", "Drag")}},
 						{Label: theme.Tr("缩放与复位", "Zoom & reset"), Keys: []string{"+", "-", "0", "1"}},
 					}
 					if multi {
@@ -845,7 +845,7 @@ func RenderLightboxByIndex(c *ui.Context, id string, st *LightboxState, count in
 					}
 					if item.IsAnimation && item.Video != nil {
 						rows = append(rows, lightboxShortcutRow{
-							Label: theme.Tr("播放 / 暂停", "Play / pause"),
+							Label: theme.Tr("播放/暂停", "Play/pause"),
 							Keys:  []string{theme.Tr("空格", "Space")},
 						})
 					}
@@ -920,7 +920,7 @@ func RenderLightboxByIndex(c *ui.Context, id string, st *LightboxState, count in
 
 				ui.Box(c).Grow(1).Shrink(1).MinWidth(0).Height(headerH).DragWindow()
 
-				rightCapsule := ui.Row(c.Key(id+"-toolbar-right")).Height(toolbarH).Shrink(0).
+				rightCapsule := ui.Row(c.Key(id + "-toolbar-right")).Height(toolbarH).Shrink(0).
 					PaddingX(theme.Space4).Gap(actionGap).AlignItems(ui.Center)
 				styleCapsule(rightCapsule)
 				Probe(rightCapsule, id+"-toolbar-right")
@@ -1159,15 +1159,15 @@ func RenderLightboxByIndex(c *ui.Context, id string, st *LightboxState, count in
 								})
 
 							case item.Loading:
-								msg := theme.Tr("正在加载预览…", "Loading preview…")
+								msg := theme.Tr("加载预览…", "Loading preview…")
 								if item.IsVideo {
-									msg = theme.Tr("正在加载视频…", "Loading video…")
+									msg = theme.Tr("加载视频…", "Loading video…")
 								}
 								contentEl = renderLightboxStatusCard(c, id+"-card", pal, displayName, lightboxMetaTags(item),
 									msg, true, item.IsImage || item.IsAnimation, item.IsVideo, nil)
 
 							case item.Unavailable || (item.IsImage && !item.IsAnimation && item.Image == nil) || (item.IsAnimation && item.Video == nil):
-								msg := theme.Tr("附件文件不可用或已被移动", "Attachment is unavailable or was moved")
+								msg := theme.Tr("附件不可用或已移动", "Attachment missing or moved")
 								if item.IsVideo {
 									msg = theme.Tr("视频无法播放", "Video unavailable")
 								} else if item.IsImage || item.IsAnimation {
@@ -1186,7 +1186,7 @@ func RenderLightboxByIndex(c *ui.Context, id string, st *LightboxState, count in
 									cb.OnRequestLoad(st.Index)
 								}
 								contentEl = renderLightboxStatusCard(c, id+"-card", pal, displayName, lightboxMetaTags(item),
-									theme.Tr("正在加载视频…", "Loading video…"), true, false, true, nil)
+									theme.Tr("加载视频…", "Loading video…"), true, false, true, nil)
 
 							case activeVideo:
 								vidKey := item.ID
@@ -1922,7 +1922,7 @@ func renderLightboxStatusCard(
 			TextColor(pal.TextSecondary)
 		if !loading && onOpenURL != nil {
 			ic := icons.LinkOpen
-			btn := ActionButton(c, cardID+"-open-url", theme.Tr("在浏览器中打开", "Open in browser"), &ic, ButtonSecondary, false)
+			btn := ActionButton(c, cardID+"-open-url", theme.Tr("用浏览器打开", "Open in browser"), &ic, ButtonSecondary, false)
 			if btn.Clicked() {
 				onOpenURL()
 			}
@@ -1978,7 +1978,7 @@ func renderLightboxFileCard(
 					footer.Background(pal.Shell)
 				}
 				footer.Children(func() {
-					ui.Text(c, theme.Tr("预览已截断，仅展示部分内容", "Preview truncated; showing partial content")).
+					ui.Text(c, theme.Tr("仅预览部分内容", "Partial preview")).
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).SingleLine().Shrink(1).MinWidth(0)
 
@@ -2024,7 +2024,7 @@ func renderLightboxFileCard(
 				}
 			})
 		}
-		ui.Text(c.Key("lb-file-msg"), theme.Tr("此文件暂不支持直接预览，可打开所在目录查看。", "Preview unavailable for this file type; open its folder to inspect.")).
+		ui.Text(c.Key("lb-file-msg"), theme.Tr("无法预览，可打开目录", "No preview. Open folder instead.")).
 			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			TextColor(pal.TextSecondary)
 

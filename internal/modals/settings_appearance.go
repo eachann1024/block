@@ -13,80 +13,16 @@ func (m *Manager) resetAppearanceControls() {
 	m.fontPickerOpen = ""
 	picker := bui.DropdownSelectState{FitTrigger: true, Borderless: true}
 	m.languagePicker, m.motionPicker, m.accentPicker = picker, picker, picker
+	m.modePicker, m.lineHeightPicker = picker, picker
+	m.themesExpanded, m.themeErrorTarget = false, ""
 
 	m.settingsScroll.ScrollTo(0, 0, ui.Animation{})
-}
-
-var settingsNavOpenForBreadcrumb bool
-
-// WithSettingsNavOpen records whether the settings navigation sidebar is
-// currently visible while rendering the titlebar leading breadcrumb, so the
-// "Settings" crumb only expands a collapsed/hidden sidebar.
-func WithSettingsNavOpen(open bool, fn func() bool) bool {
-	prev := settingsNavOpenForBreadcrumb
-	settingsNavOpenForBreadcrumb = open
-	defer func() { settingsNavOpenForBreadcrumb = prev }()
-	return fn()
-}
-
-func (m *Manager) appearanceBreadcrumb(c *ui.Context, toggleNav func()) {
-	pal := theme.Ocean()
-	glassShell := theme.GlassShellEnabled()
-	canExpandNav := !settingsNavOpenForBreadcrumb && toggleNav != nil
-	padL, padR := theme.Space6, theme.Space6
-	if glassShell {
-		padL, padR = theme.Space16, theme.Space16
-		if canExpandNav {
-			// centerCap already provides Space4 (4px) horizontal inset, matching
-			// the concentric (36-28)/2 = 4px margin around a 28px pill button.
-			padL = 0
-		}
-	}
-	titleWeight := theme.WeightRegular
-	if glassShell {
-		titleWeight = theme.WeightControl
-	}
-	ui.Row(c.Key("appearance-path")).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space4).Padding(0, padR, 0, padL).DragWindow().Children(func() {
-		crumb := func(id, label string, padX float32, click func()) {
-			btnH := theme.HeightCompact
-			if glassShell {
-				btnH = theme.GlassCapsuleBtnSize
-			}
-			zero := float32(0)
-			btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-				ID:            id,
-				Label:         label,
-				Style:         bui.ButtonGhost,
-				Height:        btnH,
-				PaddingX:      padX,
-				Radius:        theme.RadiusPill,
-				Shrink:        &zero,
-				RegularWeight: true,
-				ChromeHover:   true,
-			})
-			if btn.Clicked() {
-				click()
-			}
-			ui.Text(c.Key(id+"-sep"), "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
-		}
-		if canExpandNav {
-			navPadX := theme.Space8
-			if glassShell {
-				navPadX = theme.Space10
-			}
-			crumb("settings-appearance-nav", theme.Tr("设置", "Settings"), navPadX, toggleNav)
-		} else {
-			ui.Text(c.Key("settings-appearance-nav-txt"), theme.Tr("设置", "Settings")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-			ui.Text(c.Key("settings-appearance-nav-sep"), "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
-		}
-		bui.FadeText(c.Key("appearance-crumb-title"), settingsTabTitle("appearance")).MinWidth(0).Shrink(1).FontSize(theme.FontBody).FontWeight(titleWeight).TextColor(pal.Text)
-	})
 }
 
 func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
 	pal := theme.Ocean()
 	if !theme.SkinControlsColors() || theme.SkinUsesAppAccent() {
-		bui.SettingsRow(c, theme.Tr("强调色", "Accent color"), func() {
+		bui.SettingsRow(c, theme.Tr("强调色", "Accent"), func() {
 			value := string(st.AccentColor)
 			if bui.DropdownSelect(c, "settings-accent", &value, []bui.SelectOption{
 				{ID: "settings-accent-blue", Value: string(model.AccentBlue), Label: theme.Tr("海洋蓝", "Ocean"), Swatch: theme.AccentSwatch(model.AccentBlue, pal.Dark)},
@@ -100,11 +36,11 @@ func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
 }
 
 func appearanceTypeSample(c *ui.Context, st model.AppState, lh model.LineHeightMode, pal theme.Palette) {
-	ui.Column(c.Key("type-sample")).FillWidth().MinWidth(0).Background(pal.Paper).Radius(theme.RadiusMenuG).Padding(theme.Space8, 0, theme.Space12, 0).Gap(theme.Space6).Children(func() {
+	ui.Column(c.Key("type-sample")).FillWidth().MinWidth(0).Padding(theme.Space12, 0, theme.Space12, 0).Gap(theme.Space6).Children(func() {
 		if st.ShowNoteTitleOn() {
 			ui.Text(c.Key("type-sample-title"), theme.Tr("山间手记", "Mountain notes")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 		}
-		ui.Text(c.Key("type-sample-body"), theme.Tr("晨雾还没散，第一缕阳光已落在山脚下的屋顶上。", "The first light touches the rooftops in the misty valley.")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontEditor).FixedLineHeight(theme.FontEditor * lh.Factor()).TextColor(pal.Text)
+		ui.Text(c.Key("type-sample-body"), theme.Tr("晨雾未散，阳光洒在山脚的屋顶上。", "The first light touches the rooftops in the misty valley.")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontEditor).FixedLineHeight(theme.FontEditor * lh.Factor()).TextColor(pal.Text)
 		ui.Text(c.Key("type-sample-code"), theme.Tr("06:12  日出    18:36  日落", "06:12  Sunrise    18:36  Sunset")).Font(theme.ResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 	})
 }
@@ -118,7 +54,35 @@ func (m *Manager) appearanceChoices() ([]theme.SkinChoice, [2]string) {
 	return []theme.SkinChoice{{Label: theme.DefaultThemeLabel()}}, [2]string{}
 }
 
-func appearanceModePicker(c *ui.Context, current model.ThemeMode) (model.ThemeMode, bool) {
+// The same options and selection feed both layouts. A menu avoids clipping
+// the translated segmented controls when the settings pane is narrow.
+func appearanceChoice(c *ui.Context, width float32, label, id string, picker *bui.DropdownSelectState, active *int, options []bui.SegmentOption) bool {
+	changed := false
+	bui.SettingsRow(c, label, func() {
+		if width >= 360 || width <= 0 {
+			picker.Open = false
+			changed = bui.SegmentedControlWithOptions(c, id, active, options, bui.SegmentedControlOptions{AccessibilityLabel: label})
+			return
+		}
+		values := make([]bui.SelectOption, len(options))
+		for i, o := range options {
+			values[i] = bui.SelectOption{ID: o.ID, Value: o.ID, Label: o.Label}
+		}
+		value := options[*active].ID
+		if bui.DropdownSelect(c, id, &value, values, picker, label) {
+			for i, o := range options {
+				if o.ID == value {
+					*active = i
+					changed = true
+					break
+				}
+			}
+		}
+	})
+	return changed
+}
+
+func (m *Manager) appearanceModePicker(c *ui.Context, width float32, current model.ThemeMode) (model.ThemeMode, bool) {
 	modes := [...]model.ThemeMode{model.ThemeSystem, model.ThemeLight, model.ThemeDark}
 	active := 0
 	for i, v := range modes {
@@ -126,13 +90,10 @@ func appearanceModePicker(c *ui.Context, current model.ThemeMode) (model.ThemeMo
 			active = i
 		}
 	}
-	changed := false
-	bui.SettingsRow(c, theme.Tr("配色模式", "Color mode"), func() {
-		changed = bui.SegmentedControl(c, "settings-mode", &active, []bui.SegmentOption{
-			{ID: "settings-theme-system", Label: theme.Tr("系统", "System")},
-			{ID: "settings-theme-light", Label: theme.Tr("浅色", "Light")},
-			{ID: "settings-theme-dark", Label: theme.Tr("深色", "Dark")},
-		})
+	changed := appearanceChoice(c, width, theme.Tr("配色", "Color mode"), "settings-mode", &m.modePicker, &active, []bui.SegmentOption{
+		{ID: "settings-theme-system", Label: theme.Tr("系统", "System")},
+		{ID: "settings-theme-light", Label: theme.Tr("浅色", "Light")},
+		{ID: "settings-theme-dark", Label: theme.Tr("深色", "Dark")},
 	})
 	return modes[active], changed
 }
@@ -141,31 +102,65 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 	pal := theme.Ocean()
 	preview := pal
 	host := m.PluginHost
-	split := host != nil && host.ThemesSplit()
-	title := theme.Tr("主题", "Theme")
-	if split {
-		title = theme.Tr("浅色主题", "Light theme")
+	if host == nil {
+		return pal
 	}
-	bui.SettingsRow(c, title, func() {
-		if host == nil {
-			return
+	split := host.ThemesSplit()
+	key := keys[0]
+	if split && pal.Dark {
+		key = keys[1]
+	}
+	current := theme.DefaultThemeLabel()
+	for _, choice := range choices {
+		if choice.ID == key {
+			current = choice.Label
+			break
 		}
-		label := theme.Tr("独立设置", "Separate themes")
-		bui.FadeText(c, label).MinWidth(0).Shrink(1).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+	}
+	title := theme.Tr("主题", "Theme")
+	bui.SettingsRow(c, title, func() {
+		trigger := bui.DropdownTrigger(c, bui.DropdownTriggerOptions{
+			ID: "settings-themes-expand", Label: current, Open: m.themesExpanded, Borderless: true,
+		}).MinWidth(0).MaxWidthPercent(100).Shrink(1)
+		trigger.Label(title + " " + current)
+		bui.Tooltip(c, trigger, current)
+		if trigger.Clicked() {
+			m.themesExpanded = !m.themesExpanded
+			m.themeErrorTarget = ""
+			m.requestRedraw()
+		}
+	})
+	if !m.themesExpanded {
+		return pal
+	}
+	apply := func(id string, err error) {
+		m.themeErrorTarget = ""
+		if err != nil {
+			m.themeErrorTarget = id
+		}
+		m.requestRedraw()
+	}
+	showError := func() {
+		ui.Text(c, theme.Tr("主题应用失败，请重试", "Theme failed. Retry.")).FontSize(theme.FontSmall).TextColor(pal.Danger)
+	}
+	label := theme.Tr("分设深浅主题", "Separate light and dark")
+	bui.SettingsRow(c, label, func() {
 		next := split
 		if bui.Switch(c, "settings-theme-split", label, &next) {
 			if next {
-				m.themePickError = host.SplitThemes() != nil
+				apply("split", host.SplitThemes())
 			} else {
 				key := keys[0]
 				if pal.Dark {
 					key = keys[1]
 				}
-				m.themePickError = host.SelectSharedTheme(key) != nil
+				apply("split", host.SelectSharedTheme(key))
 			}
-			m.requestRedraw()
 		}
 	})
+	if m.themeErrorTarget == "split" {
+		showError()
+	}
 	// Use one column count for every row so a partial last row stays aligned.
 	available := width
 	if theme.GlassShellEnabled() {
@@ -184,12 +179,16 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 		}
 		dark := side == 1 || (!split && pal.Dark)
 		prefix := "settings-theme-light-"
+		if split && side == 0 {
+			bui.SettingsRow(c, theme.Tr("浅色主题", "Light theme"), func() {})
+		}
 		if side == 1 {
 			prefix = "settings-theme-dark-"
 			bui.SettingsRow(c, theme.Tr("深色主题", "Dark theme"), func() {})
 		}
 		ui.Column(c.Key(prefix+"grid")).FillWidth().Gap(theme.Space8).Padding(0, 0, theme.Space8, 0).Children(func() {
 			for start := 0; start < len(choices); start += cols {
+				rowFailed := false
 				ui.Row(c).FillWidth().Gap(theme.Space8).Children(func() {
 					for col := 0; col < cols; col++ {
 						i := start + col
@@ -228,21 +227,21 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 							})
 						})
 						bui.Tooltip(c, btn, choice.Label)
-						if btn.Clicked() && !active && host != nil {
+						if btn.Clicked() && !active {
 							if split {
-								m.themePickError = host.SelectTheme(dark, choice.ID) != nil
+								apply(id, host.SelectTheme(dark, choice.ID))
 							} else {
-								m.themePickError = host.SelectSharedTheme(choice.ID) != nil
+								apply(id, host.SelectSharedTheme(choice.ID))
 							}
-							m.requestRedraw()
 						}
+						rowFailed = rowFailed || m.themeErrorTarget == id
 					}
 				})
+				if rowFailed {
+					showError()
+				}
 			}
 		})
-	}
-	if m.themePickError {
-		ui.Text(c, theme.Tr("无法应用主题，请重试。", "Could not apply theme. Please try again.")).FontSize(theme.FontSmall).TextColor(pal.Danger)
 	}
 	return preview
 }

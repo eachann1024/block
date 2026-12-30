@@ -242,11 +242,11 @@ func (s *TabSurface) renderOfficeTools(c *ui.Context) {
 			s.OpenFind(false)
 			c.Invalidate()
 		}
-		tip := theme.Tr("点按文字编辑。选中部分文字后设置格式，未选时作用于整段。Enter 保存，Shift + Enter 换行。", "Click text to edit. Format a selection or the whole paragraph. Enter saves, Shift + Enter inserts a line break.")
+		tip := theme.Tr("点按编辑，格式应用于选区或整段。Enter 保存，Shift + Enter 换行。", "Click to edit. Format a selection or paragraph. Enter saves, Shift + Enter adds a line.")
 		if v.legacy {
 			tip = legacyPreviewMessage(v.textOnly)
 		} else if v.pkg.ReadOnly {
-			tip = theme.Tr("已签名、受保护或启用修订的文件仅可查看。", "Signed, protected or tracked documents are read-only.")
+			tip = theme.Tr("已签名、受保护或跟踪修订的文件只读。", "Signed, protected or tracked files are read-only.")
 		}
 		if width >= 420 {
 			bui.IconButton(c, icons.HelpCircle, bui.IconButtonOptions{ID: "office-info", Tooltip: tip, Label: tip, Size: theme.HeightCompact})

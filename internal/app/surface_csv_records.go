@@ -138,7 +138,7 @@ func (g *csvSheet) selectedCols() []int {
 
 func (s *TabSurface) csvLimit() {
 	if s.OnNotify != nil {
-		s.OnNotify(theme.Tr("操作超出表格容量，文件未修改。", "This would exceed the table limits. No changes made."), "error")
+		s.OnNotify(theme.Tr("超出表格容量，文件未变", "Table limit exceeded. File unchanged."), "error")
 	}
 }
 

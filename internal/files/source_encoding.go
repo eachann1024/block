@@ -71,7 +71,7 @@ func decodeText(data []byte, forced *model.TextEncoding) (src model.SourceFile, 
 	src.BOM = skip != 0
 	if forced != nil {
 		if src.BOM && *forced != enc {
-			return src, false, theme.Tr("所选编码与文件的 BOM 不符", "The selected encoding conflicts with the file BOM")
+			return src, false, theme.Tr("编码与 BOM 不符", "Encoding doesn’t match BOM")
 		}
 		enc = *forced
 	}
@@ -90,14 +90,14 @@ func decodeText(data []byte, forced *model.TextEncoding) (src model.SourceFile, 
 			}
 			enc, uncertain = inferUTF16(body)
 			if uncertain {
-				return src, true, theme.Tr("无法确定文本编码，请在右上角“页面操作”中选择“按编码重新打开”。", "Encoding is uncertain. Choose Reopen with encoding in the Page actions menu.")
+				return src, true, theme.Tr("编码不明。选右上角「页面操作 › 按编码重新打开」。", "Unknown encoding. Choose Page actions › Reopen with encoding.")
 			}
 		}
 		if enc == model.TextEncodingUTF8 {
 			if controls {
 				return src, false, binaryTextError()
 			}
-			return src, false, theme.Tr("无法无损解码此文件", "Cannot decode this file without data loss")
+			return src, false, theme.Tr("无法无损解码", "Can’t decode losslessly")
 		}
 	}
 	src.Encoding = enc
@@ -105,7 +105,7 @@ func decodeText(data []byte, forced *model.TextEncoding) (src model.SourceFile, 
 	case model.TextEncodingGBK:
 		var ok bool
 		if src.Text, ok = decodeGBK(body); !ok {
-			return src, false, theme.Tr("无法按 GBK 无损解码此文件", "Cannot decode this file as GBK without data loss")
+			return src, false, theme.Tr("GBK 无法无损解码", "Can’t decode GBK losslessly")
 		}
 	case model.TextEncodingUTF16LE, model.TextEncodingUTF16BE:
 		src.Text, reason = decodeUTF16(body, enc)
@@ -185,7 +185,7 @@ func decodeUTF16(data []byte, enc model.TextEncoding) (string, string) {
 		order = binary.BigEndian
 	}
 	if len(data)%2 != 0 {
-		return "", theme.Tr("不是有效的 UTF-16", "Not valid UTF-16")
+		return "", theme.Tr("UTF-16 无效", "Invalid UTF-16")
 	}
 	var b strings.Builder
 	b.Grow(len(data))
@@ -194,11 +194,11 @@ func decodeUTF16(data []byte, enc model.TextEncoding) (string, string) {
 		r := rune(u)
 		if utf16.IsSurrogate(r) {
 			if i+2 >= len(data) {
-				return "", theme.Tr("不是有效的 UTF-16", "Not valid UTF-16")
+				return "", theme.Tr("UTF-16 无效", "Invalid UTF-16")
 			}
 			r = utf16.DecodeRune(r, rune(order.Uint16(data[i+2:])))
 			if r == utf8.RuneError {
-				return "", theme.Tr("不是有效的 UTF-16", "Not valid UTF-16")
+				return "", theme.Tr("UTF-16 无效", "Invalid UTF-16")
 			}
 			i += 2
 		}
@@ -247,11 +247,11 @@ func (e sourceEncoder) Transform(dst, src []byte, atEOF bool) (int, int, error) 
 	chunk := src[:used]
 	if !utf8.Valid(chunk) || hasBinaryControls(chunk) || e.gbk && bytes.IndexByte(chunk, 0x7f) >= 0 ||
 		!e.gbk && (bytes.ContainsRune(chunk, 0xfffe) || bytes.ContainsRune(chunk, 0xffff)) {
-		return 0, 0, errors.New(theme.Tr("内容包含无效文本或二进制控制符，原文件未修改", "Invalid text or binary controls. The original file was not changed."))
+		return 0, 0, errors.New(theme.Tr("文本无效或含二进制控制符，原件未变", "Invalid text or binary controls. Original unchanged."))
 	}
 	if e.gbk && err != nil && err != transform.ErrShortSrc && err != transform.ErrShortDst {
 		r, _ := utf8.DecodeRune(src[used:])
-		err = fmt.Errorf(theme.Tr("GBK 无法无损保存字符 %q，原文件未修改", "GBK cannot represent %q. The original file was not changed."), r)
+		err = fmt.Errorf(theme.Tr("GBK 无法无损保存 %q，原件未变", "GBK can’t preserve %q. Original unchanged."), r)
 	}
 	return n, used, err
 }
@@ -273,7 +273,7 @@ func SourceTextEncoder(enc model.TextEncoding, bom bool) ([]byte, transform.Tran
 		encoder = sourceEncoder{Transformer: textunicode.UTF16(textunicode.BigEndian, textunicode.IgnoreBOM).NewEncoder()}
 	case model.TextEncodingGBK:
 		if bom {
-			return nil, nil, errors.New(theme.Tr("GBK 不支持 BOM，原文件未修改", "GBK does not support a BOM. The original file was not changed."))
+			return nil, nil, errors.New(theme.Tr("GBK 不支持 BOM，原件未变", "GBK can’t use BOM. Original unchanged."))
 		}
 		encoder = sourceEncoder{Transformer: simplifiedchinese.GBK.NewEncoder(), gbk: true}
 	default:
@@ -367,7 +367,7 @@ func ReopenSource(target model.VerifiedFileTarget, enc model.TextEncoding) (mode
 	defer f.Close()
 	if target.FileInfo != nil && !os.SameFile(target.FileInfo, info) ||
 		target.FileIdentity != "" && !FileIdentityMatches(info, f, target.FileIdentity) {
-		return model.ClassifiedFile{}, errors.New(theme.Tr("目标文件身份已变化", "Target file identity changed"))
+		return model.ClassifiedFile{}, errors.New(theme.Tr("目标文件身份已变", "Target file identity changed"))
 	}
 	return decode(target.AbsPath, f, info)
 }

@@ -133,10 +133,10 @@ func SettingsRowFrame(el ui.Element) ui.Element {
 // SettingsRow renders "label …… control" on a hairline-separated card row.
 func SettingsRow(c *ui.Context, label string, control func()) ui.Element {
 	pal := theme.Ocean()
-	return SettingsRowFrame(ui.Row(c)).Justify(ui.SpaceBetween).Children(func() {
-		FadeText(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).
+	return SettingsRowFrame(ui.Row(c)).Wrap().AlignContent(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).
 			TextColor(pal.Text).MinWidth(0).Shrink(1)
-		ui.Row(c).Grow(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(control)
+		ui.Row(c).Grow(1).MinWidth(0).Wrap().Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(control)
 	})
 }
 

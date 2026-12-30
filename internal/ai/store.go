@@ -306,12 +306,11 @@ type Controller struct {
 	pickerFolders    []string
 	pickerPages      []string
 	pickerSkills     []model.SkillSpec
-	pickerLoading    bool
+	pickerScan       chan struct{} // non-nil only while a scan owns the picker
 	pickerInjected   bool
 	pickerRoot       string
 	pickerRefreshed  time.Time
 	pickerRootMtime  time.Time
-	pickerRefreshGen uint64
 	pickerSkillCache map[string]cachedSkillEntry
 	pickerCache      pickerItemsCache
 
@@ -393,8 +392,6 @@ type Controller struct {
 	settingsShowKey       bool
 	settingsProvShowKey   map[string]bool
 	settingsAgentProbing  map[model.BackendKind]bool
-	settingsAgentProbeOK  map[model.BackendKind]bool
-	settingsAgentProbeErr map[model.BackendKind]string
 	settingsAgentProbeSeq map[model.BackendKind]uint64
 	settingsTesting       bool
 	settingsTestingProv   string
@@ -406,22 +403,21 @@ type Controller struct {
 	settingsAPIKey        string
 	settingsModel         string
 
-	addProvModalOpen bool
-	addProvPreset    string
-	addProvName      string
-	addProvProto     model.Protocol
-	addProvBaseURL   string
-	addProvAPIKey    string
-	addProvShowKey   bool
-	addProvTesting   bool
-	addProvTestOK    bool
-	addProvTestErr   string
+	addProvModalOpen  bool
+	addProvPreset     string
+	addProvDrafts     map[string]providerDraft
+	addProvErrorField string
+	addProvFocusField string
+	addProvShowKey    bool
+	addProvTest       *draftConnectionTest
+	addProvTestOK     bool
+	addProvTestErr    string
 
 	addAgentModalOpen bool
 	addAgentStep      int
 	addAgentKind      model.BackendKind
 	addAgentName      string
-	addAgentProbing   bool
+	addAgentProbe     *agentProbe
 	addAgentStatus    BackendStatus
 	addAgentHasStatus bool
 	addAgentCopiedCmd string
@@ -487,8 +483,6 @@ func PrepareController(dataDir string) func(model.WorkspaceHost, model.MarkdownC
 		settingsFocused:       model.BackendBuiltin,
 		settingsProvShowKey:   make(map[string]bool),
 		settingsAgentProbing:  make(map[model.BackendKind]bool),
-		settingsAgentProbeOK:  make(map[model.BackendKind]bool),
-		settingsAgentProbeErr: make(map[model.BackendKind]string),
 		settingsAgentProbeSeq: make(map[model.BackendKind]uint64),
 	}
 	ctrl.backendStatuses[model.BackendBuiltin] = BackendStatus{
@@ -589,8 +583,6 @@ func PrepareControllerAsync(dataDir string) func(model.WorkspaceHost, model.Mark
 		settingsFocused:       model.BackendBuiltin,
 		settingsProvShowKey:   make(map[string]bool),
 		settingsAgentProbing:  make(map[model.BackendKind]bool),
-		settingsAgentProbeOK:  make(map[model.BackendKind]bool),
-		settingsAgentProbeErr: make(map[model.BackendKind]string),
 		settingsAgentProbeSeq: make(map[model.BackendKind]uint64),
 		ready:                 make(chan struct{}),
 	}
@@ -1038,6 +1030,9 @@ func (c *Controller) Flush() {
 func (c *Controller) Shutdown() {
 	c.WaitReady()
 	c.mu.Lock()
+	c.cancelPickerScanLocked()
+	c.closeProviderDraftLocked()
+	c.addAgentProbe = nil
 	c.stopAllStreamingLocked()
 	c.mu.Unlock()
 	c.Flush()
@@ -1304,6 +1299,9 @@ func (c *Controller) BindOpenPreference(open bool, onChange func(bool)) {
 	shouldRefresh := false
 	if !c.openExplicit && c.providerCfg.Enabled && c.open != open {
 		c.open = open
+		if !open {
+			c.cancelPickerScanLocked()
+		}
 		if open {
 			c.rotateIdleConversationLocked()
 			shouldRefresh = !c.mockResponder
@@ -1326,6 +1324,7 @@ func (c *Controller) SetOpen(open bool) {
 	c.openExplicit = true
 	if c.open == open {
 		if !open {
+			c.cancelPickerScanLocked()
 			c.historyOpen = false
 			c.deckOpen = false
 			c.lightboxOpen = false
@@ -1338,24 +1337,7 @@ func (c *Controller) SetOpen(open bool) {
 		}
 		return
 	}
-	c.open = open
-	c.preferOpen = open
-	if open {
-		c.rotateIdleConversationLocked()
-	}
-	if !open {
-		c.fullscreen = c.preferFullscreen
-		c.historyOpen = false
-		c.deckOpen = false
-		c.modelMgrOpen = false
-		c.lightboxOpen = false
-		c.clipSeq++
-		c.pendingClip = nil
-		c.external = externalChoice{}
-		c.draftSelection = nil
-	} else {
-		c.composerHandle.Focus()
-	}
+	c.setPanelOpenLocked(open)
 	onOpenChanged := c.onOpenChanged
 	shouldRefresh := open && !c.mockResponder
 	c.mu.Unlock()
@@ -1380,25 +1362,8 @@ func (c *Controller) ToggleOpen() {
 		return
 	}
 	next := !c.open
-	c.open = next
-	c.preferOpen = next
 	c.openExplicit = true
-	if next {
-		c.rotateIdleConversationLocked()
-	}
-	if !next {
-		c.fullscreen = c.preferFullscreen
-		c.historyOpen = false
-		c.deckOpen = false
-		c.modelMgrOpen = false
-		c.lightboxOpen = false
-		c.clipSeq++
-		c.pendingClip = nil
-		c.external = externalChoice{}
-		c.draftSelection = nil
-	} else {
-		c.composerHandle.Focus()
-	}
+	c.setPanelOpenLocked(next)
 	onOpenChanged := c.onOpenChanged
 	shouldRefresh := next && !c.mockResponder
 	c.mu.Unlock()
@@ -1409,6 +1374,26 @@ func (c *Controller) ToggleOpen() {
 		c.refreshPanelModelsAsync(false)
 	}
 	c.requestRedraw()
+}
+
+func (c *Controller) setPanelOpenLocked(open bool) {
+	c.open = open
+	c.preferOpen = open
+	if open {
+		c.rotateIdleConversationLocked()
+		c.composerHandle.Focus()
+	} else {
+		c.cancelPickerScanLocked()
+		c.fullscreen = c.preferFullscreen
+		c.historyOpen = false
+		c.deckOpen = false
+		c.modelMgrOpen = false
+		c.lightboxOpen = false
+		c.clipSeq++
+		c.pendingClip = nil
+		c.external = externalChoice{}
+		c.draftSelection = nil
+	}
 }
 
 // IsFullscreen reports whether the AI panel is in fullscreen mode.
@@ -1680,10 +1665,12 @@ func (c *Controller) applyProviderConfigAndUnlock(cfg model.AIProviderConfig) er
 	c.providerCfg = norm
 	closedByDisable := false
 	if enabledChanged && !norm.Enabled {
+		c.closeProviderDraftLocked()
 		c.panelProbedOnce = false
 		if c.open {
 			closedByDisable = true
 		}
+		c.cancelPickerScanLocked()
 		c.open = false
 		c.preferOpen = false
 		c.fullscreen = c.preferFullscreen
@@ -1926,7 +1913,7 @@ func (c *Controller) SetProviderEntryEnabled(id string, on bool) error {
 	} else if latest, ok := latestEnabledProviderEntry(cfg); !ok {
 		if !c.canDisableBackendLocked(model.BackendBuiltin) {
 			c.mu.Unlock()
-			return errors.New(theme.Tr("至少需要保留一个启用的 AI 后端", "At least one AI backend must remain enabled"))
+			return errors.New(theme.Tr("至少启用一个 AI 后端", "Keep one AI backend enabled"))
 		}
 		syncBackend = true
 	} else if cfg.Provider == id {
@@ -2071,7 +2058,7 @@ func (c *Controller) SetBackendEnabled(kind model.BackendKind, on bool) error {
 	c.mu.Lock()
 	if !on && !c.canDisableBackendLocked(kind) {
 		c.mu.Unlock()
-		return errors.New(theme.Tr("至少需要保留一个启用的 AI 后端", "At least one AI backend must remain enabled"))
+		return errors.New(theme.Tr("至少启用一个 AI 后端", "Keep one AI backend enabled"))
 	}
 	prev := cloneBackendsConfig(c.backendsCfg)
 	if c.backendsCfg.Adapters == nil {
@@ -2124,7 +2111,7 @@ func (c *Controller) RemoveAgentEntry(kind model.BackendKind) error {
 	c.mu.Lock()
 	if isBackendEnabled(c.backendsCfg, kind) && !c.canDisableBackendLocked(kind) {
 		c.mu.Unlock()
-		return errors.New(theme.Tr("至少需要保留一个启用的 AI 后端", "At least one AI backend must remain enabled"))
+		return errors.New(theme.Tr("至少启用一个 AI 后端", "Keep one AI backend enabled"))
 	}
 	if c.backendsCfg.Adapters == nil {
 		c.backendsCfg.Adapters = make(map[string]model.AIBackendAdapterOptions)
@@ -2170,12 +2157,6 @@ func (c *Controller) RemoveAgentEntry(kind model.BackendKind) error {
 func (c *Controller) resetAgentProbeStateLocked(kind model.BackendKind) {
 	if c.settingsAgentProbing != nil {
 		delete(c.settingsAgentProbing, kind)
-	}
-	if c.settingsAgentProbeOK != nil {
-		delete(c.settingsAgentProbeOK, kind)
-	}
-	if c.settingsAgentProbeErr != nil {
-		delete(c.settingsAgentProbeErr, kind)
 	}
 	if c.settingsAgentProbeSeq == nil {
 		c.settingsAgentProbeSeq = make(map[model.BackendKind]uint64)
@@ -2424,15 +2405,7 @@ func (c *Controller) OnNotebookSwitched(newRoot string) {
 	c.pickerDismissed = false
 	c.pickIndex = 0
 	if !c.pickerInjected {
-		c.pickerFolder = ""
-		c.pickerFolders = nil
-		c.pickerPages = nil
-		c.pickerSkills = nil
-		c.pickerLoading = false
-		c.pickerRoot = ""
-		c.pickerRefreshed = time.Time{}
-		c.pickerRootMtime = time.Time{}
-		c.pickerCache.valid = false
+		c.resetPickerRootLocked("")
 	}
 
 	c.activeNotebook = nextRoot
@@ -2569,7 +2542,8 @@ func (c *Controller) InjectTestFiles(paths []string) {
 		c.upsertSkillLocked(sk)
 	}
 	c.pickerInjected = true
-	c.pickerLoading = false
+	c.pickerCache.valid = false
+	c.cancelPickerScanLocked()
 	c.pickerRefreshed = time.Now()
 	c.mu.Unlock()
 	c.requestRedraw()
@@ -2624,7 +2598,7 @@ func (c *Controller) SendPrompt(text string) {
 	backend := c.selectedBackendLocked()
 	var builtinExecCfg model.AIProviderConfig
 	if !c.mockResponder && backend != model.BackendBuiltin && !supportsCLI(backend) {
-		c.setTurnErrorLocked(c.currentID, theme.Tr("暂不支持此本机 Agent，请选择其他后端。", "This local agent is not supported. Select another backend."), false)
+		c.setTurnErrorLocked(c.currentID, theme.Tr("不支持此本机 Agent，请换后端。", "Unsupported local agent. Switch backends."), false)
 		c.mu.Unlock()
 		c.requestRedraw()
 		return
@@ -2654,13 +2628,13 @@ func (c *Controller) SendPrompt(text string) {
 	}
 	opt := c.backendsCfg.Adapters[string(backend)]
 	if existingConv != nil && isCustomACP(existingConv.Backend) && (existingConv.Backend != backend || !c.isBackendConfiguredLocked(backend)) {
-		c.setTurnErrorLocked(c.currentID, theme.Tr("原来的 Agent 已不可用。请新建对话以使用其他 Agent。", "The original agent is unavailable. Start a new chat to use another agent."), false)
+		c.setTurnErrorLocked(c.currentID, theme.Tr("原 Agent 不可用，请新建对话切换。", "Agent unavailable. Start a new chat to switch."), false)
 		c.mu.Unlock()
 		c.requestRedraw()
 		return
 	}
 	if isACPAgent(backend) && (!validAgentAccess(backend, opt.Access) || (pluginMode && restrictedAccess(opt.Access)) || (isCustomACP(backend) && !opt.Added)) {
-		c.setTurnErrorLocked(c.currentID, theme.Tr("此 Agent 的访问权限不支持当前操作，请更换 Agent。", "This agent's permissions do not allow this operation. Switch agents."), false)
+		c.setTurnErrorLocked(c.currentID, theme.Tr("权限不足，请换 Agent。", "Insufficient access. Switch agents."), false)
 		c.mu.Unlock()
 		c.requestRedraw()
 		return
@@ -2717,14 +2691,14 @@ func (c *Controller) SendPrompt(text string) {
 		}
 		filename, err := noteFilename(page)
 		if notebook == nil || err != nil {
-			c.setTurnErrorLocked(c.currentID, theme.Tr("请移除无法读取或属于其他笔记本的引用。", "Remove unavailable or out-of-notebook references."), false)
+			c.setTurnErrorLocked(c.currentID, theme.Tr("请移除不可读或跨笔记本的引用。", "Remove unreadable or cross-notebook references."), false)
 			c.mu.Unlock()
 			c.requestRedraw()
 			return
 		}
 		md, err := readNotebookNote(context.Background(), notebook, filename)
 		if err != nil {
-			c.setTurnErrorLocked(c.currentID, theme.Tr("附件无法读取，请移除后重试。", "An attachment could not be read. Remove it and try again."), false)
+			c.setTurnErrorLocked(c.currentID, theme.Tr("附件不可读，请移除后重试。", "Unreadable attachment. Remove and retry."), false)
 			c.mu.Unlock()
 			c.requestRedraw()
 			return
@@ -2739,7 +2713,7 @@ func (c *Controller) SendPrompt(text string) {
 			_, err = inspectNote(notebook, name)
 		}
 		if err != nil || notebook == nil {
-			c.setTurnErrorLocked(c.currentID, theme.Tr("选区不在当前授权笔记本内，请移除后重试。", "The selection is outside the authorized notebook. Remove it and try again."), false)
+			c.setTurnErrorLocked(c.currentID, theme.Tr("选区未授权，请移除后重试。", "Selection outside authorized notebook. Remove and retry."), false)
 			c.mu.Unlock()
 			c.requestRedraw()
 			return
@@ -2985,7 +2959,7 @@ func (c *Controller) stopConvStreamingLocked(convID uint64) {
 	}
 	if partialThink != "" {
 		partialSteps = append(partialSteps, model.ProcessStep{
-			Title:  theme.Tr("思考过程", "Thinking"),
+			Title:  theme.Tr("思考", "Thinking"),
 			Detail: partialThink,
 			Done:   true,
 		})
@@ -3546,6 +3520,26 @@ type cachedSkillEntry struct {
 	spec      model.SkillSpec
 }
 
+func (c *Controller) resetPickerRootLocked(root string) {
+	c.cancelPickerScanLocked()
+	c.pickerRoot = root
+	c.pickerFolder = ""
+	c.pickerFolders = nil
+	c.pickerPages = nil
+	c.pickerSkills = nil
+	c.pickerRootMtime = time.Time{}
+	c.pickerRefreshed = time.Time{}
+	c.pickerSkillCache = nil
+	c.pickerCache = pickerItemsCache{}
+}
+
+func (c *Controller) cancelPickerScanLocked() {
+	if c.pickerScan != nil {
+		close(c.pickerScan)
+		c.pickerScan = nil
+	}
+}
+
 func (c *Controller) refreshPickerIfNeeded() {
 	c.mu.Lock()
 	tok, active := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
@@ -3571,7 +3565,7 @@ func (c *Controller) refreshPickerIfNeeded() {
 		return
 	}
 	rootChanged := c.pickerRoot != root
-	if !rootChanged && c.pickerLoading {
+	if !rootChanged && c.pickerScan != nil {
 		c.mu.Unlock()
 		return
 	}
@@ -3579,35 +3573,27 @@ func (c *Controller) refreshPickerIfNeeded() {
 		c.mu.Unlock()
 		return
 	}
-	prevSkillCache := make(map[string]cachedSkillEntry, len(c.pickerSkillCache))
-	for k, v := range c.pickerSkillCache {
-		prevSkillCache[k] = v
-	}
-	prevRootMtime := c.pickerRootMtime
 	if rootChanged {
-		c.pickerFolder = ""
-		c.pickerFolders = nil
-		c.pickerPages = nil
-		c.pickerSkills = nil
-		c.pickerRootMtime = time.Time{}
-		c.pickerRefreshed = time.Time{}
-		c.pickerCache.valid = false
-		prevRootMtime = time.Time{}
-		prevSkillCache = make(map[string]cachedSkillEntry)
+		c.resetPickerRootLocked(root)
 	}
-	prevHasData := !rootChanged && (len(c.pickerPages) > 0 || len(c.pickerFolders) > 0)
-	prevFolders := append([]string(nil), c.pickerFolders...)
-	prevPages := append([]string(nil), c.pickerPages...)
-	c.pickerRefreshGen++
-	refreshGen := c.pickerRefreshGen
-	c.pickerLoading = true
-	c.pickerRoot = root
+	// Scan results replace these collections. No worker mutates published data.
+	prevSkillCache := c.pickerSkillCache
+	prevRootMtime := c.pickerRootMtime
+	prevFolders, prevPages := c.pickerFolders, c.pickerPages
+	prevHasData := len(prevPages) > 0 || len(prevFolders) > 0
+	stop := make(chan struct{})
+	c.pickerScan = stop
 	host := c.host
 	c.mu.Unlock()
 
 	go func() {
 		rootInfo, rootStatErr := os.Stat(root)
 		entries, err := host.ListNotebookFiles(root)
+		select {
+		case <-stop:
+			return
+		default:
+		}
 		foldersSet := make(map[string]struct{})
 		var pages []string
 		var skills []model.SkillSpec
@@ -3617,6 +3603,11 @@ func (c *Controller) refreshPickerIfNeeded() {
 		var walk func(list []model.FileEntry)
 		walk = func(list []model.FileEntry) {
 			for _, ent := range list {
+				select {
+				case <-stop:
+					return
+				default:
+				}
 				rel, rerr := filepath.Rel(root, ent.Path)
 				if rerr != nil {
 					continue
@@ -3672,27 +3663,30 @@ func (c *Controller) refreshPickerIfNeeded() {
 		changed := listsChanged || skillsChanged || !rootMtimeUnchanged
 
 		c.mu.Lock()
-		if !c.pickerInjected && c.pickerRoot == root && c.pickerRefreshGen == refreshGen {
-			if err == nil {
-				if listsChanged {
-					c.pickerFolders = folders
-					c.pickerPages = pages
-					c.pickerCache.valid = false
-				}
-				if skillsChanged || !prevHasData {
-					c.pickerSkills = nil
-					for _, sk := range skills {
-						c.upsertSkillLocked(sk)
-					}
-					c.pickerCache.valid = false
-				}
-				c.pickerSkillCache = nextSkillCache
-				if rootStatErr == nil {
-					c.pickerRootMtime = rootInfo.ModTime()
-				}
-				c.pickerRefreshed = time.Now()
+		if c.pickerScan != stop {
+			c.mu.Unlock()
+			return
+		}
+		c.pickerScan = nil
+
+		if err == nil {
+			if listsChanged {
+				c.pickerFolders = folders
+				c.pickerPages = pages
+				c.pickerCache.valid = false
 			}
-			c.pickerLoading = false
+			if skillsChanged || !prevHasData {
+				c.pickerSkills = nil
+				for _, sk := range skills {
+					c.upsertSkillLocked(sk)
+				}
+				c.pickerCache.valid = false
+			}
+			c.pickerSkillCache = nextSkillCache
+			if rootStatErr == nil {
+				c.pickerRootMtime = rootInfo.ModTime()
+			}
+			c.pickerRefreshed = time.Now()
 		}
 		c.mu.Unlock()
 		if err == nil && changed {
@@ -3877,7 +3871,7 @@ func selectionExcerpt(sel *EditorSelection, maxRunes int) string {
 	}
 	runes := []rune(strings.TrimSuffix(sel.PlainPreview, "…"))
 	if len(runes) == 0 {
-		return theme.Tr("选中内容", "Selection")
+		return theme.Tr("选区", "Selection")
 	}
 	if len(runes) <= maxRunes && !strings.HasSuffix(sel.PlainPreview, "…") {
 		return string(runes)

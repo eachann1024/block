@@ -38,25 +38,33 @@ func (s *Session) updateFullBodyWidth() {
 	s.fullBodyW = max(s.viewportWidth-theme.ScrollGutter-2*side-s.leftContentGutter()-s.rightContentInset(), 0)
 }
 
-// SetCompactGutter keeps the block grip and heading fold controls available
-// on narrow screens without reserving a second full gutter on the right.
+// SetCompactGutter places a single control on each side of narrow text.
 func (s *Session) SetCompactGutter(compact bool) {
 	s.compactGutter = compact
+}
+
+// Keep the controls usable when text zoom exceeds the available margin.
+func (s *Session) gutterScale(px float32) float32 {
+	z := s.zoom()
+	if s.compactGutter && s.viewportWidth > 0 {
+		z = min(z, max(1, s.viewportWidth/320))
+	}
+	return px * z
 }
 
 func (s *Session) handleWidth() float32 {
 	if s.compactGutter {
 		if s.readOnly {
-			return s.scale(12)
+			return s.gutterScale(12)
 		}
-		return s.scale(50) // two 24px controls and their gap
+		return s.gutterScale(24)
 	}
 	return editorHandleWidth * s.zoom()
 }
 
 func (s *Session) rowGap() float32 {
 	if s.compactGutter {
-		return s.scale(4)
+		return theme.Space2
 	}
 	return editorRowGap * s.zoom()
 }
@@ -66,7 +74,13 @@ func (s *Session) markerWidth() float32 {
 }
 
 func (s *Session) indentStep() float32 {
-	return editorIndentStep * s.zoom()
+	step := editorIndentStep * s.zoom()
+	if s.compactGutter && s.viewportWidth > 0 {
+		// Leave room for the marker and at least one full glyph at depth 12.
+		room := s.viewportWidth - s.leftContentGutter() - s.rightContentInset() - s.markerWidth() - s.scale(20)
+		step = min(step, max(room/12, 0))
+	}
+	return step
 }
 
 func (s *Session) codeFontSize() float32 {
@@ -95,7 +109,7 @@ func (s *Session) calloutFirstLineCenter(fontSize, lh float32) float32 {
 
 // blockHandleTopScaled centers the gutter controls on the block's first line.
 func (s *Session) blockHandleTopScaled(idx int, b *model.Block) float32 {
-	return s.blockFirstLineCenter(idx, b) - s.scale(24)/2
+	return s.blockFirstLineCenter(idx, b) - s.gutterScale(24)/2
 }
 
 // blockFirstLineCenter is the vertical center of the block's first row of

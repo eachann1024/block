@@ -227,7 +227,7 @@ func ScanNotebook(root string, opts ScanOptions) ([]model.FileEntry, error) {
 
 func readScanLevel(dir string, opts ScanOptions, depth int, sem chan struct{}) ([]model.FileEntry, error) {
 	if depth > maxScanDepth {
-		return nil, errors.New(theme.Tr("目录层级超过 256 层", "Directory depth exceeds 256 levels"))
+		return nil, errors.New(theme.Tr("目录超过 256 层", "Folder depth exceeds 256"))
 	}
 	dirEntries, err := os.ReadDir(dir)
 	if err != nil {

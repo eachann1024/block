@@ -56,9 +56,9 @@ func (c *Controller) renderSaveButton(ctx *ui.Context, pal theme.Palette, format
 			return
 		}
 		if saving || opt.pending {
-			text := theme.Tr("正在保存…", "Saving…")
+			text := theme.Tr("保存中…", "Saving…")
 			if opt.pending {
-				text = theme.Tr("正在准备图片…", "Preparing image…")
+				text = theme.Tr("准备图片…", "Preparing image…")
 			}
 			bar := bui.ProgressBarIndeterminate(ctx, "export-saving", 38, fg.Alpha(0.2)).Absolute().Left(0).Right(0).Top(0).Background(ui.Transparent).Label(text)
 			bui.Probe(bar, "export-saving")
@@ -71,9 +71,9 @@ func (c *Controller) renderSaveButton(ctx *ui.Context, pal theme.Palette, format
 			}
 			return
 		}
-		label = theme.Tr("保存原图", "Save Original") + "  " + original
+		label = theme.Tr("保存原图", "Save original") + "  " + original
 		if opt.small {
-			label = theme.Tr("保存小图", "Save Small") + "  " + opt.smallLabel
+			label = theme.Tr("保存小图", "Save small image") + "  " + opt.smallLabel
 		}
 		download := icons.Download
 		save := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{ID: "export-save", Label: label, Leading: &download, Style: bui.ButtonPrimary, Height: 38, PaddingX: theme.Space6, Grow: 1, Truncate: true})
@@ -86,7 +86,7 @@ func (c *Controller) renderSaveButton(ctx *ui.Context, pal theme.Palette, format
 		if opt.menu {
 			glyph = icons.ChevronUp
 		}
-		tip := theme.Tr("选择图片大小", "Choose image size")
+		tip := theme.Tr("图片大小", "Image size")
 		arrow := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
 			ID: "export-png-size", AccessibilityLabel: tip, Style: bui.ButtonPrimary,
 			Leading: &glyph, Height: 38, Width: 38,

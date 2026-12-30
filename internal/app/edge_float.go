@@ -104,8 +104,8 @@ func (ef *EdgeFloatController) closeSide(w *Workspace, side edgeFloatSide, suppr
 }
 
 func (ef *EdgeFloatController) cardWidths(vpW float32, w *Workspace) (leftW, rightW float32) {
-	leftW = min(ClampSidebarWidth(w.sidebarWidth), max(vpW-40, SidebarMinW))
-	rightW = min(ClampChatWidth(w.ai.PanelWidth()), max(vpW-40, ChatMinW))
+	leftW = min(ClampSidebarWidth(w.sidebarWidth), max(vpW-40, 1))
+	rightW = min(ClampChatWidth(w.ai.PanelWidth()), max(vpW-40, 1))
 	return leftW, rightW
 }
 
@@ -280,7 +280,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 				c,
 				"edge-hotzone-left",
 				false,
-				theme.Tr("贴边唤出浮动侧栏", "Float sidebar"),
+				theme.Tr("贴边展开侧栏", "Show sidebar at edge"),
 				func() {
 					if ef.active == edgeSideLeft {
 						ef.closeSide(w, edgeSideLeft, true)
@@ -303,7 +303,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 				c,
 				"edge-hotzone-right",
 				true,
-				theme.Tr("贴边唤出浮动 AI", "Float AI panel"),
+				theme.Tr("贴边展开 AI 面板", "Show AI panel at edge"),
 				func() {
 					if ef.active == edgeSideRight {
 						ef.closeSide(w, edgeSideRight, true)

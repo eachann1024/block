@@ -51,7 +51,7 @@ func (c *Controller) RenderTitlebarLeading(ctx *ui.Context, tab string, _ func(n
 			backBtn := ui.ButtonBase(ctx.Key("store-tb-back")).Height(theme.HeightChrome).
 				Padding(0, theme.Space6, 0, theme.Space4).Gap(theme.Space2).
 				AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Shrink(0).
-				Label(theme.Tr("返回应用商店", "Back to App Store"))
+				Label(theme.Tr("返回商店", "Back to store"))
 			hov := backBtn.Hovered()
 			prs := backBtn.Pressed()
 			bg := ui.Transparent
@@ -191,7 +191,7 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 		}
 
 		if entry.ID == plugins.DiagnosticsPluginID {
-			txt := ui.Text(ctx, theme.Tr("已内置于 Block", "Built into Block")).
+			txt := ui.Text(ctx, theme.Tr("Block 内置", "Built into Block")).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				TextColor(theme.Ocean().TextSecondary).SingleLine()
 			if theme.GlassShellEnabled() {
@@ -472,7 +472,7 @@ func (c *Controller) renderPluginTitlebarTrailing(
 					ErrorKey:    vs.Error,
 					AsyncEnable: !declarative,
 					Disabled:    pluginBusyAny,
-					Tooltip:     theme.Tr("启用或停用插件", "Enable or disable plugin"),
+					Tooltip:     theme.Tr("切换插件启用状态", "Toggle plugin"),
 				}) {
 					c.CloseTitlebarOverlays()
 					c.sup.SetPluginEnabled(pluginID, switchVal)
@@ -524,7 +524,7 @@ func (c *Controller) renderTitlebarErrorPill(ctx *ui.Context, pluginID, label, d
 	}
 	bui.TactileButton(btn, hov, prs, false)
 	if !open && detail != "" {
-		bui.Tooltip(ctx, btn, theme.Tr("点击查看失败原因", "Click to view error details"))
+		bui.Tooltip(ctx, btn, theme.Tr("查看失败原因", "View error"))
 	}
 	btn.Children(func() {
 		drawDangerAlertIcon(ctx, theme.IconInline, fg)
@@ -801,7 +801,7 @@ func (c *Controller) renderRunningActionPill(
 	}
 	if canCancel {
 		bui.TactileButton(pill, hov, prs, false)
-		bui.Tooltip(ctx, pill, theme.Tr("点击取消当前任务", "Click to cancel task"))
+		bui.Tooltip(ctx, pill, theme.Tr("取消当前任务", "Cancel current task"))
 	}
 	pill.Children(func() {
 		ui.Spinner(ctx).FontSize(theme.IconInline).TextColor(pal.Accent).Label(verb)
@@ -940,7 +940,7 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 	}
 	headline := shortPluginErrorLabel(failed, uninstErr != "", vs)
 	if detail == "" {
-		detail = theme.Tr("未能启动插件，请查看日志了解详情。", "Failed to start plugin. Open logs for details.")
+		detail = theme.Tr("插件启动失败，请查看日志。", "Plugin failed to start. Check logs.")
 	}
 	headlineCol := theme.Ocean().Danger
 	if !failed && uninstErr == "" && vs.BackgroundError != nil && vs.BackgroundError.Severity == "warning" {
@@ -1163,7 +1163,7 @@ func (c *Controller) buildStoreDetailMoreMenuItems(
 		linkIc := icons.LinkOpen
 		items = append(items, bui.MenuItemSpec{
 			ID:    "store-detail-menu-repo",
-			Label: theme.Tr("打开项目主页", "Open repository"),
+			Label: theme.Tr("项目主页", "Project home"),
 			Icon:  &linkIc,
 			OnClick: func() {
 				c.CloseTitlebarOverlays()
@@ -1254,7 +1254,7 @@ func (c *Controller) buildPluginMoreMenuItems(
 	pkgIc := icons.Package
 	items = append(items, bui.MenuItemSpec{
 		ID:    "plugin-menu-store-" + pluginID,
-		Label: theme.Tr("在应用商店查看", "View in App Store"),
+		Label: theme.Tr("在商店查看", "View in store"),
 		Hint:  verHint,
 		Icon:  &pkgIc,
 		OnClick: func() {
@@ -1342,7 +1342,7 @@ func resolvePluginErrorDetail(vs plugins.PluginViewState, uninstErr string) stri
 		if msg := strings.TrimSpace(vs.LastActionMessage); msg != "" {
 			return msg
 		}
-		return theme.Tr("操作执行失败", "Action failed")
+		return theme.Tr("操作失败", "Action failed")
 	}
 	return ""
 }

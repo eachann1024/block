@@ -87,9 +87,9 @@ func BuildMenuBarForOS(goos string, shortcuts map[string]string, act MenuActions
 		{ID: "menu-quick-note", Label: theme.Tr("速记小窗", "Quick Note"), Accelerator: accel("quick_note", "alt-n"), Click: call(act.OnQuickNote)},
 		{ID: "menu-search", Label: theme.Tr("搜索…", "Search…"), Accelerator: accel("search", "cmd-k"), Click: call(act.OnSearch)},
 		mygo.Separator(),
-		{ID: "menu-export-image", Label: theme.Tr("导出图片…", "Export Image…"), Accelerator: accel("export_image", "cmd-shift-e"), Click: call(act.OnExportImage)},
+		{ID: "menu-export-image", Label: theme.Tr("导出…", "Export…"), Accelerator: accel("export_image", "cmd-shift-e"), Click: call(act.OnExportImage)},
 		mygo.Separator(),
-		{ID: "menu-reopen-tab", Label: theme.Tr("重新打开已关闭标签页", "Reopen Closed Tab"), Accelerator: accel("reopen_tab", "cmd-shift-t"), Click: call(act.OnReopenTab)},
+		{ID: "menu-reopen-tab", Label: theme.Tr("恢复已关闭标签页", "Reopen Closed Tab"), Accelerator: accel("reopen_tab", "cmd-shift-t"), Click: call(act.OnReopenTab)},
 		{ID: "menu-close-tab", Label: theme.Tr("关闭标签页", "Close Tab"), Accelerator: accel("close_tab", "cmd-w"), Click: func(_ *mygo.MenuItem, win *mygo.Window) {
 			files.LogActionf("menu menu-close-tab")
 			if act.OnCloseTab != nil {
@@ -102,7 +102,7 @@ func BuildMenuBarForOS(goos string, shortcuts map[string]string, act MenuActions
 			mygo.Separator(),
 			&mygo.MenuItem{ID: "menu-settings", Label: theme.Tr("偏好设置…", "Settings…"), Accelerator: bui.ToMyGoAccelerator(bui.SettingsShortcut), Click: call(act.OnSettings)},
 			mygo.Separator(),
-			&mygo.MenuItem{Role: mygo.RoleQuit, Label: theme.Tr("退出 Block", "Exit"), Accelerator: "Ctrl+Q"},
+			&mygo.MenuItem{Role: mygo.RoleQuit, Label: theme.Tr("退出 Block", "Exit Block"), Accelerator: "Ctrl+Q"},
 		)
 	}
 
@@ -134,12 +134,12 @@ func BuildMenuBarForOS(goos string, shortcuts map[string]string, act MenuActions
 	viewSubmenu := []*mygo.MenuItem{
 		{ID: "menu-command-palette", Label: theme.Tr("命令面板…", "Command Palette…"), Accelerator: accel("command_palette", bui.DefaultCommandPaletteShortcut), Click: call(act.OnCommandPalette)},
 		mygo.Separator(),
-		{ID: "menu-toggle-sidebar", Label: theme.Tr("显示或隐藏侧栏", "Toggle Sidebar"), Accelerator: accel("toggle_sidebar", "alt-b"), Click: call(act.OnToggleSidebar)},
+		{ID: "menu-toggle-sidebar", Label: theme.Tr("切换侧栏", "Toggle Sidebar"), Accelerator: accel("toggle_sidebar", "alt-b"), Click: call(act.OnToggleSidebar)},
 	}
 	if act.OnToggleAIPanel != nil {
-		viewSubmenu = append(viewSubmenu, &mygo.MenuItem{ID: "menu-toggle-ai", Label: theme.Tr("AI Agent 面板", "AI Agent Panel"), Accelerator: accel("toggle_ai", "cmd-j"), Click: call(act.OnToggleAIPanel)})
+		viewSubmenu = append(viewSubmenu, &mygo.MenuItem{ID: "menu-toggle-ai", Label: theme.Tr("切换 AI 面板", "Toggle AI Panel"), Accelerator: accel("toggle_ai", "cmd-j"), Click: call(act.OnToggleAIPanel)})
 	}
-	fullScreen := &mygo.MenuItem{Label: theme.Tr("进入或退出全屏幕", "Toggle Full Screen")}
+	fullScreen := &mygo.MenuItem{Label: theme.Tr("切换全屏", "Toggle Full Screen")}
 	if isMac {
 		fullScreen.Role = mygo.RoleToggleFullScreen
 	} else {

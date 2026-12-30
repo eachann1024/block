@@ -402,7 +402,7 @@ func (c *Controller) finishProviderModelRefresh(provID string, gen uint64, ids [
 		return
 	}
 	if err != nil {
-		c.providerModelStat[provID] = "error:" + fmt.Sprintf("%s: %v", theme.Tr("获取模型列表失败", "Could not load models"), err)
+		c.providerModelStat[provID] = "error:" + fmt.Sprintf("%s: %v", theme.Tr("模型加载失败", "Model list unavailable"), err)
 		c.mu.Unlock()
 		c.requestRedraw()
 		return

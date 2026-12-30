@@ -152,7 +152,7 @@ func renderStoreSkeleton(c *ui.Context) {
 		return bui.SkeletonBar(c).Size(width, height).Opacity(alpha)
 	}
 	ui.Column(c.Key("app-store-skeleton")).FillWidth().MinWidth(0).Gap(theme.Space24).Role(ui.RoleStatus).
-		Label(theme.Tr("正在加载插件目录", "Loading plugin catalog")).Children(func() {
+		Label(theme.Tr("加载插件…", "Loading plugins…")).Children(func() {
 		ui.Box(c).FillWidth().Height(theme.StoreNewCardHeight).Radius(theme.RadiusXL).
 			Background(skelBG).Opacity(alpha)
 		ui.Column(c).FillWidth().Gap(theme.Space12).Children(func() {

@@ -845,7 +845,7 @@ func (rc *RoomClient) RotatePasscode(newSecret string) (RoomKeys, error) {
 	rc.mu.Lock()
 	if rc.keys.Role != RoleEdit {
 		rc.mu.Unlock()
-		return RoomKeys{}, errors.New(theme.Tr("仅编辑权限或房主可重置访问密码", "Only the host or editors can reset the passcode"))
+		return RoomKeys{}, errors.New(theme.Tr("仅房主和编辑者可重置密码", "Only hosts or editors can reset passwords"))
 	}
 	newKeys, err := DeriveRoomKeys(rc.roomID, newSecret)
 	if err != nil {
@@ -933,7 +933,7 @@ func (rc *RoomClient) connectionLoop(hostToken string) {
 			rc.hostOffline = true
 			rc.phase = PhaseHostOffline
 			rc.lastProbeAt = time.Now()
-			rc.lastError = theme.Tr("房主当前离线，可继续本地编辑，系统将每 15 秒静默探测一次", "The host is offline. Keep editing locally; Block checks again every 15 seconds")
+			rc.lastError = theme.Tr("房主离线，可本地编辑。每 15 秒重试。", "Host offline. Edit locally. Retrying every 15s.")
 			wait = HostOfflineProbe
 		} else {
 			if rc.reconnectStarted.IsZero() {
@@ -942,7 +942,7 @@ func (rc *RoomClient) connectionLoop(hostToken string) {
 			elapsed := time.Since(rc.reconnectStarted)
 			if elapsed >= MaxReconnectWindow && hostToken == "" {
 				rc.phase = PhaseReconnectStop
-				rc.lastError = theme.Tr("自动重连已达 3 分钟上限，请检查网络后手动重连（本地编辑与快照已安全保留）", "Couldn’t reconnect for 3 minutes. Check your network and reconnect manually. Your local edits are safe")
+				rc.lastError = theme.Tr("离线 3 分钟，检查网络后手动重连。已保留本地修改和快照。", "3 min offline. Check network and reconnect. Local edits and snapshots kept.")
 				rc.mu.Unlock()
 				rc.notifyStateChanged()
 				select {
@@ -1071,11 +1071,11 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		return errors.New(e.localizedMessage()), e.Code
 	}
 	if ackEnv.Type != MsgHelloAck || ackEnv.HelloAck == nil || !ackEnv.HelloAck.Accepted {
-		return errors.New(theme.Tr("服务端拒绝协同握手", "The server refused the connection")), ErrCodeBadRequest
+		return errors.New(theme.Tr("服务拒绝握手", "Handshake rejected")), ErrCodeBadRequest
 	}
 	ack := ackEnv.HelloAck
 	if ack.NegotiatedProtocol != CurrentProtocolVersion || ack.RoomID != roomID || (hostToken != "" && (!ack.WebClient || !ack.WebEditor || !ack.BlockPreviews)) {
-		err := errors.New(theme.Tr("请更新协同服务后重试", "Update the collaboration server and try again"))
+		err := errors.New(theme.Tr("更新协同服务后重试", "Update server and retry"))
 		rc.setPhaseError(PhaseIncompatible, err.Error())
 		return err, ErrCodeProtocolIncompatible
 	}
@@ -1170,7 +1170,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		rc.callbacks.OnRemoteMarkdown(notePath, rc.roomID, rc.crdt.Markdown())
 	}
 	if wasOfflinePending && rc.callbacks.OnNotification != nil {
-		rc.callbacks.OnNotification(theme.Tr("重连成功，离线期间的编辑已自动无冲突合并", "Reconnected. Your offline edits were merged"), "success")
+		rc.callbacks.OnNotification(theme.Tr("已重连，离线修改已无冲突合并", "Reconnected. Offline edits merged cleanly."), "success")
 	}
 
 	// A new guest has nothing to send back. On reconnect compare actual
@@ -1314,7 +1314,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		_, raw, rErr := ws.ReadMessage()
 		if rErr != nil {
 			if websocket.IsCloseError(rErr, closeShareEnded) {
-				rc.setPhaseError(PhaseRevoked, theme.Tr("发起人已结束协同", "The host ended the session"))
+				rc.setPhaseError(PhaseRevoked, theme.Tr("发起人已结束协同", "Host ended sharing"))
 				exitCode = ErrCodeShareEnded
 			}
 			err = rErr
@@ -1574,9 +1574,9 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 				msg := localizeWireText(env.RoleChanged.Reason)
 				if msg == "" {
 					if nextRole == RoleView {
-						msg = theme.Tr("发起人已切换为只读查看", "The host switched you to read-only")
+						msg = theme.Tr("发起人已改为只读", "Host set view-only access")
 					} else {
-						msg = theme.Tr("发起人已允许编辑", "The host allowed you to edit")
+						msg = theme.Tr("发起人已允许编辑", "Host enabled editing")
 					}
 				}
 				rc.callbacks.OnNotification(msg, "info")
@@ -1586,7 +1586,7 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 		}
 
 	case MsgRevoked:
-		msg := theme.Tr("协同会话已终止", "The session has ended")
+		msg := theme.Tr("协同结束", "Session ended")
 		code := ErrCodeHostStopped
 		if env.Error != nil {
 			if env.Error.Message != "" {

@@ -195,11 +195,11 @@ func writeSourceTextToDisk(p sourceWriteParams, text string, snap *codeed.Snapsh
 				draft := sourceOutput{body: body, bom: p.bom}
 				statusMsg = sourceSaveErrorText(err)
 				if draftErr := p.recovery.Save(p.path, draft, p.expectedFP, p.encoding); draftErr != nil {
-					label := theme.Tr("恢复草稿写入失败", "Could not save recovery draft")
+					label := theme.Tr("恢复草稿保存失败", "Can’t save recovery draft")
 					err = errors.Join(err, fmt.Errorf("%s: %w", label, draftErr))
 					statusMsg += theme.Tr("；", "; ") + label + theme.Tr("：", ": ") + sourceSaveErrorText(draftErr)
 				} else {
-					label := theme.Tr("本地修改已保留为恢复草稿", "Local edits kept in a recovery draft")
+					label := theme.Tr("本地修改已存为恢复草稿", "Local edits saved as a recovery draft")
 					err = fmt.Errorf("%w; %s", err, label)
 					statusMsg += theme.Tr("；", "; ") + label
 				}
@@ -327,9 +327,9 @@ func (s *TabSurface) runAsyncSourceSave() {
 func sourceSaveErrorText(err error) string {
 	switch {
 	case errors.Is(err, os.ErrPermission):
-		return theme.Tr("没有写入权限", "Permission denied")
+		return theme.Tr("无写入权限", "No write access")
 	case errors.Is(err, os.ErrNotExist):
-		return theme.Tr("找不到文件或文件夹", "File or folder not found")
+		return theme.Tr("未找到文件或文件夹", "File or folder missing")
 	}
 	var pathErr *os.PathError
 	if errors.As(err, &pathErr) && strings.HasPrefix(filepath.Base(pathErr.Path), ".block-tmp-") {
@@ -494,7 +494,7 @@ func (w *Workspace) offerSourceCopy(actionID, original, failure string, snapshot
 }
 
 func writeRecoveryCopy(original, path string, src sourceOutput) error {
-	newName := errors.New(theme.Tr("请选择新的文件名，原文件已保留", "Choose a new name. The original file was kept."))
+	newName := errors.New(theme.Tr("原文件已保留，请换个文件名", "Original kept. Choose another name."))
 	if filepath.Clean(path) == filepath.Clean(original) {
 		return newName
 	}

@@ -1070,7 +1070,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 	closeBtn := func(opacity float32) {
 		c.Key("tab-close:" + path)
 		cb := tailSlot(ui.ButtonBase(c)).Opacity(opacity).Radius(theme.RadiusXS).
-			Cursor(ui.CursorPointer).Label(fmt.Sprintf(theme.Tr("关闭标签页「%s」", "Close tab %s"), label))
+			Cursor(ui.CursorPointer).Label(fmt.Sprintf(theme.Tr("关闭标签页「%s」", "Close tab “%s”"), label))
 		if theme.GlassShellEnabled() {
 			cb.Radius(theme.RadiusPill)
 		}

@@ -86,7 +86,7 @@ func (w *Workspace) retryPicture(s *TabSurface) {
 			} else {
 				s.imgMu.Lock()
 				s.ImgLoading = false
-				s.ImgErr = theme.Tr("无法读取图片，请重新打开文件", "Cannot read image. Reopen the file.")
+				s.ImgErr = theme.Tr("图片读取失败，请重开文件", "Image unreadable. Reopen file.")
 				s.imgMu.Unlock()
 			}
 			w.RequestRedraw()

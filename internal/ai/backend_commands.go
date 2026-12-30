@@ -262,7 +262,7 @@ func formatBackendCommandTooltipBody(it pickItem) string {
 
 func pickerSlashHeaderTitle(selected model.BackendKind, cmdLoading, hasBackendCmds bool) string {
 	if cmdLoading && !hasBackendCmds && selected != "" && selected != model.BackendBuiltin {
-		return fmt.Sprintf(theme.Tr("指令与技能（正在读取 %s 指令…）", "Commands & Skills (loading %s commands…)"), selected.DisplayName())
+		return fmt.Sprintf(theme.Tr("指令与技能（加载 %s…）", "Commands & skills (loading %s…)"), selected.DisplayName())
 	}
 	return theme.Tr("指令与技能", "Commands & skills")
 }

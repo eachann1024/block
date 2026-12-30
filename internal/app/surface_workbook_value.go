@@ -290,7 +290,7 @@ func (in worksheetInput) parse(value string) (any, error) {
 					return float64(int(in.raw)) + float64(h*3600+m*60+sec)/86400, nil
 				}
 			}
-			return nil, errors.New(theme.Tr("请按原格式或 HH:MM 输入时间。", "Enter a time in the original format or HH:MM."))
+			return nil, errors.New(theme.Tr("沿用原时间格式或 HH:MM", "Use original time format or HH:MM"))
 		}
 		for _, layout := range []string{d.layout, time.DateOnly, "2006/1/2", "2006-1-2", "2006-1-2 15:04", "2006/1/2 15:04"} {
 			v, err := time.Parse(layout, value)
@@ -307,20 +307,20 @@ func (in worksheetInput) parse(value string) (any, error) {
 			}
 			return v, nil
 		}
-		return nil, errors.New(theme.Tr("请按原格式或 YYYY-MM-DD 输入日期。", "Enter a date in the original format or YYYY-MM-DD."))
+		return nil, errors.New(theme.Tr("请沿用原日期格式或 YYYY-MM-DD。", "Use the original date format or YYYY-MM-DD."))
 	}
 	switch in.kind {
 	case excelize.CellTypeBool:
 		if strings.EqualFold(value, "true") || strings.EqualFold(value, "false") {
 			return strings.EqualFold(value, "true"), nil
 		}
-		return nil, errors.New(theme.Tr("请输入 TRUE 或 FALSE。", "Enter TRUE or FALSE."))
+		return nil, errors.New(theme.Tr("输入 TRUE 或 FALSE", "Enter TRUE or FALSE"))
 	case excelize.CellTypeNumber, excelize.CellTypeUnset, excelize.CellTypeDate, excelize.CellTypeFormula:
 		if n, ok := workbookNumber(in.sample, value); ok {
 			return n, nil
 		}
 		if in.kind != excelize.CellTypeUnset && in.kind != excelize.CellTypeFormula {
-			return nil, errors.New(theme.Tr("无法按原格式保存数值，请使用数字或在 Excel 中编辑。", "Cannot preserve this number format. Enter a number or edit it in Excel."))
+			return nil, errors.New(theme.Tr("数值格式不符。请输入数字或在 Excel 中编辑。", "Invalid number format. Enter a number or edit in Excel."))
 		}
 	}
 	return value, nil
@@ -374,7 +374,7 @@ func writeWorksheetValue(f *excelize.File, sheet, cell string, value any) error 
 		epoch = time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)
 	}
 	if date.Before(epoch) {
-		return errors.New(theme.Tr("日期早于此工作簿支持的起始日期。", "Date precedes this workbook’s date system."))
+		return errors.New(theme.Tr("早于工作簿最早支持日期", "Before workbook’s earliest supported date"))
 	}
 	days := float64(date.Unix()-epoch.Unix())/86400 + float64(date.Nanosecond())/86400e9
 	if !uses1904 && days >= 60 {

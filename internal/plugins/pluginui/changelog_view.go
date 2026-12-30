@@ -216,7 +216,7 @@ func renderStoreDetailChangelog(
 		msg := theme.Tr("更新日志加载失败", "Could not load changelog")
 		failed := true
 		if loadErr == nil || errors.Is(loadErr, plugins.ErrChangelogUnavailable) {
-			msg = theme.Tr("这个应用还没有更新日志", "This app has no changelog yet")
+			msg = theme.Tr("暂无更新日志", "No changelog yet")
 			failed = false
 		}
 		ui.Row(c).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
@@ -277,7 +277,7 @@ func renderStoreChangelogCard(
 						Size:     theme.HeightMicro,
 						IconSize: theme.IconMicro,
 						Radius:   theme.RadiusXS,
-						Tooltip:  theme.Tr("查看发布页", "Open release"),
+						Tooltip:  theme.Tr("发布页", "Release page"),
 						Variant:  bui.IconPlain,
 					})
 					if openBtn.Clicked() {
@@ -300,10 +300,10 @@ func renderStoreChangelogCard(
 			items []string
 		}
 		groups := []sectionGroup{
-			{id: "new", title: theme.Tr("新增功能", "Features"), fg: uPal.CategoryNewFG, bg: uPal.CategoryNewBG, items: notes.New},
-			{id: "imp", title: theme.Tr("体验优化", "Improvements"), fg: uPal.CategoryImpFG, bg: uPal.CategoryImpBG, items: notes.Improvements},
-			{id: "fix", title: theme.Tr("问题修复", "Fixes"), fg: uPal.CategoryFixFG, bg: uPal.CategoryFixBG, items: notes.Fixes},
-			{id: "other", title: theme.Tr("其他改动", "Other"), fg: pal.TextSecondary, bg: pal.Shell, items: notes.Other},
+			{id: "new", title: theme.Tr("新增", "New"), fg: uPal.CategoryNewFG, bg: uPal.CategoryNewBG, items: notes.New},
+			{id: "imp", title: theme.Tr("改进", "Improvements"), fg: uPal.CategoryImpFG, bg: uPal.CategoryImpBG, items: notes.Improvements},
+			{id: "fix", title: theme.Tr("修复", "Fixes"), fg: uPal.CategoryFixFG, bg: uPal.CategoryFixBG, items: notes.Fixes},
+			{id: "other", title: theme.Tr("其他", "Other"), fg: pal.TextSecondary, bg: pal.Shell, items: notes.Other},
 		}
 		nonEmptyCount := 0
 		onlyOther := false
@@ -318,7 +318,7 @@ func renderStoreChangelogCard(
 			if body := strings.TrimSpace(rel.Body); body != "" {
 				ui.Text(c, body).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
 			} else if strings.TrimSpace(notes.Highlights) == "" {
-				ui.Text(c, theme.Tr("常规稳定性与维护更新。", "Routine stability and maintenance update.")).
+				ui.Text(c, theme.Tr("稳定性与维护更新", "Stability and maintenance")).
 					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
 			}
 			return
@@ -372,7 +372,7 @@ func renderStoreChangelogSkeleton(c *ui.Context) {
 		bui.SkeletonBar(c).WidthPercent(pct).Height(h)
 	}
 	ui.Column(c.Key("app-store-changelog-skeleton")).FillWidth().MinWidth(0).Gap(theme.Space12).
-		Opacity(alpha).Role(ui.RoleStatus).Label(theme.Tr("正在加载更新日志…", "Loading changelog…")).Children(func() {
+		Opacity(alpha).Role(ui.RoleStatus).Label(theme.Tr("加载更新日志…", "Loading changelog…")).Children(func() {
 		for i := range 3 {
 			skel := ui.Column(c.Key(fmt.Sprintf("app-store-changelog-skel-%d", i))).FillWidth().Gap(theme.Space10)
 			if theme.GlassShellEnabled() {

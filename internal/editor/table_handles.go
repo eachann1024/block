@@ -801,9 +801,9 @@ func (s *Session) resolveTableCellFill(
 	blockID model.BlockID,
 	tbl *model.TableData,
 	rIdx, cIdx int,
-	pal theme.Palette,
-	tblCols theme.TableColors,
-	isCellFocused, cellSelected bool,
+	pal *theme.Palette,
+	tblCols *theme.TableColors,
+	cellSelected bool,
 ) ui.Color {
 	bg := pal.Paper
 	if tbl.IsHeaderCell(rIdx, cIdx) {
@@ -817,7 +817,6 @@ func (s *Session) resolveTableCellFill(
 	if s.isTableWholeSelected(blockID) || s.isTableColSelected(blockID, cIdx) || s.isTableRowSelected(blockID, rIdx) {
 		bg = tblCols.SelectedTint
 	}
-	_ = isCellFocused
 	if cellSelected {
 		bg = pal.SelectionBG.Alpha(0.42).Over(bg)
 	}
@@ -1523,16 +1522,16 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 			}, bui.MenuItemSpec{Separator: true})
 		}
 		entries = append(entries,
-			bui.MenuItemSpec{ID: "tbl-col-left", Label: theme.Tr("左侧插入列", "Insert column left"), Icon: &icColLeft, OnClick: func() {
+			bui.MenuItemSpec{ID: "tbl-col-left", Label: theme.Tr("左侧插列", "Insert column left"), Icon: &icColLeft, OnClick: func() {
 				s.tableAddCol(id, targetCol)
 				closeMenu()
 			}},
-			bui.MenuItemSpec{ID: "tbl-col-right", Label: theme.Tr("右侧插入列", "Insert column right"), Icon: &icColRight, OnClick: func() {
+			bui.MenuItemSpec{ID: "tbl-col-right", Label: theme.Tr("右侧插列", "Insert column right"), Icon: &icColRight, OnClick: func() {
 				s.tableAddCol(id, targetCol+1)
 				closeMenu()
 			}},
 			bui.MenuItemSpec{Separator: true},
-			bui.MenuItemSpec{ID: "tbl-col-del", Label: theme.Tr("删除当前列", "Delete column"), Shortcut: "⌫", Icon: &icColDel, Danger: true, Disabled: cols <= 1, OnClick: deleteAction},
+			bui.MenuItemSpec{ID: "tbl-col-del", Label: theme.Tr("删除此列", "Delete column"), Shortcut: "⌫", Icon: &icColDel, Danger: true, Disabled: cols <= 1, OnClick: deleteAction},
 		)
 
 	case "row":
@@ -1561,20 +1560,20 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 			}, bui.MenuItemSpec{Separator: true})
 		}
 		entries = append(entries,
-			bui.MenuItemSpec{ID: "tbl-row-above", Label: theme.Tr("上方插入行", "Insert row above"), Icon: &icRowAbove, OnClick: func() {
+			bui.MenuItemSpec{ID: "tbl-row-above", Label: theme.Tr("上方插行", "Insert row above"), Icon: &icRowAbove, OnClick: func() {
 				s.tableAddRow(id, targetRow)
 				closeMenu()
 			}},
-			bui.MenuItemSpec{ID: "tbl-row-below", Label: theme.Tr("下方插入行", "Insert row below"), Icon: &icRowBelow, OnClick: func() {
+			bui.MenuItemSpec{ID: "tbl-row-below", Label: theme.Tr("下方插行", "Insert row below"), Icon: &icRowBelow, OnClick: func() {
 				s.tableAddRow(id, targetRow+1)
 				closeMenu()
 			}},
-			bui.MenuItemSpec{ID: "tbl-row-dup", Label: theme.Tr("复制当前行到下方", "Duplicate row below"), Icon: &icDup, OnClick: func() {
+			bui.MenuItemSpec{ID: "tbl-row-dup", Label: theme.Tr("向下复制此行", "Duplicate row below"), Icon: &icDup, OnClick: func() {
 				s.tableDuplicateRow(id, targetRow)
 				closeMenu()
 			}},
 			bui.MenuItemSpec{Separator: true},
-			bui.MenuItemSpec{ID: "tbl-row-del", Label: theme.Tr("删除当前行", "Delete row"), Shortcut: "⌫", Icon: &icRowDel, Danger: true, Disabled: rows <= 1, OnClick: deleteAction},
+			bui.MenuItemSpec{ID: "tbl-row-del", Label: theme.Tr("删除此行", "Delete row"), Shortcut: "⌫", Icon: &icRowDel, Danger: true, Disabled: rows <= 1, OnClick: deleteAction},
 		)
 
 	case "table":
@@ -1604,7 +1603,7 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 				closeMenu()
 			}},
 			{Separator: true},
-			{ID: "tbl-delete", Label: theme.Tr("删除整张表格", "Delete table"), Shortcut: "⌫", Icon: &icTrash, Danger: true, OnClick: deleteAction},
+			{ID: "tbl-delete", Label: theme.Tr("删除整表", "Delete table"), Shortcut: "⌫", Icon: &icTrash, Danger: true, OnClick: deleteAction},
 		}
 	}
 
@@ -1698,7 +1697,7 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 
 						if showAlignBar {
 							curAlign, uniform := tableUniformAlign(tbl, kind, targetRow, targetCol)
-							alignLabel := theme.Tr("对齐方式", "Alignment")
+							alignLabel := theme.Tr("对齐", "Alignment")
 							if kind == "table" {
 								alignLabel = theme.Tr("整表对齐", "Alignment")
 							}
@@ -1726,7 +1725,7 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 										label string
 									}{
 										{"tbl-align-left", model.ColAlignLeft, icons.AlignLeft, theme.Tr("左对齐", "Align left")},
-										{"tbl-align-center", model.ColAlignCenter, icons.AlignCenter, theme.Tr("居中对齐", "Align center")},
+										{"tbl-align-center", model.ColAlignCenter, icons.AlignCenter, theme.Tr("居中", "Center")},
 										{"tbl-align-right", model.ColAlignRight, icons.AlignRight, theme.Tr("右对齐", "Align right")},
 									} {
 										active := uniform && curAlign == opt.align
@@ -1828,7 +1827,7 @@ func (s *Session) renderTableMenuTintRow(
 	tintRow := ui.Row(c.Key("table-menu-tint-row")).FillWidth().Height(bui.MenuPx(theme.HeightControl)).
 		PaddingX(bui.MenuPx(theme.Space10)).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 	tintRow.Children(func() {
-		ui.Text(c, theme.Tr("底色标记", "Background")).FontSize(bui.MenuPx(theme.FontBody)).TextColor(pal.Text).SingleLine()
+		ui.Text(c, theme.Tr("底色", "Background")).FontSize(bui.MenuPx(theme.FontBody)).TextColor(pal.Text).SingleLine()
 		swatchSz := bui.MenuPx(theme.TableSwatchSize)
 		swRow := ui.Row(c.Key("table-menu-swatches")).AlignItems(ui.Center).Gap(bui.MenuPx(theme.Space4))
 		swRow.Children(func() {
@@ -1838,12 +1837,12 @@ func (s *Session) renderTableMenuTintRow(
 				fill  ui.Color
 				label string
 			}{
-				{"tbl-tint-none", model.TableTintNone, pal.Paper, theme.Tr("默认无底色", "Default")},
-				{"tbl-tint-slate", model.TableTintSlate, tblCols.SwatchSlate, theme.Tr("中性石墨底色", "Slate")},
-				{"tbl-tint-ocean", model.TableTintOcean, tblCols.SwatchOcean, theme.Tr("Ocean 海蓝底色", "Ocean")},
-				{"tbl-tint-emerald", model.TableTintEmerald, tblCols.SwatchEmerald, theme.Tr("翠绿标记底色", "Emerald")},
-				{"tbl-tint-amber", model.TableTintAmber, tblCols.SwatchAmber, theme.Tr("琥珀提醒底色", "Amber")},
-				{"tbl-tint-rose", model.TableTintRose, tblCols.SwatchRose, theme.Tr("珊瑚警示底色", "Rose")},
+				{"tbl-tint-none", model.TableTintNone, pal.Paper, theme.Tr("无底色", "Default")},
+				{"tbl-tint-slate", model.TableTintSlate, tblCols.SwatchSlate, theme.Tr("石墨", "Slate")},
+				{"tbl-tint-ocean", model.TableTintOcean, tblCols.SwatchOcean, theme.Tr("海蓝", "Ocean")},
+				{"tbl-tint-emerald", model.TableTintEmerald, tblCols.SwatchEmerald, theme.Tr("翠绿", "Emerald")},
+				{"tbl-tint-amber", model.TableTintAmber, tblCols.SwatchAmber, theme.Tr("琥珀", "Amber")},
+				{"tbl-tint-rose", model.TableTintRose, tblCols.SwatchRose, theme.Tr("珊瑚", "Rose")},
 			} {
 				on := uniform && curTint == sw.tint
 				btn := ui.ButtonBase(c.Key(sw.id)).Size(swatchSz, swatchSz).

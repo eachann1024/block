@@ -2299,7 +2299,7 @@ func (st *BlockState) opDeleteWithNotice(now time.Time, cb Callbacks) {
 	}
 	if st.hasMultiSelect() {
 		if st.multiSelectDeletableCount() == 0 {
-			st.showNotice(now, theme.Tr("至少保留一个中心主题", "Keep at least one central topic"))
+			st.showNotice(now, theme.Tr("至少保留一个中心主题", "Keep one or more central topics"))
 			return
 		}
 		st.opDeleteMulti(cb)
@@ -2307,7 +2307,7 @@ func (st *BlockState) opDeleteWithNotice(now time.Time, cb Callbacks) {
 	}
 	n := st.selectedNode()
 	if n != nil && !isDeletable(n) {
-		st.showNotice(now, theme.Tr("至少保留一个中心主题", "Keep at least one central topic"))
+		st.showNotice(now, theme.Tr("至少保留一个中心主题", "Keep one or more central topics"))
 		return
 	}
 	st.opDeleteBranch(n, cb)
@@ -2810,7 +2810,7 @@ func (st *BlockState) finishWebCut(c *ui.Context, cb Callbacks) {
 	st.pendingCut = nil
 	if !ok {
 		if cb.OnNotify != nil {
-			cb.OnNotify(theme.Tr("无法确认剪贴板写入，已保留原内容", "Could not confirm clipboard write. The original content is unchanged."), "warning")
+			cb.OnNotify(theme.Tr("剪贴板写入未确认，原内容保留", "Clipboard write unconfirmed. Original kept."), "warning")
 		}
 		return
 	}
@@ -3505,7 +3505,7 @@ func (st *BlockState) openNodeLink(now time.Time, n *Node, cb Callbacks) {
 			st.setSingleSelection(n.ID)
 			st.beginLinkEditBroken(n)
 		} else if cb.OnNotify != nil {
-			cb.OnNotify(theme.Tr("目标笔记不存在或已移动", "Linked note is missing or moved"), "warning")
+			cb.OnNotify(theme.Tr("关联笔记已丢失或移动", "Linked note missing or moved"), "warning")
 		}
 		return
 	}
@@ -3979,7 +3979,7 @@ func (st *BlockState) copyPNGToClipboard(c *ui.Context, cb Callbacks) {
 	}
 	clip := transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, data)))
 	if bui.WriteClipboardData(c.Services(), clip, cb.OnNotify) && cb.OnNotify != nil {
-		cb.OnNotify(theme.Tr("已复制 PNG 图片", "Copied PNG image"), "success")
+		cb.OnNotify(theme.Tr("已复制 PNG", "PNG copied"), "success")
 	}
 }
 
@@ -3990,7 +3990,7 @@ func (st *BlockState) copyMarkdownToClipboard(c *ui.Context, cb Callbacks) {
 	st.ExportMenuOpen = false
 	clip := transfer.TextData(SerializeMarkdown(st.Root))
 	if bui.WriteClipboardData(c.Services(), clip, cb.OnNotify) && cb.OnNotify != nil {
-		cb.OnNotify(theme.Tr("已复制 Markdown", "Copied Markdown"), "success")
+		cb.OnNotify(theme.Tr("已复制 Markdown", "Markdown copied"), "success")
 	}
 }
 
@@ -4319,7 +4319,7 @@ func (st *BlockState) finishExitAnimation() {
 	st.fsVisualProgress = 0
 	st.fsCamAnimActive = false
 	st.fsInlineJustLanded = true
-	st.showNotice(time.Now(), theme.Tr("已返回笔记", "Returned to note"))
+	st.showNotice(time.Now(), theme.Tr("已回到笔记", "Back in note"))
 	if st.isInlineRendered() {
 		st.fsFocusRestorePending = true
 		st.fsFocusRestoreUntil = time.Now().Add(150 * time.Millisecond)
@@ -4669,7 +4669,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 				Padding(theme.Space16).AlignItems(ui.Center).Justify(ui.Center).Gap(theme.Space10).
 				Background(pal.CodeBG)
 			box.Children(func() {
-				ui.Text(c, theme.Tr("正在全屏查看思维导图", "Mind map is open in fullscreen")).
+				ui.Text(c, theme.Tr("导图已全屏", "Mind map in fullscreen")).
 					FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 				exitBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:     "mm-inline-fs-exit-" + id,
@@ -5267,7 +5267,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				if st.View != ViewSource && (mapView || !st.effectiveCfg().ShowHints) && !st.isShortcutsSeen() {
 					scOpts := bui.IconButtonOptions{
 						ID:       "mm-sc-hdr-" + id,
-						Label:    theme.Tr("快捷键速查", "Keyboard shortcuts"),
+						Label:    theme.Tr("快捷键", "Shortcuts"),
 						Shortcut: mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"),
 						Size:     btnSize,
 						IconSize: theme.IconAction,
@@ -5275,7 +5275,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						Active:   st.ShortcutsOpen,
 					}
 					if !st.ShortcutsOpen {
-						scOpts.Tooltip = theme.Tr("快捷键速查", "Keyboard shortcuts")
+						scOpts.Tooltip = scOpts.Label
 					}
 					scBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.HelpCircle, scOpts))
 					if b := scBtn.Bounds(); b.W > 0 && b.H > 0 {
@@ -5387,12 +5387,12 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					} else if hint := mindMapPeerModeHint(pres); hint != "" {
 						where = hint
 					}
-					tip := theme.Tr("点击定位到协作者位置", "Click to jump to collaborator")
+					tip := theme.Tr("定位协作者", "Go to collaborator")
 					if hasSum {
 						if sum.HasNode && sum.NodeText != "" {
-							tip = fmt.Sprintf(theme.Tr("点击定位到「%s」中的「%s」", "Click to jump to \"%s\" in \"%s\""), sum.SheetName, sum.NodeText)
+							tip = fmt.Sprintf(theme.Tr("定位到「%s」的「%s」", "Go to “%s” → “%s”"), sum.SheetName, sum.NodeText)
 						} else {
-							tip = fmt.Sprintf(theme.Tr("点击切换到「%s」", "Click to switch to \"%s\""), sum.SheetName)
+							tip = fmt.Sprintf(theme.Tr("切换到「%s」", "Switch to “%s”"), sum.SheetName)
 						}
 					}
 					chipBtn := ui.ButtonBase(c.Key("mm-peer-chip-"+id+"-"+peer.ClientID)).
@@ -5885,7 +5885,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				if kind == "relation" && st.SelectedID != 0 {
 					if st.SelectedID == hit.Node.ID {
 						st.tool = kind
-						st.showNotice(c.Now(), theme.Tr("请选择另一个主题", "Choose another topic"))
+						st.showNotice(c.Now(), theme.Tr("请选择其他主题", "Choose another topic"))
 						return true
 					}
 					st.toggleMultiSelectNode(hit.Node.ID)
@@ -7650,7 +7650,7 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 		}
 		if status == LinkStatusBroken {
 			bui.SemanticTag(c, bui.TagOptions{
-				Label:   theme.Tr("点击重连", "Click to reconnect"),
+				Label:   theme.Tr("重新关联", "Reconnect"),
 				Tone:    bui.TagWarning,
 				Pill:    true,
 				Compact: true,
@@ -7673,7 +7673,6 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 		if wide {
 			outBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.TbMinus, bui.IconButtonOptions{
 				ID:       "mm-hud-zout-" + id,
-				Label:    theme.Tr("缩小", "Zoom out"),
 				Tooltip:  theme.Tr("缩小", "Zoom out"),
 				Shortcut: mmShortcutLabel("⌘-", "Ctrl+-"),
 				Size:     buttonH,
@@ -7708,8 +7707,8 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 			pctBtn,
 			theme.Tr("重置为 100%", "Reset to 100%"),
 			theme.Tr(
-				"按住 "+mmShortcutLabel("⌘", "Ctrl")+" + 鼠标滚轮缩放",
-				"Hold "+mmShortcutLabel("⌘", "Ctrl")+" + scroll to zoom",
+				mmShortcutLabel("⌘", "Ctrl")+" + 滚轮缩放",
+				mmShortcutLabel("⌘", "Ctrl")+" + scroll to zoom",
 			),
 		)
 		pctBtn.Children(func() {
@@ -7729,7 +7728,6 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 		if wide {
 			inBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.TbPlus, bui.IconButtonOptions{
 				ID:       "mm-hud-zin-" + id,
-				Label:    theme.Tr("放大", "Zoom in"),
 				Tooltip:  theme.Tr("放大", "Zoom in"),
 				Shortcut: mmShortcutLabel("⌘+", "Ctrl+="),
 				Size:     buttonH,
@@ -7746,7 +7744,6 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 		}
 		fitBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.MapFit, bui.IconButtonOptions{
 			ID:       "mm-hud-fit-" + id,
-			Label:    theme.Tr("适配画布", "Fit canvas"),
 			Tooltip:  theme.Tr("适配画布", "Fit canvas"),
 			Shortcut: mmShortcutLabel("⌘0", "Ctrl+0"),
 			Size:     theme.GlassCapsuleBtnSize,
@@ -7889,7 +7886,6 @@ func (st *BlockState) renderFindBar(c *ui.Context, id string, topInset float32, 
 		hasMatches := len(st.FindMatchIDs) > 0
 		prevBtn := bui.IconButton(c, icons.ChevronUp, bui.IconButtonOptions{
 			ID:       "mm-find-prev-" + id,
-			Label:    theme.Tr("上一个", "Previous match"),
 			Tooltip:  theme.Tr("上一个", "Previous match"),
 			Shortcut: mmShortcutLabel("⌘⇧G", "Shift+F3"),
 			Size:     theme.HeightMicro + theme.Space2,
@@ -7902,7 +7898,6 @@ func (st *BlockState) renderFindBar(c *ui.Context, id string, topInset float32, 
 		}
 		nextBtn := bui.IconButton(c, icons.ChevronDown, bui.IconButtonOptions{
 			ID:       "mm-find-next-" + id,
-			Label:    theme.Tr("下一个", "Next match"),
 			Tooltip:  theme.Tr("下一个", "Next match"),
 			Shortcut: mmShortcutLabel("⌘G", "F3"),
 			Size:     theme.HeightMicro + theme.Space2,
@@ -7915,7 +7910,6 @@ func (st *BlockState) renderFindBar(c *ui.Context, id string, topInset float32, 
 		}
 		closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 			ID:       "mm-find-close-" + id,
-			Label:    theme.Tr("关闭查找", "Close find"),
 			Shortcut: "Esc",
 			Tooltip:  theme.Tr("关闭查找", "Close find"),
 			Size:     theme.HeightMicro + theme.Space2,
@@ -8175,9 +8169,9 @@ func (st *BlockState) moreActionItems(c *ui.Context, id, hoverScope string, cb C
 			},
 		}
 	}
-	layoutIcon, layoutLabel := icons.Columns, theme.Tr("左右平衡布局", "Balanced layout")
+	layoutIcon, layoutLabel := icons.Columns, theme.Tr("平衡布局", "Balanced layout")
 	if st.Layout == LayoutBoth {
-		layoutIcon, layoutLabel = icons.AlignLeft, theme.Tr("向右布局", "Right-side layout")
+		layoutIcon, layoutLabel = icons.AlignLeft, theme.Tr("向右布局", "Rightward layout")
 	}
 	var items []bui.MenuItemSpec
 	if !cb.ReadOnly && st.View == ViewMap && st.LastCanvasW > 0 && st.LastCanvasW < 710 {
@@ -8196,15 +8190,15 @@ func (st *BlockState) moreActionItems(c *ui.Context, id, hoverScope string, cb C
 		items = append(items, item("looks", icons.TbPalette, appearanceLabel(), "", func() { st.openLooks(st.headerMenuFallbackAnchor(c), cb) }))
 	}
 	if !cb.ReadOnly {
-		items = append(items, item("import", icons.Upload, theme.Tr("导入 XMind 等文件…", "Import XMind or other file…"), "", func() { st.triggerImport(cb) }))
+		items = append(items, item("import", icons.Upload, theme.Tr("导入 XMind 等…", "Import XMind and more…"), "", func() { st.triggerImport(cb) }))
 	}
-	export := item("export", icons.Download, theme.Tr("导出与复制", "Export and copy"), "", st.OpenExportMenu)
+	export := item("export", icons.Download, theme.Tr("导出与复制", "Export & copy"), "", st.OpenExportMenu)
 	export.HasSubmenu = true
 	items = append(items, export)
 	if st.shortcutsInMoreMenu() {
 		items = append(items,
 			bui.MenuItemSpec{Separator: true},
-			item("shortcuts", icons.HelpCircle, theme.Tr("快捷键速查", "Keyboard shortcuts"), mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"), func() {
+			item("shortcuts", icons.HelpCircle, theme.Tr("快捷键", "Shortcuts"), mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"), func() {
 				st.shortcutsFromBottom = false
 				st.openShortcutsPopover()
 			}),
@@ -8305,7 +8299,7 @@ func (st *BlockState) exportMenuItems(c *ui.Context, id, menuID string, cb Callb
 		items = append(items, bui.MenuItemSpec{
 			ID:         "mm-exp-sc-" + id,
 			Icon:       ic(icons.HelpCircle),
-			Label:      theme.Tr("快捷键速查", "Keyboard shortcuts"),
+			Label:      theme.Tr("快捷键", "Shortcuts"),
 			Shortcut:   mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"),
 			HoverScope: menuID,
 			OnClick: func() {
@@ -8345,7 +8339,7 @@ func (st *BlockState) exportMenuItems(c *ui.Context, id, menuID string, cb Callb
 	}, sep)
 
 	items = append(items,
-		row("copy-png", ic(icons.Image), theme.Tr("复制 PNG 图片", "Copy PNG image"), "", func() { st.copyPNGToClipboard(c, cb) }),
+		row("copy-png", ic(icons.Image), theme.Tr("复制 PNG", "Copy PNG"), "", func() { st.copyPNGToClipboard(c, cb) }),
 		row("copy-md", ic(icons.Copy), theme.Tr("复制 Markdown", "Copy Markdown"), "", func() { st.copyMarkdownToClipboard(c, cb) }),
 		sep,
 	)
@@ -8358,12 +8352,12 @@ func (st *BlockState) exportMenuItems(c *ui.Context, id, menuID string, cb Callb
 		format("FreeMind", "mm", FormatFreeMind),
 		format("XMind", "xmind", FormatXMind),
 		sep,
-		format(theme.Tr("PNG 图片", "PNG image"), "png", FormatPNG),
+		format(theme.Tr("PNG", "PNG"), "png", FormatPNG),
 		format("PDF", "pdf", FormatPDF),
 	)
 	if !cb.ReadOnly && st.View == ViewOutline {
 		items = append(items, sep,
-			row("imp", ic(icons.Upload), theme.Tr("导入 XMind 等文件…", "Import XMind or other file…"), "", func() { st.triggerImport(cb) }))
+			row("imp", ic(icons.Upload), theme.Tr("导入 XMind 等…", "Import XMind and more…"), "", func() { st.triggerImport(cb) }))
 	}
 	return items
 }
@@ -8492,7 +8486,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 			warn := ui.Row(c.Key("mm-link-warn-"+id)).MarginX(linkGutter).Padding(theme.Space6, theme.Space8).
 				Radius(theme.RadiusSM).Background(pal.WarningSurface).Border(1, pal.Warning.Alpha(0.45))
 			warn.Children(func() {
-				ui.Text(c, theme.Tr("目标笔记不存在或已移动，请重新选择或移除链接", "Target note missing or moved; pick a new target or remove link")).
+				ui.Text(c, theme.Tr("笔记丢失或已移动，请重连或移除链接", "Note missing or moved. Relink or remove link.")).
 					FontSize(theme.FontSmall).TextColor(pal.Warning)
 			})
 		}
@@ -8503,7 +8497,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 		well, inp := bui.InputWell(c, "mm-link-well-"+id, linkPadX, linkPadX, func() ui.Element {
 			return ui.TextInputBase(c.Key("mm-link-in-"+id), &st.LinkDraft).
 				FontSize(theme.FontSmall).TextColor(pal.Text).
-				Placeholder(theme.Tr("链接到笔记，或输入 https://…", "Link to a note, or type https://…")).
+				Placeholder(theme.Tr("链接笔记或输入 https://…", "Link a note or enter https://…")).
 				PlaceholderColor(pal.Placeholder).CaretColor(pal.Accent).
 				Bind(&st.LinkHandle).OnTextKey(bui.TakeHostChord)
 		})
@@ -8766,45 +8760,45 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 	}
 	groups := []scGroup{
 		{
-			title: theme.Tr("建树与结构", "Tree & structure"),
+			title: theme.Tr("结构", "Structure"),
 			items: []scEntry{
 				{[]string{k("Tab", "Tab / Ins")}, theme.Tr("添加子节点", "Add child")},
-				{[]string{k("↵", "Enter")}, theme.Tr("下方同级节点", "Add sibling below")},
-				{[]string{k("⇧↵", "Shift+Enter")}, theme.Tr("上方同级节点", "Add sibling above")},
+				{[]string{k("↵", "Enter")}, theme.Tr("下方添加同级", "Add sibling below")},
+				{[]string{k("⇧↵", "Shift+Enter")}, theme.Tr("上方添加同级", "Add sibling above")},
 				{[]string{k("⇧Tab", "Shift+Tab")}, theme.Tr("插入父节点", "Insert parent")},
-				{[]string{k("⇧⌫", "Shift+Del")}, theme.Tr("仅删节点（保留子级）", "Delete node, keep children")},
-				{[]string{k("⌥↑↓", "Alt+↑↓")}, theme.Tr("同级上下移动", "Move sibling up / down")},
-				{[]string{k("⌥←→", "Alt+←→")}, theme.Tr("升级 / 降级节点", "Promote / demote")},
+				{[]string{k("⇧⌫", "Shift+Del")}, theme.Tr("删节点，保留子级", "Delete node, keep children")},
+				{[]string{k("⌥↑↓", "Alt+↑↓")}, theme.Tr("同级上下移", "Move sibling up/down")},
+				{[]string{k("⌥←→", "Alt+←→")}, theme.Tr("升级或降级", "Promote or demote")},
 			},
 		},
 		{
 			title: theme.Tr("折叠、任务与链接", "Fold, tasks & links"),
 			items: []scEntry{
-				{[]string{theme.Tr("空格", "Space"), k("⌘.", "Ctrl+.")}, theme.Tr("折叠 / 展开分支", "Fold / unfold branch")},
-				{[]string{k("⌘⇧.", "Ctrl+Shift+.")}, theme.Tr("全部折叠 / 展开", "Fold / unfold all")},
-				{[]string{k("⌘⌥T", "Ctrl+Alt+T")}, theme.Tr("设为 / 取消任务", "Toggle task")},
-				{[]string{k("⌘↵", "Ctrl+Enter")}, theme.Tr("切换任务完成", "Toggle task done")},
-				{[]string{k("⌘L", "Ctrl+L")}, theme.Tr("编辑节点链接", "Edit link")},
-				{[]string{k("⌥↵", "Alt+Enter")}, theme.Tr("打开节点链接", "Open link")},
+				{[]string{theme.Tr("空格", "Space"), k("⌘.", "Ctrl+.")}, theme.Tr("折叠或展开分支", "Toggle branch")},
+				{[]string{k("⌘⇧.", "Ctrl+Shift+.")}, theme.Tr("全部折叠或展开", "Toggle all branches")},
+				{[]string{k("⌘⌥T", "Ctrl+Alt+T")}, theme.Tr("切换任务标记", "Toggle task")},
+				{[]string{k("⌘↵", "Ctrl+Enter")}, theme.Tr("切换完成状态", "Toggle completion")},
+				{[]string{k("⌘L", "Ctrl+L")}, theme.Tr("编辑链接", "Edit link")},
+				{[]string{k("⌥↵", "Alt+Enter")}, theme.Tr("打开链接", "Open link")},
 			},
 		},
 		{
 			title: theme.Tr("选中与视图", "Selection & views"),
 			items: []scEntry{
-				{[]string{k("⌘⇧A", "Ctrl+Shift+A")}, theme.Tr("选中同级节点", "Select siblings")},
-				{[]string{k("⌘⌥A", "Ctrl+Alt+A")}, theme.Tr("选中当前分支", "Select subtree")},
-				{[]string{k("⌘1/2/3", "Ctrl+1/2/3")}, theme.Tr("切换导图 / 大纲 / 源码", "Map / outline / source")},
-				{[]string{k("⌘⇧L", "Ctrl+Shift+L")}, theme.Tr("切换左右 / 平衡布局", "Toggle layout")},
-				{[]string{k("⌘⇧↵", "Ctrl+Shift+Enter")}, theme.Tr("进入 / 退出全屏", "Toggle fullscreen")},
+				{[]string{k("⌘⇧A", "Ctrl+Shift+A")}, theme.Tr("选中同级", "Select siblings")},
+				{[]string{k("⌘⌥A", "Ctrl+Alt+A")}, theme.Tr("选中分支", "Select subtree")},
+				{[]string{k("⌘1/2/3", "Ctrl+1/2/3")}, theme.Tr("导图 / 大纲 / 源码", "Map / outline / source")},
+				{[]string{k("⌘⇧L", "Ctrl+Shift+L")}, theme.Tr("右展或平衡布局", "Toggle layout")},
+				{[]string{k("⌘⇧↵", "Ctrl+Shift+Enter")}, theme.Tr("切换全屏", "Toggle fullscreen")},
 				{[]string{k("⌘0", "Ctrl+0")}, theme.Tr("适配画布", "Fit canvas")},
 			},
 		},
 		{
 			title: theme.Tr("大纲", "Outline"),
 			items: []scEntry{
-				{[]string{k("⇧↑↓", "Shift+↑↓")}, theme.Tr("多行选中批量操作", "Multi-select rows")},
-				{[]string{theme.Tr("拖圆点", "Drag dot")}, theme.Tr("调整顺序或右拖成子项", "Reorder or drag right to nest")},
-				{[]string{theme.Tr("点圆点", "Click dot")}, theme.Tr("聚焦此分支（Esc 返回）", "Zoom into branch (Esc back)")},
+				{[]string{k("⇧↑↓", "Shift+↑↓")}, theme.Tr("多选行", "Select rows")},
+				{[]string{theme.Tr("拖圆点", "Drag dot")}, theme.Tr("排序，右拖嵌套", "Reorder or drag right to nest")},
+				{[]string{theme.Tr("点圆点", "Click dot")}, theme.Tr("聚焦分支（Esc 返回）", "Focus branch (Esc to return)")},
 			},
 		},
 	}
@@ -8845,14 +8839,15 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 		panel.Children(func() {
 			hdr := ui.Row(c.Key("mm-sc-pop-hdr-" + id)).FillWidth().PaddingX(padX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0)
 			hdr.Children(func() {
-				ui.Text(c, theme.Tr("快捷键速查", "Keyboard shortcuts")).
+				ui.Text(c, theme.Tr("快捷键", "Shortcuts")).
 					FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
 				hdrRight := ui.Row(c.Key("mm-sc-pop-hdr-r-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
 				hdrRight.Children(func() {
+					guideLabel := theme.Tr("动画教程", "Guide")
 					tutLink := ui.ButtonBase(c.Key("mm-sc-tut-" + id)).
 						Height(theme.HeightMicro + theme.Space2).PaddingX(theme.Space6).Radius(theme.RadiusSM).
 						AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).
-						Label(theme.Tr("动画教程", "Guide")).KeepFocus()
+						Label(guideLabel).KeepFocus()
 					tutHot := tutLink.Hovered() || tutLink.Pressed()
 					tutFG := pal.Accent
 					if glassShell {
@@ -8862,7 +8857,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 					}
 					tutLink.Children(func() {
 						icons.DrawAnimated(c, icons.Video, theme.IconMicro, pal.MonoIconColors(tutFG), tutHot)
-						ui.Text(c, theme.Tr("动画教程", "Guide")).
+						ui.Text(c, guideLabel).
 							FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(tutFG).SingleLine()
 					})
 					if tutLink.Clicked() {
@@ -9135,7 +9130,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 			if st.OutlineZoomID != 0 {
 				items = append(items, hintItem{keys: []string{"Esc"}, label: theme.Tr("返回上级", "Zoom out")})
 			} else {
-				items = append(items, hintItem{dotKey: true, label: theme.Tr("点圆点聚焦", "Click dot to zoom")})
+				items = append(items, hintItem{dotKey: true, label: theme.Tr("点圆点聚焦", "Click dot to focus")})
 			}
 			for i, it := range items {
 				itemRow := ui.Row(c.Key(fmt.Sprintf("mm-hint-%d", i))).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
@@ -9179,7 +9174,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 				Height(theme.HeightCompact).PaddingX(theme.Space10).Margin(0, theme.Space4, 0, theme.Space4).
 				Radius(theme.RadiusMD).AlignItems(ui.Center).Gap(theme.Space4).
 				Cursor(ui.CursorPointer).Shrink(0).Label(theme.Tr("教程", "Guide")).KeepFocus()
-			bui.Tooltip(c, tutBtn, theme.Tr("观看快捷键动画教程", "Watch animated shortcut guide"))
+			bui.Tooltip(c, tutBtn, theme.Tr("看快捷键动画", "Watch shortcut demo"))
 			tutHot := tutBtn.Hovered() || tutBtn.Pressed()
 			tutFG := pal.TextSecondary
 			tutBG := ui.Transparent
@@ -9221,10 +9216,11 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 		}
 
 		bui.VDivider(c.Key("mm-sc-sep-"+id), theme.Space12)
+		shortcutLabel := theme.Tr("快捷键", "Shortcuts")
 		scBtn := ui.ButtonBase(c.Key("mm-sc-btn-" + id)).
 			Height(theme.HeightControl).PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space4).
-			Cursor(ui.CursorPointer).Shrink(0).Label(theme.Tr("快捷键", "Shortcuts")).KeepFocus()
-		bui.TooltipShortcut(c, scBtn, theme.Tr("快捷键速查", "Keyboard shortcuts"), mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"))
+			Cursor(ui.CursorPointer).Shrink(0).Label(shortcutLabel).KeepFocus()
+		bui.TooltipShortcut(c, scBtn, shortcutLabel, mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"))
 		scHot := scBtn.Hovered() || scBtn.Pressed()
 		scFG := pal.TextSecondary
 		if glassShell {

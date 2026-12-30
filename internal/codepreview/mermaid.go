@@ -552,19 +552,19 @@ func parseMermaidStyle(s string) (MermaidStyle, bool) {
 func ParseMermaidGraph(src string) (MermaidGraph, string) {
 	g := MermaidGraph{Direction: "TD", Labels: map[string]string{}, Shapes: map[string]MermaidShape{}, Membership: map[string]string{}, Styles: map[string]MermaidStyle{}, NodeLines: map[string][]int{}}
 	fail := func(line int) (MermaidGraph, string) {
-		return MermaidGraph{}, fmt.Sprintf(theme.Tr("Mermaid 第 %d 行暂无法解析，请查看源码", "Mermaid syntax on line %d is not supported; see source"), line)
+		return MermaidGraph{}, fmt.Sprintf(theme.Tr("Mermaid 第 %d 行有误，请查源码", "Mermaid error at line %d. See source."), line)
 	}
 	if len(src) > MaxMermaidSourceBytes {
-		return MermaidGraph{}, theme.Tr("Mermaid 内容过大，请查看源码", "Mermaid source is too large; see source")
+		return MermaidGraph{}, theme.Tr("图过大，请查源码", "Chart too large. See source.")
 	}
 	statements := mermaidStatements(src)
 	if len(statements) == 0 {
-		return MermaidGraph{}, theme.Tr("Mermaid 图表内容为空或无法解析", "Empty or unrecognized Mermaid diagram")
+		return MermaidGraph{}, theme.Tr("图为空或无效", "Empty or invalid diagram")
 	}
 	kind := strings.Fields(statements[0].text)[0]
 	switch strings.ToLower(kind) {
 	case "sequencediagram", "classdiagram", "classdiagram-v2", "statediagram", "statediagram-v2", "erdiagram", "gantt", "pie", "journey", "gitgraph", "mindmap", "timeline", "sankey-beta", "xychart-beta", "quadrantchart", "requirementdiagram", "block-beta", "architecture-beta", "kanban", "packet-beta", "c4context", "c4container", "c4component", "c4dynamic", "c4deployment", "radar-beta", "treemap-beta":
-		return MermaidGraph{}, theme.Tr("此 Mermaid 图表类型暂不支持原生预览，源码已保留", "This Mermaid diagram type does not yet have a native preview; source is preserved")
+		return MermaidGraph{}, theme.Tr("不支持此图，源码已保留", "Unsupported diagram. Source kept.")
 	}
 	classes := map[string][]string{}
 	defs := map[string]MermaidStyle{}
@@ -590,7 +590,7 @@ func ParseMermaidGraph(src string) (MermaidGraph, string) {
 			g.Shapes[t.id] = MermaidShapeRect
 		}
 		if t.approx {
-			warn(theme.Tr("部分 Mermaid 节点形状以简化形状显示", "Some Mermaid node shapes use a simplified shape"))
+			warn(theme.Tr("部分节点简化显示", "Some shapes simplified"))
 		}
 		if t.explicit {
 			g.Labels[t.id] = t.label
@@ -669,7 +669,7 @@ func ParseMermaidGraph(src string) (MermaidGraph, string) {
 			name, body := head[:split], strings.TrimSpace(head[split:])
 			st, ignored := parseMermaidStyle(body)
 			if ignored {
-				warn(theme.Tr("部分 Mermaid 样式暂未显示", "Some Mermaid styles are not rendered"))
+				warn(theme.Tr("部分样式未显示", "Some styles omitted"))
 			}
 			switch fields[0] {
 			case "classDef":
@@ -692,7 +692,7 @@ func ParseMermaidGraph(src string) (MermaidGraph, string) {
 			continue
 		case "click", "callback":
 			// Deliberately do not execute diagram-provided commands or URLs.
-			warn(theme.Tr("Mermaid 点击动作未启用", "Mermaid click actions are disabled"))
+			warn(theme.Tr("点击操作已禁用", "Clicks disabled"))
 			continue
 		}
 		r := mermaidReader{s: s}
@@ -718,7 +718,7 @@ func ParseMermaidGraph(src string) (MermaidGraph, string) {
 			for _, a := range left {
 				for _, b := range right {
 					if len(g.Edges) >= MaxMermaidEdges {
-						return MermaidGraph{}, theme.Tr("Mermaid 连接过多，请查看源码", "Too many Mermaid connections; see source")
+						return MermaidGraph{}, theme.Tr("连线过多，请查源码", "Too many edges. See source.")
 					}
 					e := edge
 					e.From, e.To, e.Line = a.id, b.id, line
@@ -728,22 +728,22 @@ func ParseMermaidGraph(src string) (MermaidGraph, string) {
 			left = right
 		}
 		if len(g.Nodes) > MaxMermaidNodes {
-			return MermaidGraph{}, theme.Tr("Mermaid 节点过多，请查看源码", "Too many Mermaid nodes; see source")
+			return MermaidGraph{}, theme.Tr("节点过多，请查源码", "Too many nodes. See source.")
 		}
 	}
 	if len(stack) != 0 {
 		return fail(statements[len(statements)-1].line)
 	}
 	if len(g.Nodes) == 0 {
-		return MermaidGraph{}, theme.Tr("Mermaid 图表内容为空或无法解析", "Empty or unrecognized Mermaid diagram")
+		return MermaidGraph{}, theme.Tr("图为空或无效", "Empty or invalid diagram")
 	}
 	labelTooLong := func(s string) bool { return utf8.RuneCountInString(s) > maxMermaidLabelRunes }
 	for _, id := range g.Nodes {
 		if labelTooLong(g.Labels[id]) {
-			return MermaidGraph{}, theme.Tr("Mermaid 标签过长，请查看源码", "Mermaid label is too long; see source")
+			return MermaidGraph{}, theme.Tr("标签过长，请查源码", "Label too long. See source.")
 		}
 		if _, ok := groupIndex[id]; ok {
-			return MermaidGraph{}, theme.Tr("暂不支持连接到子图的边，请查看源码", "Edges connected directly to subgraphs are not yet supported; see source")
+			return MermaidGraph{}, theme.Tr("不支持子图连线，请查源码", "Unsupported subgraph link. See source.")
 		}
 		st := defs["default"]
 		for _, cl := range classes[id] {
@@ -754,12 +754,12 @@ func ParseMermaidGraph(src string) (MermaidGraph, string) {
 	}
 	for _, e := range g.Edges {
 		if labelTooLong(e.Label) {
-			return MermaidGraph{}, theme.Tr("Mermaid 标签过长，请查看源码", "Mermaid label is too long; see source")
+			return MermaidGraph{}, theme.Tr("标签过长，请查源码", "Label too long. See source.")
 		}
 	}
 	for _, gr := range g.Groups {
 		if labelTooLong(gr.Label) {
-			return MermaidGraph{}, theme.Tr("Mermaid 标签过长，请查看源码", "Mermaid label is too long; see source")
+			return MermaidGraph{}, theme.Tr("标签过长，请查源码", "Label too long. See source.")
 		}
 	}
 	for _, spec := range linkStyles {
@@ -774,7 +774,7 @@ func ParseMermaidGraph(src string) (MermaidGraph, string) {
 			if err == nil && n >= 0 && n < len(g.Edges) {
 				g.Edges[n].Style = mergeMermaidStyle(g.Edges[n].Style, spec.style)
 			} else {
-				warn(theme.Tr("部分 Mermaid 样式暂未显示", "Some Mermaid styles are not rendered"))
+				warn(theme.Tr("部分样式未显示", "Some styles omitted"))
 			}
 		}
 	}

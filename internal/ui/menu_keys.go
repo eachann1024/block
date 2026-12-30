@@ -19,7 +19,7 @@ func PluginMenuGroup(items []MenuItemSpec, expanded *bool) []MenuItemSpec {
 	}
 	toggle := MenuItemSpec{ID: "plugin-menu-expand", Label: MorePluginActionsLabel(), OnClick: func() { *expanded = !*expanded }}
 	if *expanded {
-		toggle.Label = theme.Tr("收起插件操作", "Show fewer plugin actions")
+		toggle.Label = theme.Tr("收起插件操作", "Collapse plugin actions")
 	} else {
 		items = items[:InlinePluginActions]
 	}

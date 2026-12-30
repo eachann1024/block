@@ -42,11 +42,11 @@ type CipherStore struct {
 
 func NewCipherStore(rootDir string) (*CipherStore, error) {
 	if strings.TrimSpace(rootDir) == "" {
-		return nil, errors.New(theme.Tr("存储目录不能为空", "Storage folder is required"))
+		return nil, errors.New(theme.Tr("缺少存储目录", "Storage folder required"))
 	}
 	roomsDir := filepath.Join(rootDir, "rooms")
 	if err := os.MkdirAll(roomsDir, 0o700); err != nil {
-		return nil, fmt.Errorf(theme.Tr("创建协同存储目录失败：%w", "Couldn’t create the storage folder: %w"), err)
+		return nil, fmt.Errorf(theme.Tr("无法创建协同目录：%w", "Can’t create sharing folder: %w"), err)
 	}
 	return &CipherStore{rootDir: rootDir}, nil
 }
@@ -58,13 +58,13 @@ func (s *CipherStore) RootDir() string {
 func sanitizeRoomComponent(roomID string) (string, error) {
 	roomID = strings.TrimSpace(roomID)
 	if roomID == "" || len(roomID) > 96 {
-		return "", errors.New(theme.Tr("无效房间 ID", "The room ID is invalid"))
+		return "", errors.New(theme.Tr("房间 ID 无效", "Invalid room ID"))
 	}
 	for i := 0; i < len(roomID); i++ {
 		c := roomID[i]
 		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
 		if !ok {
-			return "", errors.New(theme.Tr("房间 ID 包含非法字符", "The room ID contains characters that aren’t allowed"))
+			return "", errors.New(theme.Tr("房间 ID 含非法字符", "Invalid room ID character"))
 		}
 	}
 	return roomID, nil
@@ -291,7 +291,7 @@ func (s *CipherStore) ExportEncryptedBackup(w io.Writer) error {
 	}{
 		Format:    "block-collab-encrypted-backup-v1",
 		CreatedAt: time.Now().UTC(),
-		Note:      theme.Tr("仅包含端到端加密密文分片与房间校验哈希，不含任何明文笔记内容。", "Contains only end-to-end encrypted data and room hashes, with no readable note content."),
+		Note:      theme.Tr("仅含端到端加密分片和房间校验哈希，无明文笔记。", "Only end-to-end encrypted chunks and room hashes. No plaintext notes."),
 	}
 	manBytes, _ := json.MarshalIndent(manifest, "", "  ")
 	if err := writeTarBytes(tw, "manifest.json", manBytes, time.Now().UTC()); err != nil {

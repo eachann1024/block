@@ -371,9 +371,9 @@ func (s *VideoControlState) ToggleLoop(target videoControlTarget, now time.Time)
 	next := !target.Loop()
 	target.SetLoop(next)
 	if next {
-		s.showOSD(theme.Tr("循环播放：开", "Loop: On"), now)
+		s.showOSD(theme.Tr("已开循环", "Loop on"), now)
 	} else {
-		s.showOSD(theme.Tr("循环播放：关", "Loop: Off"), now)
+		s.showOSD(theme.Tr("已关循环", "Loop off"), now)
 	}
 }
 
@@ -998,7 +998,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 			case opts.HideVideo:
 				ui.Column(c).FillWidth().Height(placeholderH).Center().Gap(theme.Space8).Children(func() {
 					icons.Duo(c, icons.Video, theme.IconChrome, true)
-					ui.Text(c, theme.Tr("正在放大视图中播放", "Playing in expanded viewer")).
+					ui.Text(c, theme.Tr("在放大视图播放中", "Playing in expanded view")).
 						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 						TextColor(pal.TextSecondary).SingleLine()
 				})
@@ -1087,7 +1087,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 			// Floating top-center OSD pill, transient for seek/volume/speed/loop.
 			if !opts.HideVideo && !st.BoostActive && osdActive {
 				osdTop := max(opts.TopInset, theme.Space12)
-				ui.Row(c.Key(opts.ID+"-osd-wrap")).Absolute().Top(osdTop).Left(0).Right(0).Justify(ui.Center).IgnoreInput(true).Children(func() {
+				ui.Row(c.Key(opts.ID + "-osd-wrap")).Absolute().Top(osdTop).Left(0).Right(0).Justify(ui.Center).IgnoreInput(true).Children(func() {
 					pill := ui.Row(c.Key(opts.ID+"-osd")).
 						Padding(theme.Space6, theme.Space12).Gap(theme.Space6).
 						AlignItems(ui.Center)
@@ -1248,7 +1248,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						playTip = theme.Tr("暂停", "Pause")
 					} else if player.Ended() {
 						playIcon = svgVidReplay
-						playTip = theme.Tr("重新播放", "Replay")
+						playTip = theme.Tr("重播", "Replay")
 					}
 					renderVideoSiblingButton(c, opts, darkDock, false)
 					playBtn := renderVideoPlayButton(c, opts.ID+"-play", playIcon, playTip, darkDock)
@@ -1274,7 +1274,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						st.SeekBy(target, -videoSeekStep, now)
 					}
 
-					fwdBtn := renderVideoGlyphButton(c, opts.ID+"-fwd", svgVidForward, theme.Tr("快进 5 秒（按住 → 3 倍速）", "Forward 5s (Hold → for 3x)"), "→", false, darkDock)
+					fwdBtn := renderVideoGlyphButton(c, opts.ID+"-fwd", svgVidForward, theme.Tr("快进 5 秒，按住 → 以 3 倍速播放", "Skip 5s. Hold → for 3×"), "→", false, darkDock)
 					if fwdBtn.Clicked() {
 						if opts.OnInteract != nil {
 							opts.OnInteract()
@@ -1344,8 +1344,8 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 					RichTooltip(c, speedBtn, TooltipSpec{
 						Placement: TooltipAbove,
 						Rows: []TooltipRow{
-							{Trigger: theme.Tr("切换播放倍速", "Playback speed"), Shortcut: "< / >"},
-							{Trigger: theme.Tr("按住右键 / → 3x 倍速", "Hold Right / → for 3x")},
+							{Trigger: theme.Tr("调整倍速", "Change speed"), Shortcut: "< / >"},
+							{Trigger: theme.Tr("按住鼠标右键或 → 加速至 3 倍", "Hold right-click or → for 3×")},
 						},
 					})
 					speedBtn.Children(func() {

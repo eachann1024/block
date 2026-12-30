@@ -260,16 +260,16 @@ func (h *pluginHostUI) Capabilities() map[string]bool {
 	notify = ready && notify && mygo.NotificationsSupported() && systemintegration.CheckNotificationPermission(ctx) == nil
 	return map[string]bool{
 		"notify": notify, "notify_click": notify && notifyClick,
-		"secrets":               systemintegration.CredentialsAvailable(ctx),
-		"open_url":              ready, "open_file": ready, "workspace_open_file": true,
-		"reveal":                ready, "reveal_path": ready,
-		"open_dialog":           ready, "save_dialog": ready, "save_dialog_directory": ready,
-		"save_download":         ready,
-		"clipboard_read":        ready, "clipboard_write": ready,
-		"clipboard_html":        ready, "clipboard_image": ready,
-		"trash":                 ready,
-		"badge":                 ready && systemintegration.BadgeAvailable(ctx),
-		"wake":                  ready && systemintegration.WakeAvailable(ctx), "network": ready, "focus": ready,
+		"secrets":  systemintegration.CredentialsAvailable(ctx),
+		"open_url": ready, "open_file": ready, "workspace_open_file": true,
+		"reveal": ready, "reveal_path": ready,
+		"open_dialog": ready, "save_dialog": ready, "save_dialog_directory": ready,
+		"save_download":  ready,
+		"clipboard_read": ready, "clipboard_write": ready,
+		"clipboard_html": ready, "clipboard_image": ready,
+		"trash": ready,
+		"badge": ready && systemintegration.BadgeAvailable(ctx),
+		"wake":  ready && systemintegration.WakeAvailable(ctx), "network": ready, "focus": ready,
 	}
 }
 
@@ -368,13 +368,12 @@ func (h *pluginHostUI) notifyNotificationPermissionDenied() {
 
 	h.w.notifyBanner(plugins.ToastRequest{
 		Message: theme.Tr(
-			"系统已关闭 Block 的通知权限，开启后可接收提醒。",
-			"System notifications are turned off for Block. Enable them to receive alerts.",
+			"通知已关闭，请在系统设置中开启。", "Turn on notifications in System Settings.",
 		),
 		Tone: "warning",
 		Action: &plugins.ToastAction{
 			ID:    "open_notification_settings",
-			Label: theme.Tr("前往系统设置", "Open settings"),
+			Label: theme.Tr("系统设置", "System Settings"),
 		},
 		OnAction: func() {
 			go func() {
@@ -789,7 +788,7 @@ func (h *pluginHostUI) Trash(path string, allowed, validPath func() bool) error 
 	result, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent: h.w.Window(), Type: mygo.MessageWarning,
 		Title:         theme.Tr("移到回收站", "Move to Trash"),
-		Message:       theme.Tr("将这个文件移到系统回收站？", "Move this file to the system trash?"),
+		Message:       theme.Tr("将文件移到系统回收站？", "Move file to system trash?"),
 		Detail:        path,
 		Buttons:       []string{theme.Tr("移到回收站", "Move to Trash"), theme.Tr("取消", "Cancel")},
 		DefaultButton: 1, CancelButton: 1,

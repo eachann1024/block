@@ -178,7 +178,7 @@ func (c *Controller) openAILink(raw string) {
 			}
 			c.runAIMain(func() {
 				if nh, ok := host.(aiHostNotifyPathError); ok {
-					nh.NotifyPathError(theme.Tr("目标笔记或文件不存在", "Target note or file does not exist"))
+					nh.NotifyPathError(theme.Tr("找不到目标笔记或文件", "Note or file not found"))
 				}
 			})
 			return

@@ -5764,17 +5764,17 @@ func allSlashItems() []blockMenuItem {
 		{Kind: cmdTable, Label: theme.Tr("表格", "Table"), Keywords: "table biaoge 表格"},
 		{Separator: true},
 		{Kind: cmdTurnBullet, Label: theme.Tr("无序列表", "Bulleted list"), Keywords: "bullet list ul wuxu liebiao 无序列表", Hint: "-"},
-		{Kind: cmdTurnTodo, Label: theme.Tr("待办清单", "Checklist"), Keywords: "todo task check checklist checkbox daiban qingdan 待办清单", Hint: "[]"},
-		{Kind: cmdCode, Label: theme.Tr("代码块", "Code Block"), Keywords: "code codeblock block daima 代码块", Hint: "```"},
+		{Kind: cmdTurnTodo, Label: theme.Tr("待办", "Checklist"), Keywords: "todo task check checklist checkbox daiban qingdan 待办清单", Hint: "[]"},
+		{Kind: cmdCode, Label: theme.Tr("代码块", "Code block"), Keywords: "code codeblock block daima 代码块", Hint: "```"},
 		{Kind: cmdDivider, Label: theme.Tr("分隔线", "Divider"), Keywords: "divider hr line fengexian 分隔线", Hint: "---"},
 		{Kind: cmdImage, Label: theme.Tr("图片", "Image"), Keywords: "image picture photo tupian 图片"},
 		{Kind: cmdTurnNumbered, Label: theme.Tr("有序列表", "Numbered list"), Keywords: "number numbered ordered list ol youxu liebiao 有序列表", Hint: "1."},
 		{Kind: cmdTurnQuote, Label: theme.Tr("引用", "Quote"), Keywords: "quote blockquote yinyong 引用", Hint: ">"},
 		{Kind: cmdCallout, Label: theme.Tr("标注", "Callout"), Keywords: "callout note tip warning alert biaozhu 标注 提示", Hint: "[!note]"},
 		{Separator: true},
-		{Kind: cmdCodeMindMap, Label: theme.Tr("思维导图", "Mind map"), Keywords: "mindmap mind map siweidaotu naotu daotu 思维导图 脑图 导图", Hint: "```mindmap"},
-		{Kind: cmdCodeMermaid, Label: theme.Tr("Mermaid 图表", "Mermaid diagram"), Keywords: "mermaid diagram flow chart tubiao liuchengtu 图表 流程图", Hint: "```mermaid"},
-		{Kind: cmdCodeMath, Label: theme.Tr("数学公式", "Math formula"), Keywords: "math latex formula shuxue gongshi 数学公式", Hint: "$$"},
+		{Kind: cmdCodeMindMap, Label: theme.Tr("导图", "Mind map"), Keywords: "mindmap mind map siweidaotu naotu daotu 思维导图 脑图 导图", Hint: "```mindmap"},
+		{Kind: cmdCodeMermaid, Label: theme.Tr("Mermaid", "Mermaid"), Keywords: "mermaid diagram flow chart tubiao liuchengtu 图表 流程图", Hint: "```mermaid"},
+		{Kind: cmdCodeMath, Label: theme.Tr("公式", "Formula"), Keywords: "math latex formula shuxue gongshi 数学公式", Hint: "$$"},
 	}
 }
 
@@ -5831,7 +5831,7 @@ func allHandleMenuItems(idx, count int, hasFrontmatter bool, b *model.Block) []b
 			var items []blockMenuItem
 			if strings.TrimSpace(b.ImageSrc) != "" {
 				items = append(items,
-					blockMenuItem{Kind: cmdMediaFullscreen, Label: theme.Tr("全屏查看", "Fullscreen"), Hint: "F"},
+					blockMenuItem{Kind: cmdMediaFullscreen, Label: theme.Tr("全屏", "Fullscreen"), Hint: "F"},
 					blockMenuItem{Kind: cmdOpenExternal, Label: theme.Tr("用默认程序打开", "Open externally")},
 					blockMenuItem{Separator: true},
 				)
@@ -5842,7 +5842,7 @@ func allHandleMenuItems(idx, count int, hasFrontmatter bool, b *model.Block) []b
 			}
 			items = append(items,
 				blockMenuItem{Kind: cmdAlignLeft, Label: theme.Tr("左对齐", "Align left"), Disabled: curAlign == model.ImageAlignLeft},
-				blockMenuItem{Kind: cmdAlignCenter, Label: theme.Tr("居中对齐", "Align center"), Disabled: curAlign == model.ImageAlignCenter},
+				blockMenuItem{Kind: cmdAlignCenter, Label: theme.Tr("居中", "Center"), Disabled: curAlign == model.ImageAlignCenter},
 				blockMenuItem{Kind: cmdAlignRight, Label: theme.Tr("右对齐", "Align right"), Disabled: curAlign == model.ImageAlignRight},
 				blockMenuItem{Separator: true},
 			)
@@ -5866,9 +5866,9 @@ func allHandleMenuItems(idx, count int, hasFrontmatter bool, b *model.Block) []b
 			canon := codepreview.CanonicalLanguage(b.Language)
 			if canon == "mindmap" {
 				items := []blockMenuItem{
-					{Kind: cmdMindMapToggleLayout, Label: theme.Tr("切换布局（右展/平衡）", "Toggle layout")},
-					{Kind: cmdMindMapFullscreen, Label: theme.Tr("全屏查看", "Fullscreen")},
-					{Kind: cmdMindMapExport, Label: theme.Tr("导出思维导图", "Export mind map")},
+					{Kind: cmdMindMapToggleLayout, Label: theme.Tr("切换右展/平衡布局", "Toggle layout")},
+					{Kind: cmdMindMapFullscreen, Label: theme.Tr("全屏", "Fullscreen")},
+					{Kind: cmdMindMapExport, Label: theme.Tr("导出导图", "Export mind map")},
 					{Separator: true},
 				}
 				return appendCommonHandleItems(items, idx, count, hasFrontmatter)
@@ -5889,10 +5889,10 @@ func allHandleMenuItems(idx, count int, hasFrontmatter bool, b *model.Block) []b
 		{Kind: cmdTurnH6, Label: theme.Tr("六级标题", "Heading 6")},
 		{Kind: cmdTurnBullet, Label: theme.Tr("无序列表", "Bulleted list"), Hint: formatShortcutDisplay("⌘⌥5", "Ctrl+Alt+5")},
 		{Kind: cmdTurnNumbered, Label: theme.Tr("有序列表", "Numbered list"), Hint: formatShortcutDisplay("⌘⌥6", "Ctrl+Alt+6")},
-		{Kind: cmdTurnTodo, Label: theme.Tr("待办清单", "Checklist"), Hint: formatShortcutDisplay("⌘⌥4", "Ctrl+Alt+4")},
+		{Kind: cmdTurnTodo, Label: theme.Tr("待办", "Checklist"), Hint: formatShortcutDisplay("⌘⌥4", "Ctrl+Alt+4")},
 		{Kind: cmdTurnQuote, Label: theme.Tr("引用", "Quote"), Hint: formatShortcutDisplay("⌘⌥9", "Ctrl+Alt+9")},
 		{Kind: cmdCallout, Label: theme.Tr("标注", "Callout")},
-		{Kind: cmdCode, Label: theme.Tr("代码块", "Code Block"), Hint: formatShortcutDisplay("⌘⌥8", "Ctrl+Alt+8")},
+		{Kind: cmdCode, Label: theme.Tr("代码块", "Code block"), Hint: formatShortcutDisplay("⌘⌥8", "Ctrl+Alt+8")},
 		{Separator: true},
 	}
 	if b != nil {
@@ -7567,7 +7567,7 @@ func (s *Session) pollAnnotationGeneration() {
 			if res.Error != "" || text == "" {
 				a.AIError = res.Error
 				if a.AIError == "" {
-					a.AIError = theme.Tr("未收到回复，批注已保留。", "No reply. Annotation kept.")
+					a.AIError = theme.Tr("无回复，批注已保留", "No reply. Annotation kept.")
 				}
 				updated++
 				continue

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"block/internal/files"
@@ -196,9 +197,13 @@ func hasExportMedia(doc *model.Doc) bool {
 	return false
 }
 
+func emptyExportError() error {
+	return errors.New(theme.Tr("无可导出内容", "Nothing to export"))
+}
+
 func (c *Controller) copyWithCache(req exportRequest, services ui.Services) (int, error) {
 	if req.doc == nil {
-		return 0, errors.New(theme.Tr("当前没有可导出的内容", "Nothing to export"))
+		return 0, emptyExportError()
 	}
 	format := req.format
 	switch format {
@@ -251,7 +256,7 @@ func (c *Controller) copyRequest(req exportRequest, services ui.Services) error 
 			c.notice = err.Error()
 		} else {
 			c.copied = true
-			c.notice = theme.Tr("已复制到剪贴板", "Copied to clipboard")
+			c.notice = "" // The Copy button already confirms success.
 		}
 	}
 	c.mu.Unlock()
@@ -277,7 +282,7 @@ func (c *Controller) saveRequest(req exportRequest, outPath string) error {
 		return err
 	}
 	if req.doc == nil {
-		err := errors.New(theme.Tr("当前没有可导出的内容", "Nothing to export"))
+		err := emptyExportError()
 		files.LogErrorf("export failed: target=file format=%s elapsed=%s err=%v", req.format, time.Since(start).Round(time.Millisecond), err)
 		return err
 	}
@@ -345,76 +350,99 @@ func (c *Controller) yieldSizing(req exportRequest, copying bool) {
 	}
 }
 
-func (c *Controller) triggerCopy() {
-	c.mu.Lock()
+// All UI entry points, including shortcuts and the injected save dialog,
+// reserve a single action before leaving the controller lock.
+func (c *Controller) beginActionLocked(notice string) (exportRequest, bool) {
 	if !c.open || c.actionRunning || c.pngSave.pending {
-		c.mu.Unlock()
-		return
+		return exportRequest{}, false
 	}
 	c.flushWatermarkPendingLocked()
-	req, services := c.requestLocked(), c.services
-	if !mygo.App.IsReady() {
-		c.mu.Unlock()
-		_ = c.copyRequest(req, services)
+	req := c.requestLocked()
+	c.copied, c.savedPath = false, ""
+	if req.doc == nil {
+		c.notice = emptyExportError().Error()
+		return exportRequest{}, false
+	}
+	c.actionID++
+	c.actionRunning = true
+	c.notice = notice
+	c.pngSave.menu = false
+	return req, true
+}
+
+func (c *Controller) triggerCopy() {
+	c.mu.Lock()
+	req, ok := c.beginActionLocked(theme.Tr("复制中…", "Copying…"))
+	services, id := c.services, c.actionID
+	c.mu.Unlock()
+	if !ok {
 		return
 	}
-	c.actionRunning = true
-	c.notice = theme.Tr("正在复制…", "Copying…")
-	c.savedPath = ""
-	c.copied = false
-	c.mu.Unlock()
 	c.notifyRedraw()
-
-	go func() {
-		defer c.finishAction()
-		c.yieldSizing(req, true)
+	run := func() {
+		defer c.finishAction(id)
+		if mygo.App.IsReady() {
+			c.yieldSizing(req, true)
+		}
 		_ = c.copyRequest(req, services)
-	}()
+	}
+	if mygo.App.IsReady() {
+		go run()
+	} else {
+		run()
+	}
 }
 
 func (c *Controller) triggerSave() {
 	c.mu.Lock()
-	if !c.open || c.actionRunning || c.pngSave.pending {
+	hook := c.OnSaveDialog
+	if hook == nil && !mygo.App.IsReady() {
 		c.mu.Unlock()
 		return
 	}
-	c.flushWatermarkPendingLocked()
-	req := c.requestLocked()
+	req, ok := c.beginActionLocked("")
+	if !ok {
+		c.mu.Unlock()
+		return
+	}
+	id := c.actionID
 	dir := c.defaultExportDirLocked()
 	name := suggestedExportFilename(c.title, req.format)
-	hook := c.OnSaveDialog
 	if hook != nil {
+		c.saving = true
 		c.mu.Unlock()
+		c.notifyRedraw()
+		var once sync.Once
 		hook(dir, name, func(chosen string) {
-			if strings.TrimSpace(chosen) != "" {
-				_ = c.saveRequest(req, chosen)
-			}
+			once.Do(func() {
+				defer c.finishAction(id)
+				c.mu.Lock()
+				valid := id == c.actionID && c.isCurrentRequestLocked(req)
+				c.mu.Unlock()
+				if valid && strings.TrimSpace(chosen) != "" {
+					_ = c.saveRequest(req, chosen)
+				}
+			})
 		})
-		return
-	}
-	if !mygo.App.IsReady() {
-		c.mu.Unlock()
 		return
 	}
 	// If sizing is still in flight, use its result before writing. A large
 	// PNG opens the choice menu instead of silently saving the original.
 	c.syncSizeKeyLocked()
-	c.pngSave.menu = false
 	c.pngSave.savedSize = ""
-	c.notice, c.savedPath = "", ""
-	if c.format == model.ExportPNG && c.sizeLabel == "" && req.doc != nil {
+	if c.format == model.ExportPNG && c.sizeLabel == "" {
+		c.actionRunning = false
 		c.pngSave.pending = true
 		c.mu.Unlock()
 		c.notifyRedraw()
 		return
 	}
 	c.saving = true
-	c.actionRunning = true
 	c.mu.Unlock()
 	c.notifyRedraw()
 
 	go func() {
-		defer c.finishAction()
+		defer c.finishAction(id)
 		c.yieldSizing(req, false)
 		chosen, rerr := files.ReserveUniqueFile(filepath.Join(downloadsDir(dir), name))
 		if rerr != nil {
@@ -446,8 +474,12 @@ func downloadsDir(fallback string) string {
 	return fallback
 }
 
-func (c *Controller) finishAction() {
+func (c *Controller) finishAction(id uint64) {
 	c.mu.Lock()
+	if id != c.actionID {
+		c.mu.Unlock()
+		return
+	}
 	c.actionRunning = false
 	c.saving = false
 	c.mu.Unlock()
@@ -471,29 +503,25 @@ func (c *Controller) Print() error {
 
 func (c *Controller) triggerPrint() {
 	c.mu.Lock()
-	if !c.open || c.actionRunning || c.pngSave.pending {
-		c.mu.Unlock()
-		return
-	}
-	c.flushWatermarkPendingLocked()
-	req, title := c.requestLocked(), c.title
-	if !mygo.App.IsReady() {
-		c.mu.Unlock()
-		_ = c.printRequest(req, title)
-		return
-	}
-	c.actionRunning = true
-	c.notice = theme.Tr("正在准备打印…", "Preparing to print…")
-	c.savedPath = ""
-	c.copied = false
+	req, ok := c.beginActionLocked(theme.Tr("准备打印…", "Preparing to print…"))
+	title, id := c.title, c.actionID
 	c.mu.Unlock()
+	if !ok {
+		return
+	}
 	c.notifyRedraw()
-
-	go func() {
-		defer c.finishAction()
-		c.yieldSizing(req, false)
+	run := func() {
+		defer c.finishAction(id)
+		if mygo.App.IsReady() {
+			c.yieldSizing(req, false)
+		}
 		_ = c.printRequest(req, title)
-	}()
+	}
+	if mygo.App.IsReady() {
+		go run()
+	} else {
+		run()
+	}
 }
 
 func (c *Controller) printRequest(req exportRequest, title string) error {
@@ -505,7 +533,7 @@ func (c *Controller) printRequest(req exportRequest, title string) error {
 		err     error
 	)
 	if req.doc == nil {
-		err = errors.New(theme.Tr("当前没有可导出的内容", "Nothing to export"))
+		err = emptyExportError()
 	} else {
 		data, err = c.exportBytes(req, model.ExportPDF)
 	}

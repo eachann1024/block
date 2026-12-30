@@ -105,15 +105,15 @@ func isPublicWebIP(ip net.IP) bool {
 func validatePublicWebURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u == nil {
-		return nil, errors.New(theme.Tr("无效的网页地址", "Invalid web URL"))
+		return nil, errors.New(theme.Tr("网页地址无效", "Invalid URL"))
 	}
 	scheme := strings.ToLower(u.Scheme)
 	if scheme != "http" && scheme != "https" {
-		return nil, errors.New(theme.Tr("仅支持 http/https 网页地址", "Only http and https URLs are supported"))
+		return nil, errors.New(theme.Tr("仅支持 HTTP(S)", "HTTP(S) only"))
 	}
 	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
 	if host == "" {
-		return nil, errors.New(theme.Tr("网页地址缺少域名", "URL is missing a host"))
+		return nil, errors.New(theme.Tr("地址缺少域名", "Missing host"))
 	}
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
 		return nil, errBlockedWebTarget
@@ -269,7 +269,7 @@ func looksLikeBotChallenge(body string) bool {
 func executeWebSearch(ctx context.Context, query string, maxResults int) (webSearchResponse, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return webSearchResponse{}, errors.New(theme.Tr("请提供搜索关键词", "Enter a search keyword"))
+		return webSearchResponse{}, errors.New(theme.Tr("输入关键词", "Enter keywords"))
 	}
 	if maxResults <= 0 {
 		maxResults = webDefaultMaxResults
@@ -355,9 +355,9 @@ func executeWebSearch(ctx context.Context, query string, maxResults int) (webSea
 
 	if len(out.Results) == 0 && out.Answer == "" {
 		if lastErr != nil {
-			return webSearchResponse{}, fmt.Errorf(theme.Tr("联网搜索失败：%v", "Web search failed: %v"), lastErr)
+			return webSearchResponse{}, fmt.Errorf(theme.Tr("搜索失败：%v", "Search failed: %v"), lastErr)
 		}
-		return webSearchResponse{}, errors.New(theme.Tr("未找到相关搜索结果", "No web search results found"))
+		return webSearchResponse{}, errors.New(theme.Tr("无搜索结果", "No results"))
 	}
 	out.Engine = strings.Join(usedEngines, "+")
 	return out, nil
@@ -807,12 +807,12 @@ func executeWebFetch(ctx context.Context, rawURL string, maxChars int) (webFetch
 	status, finalURL, ct, body, err := webGetBytes(ctx, client, rawURL, webBrowserUA)
 	if err != nil {
 		if errors.Is(err, errBlockedWebTarget) {
-			return webFetchResponse{}, errors.New(theme.Tr("不允许访问本机或内网地址", "Access to local or private network addresses is blocked"))
+			return webFetchResponse{}, errors.New(theme.Tr("禁止访问本机或内网", "Local and private addresses blocked"))
 		}
-		return webFetchResponse{}, fmt.Errorf(theme.Tr("网页读取失败：%v", "Failed to fetch web page: %v"), err)
+		return webFetchResponse{}, fmt.Errorf(theme.Tr("网页读取失败：%v", "Page fetch failed: %v"), err)
 	}
 	if status < 200 || status >= 300 {
-		return webFetchResponse{}, fmt.Errorf(theme.Tr("网页返回 HTTP %d", "Web page returned HTTP %d"), status)
+		return webFetchResponse{}, fmt.Errorf(theme.Tr("网页返回 HTTP %d", "HTTP %d"), status)
 	}
 	resURL := rawURL
 	if finalURL != nil {
@@ -821,7 +821,7 @@ func executeWebFetch(ctx context.Context, rawURL string, maxChars int) (webFetch
 
 	lowCT := strings.ToLower(ct)
 	if strings.Contains(lowCT, "image/") || strings.Contains(lowCT, "video/") || strings.Contains(lowCT, "audio/") || strings.Contains(lowCT, "application/pdf") || strings.Contains(lowCT, "application/octet-stream") {
-		return webFetchResponse{}, fmt.Errorf(theme.Tr("不支持直接读取二进制内容（%s）", "Unsupported binary content type (%s)"), ct)
+		return webFetchResponse{}, fmt.Errorf(theme.Tr("无法直接读取二进制内容（%s）", "Can’t read binary data (%s)"), ct)
 	}
 
 	decoded := decodeWebBytes(ct, body)

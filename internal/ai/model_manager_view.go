@@ -144,7 +144,7 @@ func groupManagedModels(items []managedModelItem) []managedModelGroup {
 		out = append(out, managedModelGroup{key: "on", label: theme.Tr("已启用", "Enabled"), items: on})
 	}
 	if len(off) > 0 {
-		out = append(out, managedModelGroup{key: "off", label: theme.Tr("未启用", "Disabled"), items: off})
+		out = append(out, managedModelGroup{key: "off", label: theme.Tr("已停用", "Disabled"), items: off})
 	}
 	return out
 }
@@ -293,7 +293,7 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 				ui.Row(cUI).Shrink(0).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {
 					refTip := theme.Tr("刷新模型", "Refresh models")
 					if isLoading {
-						refTip = theme.Tr("正在刷新…", "Refreshing…")
+						refTip = theme.Tr("刷新中…", "Refreshing…")
 					}
 					refBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
 						ID:       "ai-model-mgr-refresh",
@@ -340,14 +340,14 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 					return
 				}
 				if len(filtered) == 0 {
-					msg := theme.Tr("暂无可用模型", "No models available")
+					msg := theme.Tr("暂无模型", "No models")
 					switch {
 					case status == "unconfigured":
-						msg = theme.Tr("请先填写连接信息", "Configure connection first")
+						msg = theme.Tr("先配置连接", "Set up connection first")
 					case strings.HasPrefix(status, "error:"):
-						msg = theme.Tr("无法获取模型", "Models unavailable")
+						msg = theme.Tr("获取模型失败", "Can’t load models")
 					case query != "" && len(items) > 0:
-						msg = theme.Tr("无匹配模型", "No matching models")
+						msg = theme.Tr("无匹配项", "No matches")
 					}
 					bui.EmptyList(cUI, msg, emptyH)
 					return
@@ -419,9 +419,9 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 						}
 						row.Children(func() {
 							starID := "ai-model-mgr-star-" + uid
-							starTip := theme.Tr("置顶常用", "Pin model")
+							starTip := theme.Tr("置顶", "Pin")
 							if item.Pinned {
-								starTip = theme.Tr("取消置顶", "Unpin model")
+								starTip = theme.Tr("取消置顶", "Unpin")
 							}
 							starBtn := ui.ButtonBase(cUI.Key(starID)).Size(theme.HeightMicro, theme.HeightMicro).
 								Shrink(0).Center().Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(starTip)

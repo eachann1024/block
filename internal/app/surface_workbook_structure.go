@@ -20,7 +20,7 @@ import (
 func (s *TabSurface) renameWorksheet(name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return errors.New(theme.Tr("请填写工作表名称。", "Enter a worksheet name."))
+		return errors.New(theme.Tr("输入表名", "Enter sheet name"))
 	}
 	return s.changeWorkbookStructure("rename", name, 0)
 }
@@ -46,7 +46,7 @@ func (s *TabSurface) changeWorkbookStructureAt(op, target string, index, from in
 	b := s.book
 	tab := op == "create" || op == "delete" || op == "rename"
 	if b == nil || tab && b.locked || op != "create" && (s.Source.ReadOnly || b.current().readOnly || tab && b.current().guard != nil || !tab && !b.current().axisAllowed(op, index)) {
-		return errors.New(theme.Tr("此工作簿或工作表受保护。", "Workbook or worksheet is protected."))
+		return errors.New(theme.Tr("工作簿或表受保护", "Workbook or sheet protected"))
 	}
 	if err := s.saveSource(); err != nil {
 		return err
@@ -64,7 +64,7 @@ func (s *TabSurface) changeWorkbookStructureAt(op, target string, index, from in
 		}
 		for _, name := range f.GetSheetList() {
 			if (op == "create" || name != active) && strings.EqualFold(name, target) {
-				return errors.New(theme.Tr("已有同名工作表。", "This worksheet name is in use."))
+				return errors.New(theme.Tr("表名已占用", "Sheet name taken"))
 			}
 		}
 		if op == "create" {
@@ -83,7 +83,7 @@ func (s *TabSurface) changeWorkbookStructureAt(op, target string, index, from in
 		active = target
 	case "delete":
 		if len(b.names) < 2 {
-			return errors.New(theme.Tr("至少保留一张可见的工作表。", "Keep at least one visible worksheet."))
+			return errors.New(theme.Tr("至少保留一张可见表", "Keep one sheet visible"))
 		}
 		i := slices.Index(b.names, active)
 		if err = f.DeleteSheet(active); err != nil {
@@ -234,7 +234,7 @@ func (s *TabSurface) editWorksheetAxis(f *excelize.File, op string, index, from 
 }
 
 func unsafeWorksheetAxis() error {
-	return errors.New(theme.Tr("此工作簿包含引用或复杂结构，请在 Excel 中调整行列。", "Adjust rows or columns of this workbook in Excel to preserve references and layout."))
+	return errors.New(theme.Tr("含复杂引用或结构，请在 Excel 中调整行列。", "Complex workbook. Adjust rows and columns in Excel."))
 }
 
 var complexWorksheet = regexp.MustCompile(`<(?:[\w.-]+:)?(?:mergeCell|hyperlink|conditionalFormatting|autoFilter|drawing|legacyDrawing|extLst|rowBreaks|colBreaks|protectedRange)\b|\bhidden="(?:1|true)"`)
@@ -272,10 +272,10 @@ func (s *TabSurface) restoreWorkbook(redo bool) error {
 	}
 	for _, part := range b.sheets {
 		if redo && part.cellRedos > 0 {
-			return errors.New(theme.Tr("请先重做其他工作表中的单元格编辑。", "Redo pending cell edits on other worksheets first."))
+			return errors.New(theme.Tr("先重做其他表的单元格修改", "Redo cell edits on other sheets first"))
 		}
 		if part.state.Buffer.Modified() || !redo && part.state.Buffer.CanUndo() {
-			return errors.New(theme.Tr("请先撤销其他工作表中的后续编辑。", "Undo later cell edits on other worksheets first."))
+			return errors.New(theme.Tr("先撤销其他表的后续修改", "Undo later edits on other sheets first"))
 		}
 	}
 	return s.replaceWorkbook(list[len(list)-1], redo, false)
@@ -400,7 +400,7 @@ func adjustWorksheetXML(data []byte, old, name string) ([]byte, error) {
 			case "hyperlink", "worksheetSource":
 				for _, a := range t.Attr {
 					if a.Name.Local == "sheet" && strings.EqualFold(a.Value, old) || a.Name.Local == "location" && renameFormulaReferences(a.Value, old, name) != a.Value {
-						return nil, errors.New(theme.Tr("其他对象引用此表，请在 Excel 里修改。", "Other objects reference this sheet. Make the change in Excel."))
+						return nil, errors.New(theme.Tr("此表有外部引用，请用 Excel 修改。", "Other objects reference this sheet. Edit in Excel."))
 					}
 				}
 			}
@@ -414,14 +414,14 @@ func adjustWorksheetXML(data []byte, old, name string) ([]byte, error) {
 			// A 3D sheet range can include the sheet between two other names.
 			// INDIRECT can assemble its name from arbitrary text at run time.
 			if indirectReference.MatchString(text) || sheetSpanReference.MatchString(text) {
-				return nil, errors.New(theme.Tr("工作簿包含间接或跨多表区域引用，请在 Excel 里修改工作表。", "This workbook uses indirect or 3D references. Change worksheets in Excel."))
+				return nil, errors.New(theme.Tr("含间接或跨表引用，请在 Excel 中修改工作表。", "Indirect or cross-sheet references. Edit the sheet in Excel."))
 			}
 			updated := renameFormulaReferences(text, old, name)
 			if text == updated {
 				continue
 			}
 			if name == "" {
-				return nil, fmt.Errorf(theme.Tr("其他公式仍引用“%s”，请先移除引用。", "Other formulas still use “%s”. Remove those references first."), old)
+				return nil, fmt.Errorf(theme.Tr("“%s” 仍被引用，请先移除引用。", "Remove formula references to “%s” first."), old)
 			}
 			out.Write(data[last:start])
 			if err = xml.EscapeText(&out, []byte(updated)); err != nil {

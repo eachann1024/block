@@ -431,7 +431,7 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 			}
 			emptyText := st.spec.EmptyText
 			if emptyText == "" {
-				emptyText = theme.Tr("没有匹配项", "No matches")
+				emptyText = theme.Tr("无匹配项", "No matches")
 			}
 
 			shell.Children(func() {

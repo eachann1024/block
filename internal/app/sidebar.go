@@ -643,6 +643,10 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 	glassShell := theme.GlassShellEnabled()
 	c.Key("sidebar")
 	root := ui.Row(c).Width(w).FillHeight().Shrink(0)
+	if p.FloatingCard {
+		// Fit the drawer without changing the saved dock width.
+		root.FillWidth()
+	}
 	if p.FloatingCard && !glassShell {
 		root.Background(pal.Sidebar)
 	}
@@ -650,7 +654,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 	root.Children(func() {
 		col := ui.Column(c.Key("sidebar-body")).Grow(1).MinWidth(0).FillHeight()
 		if glassShell && !p.FloatingCard {
-			bui.GlassSlabSurface(col, glassActive)
+			bui.DockedSidebar(col, glassActive)
 		}
 		allowFileDrop := p.OnDropFiles != nil
 		fileDragOver := allowFileDrop && col.FileDragOver()
@@ -701,7 +705,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			}
 
 			// 2. Scrollable file tree.
-			treeContainer := ui.Box(c).Grow(1).MinHeight(120).FillWidth()
+			treeContainer := ui.Box(c).Grow(1).MinHeight(0).FillWidth()
 			if glassShell {
 				treeContainer.MinHeight(0)
 			}
@@ -741,13 +745,12 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							})
 							return
 						}
+						// The header already creates a note. Keep an explicit fallback
+						// when a glass host did not supply its own header.
 						if len(rows) == 0 {
-							choices := ui.Column(c).FillWidth().Padding(theme.Space8, 0, 0, 0)
-							choices.Children(func() {
-								if bui.GhostRow(c, "sidebar-empty-new-note", theme.Tr("新建笔记", "New note"), icons.NotePlus).Clicked() && p.OnNewNote != nil {
-									p.OnNewNote()
-								}
-							})
+							if glassShell && !p.FloatingCard && p.RenderGlassTop == nil && p.OnNewNote != nil && bui.GhostRow(c, "sidebar-empty-new-note", theme.Tr("新建笔记", "New note"), icons.NotePlus).Clicked() {
+								p.OnNewNote()
+							}
 							return
 						}
 
@@ -1002,7 +1005,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						temp.Children(func() {
 							bui.SemanticTag(c, bui.TagOptions{Label: label, Tone: bui.TagWarning, Pill: true, Compact: true})
 						})
-						bui.Tooltip(c, temp, theme.Tr("点击保存为笔记本", "Click to save as notebook"))
+						bui.Tooltip(c, temp, theme.Tr("保存为笔记本", "Save as notebook"))
 						bui.Probe(temp, "temporary-notebook-badge")
 						if temp.Clicked() && p.OnPromoteTemporary != nil {
 							p.OnPromoteTemporary()
@@ -1010,7 +1013,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					}
 					if p.ActiveNotebook != "" && p.State.notebookAvail().Missing(p.ActiveNotebook) {
 						status := ui.Box(c.Key("notebook-switcher-missing")).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Warning)
-						tip := theme.Tr("当前文件夹已不可用", "Current folder is unavailable")
+						tip := theme.Tr("文件夹不可用", "Folder unavailable")
 						bui.Tooltip(c, status, tip)
 					}
 					chevTarget := float32(0)
@@ -1137,8 +1140,6 @@ func renderSidebarFileDropOverlay(c *ui.Context, p SidebarProps, pal theme.Palet
 	drop := pal.SidebarDrop()
 	outerRad := float32(0)
 	switch {
-	case glassShell && !p.FloatingCard:
-		outerRad = theme.RadiusSlab
 	case glassShell && p.FloatingCard:
 		outerRad = theme.ModalRadius
 	case p.FloatingCard:
@@ -1149,7 +1150,7 @@ func renderSidebarFileDropOverlay(c *ui.Context, p SidebarProps, pal theme.Palet
 			Radius(theme.RadiusLG).Background(drop.BadgeBG).Border(1, drop.BadgeBorder).Children(func() {
 			icons.Draw(c, icons.FolderPlus, theme.FolderTileGlyph, pal.LitDuoIconColors(pal.Accent))
 		})
-		ui.Text(c, theme.Tr("松开以添加并切换文件夹", "Drop to add & switch folder")).
+		ui.Text(c, theme.Tr("松开添加并切换文件夹", "Drop to add and switch folders")).
 			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 			FontWeight(theme.WeightControl).TextColor(drop.Text).TextAlign(ui.Center)
 	}
@@ -1201,7 +1202,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 				Size:     theme.GlassCapsuleBtnSize,
 				IconSize: theme.IconChrome,
 				Radius:   theme.RadiusPill,
-				Tooltip:  theme.Tr("新建页面", "New page"),
+				Tooltip:  theme.Tr("新建笔记", "New note"),
 				Shortcut: bui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
 				Disabled: p.ActiveNotebook == "",
 			})
@@ -1291,7 +1292,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			Size:        28,
 			IconSize:    16,
 			Radius:      theme.RadiusSM,
-			Tooltip:     theme.Tr("新建页面", "New page"),
+			Tooltip:     theme.Tr("新建笔记", "New note"),
 			Shortcut:    bui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
 			Disabled:    p.ActiveNotebook == "",
 			ChromeHover: !p.FloatingCard,
@@ -2189,7 +2190,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				},
 				{
 					ID:      "filter-hidden-files",
-					Label:   theme.Tr("显示隐藏文件和文件夹", "Show hidden files and folders"),
+					Label:   theme.Tr("显示隐藏项", "Show hidden items"),
 					Checked: p.ShowHiddenFiles,
 					OnClick: func() {
 						if p.OnToggleShowHiddenFiles != nil {
@@ -2567,9 +2568,9 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 								})
 							}
 							if missingCount > 0 && p.OnForgetNotebook != nil {
-								label := theme.Tr("移除不可用的文件夹", "Remove unavailable folders")
+								label := theme.Tr("移除失效文件夹", "Remove missing folder")
 								if missingCount > 1 {
-									label = theme.Tr("移除 %d 个不可用的文件夹", "Remove %d unavailable folders")
+									label = theme.Tr("移除 %d 个失效文件夹", "Remove %d missing folders")
 									label = strings.Replace(label, "%d", strconv.Itoa(missingCount), 1)
 								}
 								icTrash := icons.Trash
@@ -2764,7 +2765,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					if p.OnNewNoteIn != nil {
 						items = append(items, bui.MenuItemSpec{
 							ID:    "tree-new-note-in",
-							Label: theme.Tr("新建页面", "New page"),
+							Label: theme.Tr("新建笔记", "New note"),
 							Icon:  &icOpen,
 							OnClick: func() {
 								p.State.ClosePopups()
@@ -2790,7 +2791,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							icFold := icons.FoldAll
 							items = append(items, bui.MenuItemSpec{
 								ID:    "tree-collapse-subtree",
-								Label: theme.Tr("折叠全部子文件夹", "Collapse all subfolders"),
+								Label: theme.Tr("折叠子文件夹", "Collapse subfolders"),
 								Icon:  &icFold,
 								OnClick: func() {
 									p.State.ClosePopups()
@@ -2801,7 +2802,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							icUnfold := icons.UnfoldAll
 							items = append(items, bui.MenuItemSpec{
 								ID:    "tree-expand-subtree",
-								Label: theme.Tr("展开全部子文件夹", "Expand all subfolders"),
+								Label: theme.Tr("展开子文件夹", "Expand subfolders"),
 								Icon:  &icUnfold,
 								OnClick: func() {
 									p.State.ClosePopups()
@@ -2816,7 +2817,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							icCopyLink := icons.LinkCopy
 							items = append(items, bui.MenuItemSpec{
 								ID:    "tree-collab-folder-copy",
-								Label: theme.Tr("复制文件夹协同链接", "Copy folder link"),
+								Label: theme.Tr("复制文件夹链接", "Copy folder link"),
 								Icon:  &icCopyLink,
 								OnClick: func() {
 									p.State.ClosePopups()
@@ -2854,7 +2855,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 								icStop := icons.LinkOff
 								items = append(items, bui.MenuItemSpec{
 									ID:    "tree-collab-stop-dir",
-									Label: fmt.Sprintf(theme.Tr("结束此文件夹内协同 (%d)", "End sharing in folder (%d)"), count),
+									Label: fmt.Sprintf(theme.Tr("结束文件夹内协同 (%d)", "End folder sessions (%d)"), count),
 									Icon:  &icStop,
 									OnClick: func() {
 										p.State.ClosePopups()
@@ -3074,7 +3075,7 @@ func blankTreeMenuItems(p SidebarProps) []bui.MenuItemSpec {
 	items := []bui.MenuItemSpec{
 		{
 			ID:       "blank-new-note",
-			Label:    theme.Tr("新建页面", "New page"),
+			Label:    theme.Tr("新建笔记", "New note"),
 			Shortcut: bui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
 			Icon:     &icNote,
 			OnClick: func() {

@@ -690,25 +690,25 @@ func mindMapPeerModeHint(p PeerNodePresence) string {
 		if p.Editing || p.Mode == "edit" || p.Mode == "outedit" {
 			return theme.Tr("分支内编辑", "Editing inside")
 		}
-		return theme.Tr("折叠分支内", "Inside branch")
+		return theme.Tr("折叠分支内", "In folded branch")
 	}
 	switch p.Mode {
 	case "edit":
-		return theme.Tr("编辑中（已锁定）", "Editing (locked)")
+		return theme.Tr("编辑中（锁定）", "Editing (locked)")
 	case "outedit":
-		return theme.Tr("大纲编辑（已锁定）", "Outline (locked)")
+		return theme.Tr("大纲编辑（锁定）", "Outline (locked)")
 	case "link":
-		return theme.Tr("编辑链接（已锁定）", "Link (locked)")
+		return theme.Tr("编辑链接（锁定）", "Link (locked)")
 	case "drag":
-		return theme.Tr("拖拽中（已锁定）", "Moving (locked)")
+		return theme.Tr("拖动中（锁定）", "Moving (locked)")
 	case "src":
 		if p.Editing {
-			return theme.Tr("正在编辑源码", "Editing source")
+			return theme.Tr("编辑源码", "Editing source")
 		}
 		return theme.Tr("源码", "Source")
 	case "out":
 		if p.Editing {
-			return theme.Tr("正在编辑大纲", "Editing outline")
+			return theme.Tr("编辑大纲", "Editing outline")
 		}
 		return theme.Tr("大纲", "Outline")
 	default:
@@ -912,11 +912,11 @@ func (st *BlockState) notifyNodeLocked(now time.Time, lock PeerNodePresence) {
 	var msg string
 	switch lock.Mode {
 	case "drag":
-		msg = fmt.Sprintf(theme.Tr("%s 正在拖拽此节点，已锁定", "%s is moving this node (locked)"), name)
+		msg = fmt.Sprintf(theme.Tr("%s 正在移动，节点已锁定", "%s is moving this node (locked)"), name)
 	case "link":
-		msg = fmt.Sprintf(theme.Tr("%s 正在编辑此节点链接，已锁定", "%s is editing this node's link (locked)"), name)
+		msg = fmt.Sprintf(theme.Tr("%s 正在编辑，节点链接已锁定", "%s is editing this link (locked)"), name)
 	default:
-		msg = fmt.Sprintf(theme.Tr("%s 正在编辑此节点，已锁定", "%s is editing this node (locked)"), name)
+		msg = fmt.Sprintf(theme.Tr("%s 正在编辑，节点已锁定", "%s is editing this node (locked)"), name)
 	}
 	st.showNotice(now, msg)
 }

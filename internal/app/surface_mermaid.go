@@ -29,7 +29,7 @@ func (s *TabSurface) renderMermaid(c *ui.Context) {
 	if v.buffer != buf || v.version != snap.Version() {
 		v.buffer, v.version = buf, snap.Version()
 		if snap.Len() > codepreview.MaxMermaidSourceBytes {
-			v.preview, v.message = nil, theme.Tr("Mermaid 内容过大，请查看原文。", "This Mermaid file is too large to preview.")
+			v.preview, v.message = nil, theme.Tr("Mermaid 图过大，请查看原文。", "Mermaid chart too large. View source.")
 		} else {
 			src := snap.Slice(0, snap.Len())
 			v.preview, v.message = editor.NewMermaidPreview(src)

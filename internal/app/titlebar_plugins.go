@@ -291,16 +291,15 @@ func pluginButtonLabel(b plugins.ResolvedTitlebarButton) string {
 	return nonEmptyOr(b.Tooltip, b.ID)
 }
 
-// renderPageMoreExtensionsSection renders the sticky bottom "Extensions" tray inside
-// the page-more menu, supporting click, keyboard highlight, pin/unpin, and drag-and-drop.
-func renderPageMoreExtensionsSection(
+// renderDrawerExtensions owns plugin launch, keyboard navigation, pinning and reordering.
+func renderDrawerExtensions(
 	c *ui.Context,
 	p TitlebarProps,
 	tray []plugins.ResolvedTitlebarButton,
 	pinnedSet map[string]bool,
 	navItems []bui.MenuItemSpec,
 	trayStartIdx int,
-	hasAbove bool,
+	pinKey bool,
 	availW float32,
 ) {
 	if len(tray) == 0 {
@@ -310,20 +309,18 @@ func renderPageMoreExtensionsSection(
 	vpW, _ := c.Size()
 	narrow := isNarrowTitlebar(vpW, availW)
 
-	if hasAbove {
-		bui.MenuRow(c, bui.MenuItemSpec{Separator: true}, false)
-	}
+	bui.MenuRow(c, bui.MenuItemSpec{Separator: true}, false)
 
 	extSection := ui.Column(c.Key("page-more-extensions")).FillWidth().Shrink(0).Gap(theme.MenuGap)
 	rowHandledDrop := false
-	nextHoveredSlot := ""
+
 	trayMaxH := float32(5)*theme.MenuItemHeight + float32(4)*theme.MenuGap
 
 	extSection.Children(func() {
 		ui.Row(c.Key("page-more-extensions-header")).FillWidth().Shrink(0).
 			Padding(theme.Space4, theme.Space10, theme.Space2, theme.Space10).AlignItems(ui.Center).
 			Children(func() {
-				ui.Text(c, theme.Tr("拓展", "Extensions")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				ui.Text(c, theme.Tr("扩展", "Extensions")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightControl).TextColor(pal.MenuMuted).SingleLine()
 			})
 
@@ -366,9 +363,7 @@ func renderPageMoreExtensionsSection(
 					}
 
 					rowHover := (navIdx < len(navItems) && !navItems[navIdx].SuppressHover) && row.Hovered()
-					if rowHover {
-						nextHoveredSlot = slotID
-					}
+
 					rowBG, rowBorder := ui.Transparent, ui.Transparent
 					switch {
 					case b.Active && kbActive:
@@ -434,7 +429,7 @@ func renderPageMoreExtensionsSection(
 							if pinned {
 								pinA11y = fmt.Sprintf(theme.Tr("取消固定「%s」", "Unpin %s"), label)
 								if narrow {
-									pinTip = theme.Tr("取消固定（窗口加宽后常驻顶栏）", "Unpin (shown inline when wider)")
+									pinTip = theme.Tr("取消固定（加宽窗口可见）", "Unpin (visible in wider windows)")
 								} else {
 									pinTip = theme.Tr("取消固定", "Unpin from titlebar")
 								}
@@ -454,7 +449,8 @@ func renderPageMoreExtensionsSection(
 								ActiveStyle: bui.ActiveAccentFlat,
 								AlwaysDuo:   pinned,
 							}).KeepFocus()
-							if pinBtn.Clicked() {
+							// Resolve P against this frame, after keyboard/pointer arbitration.
+							if pinBtn.Clicked() || (pinKey && (kbActive || p.MenuState.MenuCursor < 0 && rowHover)) {
 								p.OnTogglePinPlugin(slotID)
 							}
 						}
@@ -469,9 +465,7 @@ func renderPageMoreExtensionsSection(
 			p.OnReorderPluginButton(dropped.SlotID, "", true, false)
 		}
 	}
-	if p.MenuState != nil {
-		p.MenuState.HoverPluginSlotID = nextHoveredSlot
-	}
+
 }
 
 func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, availW float32) {

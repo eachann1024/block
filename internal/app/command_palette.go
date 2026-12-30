@@ -17,7 +17,7 @@ import (
 const (
 	commandPaletteWidth     float32 = 560
 	commandPaletteMaxHeight float32 = 520
-	commandPaletteHeaderH   float32 = 52
+	commandPaletteHeaderH   float32 = 44
 	commandPaletteFooterH   float32 = 36
 	commandPaletteEmptyH    float32 = 160
 )
@@ -134,15 +134,37 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 		p.selected = len(filtered) - 1
 	}
 
-	_, vpH := c.Size()
-	maxCardH := commandPaletteMaxHeight
-	if vpH > 0 {
-		availH := max(vpH-2*theme.ModalMarginCentered, 1)
-		maxCardH = min(commandPaletteMaxHeight, availH)
+	vpW, vpH := c.Size()
+	// The native traffic lights stay above modal content. Reserve their full
+	// band even at the smallest window height, then center in the remaining area.
+	top := float32(0)
+	if bui.MacTrafficLightClear() {
+		top = bui.WindowTitleBarHeight() - theme.Space8
 	}
-	maxBodyH := max(maxCardH-commandPaletteHeaderH-commandPaletteFooterH-2, 0)
+	margin := min(theme.ModalMarginCentered, max((vpW-320)/2, theme.Space8), max((vpH-320)/2, theme.Space8))
+	maxCardH := min(commandPaletteMaxHeight, max(vpH-top-2*margin, 1))
+	footerH := commandPaletteFooterH
+	compactHints := min(commandPaletteWidth, vpW-2*margin) < 270
+	if compactHints {
+		footerH = 2*theme.KeycapHeight + theme.Space4 + 2*theme.Space8
+	}
+	maxBodyH := max(maxCardH-commandPaletteHeaderH-footerH-2, 1)
 
+	// A submitted text field may also deliver Enter in OnTextKey. Execute
+	// the chosen command once, even if a pointer event lands in this frame.
+	execute := func(chosen PaletteItem) {
+		if !p.open {
+			return
+		}
+		p.Close()
+		if onRun != nil {
+			onRun(chosen)
+		}
+	}
 	runSelected := func() {
+		if !p.open {
+			return
+		}
 		if p.query != p.lastQuery {
 			p.lastQuery = p.query
 			p.selected = 0
@@ -152,11 +174,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 		if len(filtered) == 0 || p.selected < 0 || p.selected >= len(filtered) {
 			return
 		}
-		chosen := filtered[p.selected]
-		p.Close()
-		if onRun != nil {
-			onRun(chosen)
-		}
+		execute(filtered[p.selected])
 	}
 
 	stepSelection := func(delta int) {
@@ -170,6 +188,8 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 	bui.Dialog(c, "command-palette", theme.Tr("命令面板", "Command palette"), &p.open, bui.ModalLayout{
 		Width:     commandPaletteWidth,
 		MaxHeight: maxCardH,
+		NoScroll:  true,
+		Offset:    ui.Point{Y: top / 2},
 		Centered:  true,
 	}, func() {
 		if bui.MatchShortcut(c, bui.DefaultCommandPaletteShortcut) ||
@@ -194,7 +214,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 				in = ui.TextInputBase(c.Key("command-palette-input"), &p.query).
 					Grow(1).MinWidth(0).Height(30).Padding(0).
 					Label(theme.Tr("命令面板", "Command palette")).
-					Placeholder(theme.Tr("输入命令名称…", "Type a command…")).
+					Placeholder(theme.Tr("输入命令…", "Type a command…")).
 					PlaceholderColor(pal.Placeholder).
 					FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
 					TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
@@ -242,33 +262,45 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 			}
 		}
 
+		if !p.open {
+			return
+		}
+
 		if len(filtered) == 0 {
-			emptyMsg := theme.Tr("没有匹配的命令", "No matching commands")
+			emptyMsg := theme.Tr("无匹配命令", "No matching commands")
 			if len(items) == 0 {
-				emptyMsg = theme.Tr("暂无可用命令", "No commands available")
+				emptyMsg = theme.Tr("暂无命令", "No commands available")
 			}
-			empty := bui.EmptyList(c.Key("command-palette-empty"), emptyMsg, commandPaletteEmptyH)
+			empty := bui.EmptyList(c.Key("command-palette-empty"), emptyMsg, min(commandPaletteEmptyH, maxBodyH))
 			bui.Probe(empty, "command-palette-empty")
 		} else {
 			glassShell := theme.GlassShellEnabled()
 			listGap := theme.Space2
-			if glassShell {
-				listGap = theme.Space4
+			// Size the viewport in whole rows. Plugin commands reserve an extra
+			// line for their source, so the same pitch must drive virtual spacers.
+			rowH := theme.LineBody + 2*theme.Space6
+			for _, item := range filtered {
+				if item.Subtitle != "" {
+					rowH += theme.LineSmall + theme.Space2
+					break
+				}
 			}
+			pitch := rowH + listGap
+			total := len(filtered)
+			visible := min(total, max(1, int((maxBodyH-2*theme.Space6+listGap)/pitch)))
+			bodyH := min(maxBodyH, float32(visible)*pitch-listGap+2*theme.Space6)
 			scroll := bui.Scroll(c.Key("command-palette-list"), &p.scroll).
-				FillWidth().MaxHeight(maxBodyH).
-				Padding(theme.Space8, theme.ScrollGutter, theme.Space8, theme.Space8).Gap(listGap)
+				FillWidth().Height(bodyH).Shrink(0).
+				Padding(theme.Space6, theme.Space8).Gap(listGap)
+			bui.Probe(scroll, "command-palette-list")
 			scroll.Children(func() {
-				const estRowH float32 = 46
-				pitch := estRowH + listGap
-				total := len(filtered)
 				startIdx, endIdx := 0, total
 				if total > 40 && !bui.IsProbeEnabled() {
 					scrollY := max(p.scroll.Y, 0)
 					overscan := max(maxBodyH*0.5, pitch*4)
 					startIdx = max(int((scrollY-overscan)/pitch), 0)
 					endIdx = min(int((scrollY+maxBodyH+overscan)/pitch)+1, total)
-					if p.selected >= 0 && p.selected < total {
+					if p.revealSelected && p.selected >= 0 && p.selected < total {
 						if p.selected < startIdx {
 							startIdx = p.selected
 						}
@@ -288,8 +320,8 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 					if glassShell {
 						rowRad = theme.RadiusListG
 					}
-					row := ui.ButtonBase(c.Key(rowID)).FillWidth().
-						Padding(theme.Space8, theme.Space12, theme.Space8, theme.Space12).
+					row := ui.ButtonBase(c.Key(rowID)).FillWidth().Height(rowH).Shrink(0).AlignItems(ui.Center).
+						Padding(theme.Space6, theme.Space12).
 						Radius(rowRad).Cursor(ui.CursorPointer).TabStop(false).Label(item.Title)
 					hovered := row.Hovered()
 					pressed := row.Pressed()
@@ -318,8 +350,9 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 										subMarks = fuzzy.HighlightRanges(item.Subtitle, p.query)
 									}
 								}
-								bui.HighlightedFadeText(c.Key("cp-title"), item.Title, titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).
+								title := bui.HighlightedFadeText(c.Key("cp-title"), item.Title, titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).
 									FixedLineHeight(theme.LineBody)
+								bui.RevealFadedText(c, row, title, item.Title)
 								if item.Subtitle != "" {
 									bui.HighlightedFadeText(c.Key("cp-sub"), item.Subtitle, subMarks, theme.FontSmall, 0, pal.TextSecondary, pal.SearchHighlight).
 										FixedLineHeight(theme.LineSmall)
@@ -335,10 +368,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 					})
 					bui.Probe(row, rowID)
 					if row.Clicked() {
-						p.Close()
-						if onRun != nil {
-							onRun(item)
-						}
+						execute(item)
 					}
 				}
 				if endIdx < total {
@@ -347,7 +377,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 			})
 		}
 
-		renderPaletteFooter(c, pal)
+		renderPaletteFooter(c, pal, len(filtered) > 0, compactHints, footerH)
 	})
 
 	if !p.open {
@@ -359,25 +389,34 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 	}
 }
 
-func renderPaletteFooter(c *ui.Context, pal theme.Palette) {
+func renderPaletteFooter(c *ui.Context, pal theme.Palette, hasResults, compact bool, height float32) {
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
 		bui.Divider(c).Background(pal.Glass(false).ModalBorder)
 	}
-	footer := ui.Row(c.Key("command-palette-footer")).FillWidth().Height(commandPaletteFooterH).Shrink(0).
-		Padding(0, theme.Space16, 0, theme.Space16).Gap(theme.Space12).AlignItems(ui.Center)
+	footer := ui.Column(c.Key("command-palette-footer")).FillWidth().Height(height).Shrink(0).Justify(ui.Center).Gap(theme.Space4).PaddingX(theme.Space12)
+	bui.Probe(footer, "command-palette-footer")
 	if !glassShell {
 		footer.Radius(0, 0, theme.RadiusXLInner, theme.RadiusXLInner).
 			Background(pal.Sidebar)
 	}
 	footer.Children(func() {
-		renderPaletteHint(c, pal, []string{"↑", "↓"}, theme.Tr("选择", "Select"))
-		enterKey := "↵"
-		if !theme.IsMacOS() {
-			enterKey = "Enter"
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space12).Children(func() {
+			if hasResults {
+				renderPaletteHint(c, pal, []string{"↑", "↓"}, theme.Tr("选择", "Select"))
+				enterKey := "↵"
+				if !theme.IsMacOS() {
+					enterKey = "Enter"
+				}
+				renderPaletteHint(c, pal, []string{enterKey}, theme.Tr("运行", "Run"))
+			}
+			if !compact || !hasResults {
+				renderPaletteHint(c, pal, []string{"esc"}, theme.Tr("关闭", "Close"))
+			}
+		})
+		if compact && hasResults {
+			renderPaletteHint(c, pal, []string{"esc"}, theme.Tr("关闭", "Close"))
 		}
-		renderPaletteHint(c, pal, []string{enterKey}, theme.Tr("运行", "Run"))
-		renderPaletteHint(c, pal, []string{"esc"}, theme.Tr("关闭", "Close"))
 	})
 }
 

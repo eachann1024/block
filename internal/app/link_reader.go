@@ -47,7 +47,7 @@ func (w *Workspace) NewWebPreview(raw string) editor.WebPreview {
 	win := w.Window()
 	host := media.ReaderHost(raw)
 	p := &readerPage{started: time.Now(), notify: func() {
-		w.notify(theme.Tr("跨站跳转已停止，可在浏览器中打开原链接", "Cross-site navigation stopped. Open the original link in your browser."), "info")
+		w.notify(theme.Tr("已阻止跨站跳转。可用浏览器打开原链接", "Cross-site redirect blocked. Open original link in browser."), "info")
 	}}
 	if host == "" || win == nil || win.IsDestroyed() || !mygo.App.IsReady() {
 		p.failed.Store(true)
@@ -131,7 +131,7 @@ func (p *readerPage) Render(c *ui.Context) {
 		if p.web != nil && !p.web.IsDestroyed() {
 			p.web.Destroy()
 		}
-		ui.Text(c, theme.Tr("无法加载网页，请重试或在浏览器中打开", "Couldn’t load the page. Reload or open it in a browser.")).FontSize(theme.FontBody).TextColor(theme.Ocean().TextSecondary)
+		ui.Text(c, theme.Tr("加载失败。重试或用浏览器打开", "Page failed to load. Retry or open in browser.")).FontSize(theme.FontBody).TextColor(theme.Ocean().TextSecondary)
 		return
 	}
 	if !p.ready.Load() {

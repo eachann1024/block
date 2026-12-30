@@ -42,6 +42,7 @@ type feedbackAttachments struct {
 	pending     []string
 	notice      string
 	generation  uint64
+	picking     bool
 }
 
 func (fb *feedbackUI) draftFiles() *feedbackAttachments {
@@ -53,6 +54,7 @@ func (fb *feedbackUI) draftFiles() *feedbackAttachments {
 
 func (d *feedbackAttachments) cancelPending() {
 	d.generation++
+	d.picking = false
 	d.pending = nil
 }
 
@@ -60,16 +62,19 @@ func (d *feedbackAttachments) cancelPending() {
 // diagnostic log choice and the upload in flight. Attachments live for the
 // session only; the text draft is what persists.
 type feedbackUI struct {
-	view         feedbackView
-	regularFiles feedbackAttachments
-	updaterFiles feedbackAttachments
-	includeLog   bool
-	log          files.DiagnosticLog
-	logScroll    ui.ScrollState
-	copiedAt     time.Time
+	view             feedbackView
+	regularFiles     feedbackAttachments
+	updaterFiles     feedbackAttachments
+	includeLog       bool
+	logRequest       uint64
+	regularLogChosen bool
+	logLoading       bool
+	log              files.DiagnosticLog
+	logScroll        ui.ScrollState
+	copiedAt         time.Time
 
 	sender        *feedback.Sender
-	sendContact   string
+	submitting    bool
 	sendText      string                // message of the report in flight, shown as a pending bubble
 	sendAtts      []feedback.Attachment // attachments the report in flight owns
 	sendLog       bool
@@ -99,6 +104,7 @@ type feedbackUI struct {
 	updaterDraftMsg   string
 	stashedMessage    string
 	stashedCategory   string
+	stashedContact    string
 	sendUpdater       bool
 	stashedIncludeLog bool
 
@@ -132,16 +138,17 @@ func (m *Manager) pumpFeedback() {
 	case feedback.PhaseDone:
 		m.finishFeedbackSent(s.ReportID())
 		if !m.feedbackOpen && m.FeedbackNoticeFn != nil {
-			m.FeedbackNoticeFn(theme.Tr("反馈已发送，谢谢你", "Feedback sent, thank you"), "success")
+			m.FeedbackNoticeFn(theme.Tr("反馈已发送", "Feedback sent"), "success")
 		}
 	case feedback.PhaseFailed:
 		if !m.feedbackOpen && !m.fb.failToasted && m.FeedbackNoticeFn != nil {
 			// The pending bubble in the panel carries the retry.
 			m.fb.failToasted = true
-			m.FeedbackNoticeFn(theme.Tr("反馈没有发出去，打开反馈重试", "Feedback was not sent; open Feedback to retry"), "error")
+			m.FeedbackNoticeFn(theme.Tr("发送失败，请打开反馈重试", "Open Feedback to retry sending"), "error")
 		}
 	case feedback.PhaseCanceled:
 		m.fb.sender = nil
+		m.restoreFeedbackComposer()
 	}
 }
 
@@ -178,25 +185,34 @@ func (m *Manager) showFeedbackPanel() {
 	m.feedbackOpen = true
 	m.fb.panelOpen.Store(true)
 	m.pokeFeedbackSync()
-	draft := m.fb.draftFiles()
-	generation := draft.generation
+	request := m.fb.beginLogRequest()
 	var env []string
 	if m.DiagnosticSummaryFn != nil {
 		env = m.DiagnosticSummaryFn()
 	}
 	go func() {
 		log := files.ReadDiagnosticLog(feedbackLogLines, env)
-		m.postFeedback(func() {
-			if draft != m.fb.draftFiles() || generation != draft.generation {
-				return
-			}
-			if log.Text != m.fb.log.Text {
-				m.fb.logScroll = ui.ScrollState{}
-			}
-			m.fb.log = log
-		})
+		m.postFeedback(func() { m.fb.acceptLog(request, log) })
 	}()
 	m.requestRedraw()
+}
+
+// Opening the same draft twice can produce two reads in reverse order.
+// Invalidate the old preview immediately, including on a scope change.
+func (fb *feedbackUI) beginLogRequest() uint64 {
+	fb.logRequest++
+	fb.logLoading = true
+	fb.log = files.DiagnosticLog{}
+	fb.logScroll = ui.ScrollState{}
+	fb.copiedAt = time.Time{}
+	return fb.logRequest
+}
+
+func (fb *feedbackUI) acceptLog(request uint64, log files.DiagnosticLog) {
+	if request == fb.logRequest && fb.logLoading {
+		fb.logLoading = false
+		fb.log = log
+	}
 }
 
 func (m *Manager) setFeedbackUpdaterMode(updaterMode bool) {
@@ -207,6 +223,7 @@ func (m *Manager) setFeedbackUpdaterMode(updaterMode bool) {
 	if updaterMode {
 		fb.stashedMessage, fb.stashedCategory = m.feedbackMessage, m.feedbackCategory
 		fb.stashedIncludeLog = fb.includeLog
+		fb.stashedContact, m.feedbackContact = m.feedbackContact, ""
 		m.feedbackMessage, m.feedbackCategory = fb.updaterDraftMsg, "bug"
 		fb.includeLog = false
 	} else {
@@ -214,6 +231,7 @@ func (m *Manager) setFeedbackUpdaterMode(updaterMode bool) {
 		m.feedbackMessage, m.feedbackCategory = fb.stashedMessage, fb.stashedCategory
 		fb.stashedMessage, fb.stashedCategory = "", ""
 		fb.includeLog = fb.stashedIncludeLog
+		m.feedbackContact, fb.stashedContact = fb.stashedContact, ""
 	}
 	fb.updaterMode = updaterMode
 }
@@ -290,13 +308,12 @@ func (m *Manager) CloseFeedback() {
 		return
 	}
 	m.persistFeedbackDraft()
+	m.fb.logRequest++
+	m.fb.logLoading = false
+	m.fb.log = files.DiagnosticLog{}
 	m.fb.regularFiles.cancelPending()
 	m.fb.updaterFiles.cancelPending()
-	if m.fb.updaterMode && m.fb.sender == nil && strings.TrimSpace(m.feedbackMessage) == "" {
-		for _, a := range m.fb.updaterFiles.attachments {
-			a.Discard()
-		}
-		m.fb.updaterFiles.attachments = nil
+	if m.fb.updaterMode && m.fb.sender == nil && strings.TrimSpace(m.feedbackMessage) == "" && len(m.fb.updaterFiles.attachments) == 0 {
 		m.setFeedbackUpdaterMode(false)
 	}
 	m.feedbackOpen = false
@@ -369,7 +386,7 @@ func (m *Manager) persistFeedbackDraft() {
 }
 
 func validFeedbackEmail(s string) bool {
-	if strings.ContainsAny(s, " \t\r\n") {
+	if strings.Count(s, "@") != 1 || strings.ContainsAny(s, " \t\r\n") {
 		return false
 	}
 	at := strings.IndexByte(s, '@')
@@ -397,7 +414,7 @@ func (m *Manager) feedbackOverLimit() int {
 // being sent: one is too large, they are too large together, or one is
 // still being prepared.
 func (m *Manager) feedbackBlocked() bool {
-	return m.feedbackOverLimit() > 0 || len(m.fb.draftFiles().pending) > 0 ||
+	return m.fb.draftFiles().picking || m.feedbackOverLimit() > 0 || len(m.fb.draftFiles().pending) > 0 ||
 		feedback.TotalBytes(m.fb.draftFiles().attachments) > feedback.MaxTotalBytes
 }
 
@@ -461,37 +478,39 @@ func (m *Manager) addFeedbackFiles(fb *feedbackAttachments, paths []string) {
 		}
 		m.prepareFeedbackAttachment(fb, path, func() (feedback.Attachment, error) {
 			return feedback.Probe(path)
-		}, theme.Tr("有文件读不了，没有加入。", "A file could not be read and was not added."))
+		}, theme.Tr("已跳过不可读文件", "Unreadable files skipped"))
 	}
 	switch {
 	case full > 0:
-		fb.notice = fmt.Sprintf(theme.Tr("最多 %d 个附件，多出的 %d 个没有加入。", "Up to %d attachments; %d more were not added."),
+		fb.notice = fmt.Sprintf(theme.Tr("附件上限 %d 个，已跳过 %d 个。", "Attachment limit: %d. Skipped: %d."),
 			feedback.MaxAttachments, full)
 	case dup > 0:
-		fb.notice = theme.Tr("这个文件已经在附件里了。", "That file is already attached.")
+		fb.notice = theme.Tr("附件已添加", "Already attached")
 	}
 }
 
 func (m *Manager) pickFeedbackFiles(media bool) {
-	if !mygo.App.IsReady() {
+	if !mygo.App.IsReady() || m.fb.draftFiles().picking {
 		return
 	}
-	opts := mygo.OpenDialogOptions{Title: theme.Tr("添加附件", "Add attachments"), Multiple: true}
+	opts := mygo.OpenDialogOptions{Title: theme.Tr("添加附件", "Attach files"), Multiple: true}
 	if media {
 		opts.Filters = []mygo.FileFilter{{
-			Name:       theme.Tr("图片或视频", "Images or videos"),
+			Name:       theme.Tr("图片和视频", "Images and videos"),
 			Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "tiff", "mp4", "mov", "m4v", "webm", "mkv", "avi"},
 		}}
 	}
 	draft := m.fb.draftFiles()
 	generation := draft.generation
+	draft.picking = true
 	go func() {
 		paths, err := files.OpenDialog(nil, opts)
-		if err != nil || len(paths) == 0 {
-			return
-		}
 		m.postFeedback(func() {
-			if generation == draft.generation {
+			if generation != draft.generation {
+				return
+			}
+			draft.picking = false
+			if err == nil && len(paths) > 0 {
 				m.addFeedbackFiles(draft, paths)
 			}
 		})
@@ -530,32 +549,43 @@ func (m *Manager) feedbackLogAttached() bool {
 
 // --- Sending ---
 
-// feedbackCanSend reports whether the composer holds something to send and
-// nothing else is on its way.
+const feedbackMessageLimit = 4000
+
+func (m *Manager) feedbackValidation() (msg, problem string) {
+	msg = strings.TrimSpace(m.feedbackMessage)
+	if msg == "" {
+		return "", theme.Tr("请先填写反馈", "Enter feedback first")
+	}
+	if n := utf8.RuneCountInString(msg); n > feedbackMessageLimit || len(msg) > 16_000 {
+		return "", fmt.Sprintf(theme.Tr("反馈过长，请缩短（%d/%d）", "Shorten feedback (%d/%d)"), n, feedbackMessageLimit)
+	}
+	return msg, ""
+}
+
 func (m *Manager) feedbackCanSend() bool {
-	return m.fb.sender == nil && strings.TrimSpace(m.feedbackMessage) != "" && !m.feedbackBlocked()
+	_, problem := m.feedbackValidation()
+	return problem == "" && !m.feedbackBusy()
+}
+
+func (m *Manager) feedbackBusy() bool {
+	return m.fb.sender != nil || m.fb.submitting || m.feedbackBlocked() || (m.fb.includeLog && m.fb.logLoading)
 }
 
 func (m *Manager) submitFeedback() {
-	if m.fb.sender != nil {
+	if m.feedbackBusy() {
 		return
 	}
-	msg := strings.TrimSpace(m.feedbackMessage)
-	if msg == "" {
-		m.feedbackErr = theme.Tr("写几个字再发送吧。", "Write a few words first.")
+	msg, problem := m.feedbackValidation()
+	if problem != "" {
+		m.feedbackErr = problem
 		return
 	}
-	if utf8.RuneCountInString(msg) > 4000 || len(msg) > 16_000 {
-		m.feedbackErr = theme.Tr("内容最多 4000 字，精简一下再发吧。", "Messages can be up to 4,000 characters.")
-		return
-	}
+	m.fb.submitting = true
+	defer func() { m.fb.submitting = false }()
 	// The reply now comes back here; a saved email still rides along.
 	contact := strings.TrimSpace(m.feedbackContact)
 	if contact != "" && (len(contact) > 254 || !validFeedbackEmail(contact)) {
 		contact = ""
-	}
-	if m.feedbackBlocked() {
-		return
 	}
 	m.feedbackErr = ""
 	cat := normalizeFeedbackCat(m.feedbackCategory)
@@ -569,7 +599,6 @@ func (m *Manager) submitFeedback() {
 	m.fb.sendText = msg
 	m.fb.sendAtts = atts
 	m.fb.sendLog = logText != ""
-	m.fb.sendContact = contact
 	draft.cancelPending()
 	draft.attachments = nil
 	draft.notice = ""
@@ -713,6 +742,7 @@ func (m *Manager) restoreFeedbackComposer() {
 	m.fb.sendText = ""
 	m.fb.sendLog = false
 	m.fb.view = feedbackViewForm
+	m.persistFeedbackDraft()
 }
 
 func feedbackKindName(k feedback.Kind) string {
@@ -732,29 +762,22 @@ func feedbackSendErrorText(e *feedback.SendError) string {
 	}
 	switch e.Kind {
 	case feedback.ErrNotConfigured:
-		return theme.Tr("反馈服务还没有开通，这次什么都没有发出去。你写的内容已留作草稿。",
-			"The feedback service is not live yet, so nothing was sent. Your text is kept as a draft.")
+		return theme.Tr("服务未开通，未发送。草稿已存。", "Service unavailable. Unsent draft saved.")
 	case feedback.ErrOffline:
-		return theme.Tr("连不上反馈服务。检查网络后重试，已传完的部分不会重传。",
-			"Could not reach the feedback service. Check your connection and retry; finished parts are not sent again.")
+		return theme.Tr("连接失败，检查网络后续传", "Offline. Check network and resume.")
 	case feedback.ErrServer:
-		return fmt.Sprintf(theme.Tr("反馈服务暂时出了问题（%d）。稍后重试，已传完的部分不会重传。",
-			"The feedback service had a problem (%d). Retry in a moment; finished parts are not sent again."), e.Status)
+		return fmt.Sprintf(theme.Tr("服务异常（%d），稍后续传", "Server error (%d). Resume later."), e.Status)
 	case feedback.ErrRateLimited:
 		if secs := int((e.RetryAfter + time.Second - 1) / time.Second); secs > 0 {
-			return fmt.Sprintf(theme.Tr("提交太频繁，请约 %d 秒后再重试，已传完的部分不会重传。",
-				"Too many requests. Wait about %d seconds and retry; finished parts are not sent again."), secs)
+			return fmt.Sprintf(theme.Tr("请求频繁，约 %d 秒后续传", "Rate limited. Resume in ~%d s."), secs)
 		}
-		return theme.Tr("提交太频繁，请稍后再重试，已传完的部分不会重传。",
-			"Too many requests. Retry in a moment; finished parts are not sent again.")
+		return theme.Tr("请求频繁，稍后续传", "Rate limited. Resume later.")
 	case feedback.ErrTooLarge:
-		return theme.Tr("服务端拒收：内容超出大小上限。返回移除较大的附件再发。",
-			"The service refused the size. Go back and remove the larger attachments.")
+		return theme.Tr("超限，请移除大附件再发", "Too large. Remove large files and resend.")
 	case feedback.ErrLocalFile:
-		return theme.Tr("有附件已经读不到了，可能被移动或删除。返回移除它再发。",
-			"An attachment can no longer be read; it may have been moved or deleted. Go back and remove it.")
+		return theme.Tr("移除不可读附件后重发", "Remove unreadable files and resend")
 	default:
-		return fmt.Sprintf(theme.Tr("服务端没有接受这次反馈（%d）。", "The service did not accept this report (%d)."), e.Status)
+		return fmt.Sprintf(theme.Tr("反馈被拒（%d）", "Feedback rejected (%d)"), e.Status)
 	}
 }
 
@@ -795,7 +818,7 @@ func feedbackBand(c *ui.Context, key, text string, danger bool, action func()) {
 	if danger {
 		bg, bd, fg = pal.DangerSurface, pal.Danger.Alpha(0.35), pal.MenuDangerFG
 	}
-	ui.Row(c.Key(key)).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space12).Gap(theme.Space12).
+	ui.Row(c.Key(key)).FillWidth().MinWidth(0).Wrap().Padding(theme.Space8, theme.Space12).Gap(theme.Space8).
 		AlignItems(ui.Center).Radius(theme.RadiusMD).Background(bg).Border(1, bd).
 		Transition(bui.CascadeRowTransition(0)).Children(func() {
 		ui.Text(c, text).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
@@ -811,19 +834,19 @@ func feedbackLogSectionTitle(raw string) string {
 	case raw == "environment":
 		return theme.Tr("运行环境", "Environment")
 	case raw == "earlier runs, problems only":
-		return theme.Tr("早先运行的异常记录", "Earlier runs, problems only")
+		return theme.Tr("早期异常", "Earlier errors")
 	case raw == "previous run, crashed":
-		return theme.Tr("上次运行（发生崩溃）", "Previous run (crashed)")
+		return theme.Tr("上次崩溃", "Last crash")
 	case raw == "previous run, last steps":
-		return theme.Tr("上次运行的最后步骤", "Previous run, last steps")
+		return theme.Tr("上次结束前的操作", "Last session’s final actions")
 	case strings.HasPrefix(raw, "this run, started "):
-		return theme.Tr("本次运行，始于 ", "This run, started ") + strings.TrimPrefix(raw, "this run, started ")
+		return theme.Tr("本次启动 ", "Started ") + strings.TrimPrefix(raw, "this run, started ")
 	case strings.HasPrefix(raw, "previous run, started "):
 		rest := strings.TrimPrefix(raw, "previous run, started ")
 		if strings.HasSuffix(rest, ", crashed") {
-			rest = strings.TrimSuffix(rest, ", crashed") + theme.Tr("（发生崩溃）", " (crashed)")
+			rest = strings.TrimSuffix(rest, ", crashed") + theme.Tr("（崩溃）", " (crashed)")
 		}
-		return theme.Tr("上次运行，始于 ", "Previous run, started ") + rest
+		return theme.Tr("上次启动 ", "Last start ") + rest
 	case raw == "this run":
 		return theme.Tr("本次运行", "This run")
 	case raw == "previous run":

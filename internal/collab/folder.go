@@ -90,11 +90,11 @@ func shouldSkipFolderEntry(name string, isDir bool) bool {
 func ScanFolderManifest(rootDir string, defaultRole RoomRole) (FolderManifest, string, error) {
 	cleanRoot := filepath.Clean(strings.TrimSpace(rootDir))
 	if cleanRoot == "" {
-		return FolderManifest{}, "", errors.New(theme.Tr("文件夹路径不能为空", "Folder path is required"))
+		return FolderManifest{}, "", errors.New(theme.Tr("缺少文件夹路径", "Folder path required"))
 	}
 	info, err := os.Stat(cleanRoot)
 	if err != nil || !info.IsDir() {
-		return FolderManifest{}, "", errors.New(theme.Tr("目标不是有效的文件夹", "That isn’t a valid folder"))
+		return FolderManifest{}, "", errors.New(theme.Tr("文件夹无效", "Invalid folder"))
 	}
 
 	var filesList []FolderEntry

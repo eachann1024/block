@@ -475,7 +475,7 @@ func (s *Session) pasteFromClipboard(svc ui.Services, fallbackText string, inlin
 			// HTML expansion and embedded images retain their own budgets.
 			if len(mdRaw) == 0 && fallbackText == "" {
 				if s.onNotify != nil {
-					s.onNotify(theme.Tr("剪贴板 HTML 过大，请复制原文后粘贴", "Clipboard HTML is too large. Copy the source text and paste again."), "error")
+					s.onNotify(theme.Tr("HTML 过大，请改贴原文", "HTML too large. Paste the source."), "error")
 				}
 				return true
 			}
@@ -1149,9 +1149,9 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 
 		label := theme.Tr("播放视频", "Play video")
 		if asset.Loading {
-			label = theme.Tr("正在加载视频…", "Loading video…")
+			label = theme.Tr("加载视频…", "Loading video…")
 		} else if unavailable {
-			label = theme.Tr("视频无法播放", "Video unavailable")
+			label = theme.Tr("视频不可用", "Video unavailable")
 		}
 		cardH := s.videoCardPlaceholderHeight(b, theme.VideoMaxInlineHeight)
 		card := ui.Column(c.Key(fmt.Sprintf("preview-video-card-%d", id))).FillWidth().

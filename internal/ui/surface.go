@@ -200,6 +200,12 @@ func FloatingSurface(el ui.Element, kind FloatingKind) ui.Element {
 	}
 }
 
+// DockedSidebar sits flush against the document, without a floating outline.
+func DockedSidebar(el ui.Element, vibrancy bool) ui.Element {
+	pal := theme.Ocean()
+	return glassSurfaceFill(el, nil, pal.Glass(vibrancy).SlabBG, pal.Sidebar).Clip()
+}
+
 // GlassSlabSurface styles el as a Scheme C floating glass slab (sidebar, AI panel,
 // docked settings sidebar) with 18px radius, translucent tint, top specular
 // highlight, and elevation shadow. Under Reduce Transparency / Increase Contrast,
@@ -566,6 +572,14 @@ func SkipContentArrival(el ui.Element) {
 	if v, ok := any(el).(interface{ BlockSkipArrival() }); ok {
 		v.BlockSkipArrival()
 	}
+}
+
+// GlassTitlebarEdge keeps scrolling text clear of the window controls and
+// fades the first visible line below the floating toolbar.
+func GlassTitlebarEdge(c *ui.Context, key string, bg ui.Color) {
+	const band = theme.GlassTopOverlayClear - theme.Space8
+	ui.Box(c.Key(key + "-band")).Absolute().Left(0).Top(0).Right(0).Height(band).ZIndex(4).IgnoreInput(true).Background(bg)
+	GlassTopScrollEdge(c, key, bg).Top(band).Height(theme.Space16)
 }
 
 // GlassTopScrollEdge returns a soft macOS-style scroll edge overlay element that

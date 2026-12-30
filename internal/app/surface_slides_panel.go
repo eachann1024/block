@@ -168,7 +168,7 @@ func (a *slideAnimationPanel) customChoice(c *ui.Context, index int, title, curr
 		}
 	})
 	if invalid {
-		msg := theme.Tr("请输入小于 3600 的有效数值。", "Enter a valid number below 3600.")
+		msg := theme.Tr("输入小于 3600 的数", "Enter a number below 3600")
 		if index == 1 {
 			msg = theme.Tr("示例 M 0 0 L 0.2 0 E", "Example M 0 0 L 0.2 0 E")
 		}
@@ -301,11 +301,11 @@ func (w *slideDeck) renderAnimationPanel(c *ui.Context, s *TabSurface, compact b
 					}
 				})
 				if !t.Editable || !canAdd && len(effects) == 0 {
-					hint := theme.Tr("先在幻灯片中选择一个对象。", "Select an object on the slide.")
+					hint := theme.Tr("先选中幻灯片对象", "Select a slide object first")
 					if !t.Editable {
-						hint = theme.Tr("保留原动画分组，选择动画可调整时序。", "Select an effect to adjust timing. Original groups are preserved.")
+						hint = theme.Tr("保留原分组，选动画调时序", "Groups preserved. Select an animation to adjust timing.")
 						if !has || !effects[a.index].TimingEditable {
-							hint = theme.Tr("该动画的原时序仅可预览。", "This timing is available for preview only.")
+							hint = theme.Tr("原时序仅可预览", "Original timing is preview-only")
 						}
 					}
 					ui.Text(c, hint).FillWidth().FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Wrap()
@@ -373,7 +373,7 @@ func (w *slideDeck) renderAnimationPanel(c *ui.Context, s *TabSurface, compact b
 					if fx.Kind == "motion" && (fx.PathEditable || fx.Kind != old.Kind) {
 						fx.Path = a.customChoice(c, 1, theme.Tr("路径", "Path"), fx.Path, theme.Tr("自定义路径", "Custom path"), motionOptions())
 						if points := office.MotionPath(fx.Path); len(points) >= 2 && len(points) <= 128 {
-							ui.Text(c, theme.Tr("拖动幻灯片上的圆点调整路径。", "Drag points on the slide to adjust the path.")).FillWidth().FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Wrap()
+							ui.Text(c, theme.Tr("拖动圆点调整路径", "Drag points to adjust path")).FillWidth().FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Wrap()
 						}
 					} else if t.Editable && (fx.Kind == "fly" || fx.Kind == "flyOut" || fx.Kind == "wipe" || fx.Kind == "wipeOut") {
 						title := theme.Tr("来源", "From")
@@ -475,7 +475,7 @@ func (w *slideDeck) transition(s *TabSurface, kind, speed string) {
 	page := w.pages[w.current].root
 	s.queueOfficeLayout(func(e *office.Editor) {
 		if protectedTransition(page) {
-			e.Fail(errors.New(theme.Tr("请在 PowerPoint 中编辑声音或兼容模式切换效果。", "Edit sound or compatibility transitions in PowerPoint.")))
+			e.Fail(errors.New(theme.Tr("声音和兼容模式切换请用 PowerPoint 编辑", "Edit sounds and compatibility transitions in PowerPoint")))
 			return
 		}
 		t := e.Ensure(page, "p:transition", "timing", "extLst")

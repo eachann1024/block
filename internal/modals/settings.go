@@ -75,8 +75,8 @@ var shortcutActionSpecs = []shortcutActionSpec{
 	{action: "search", buttonID: "settings-rec-inapp-search", def: "cmd-k", zh: "搜索笔记", en: "Search notes"},
 	{action: "find", buttonID: "settings-keycap-find", def: "cmd-f", zh: "页内查找", en: "Find in page"},
 	{action: "new_note", buttonID: "settings-rec-new-note", def: "cmd-n", zh: "新建笔记", en: "New note"},
-	{action: "toggle_sidebar", buttonID: "settings-rec-sidebar", def: "alt-b", zh: "显示或隐藏侧栏", en: "Toggle sidebar"},
-	{action: "toggle_ai", buttonID: "settings-rec-ai", def: "cmd-j", zh: "AI Agent 面板", en: "AI Agent panel"},
+	{action: "toggle_sidebar", buttonID: "settings-rec-sidebar", def: "alt-b", zh: "切换侧栏", en: "Toggle sidebar"},
+	{action: "toggle_ai", buttonID: "settings-rec-ai", def: "cmd-j", zh: "切换 AI 面板", en: "Toggle AI panel"},
 	{action: "export_image", buttonID: "settings-rec-export", def: "cmd-shift-e", zh: "导出与生成图片", en: "Export & image"},
 }
 
@@ -178,52 +178,54 @@ type Manager struct {
 	fallbackState model.AppState
 
 	// Settings page state.
-	settingsOpen           bool
-	settingsTab            string
-	storeVisible           atomic.Bool
-	shortcutScope          int
-	recordingShortcut      string
-	justRecordedPasses     int
-	shortcutConflictNotice string
-	fontPickerOpen         string
-	fontTriggerRects       map[string]ui.Rect
-	fontQuery              string
-	fontCursor             int
-	fontScrollToCursor     bool
-	fontFamilies           []ui.FontFamily
-	fontFamiliesEpoch      uint64
-	fontCache              fontPickerCache
-	fontScroll             ui.ScrollState
-	assetsDraft            string
-	folderRuleDraft        string
-	folderRuleAdding       bool
-	searchIgnorePicker     bui.DropdownSelectState
-	languagePicker         bui.DropdownSelectState
-	motionPicker           bui.DropdownSelectState
-	accentPicker           bui.DropdownSelectState
-	themePickError         bool
-	onboardStart           time.Time
-	onboardDone            bool
-	searchIgnoreDir        string
-	searchIgnoreDirs       []searchIgnoreEntry
-	searchIgnoreLoaded     string
-	regexRuleDraft         string
-	folderRuleError        string
-	regexRuleError         string
-	advancedRulesOpen      bool
-	settingsScroll         ui.ScrollState
-	settingsSidebarScroll  ui.ScrollState
-	installedAppsExpanded  bool
-	storeScroll            ui.ScrollState
-	activeSettingsScroll   *ui.ScrollState // the page scroll drawn this frame, for the titlebar to forward wheels
-	storeDetailScroll      ui.ScrollState
-	wasStoreDetail         bool
-	settingsFocusHandle    ui.Handle
-	fontSearchHandle       ui.Handle
-	defaultMdAppMu         sync.Mutex
-	defaultMdAppChecked    bool
-	defaultMdAppIsDefault  bool
-	defaultMdAppBusy       bool
+	settingsOpen                 bool
+	settingsTab                  string
+	storeVisible                 atomic.Bool
+	shortcutScope                int
+	recordingShortcut            string
+	justRecordedPasses           int
+	shortcutConflictNotice       string
+	fontPickerOpen               string
+	fontTriggerRects             map[string]ui.Rect
+	fontQuery                    string
+	fontCursor                   int
+	fontScrollToCursor           bool
+	fontFamilies                 []ui.FontFamily
+	fontFamiliesEpoch            uint64
+	fontCache                    fontPickerCache
+	fontScroll                   ui.ScrollState
+	folderRuleDraft              string
+	folderRuleAdding             bool
+	searchIgnorePicker           bui.DropdownSelectState
+	languagePicker               bui.DropdownSelectState
+	motionPicker                 bui.DropdownSelectState
+	accentPicker                 bui.DropdownSelectState
+	themePickError               bool // onboarding
+	themeErrorTarget             string
+	themesExpanded               bool
+	modePicker, lineHeightPicker bui.DropdownSelectState
+	onboardStart                 time.Time
+	onboardDone                  bool
+	searchIgnoreDir              string
+	searchIgnoreDirs             []searchIgnoreEntry
+	searchIgnoreLoaded           string
+	regexRuleDraft               string
+	folderRuleError              string
+	regexRuleError               string
+	settingsScroll               ui.ScrollState
+	settingsSidebarScroll        ui.ScrollState
+	installedAppsExpanded        bool
+	storeScroll                  ui.ScrollState
+	activeSettingsScroll         *ui.ScrollState // the page scroll drawn this frame, for the titlebar to forward wheels
+	storeDetailScroll            ui.ScrollState
+	wasStoreDetail               bool
+	settingsFocusHandle          ui.Handle
+	fontSearchHandle             ui.Handle
+	defaultMdAppMu               sync.Mutex
+	defaultMdAppCheck            uint64
+	defaultMdAppChecked          bool
+	defaultMdAppIsDefault        bool
+	defaultMdAppBusy             bool
 
 	// Performance modal state.
 	perfOffset     ui.Point
@@ -413,20 +415,15 @@ func (m *Manager) OpenSettings(tab string) {
 	}
 	st := m.currentState()
 	m.installedAppsExpanded = st.InstalledAppsExpanded
-	if strings.TrimSpace(st.AssetsFolder) != "" {
-		m.assetsDraft = st.AssetsFolder
-	} else {
-		m.assetsDraft = "assets"
-	}
 	m.recordingShortcut = ""
 	m.justRecordedPasses = 0
 	m.shortcutConflictNotice = ""
 	m.fontPickerOpen = ""
 	m.folderRuleError = ""
-	m.folderRuleAdding = false
+	m.folderRuleAdding = strings.TrimSpace(m.folderRuleDraft) != ""
 	m.searchIgnorePicker = bui.DropdownSelectState{Borderless: true}
 	m.resetAppearanceControls()
-	m.themePickError = false
+	m.themeErrorTarget = ""
 	m.regexRuleError = ""
 	m.settingsOpen = true
 	m.refreshDefaultMarkdownAppAsync()
@@ -442,18 +439,34 @@ func (m *Manager) RefreshDefaultMarkdownApp() {
 }
 
 func (m *Manager) refreshDefaultMarkdownAppAsync() {
+	m.defaultMdAppMu.Lock()
+	if m.defaultMdAppBusy {
+		m.defaultMdAppMu.Unlock()
+		return
+	}
+	m.defaultMdAppCheck++
+	check := m.defaultMdAppCheck
+	m.defaultMdAppMu.Unlock()
 	go func() {
 		isDefault, err := systemintegration.IsDefaultMarkdownApp()
 		if err != nil {
 			files.LogWarnf("check default markdown app failed: %v", err)
 			isDefault = false
 		}
-		m.defaultMdAppMu.Lock()
-		m.defaultMdAppChecked = true
-		m.defaultMdAppIsDefault = isDefault
-		m.defaultMdAppMu.Unlock()
-		m.requestRedraw()
+		m.applyDefaultMarkdownCheck(check, isDefault)
 	}()
+}
+
+func (m *Manager) applyDefaultMarkdownCheck(check uint64, isDefault bool) {
+	m.defaultMdAppMu.Lock()
+	if check != m.defaultMdAppCheck {
+		m.defaultMdAppMu.Unlock()
+		return
+	}
+	m.defaultMdAppChecked = true
+	m.defaultMdAppIsDefault = isDefault
+	m.defaultMdAppMu.Unlock()
+	m.requestRedraw()
 }
 
 func (m *Manager) setDefaultMarkdownAppAsync() {
@@ -462,6 +475,7 @@ func (m *Manager) setDefaultMarkdownAppAsync() {
 		m.defaultMdAppMu.Unlock()
 		return
 	}
+	m.defaultMdAppCheck++ // invalidate queries started before the system picker
 	m.defaultMdAppBusy = true
 	m.defaultMdAppMu.Unlock()
 	m.requestRedraw()
@@ -495,25 +509,25 @@ func (m *Manager) setDefaultMarkdownAppAsync() {
 		if err != nil {
 			files.LogWarnf("set default markdown app failed: %v", err)
 			if m.FeedbackNoticeFn != nil {
-				m.FeedbackNoticeFn(fmt.Sprintf("%s: %v", theme.Tr("设为默认失败", "Failed to set as default"), err), "error")
+				m.FeedbackNoticeFn(fmt.Sprintf("%s: %v", theme.Tr("无法设为默认", "Cannot set default"), err), "error")
 			}
 		} else if m.FeedbackNoticeFn != nil {
 			switch outcome {
 			case systemintegration.DefaultMarkdownAppCancelled:
 				// User dismissed the OS picker; keep quiet and refresh state.
 			case systemintegration.DefaultMarkdownAppOpenedWin11Settings:
-				m.FeedbackNoticeFn(theme.Tr("已在系统设置中打开 Block，请为 .md 文件选择 Block", "Opened Block in Default Apps — select Block for .md files"), "info")
+				m.FeedbackNoticeFn(theme.Tr("请在系统设置中用 Block 打开 .md 文件", "Choose Block for .md in Settings"), "info")
 			case systemintegration.DefaultMarkdownAppOpenedSystemSettings:
 				if runtime.GOOS == "windows" {
-					m.FeedbackNoticeFn(theme.Tr("已打开系统默认应用设置，请在按文件类型指定默认应用中为 .md 选择 Block", "Opened Default Apps settings — choose Block for .md files"), "info")
+					m.FeedbackNoticeFn(theme.Tr("请在默认应用中为 .md 选择 Block", "Default Apps: set .md to Block"), "info")
 				} else {
-					m.FeedbackNoticeFn(theme.Tr("已打开系统默认应用设置，请为 Markdown 文件选择 Block", "Opened Default Apps settings — choose Block for Markdown files"), "info")
+					m.FeedbackNoticeFn(theme.Tr("请在默认应用中为 Markdown 选择 Block", "Default Apps: choose Block for Markdown"), "info")
 				}
 			default:
 				if isDefault {
-					m.FeedbackNoticeFn(theme.Tr("已设为默认 Markdown 应用", "Set as default Markdown app"), "success")
+					m.FeedbackNoticeFn(theme.Tr("已默认用 Block 打开 Markdown", "Block is now the Markdown default"), "success")
 				} else if runtime.GOOS == "windows" {
-					m.FeedbackNoticeFn(theme.Tr("尚未将 Block 设为 .md 默认应用，请在弹窗中选择 Block 并勾选始终使用", "Block is not yet the default for .md — select Block and keep Always use this app checked"), "info")
+					m.FeedbackNoticeFn(theme.Tr("选 Block 并勾选「始终使用」打开 .md", "For .md, choose Block and “Always use this app”"), "info")
 				}
 			}
 		}
@@ -648,7 +662,7 @@ func (m *Manager) RenderDockedSettingsSidebar(c *ui.Context, sbW, winW float32, 
 	ui.Row(c.Key("settings-sidebar-dock")).Shrink(0).FillHeight().Children(func() {
 		if theme.GlassShellEnabled() {
 			slab := ui.Column(c.Key("settings-sidebar-slab")).Width(sbW).FillHeight().Shrink(0)
-			bui.GlassSlabSurface(slab, glassActive).Children(func() {
+			bui.DockedSidebar(slab, glassActive).Children(func() {
 				if header != nil {
 					header()
 				}
@@ -715,9 +729,15 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 
 	// The docked slot and its open/close motion belong to the workspace shell.
 	wrap := ui.Row(c.Key("settings-sidebar-wrap")).Shrink(0).FillHeight()
+	if isDrawer {
+		wrap.FillWidth()
+	}
 	bui.ApplyUIFontFeatures(wrap)
 	wrap.Children(func() {
 		col := ui.Column(c.Key("settings-sidebar")).Width(sbW).FillHeight().Shrink(0)
+		if isDrawer {
+			col.FillWidth()
+		}
 		if isDrawer && !glassShell {
 			col.Background(pal.Sidebar)
 		}
@@ -896,7 +916,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					dismissBtn := ui.ButtonBase(c.Key("settings-drawer-dismiss")).FillWidth().Height(theme.HeightControl).
 						PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 						Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
-						Label(theme.Tr("收起浮窗导航", "Collapse navigation"))
+						Label(theme.Tr("收起导航", "Close navigation"))
 					dHov := dismissBtn.Hovered()
 					dPress := dismissBtn.Pressed()
 					dBG := chrome.Hover
@@ -914,7 +934,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					dismissBtn.Children(func() {
 						ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).MinWidth(0).Shrink(1).Children(func() {
 							icons.DrawAnimated(c, icons.SidebarCollapse, theme.IconAction, pal.DuoIconColors(pal.Accent), dHov || dPress)
-							ui.Text(c, theme.Tr("收起浮窗导航", "Collapse navigation")).
+							ui.Text(c, theme.Tr("收起导航", "Close navigation")).
 								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightControl).TextColor(dFG).SingleLine().Ellipsis("…")
 						})
@@ -981,11 +1001,7 @@ func settingsAppStatus(c *ui.Context, app PluginNavEntry, sbW float32) {
 
 // RenderSettingsTitlebarLeading lets the active plugin/store tab render its own
 // breadcrumb inside the window titlebar. Returns true if handled.
-func (m *Manager) RenderSettingsTitlebarLeading(c *ui.Context, toggleNav func()) bool {
-	if m.settingsOpen && m.ActiveSettingsTab() == "appearance" {
-		m.appearanceBreadcrumb(c, toggleNav)
-		return true
-	}
+func (m *Manager) RenderSettingsTitlebarLeading(c *ui.Context) bool {
 	if !m.settingsOpen || m.PluginHost == nil {
 		return false
 	}
@@ -1279,6 +1295,10 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		switch {
 		case m.fontPickerOpen != "":
 			m.fontPickerOpen = ""
+		case m.modePicker.Open:
+			m.modePicker.Open = false
+		case m.lineHeightPicker.Open:
+			m.lineHeightPicker.Open = false
 		case m.languagePicker.Open:
 			m.languagePicker.Open = false
 		case m.motionPicker.Open:
@@ -1287,7 +1307,10 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 			m.accentPicker.Open = false
 		case m.searchIgnorePicker.Open:
 			m.searchIgnorePicker.Open = false
-		case m.folderRuleAdding:
+		case m.themesExpanded && m.ActiveSettingsTab() == "appearance":
+			m.themesExpanded = false
+			m.themeErrorTarget = ""
+		case m.folderRuleAdding && m.ActiveSettingsTab() == "folders":
 			m.folderRuleAdding = false
 			m.folderRuleDraft = ""
 			m.folderRuleError = ""
@@ -1351,7 +1374,7 @@ func (m *Manager) renderSettingsAITab(c *ui.Context) {
 		} else {
 			bui.SettingsGroup(c, theme.Tr("AI Agent", "AI Agent"), nil, func() {
 				bui.SettingsRowFrame(ui.Row(c)).Children(func() {
-					ui.Text(c, theme.Tr("在工作区接入 AI 提供商与模型配置。", "Configure AI providers and model backends in the workspace.")).
+					ui.Text(c, theme.Tr("AI 服务与模型", "Providers and models")).
 						FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 				})
 			})
@@ -1369,13 +1392,25 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 	body := ui.Column(c.Key("settings-appearance-body")).FillWidth().MinWidth(0).Gap(settingsGroupGap())
 	width := body.Bounds().W
 	body.Children(func() {
+		language := func() {
+			value := string(theme.Language())
+			if bui.DropdownSelect(c, "settings-lang", &value, []bui.SelectOption{
+				{ID: "settings-lang-zh", Value: string(model.LangZh), Label: "简体中文"},
+				{ID: "settings-lang-en", Value: string(model.LangEn), Label: "English"},
+			}, &m.languagePicker, "") {
+				picked := model.LanguageMode(value)
+				theme.SetLanguage(picked)
+				m.mutateState(func(s *model.AppState) { s.Language = picked })
+			}
+		}
 		preview := pal
-		bui.SettingsGroup(c, theme.Tr("主题与配色", "Theme & color"), nil, func() {
+		bui.SettingsGroup(c, "", nil, func() {
+			bui.SettingsRow(c, theme.Tr("语言", "Language"), language)
 			curTheme := st.Theme
 			if curTheme == "" {
 				curTheme = theme.CurrentThemeMode()
 			}
-			if picked, changed := appearanceModePicker(c, curTheme); changed {
+			if picked, changed := m.appearanceModePicker(c, width, curTheme); changed {
 				sysDark := c.Theme().Dark
 				if mygo.App.IsReady() {
 					sysDark = mygo.Theme.IsDark()
@@ -1404,17 +1439,6 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 		})
 
 		showGlass := theme.WindowGlassSupported()
-		language := func() {
-			value := string(theme.Language())
-			if bui.DropdownSelect(c, "settings-lang", &value, []bui.SelectOption{
-				{ID: "settings-lang-zh", Value: string(model.LangZh), Label: "简体中文"},
-				{ID: "settings-lang-en", Value: string(model.LangEn), Label: "English"},
-			}, &m.languagePicker, "") {
-				picked := model.LanguageMode(value)
-				theme.SetLanguage(picked)
-				m.mutateState(func(s *model.AppState) { s.Language = picked })
-			}
-		}
 		decoration := func() {
 			density := st.BrandDeco.EffectiveDensity()
 			value := string(model.BrandDecoDensityCalm)
@@ -1447,7 +1471,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 		needsRestart := showGlass && theme.WindowGlassNeedsRestart(glassOn)
 		glass := func() {
 			if needsRestart {
-				ui.Text(c, theme.Tr("重启后生效", "Applies after restart")).
+				ui.Text(c, theme.Tr("重启生效", "Restart to apply")).
 					FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 			}
 			if bui.Switch(c, "settings-window-glass", glassLabel, &glassOn) {
@@ -1457,14 +1481,6 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 				})
 			}
 		}
-		bui.SettingsGroup(c, theme.Tr("界面", "Interface"), nil, func() {
-			bui.SettingsRow(c, theme.Tr("界面语言", "Language"), language)
-			bui.SettingsRow(c, theme.Tr("侧栏动画", "Sidebar motion"), decoration)
-			if showGlass {
-				bui.SettingsRow(c, glassLabel, glass)
-			}
-		})
-
 		edFont, cdFont, lh := theme.Typography()
 		if strings.TrimSpace(st.EditorFont) != "" {
 			edFont = st.EditorFont
@@ -1490,12 +1506,12 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 			cdDisplay = resolvedCodeFontName(m.fontFamilies)
 		}
 
-		bui.SettingsGroup(c, theme.Tr("字体与排版", "Fonts & typography"), nil, func() {
+		bui.SettingsGroup(c, theme.Tr("排版", "Typography"), nil, func() {
 			appearanceTypeSample(c, st, lh, preview)
-			bui.SettingsRow(c, theme.Tr("正文字体", "Body font"), func() {
+			bui.SettingsRow(c, theme.Tr("正文", "Body font"), func() {
 				m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay, false)
 			})
-			bui.SettingsRow(c, theme.Tr("代码字体", "Code font"), func() {
+			bui.SettingsRow(c, theme.Tr("代码", "Code font"), func() {
 				m.fontPickerTrigger(c, "settings-code-font-trigger", "code", cdDisplay, false)
 			})
 
@@ -1506,20 +1522,18 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 			case model.LineHeightLoose:
 				lhIdx = 2
 			}
-			bui.SettingsRow(c, theme.Tr("行高", "Line height"), func() {
-				if bui.SegmentedControl(c, "settings-lh-seg", &lhIdx, []bui.SegmentOption{
-					{ID: "settings-lh-tight", Label: theme.Tr("紧凑", "Compact")},
-					{ID: "settings-lh-normal", Label: theme.Tr("标准", "Standard")},
-					{ID: "settings-lh-loose", Label: theme.Tr("宽松", "Relaxed")},
-				}) {
-					modes := []model.LineHeightMode{model.LineHeightTight, model.LineHeightNormal, model.LineHeightLoose}
-					picked := modes[lhIdx]
-					theme.SetTypography(edFont, cdFont, picked)
-					m.mutateState(func(s *model.AppState) {
-						s.LineHeight = picked
-					})
-				}
-			})
+			if appearanceChoice(c, width, theme.Tr("行高", "Line height"), "settings-lh-seg", &m.lineHeightPicker, &lhIdx, []bui.SegmentOption{
+				{ID: "settings-lh-tight", Label: theme.Tr("紧凑", "Compact")},
+				{ID: "settings-lh-normal", Label: theme.Tr("标准", "Standard")},
+				{ID: "settings-lh-loose", Label: theme.Tr("宽松", "Relaxed")},
+			}) {
+				modes := []model.LineHeightMode{model.LineHeightTight, model.LineHeightNormal, model.LineHeightLoose}
+				picked := modes[lhIdx]
+				theme.SetTypography(edFont, cdFont, picked)
+				m.mutateState(func(s *model.AppState) {
+					s.LineHeight = picked
+				})
+			}
 
 			fullWidth := st.FullWidth
 			fullWidthLabel := theme.Tr("全宽正文", "Full-width text")
@@ -1534,7 +1548,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 			})
 
 			showTitle := st.ShowNoteTitleOn()
-			showTitleLabel := theme.Tr("页面顶部显示标题", "Show note title at top")
+			showTitleLabel := theme.Tr("顶部标题", "Title at top")
 			bui.SettingsRow(c, showTitleLabel, func() {
 				if bui.Switch(c, "settings-show-note-title", showTitleLabel, &showTitle) {
 					on := showTitle
@@ -1544,7 +1558,11 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 				}
 			})
 		})
-		bui.SettingsGroup(c, theme.Tr("系统联动", "System integration"), nil, func() {
+		bui.SettingsGroup(c, theme.Tr("系统", "System"), nil, func() {
+			bui.SettingsRow(c, theme.Tr("侧栏动画", "Sidebar motion"), decoration)
+			if showGlass {
+				bui.SettingsRow(c, glassLabel, glass)
+			}
 			bui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown app"), func() {
 				m.defaultMdAppMu.Lock()
 				checked := m.defaultMdAppChecked
@@ -1575,14 +1593,14 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 						FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 					return
 				}
-				if bui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("设为默认", "Set as default"), nil).Clicked() {
+				if bui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("设为默认", "Make default"), nil).Clicked() {
 					m.setDefaultMarkdownAppAsync()
 				}
 			})
 
 			if runtime.GOOS != "darwin" {
 				autoStartOn := st.LaunchAtLogin
-				autoStartLabel := theme.Tr("开机自启动", "Launch at login")
+				autoStartLabel := theme.Tr("登录时启动", "Start at login")
 				bui.SettingsRow(c, autoStartLabel, func() {
 					if bui.Switch(c, "settings-launch-at-login", autoStartLabel, &autoStartOn) {
 						on := autoStartOn
@@ -1599,7 +1617,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 
 			if !theme.IsMacOS() {
 				closeToTrayOn := st.CloseToTray
-				closeToTrayLabel := theme.Tr("关闭窗口保持后台运行", "Keep running in background on close")
+				closeToTrayLabel := theme.Tr("关窗后后台运行", "Run after closing")
 				bui.SettingsRow(c, closeToTrayLabel, func() {
 					if bui.Switch(c, "settings-close-to-tray", closeToTrayLabel, &closeToTrayOn) {
 						on := closeToTrayOn
@@ -1718,7 +1736,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 					if snap.HasActionableUpdate() {
 						btnLabel := fmt.Sprintf(theme.Tr("更新至 v%s", "Update to v%s"), snap.LatestVersion)
 						if snap.Status == updater.StatusReady {
-							btnLabel = fmt.Sprintf(theme.Tr("重启更新到 v%s", "Restart to v%s"), snap.LatestVersion)
+							btnLabel = fmt.Sprintf(theme.Tr("重启至 v%s", "Restart for v%s"), snap.LatestVersion)
 						}
 						btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 							ID: "settings-open-updater", Label: btnLabel, Style: bui.ButtonLink, LeadingDot: true,
@@ -1731,7 +1749,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 						checking := snap.Status == updater.StatusChecking
 						btnLabel := theme.Tr("检查更新", "Check for updates")
 						if checking {
-							btnLabel = theme.Tr("正在检查…", "Checking…")
+							btnLabel = theme.Tr("检查中…", "Checking…")
 						}
 						refIc := icons.Refresh
 						btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
@@ -1774,9 +1792,9 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 			showStayNightly := false
 			switch {
 			case relCh == updater.ReleaseNightly:
-				hintText = theme.Tr("每一个新功能你都能马上收到", "Get every new feature as soon as it lands")
+				hintText = theme.Tr("新功能随发随用", "Get features on release")
 			case waitingForStable:
-				hintText = fmt.Sprintf(theme.Tr("已切回稳定版，等稳定版追上 v%s 后再更新", "Switched to Stable; updates resume once Stable reaches v%s"), curVer)
+				hintText = fmt.Sprintf(theme.Tr("已回稳定版，v%s 起恢复更新", "Stable updates resume at v%s."), curVer)
 				showStayNightly = true
 			}
 			if hintText != "" {
@@ -1801,7 +1819,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 						stayBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 							ID:          "settings-stay-nightly",
 							Disabled:    installing,
-							Label:       theme.Tr("留在长青版", "Stay on Evergreen"),
+							Label:       theme.Tr("保留长青版", "Stay on Evergreen"),
 							Style:       bui.ButtonSecondary,
 							Height:      theme.HeightChrome,
 							PaddingX:    theme.Space10,
@@ -1893,7 +1911,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 
 		// Card 3: Open Source & Community.
 		bui.SettingsSection(c, func() {
-			bui.SettingsRow(c, theme.Tr("开源项目与社区", "Open source & community"), func() {
+			bui.SettingsRow(c, theme.Tr("开源与社区", "Open source & community"), func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					ghIc := icons.Github
 					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
@@ -1909,7 +1927,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 					fbIc := icons.MessageSquare
 					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "settings-about-feedback",
-						Label:    theme.Tr("问题反馈", "Feedback"),
+						Label:    theme.Tr("反馈", "Feedback"),
 						Leading:  &fbIc,
 						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightChrome,
@@ -2504,7 +2522,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 				Height:       curListH,
 				Cursor:       m.fontCursor,
 				RevealCursor: &m.fontScrollToCursor,
-				EmptyText:    theme.Tr("没有匹配的字体", "No matching fonts"),
+				EmptyText:    theme.Tr("未找到字体", "No fonts found"),
 				Row: func(rowIdx int) {
 					name, label, rowID := "", defaultBodyFontPrimary(m.fontFamilies), "font-row-default"
 					var marks [][2]int
@@ -2550,15 +2568,16 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 		// Sidebar visibility card.
 		bui.SettingsGroup(c.Key("settings-folders-sidebar"), theme.Tr("侧栏", "Sidebar"), nil, func() {
 
-			showRow := bui.SettingsRowFrame(ui.Row(c.Key("folder-row-non-md"))).Justify(ui.SpaceBetween)
+			showRow := bui.SettingsRowFrame(ui.Row(c.Key("folder-row-non-md"))).Wrap().Justify(ui.SpaceBetween)
 			showRow.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				bui.RecordBounds("folder-hide-non-md", r)
 				bui.RecordBounds("settings-hide-non-md", r)
 			})
 			showRow.Children(func() {
-				ui.Text(c, theme.Tr("显示非 Markdown 文件", "Show non-Markdown files")).
+				label := theme.Tr("显示非 Markdown 文件", "Show non-Markdown files")
+				ui.Text(c, label).
 					FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-				if bui.TogglePill(c, "settings-show-non-md-pill", theme.Tr("显示非 Markdown 文件", "Show non-Markdown files"), &showNonMD, false) {
+				if bui.TogglePill(c, "settings-show-non-md-pill", label, &showNonMD, false) {
 					nextHide := !showNonMD
 					m.mutateState(func(s *model.AppState) {
 						v := nextHide
@@ -2567,15 +2586,16 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 				}
 			})
 
-			hiddenFilesRow := bui.SettingsRowFrame(ui.Row(c.Key("folder-row-hidden-files"))).Justify(ui.SpaceBetween)
+			hiddenFilesRow := bui.SettingsRowFrame(ui.Row(c.Key("folder-row-hidden-files"))).Wrap().Justify(ui.SpaceBetween)
 			hiddenFilesRow.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				bui.RecordBounds("folder-show-hidden-files", r)
 				bui.RecordBounds("settings-show-hidden-files", r)
 			})
 			hiddenFilesRow.Children(func() {
-				ui.Text(c, theme.Tr("显示隐藏文件和文件夹", "Show hidden files and folders")).
+				label := theme.Tr("显示隐藏项", "Show hidden items")
+				ui.Text(c, label).
 					FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-				if bui.TogglePill(c, "settings-show-hidden-files-pill", theme.Tr("显示隐藏文件和文件夹", "Show hidden files and folders"), &showHidden, false) {
+				if bui.TogglePill(c, "settings-show-hidden-files-pill", label, &showHidden, false) {
 					nextShow := showHidden
 					m.mutateState(func(s *model.AppState) {
 						s.ShowHiddenFiles = nextShow
@@ -2587,7 +2607,7 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 		// Hidden folders grid.
 		hiddenWrap := ui.Column(c.Key("settings-folders-hidden")).FillWidth().MinWidth(0)
 		hiddenWrap.Children(func() {
-			bui.SettingsSectionTitle(c, theme.Tr("隐藏的文件夹", "Hidden folders"), nil)
+			bui.SettingsSectionTitle(c, theme.Tr("隐藏文件夹", "Hidden folders"), nil)
 			hiddenCol := ui.Column(c.Key("settings-folders-hidden-card")).FillWidth().MinWidth(0)
 			if theme.GlassShellEnabled() {
 				bui.GroupCardSurface(hiddenCol).Padding(theme.Space12)
@@ -2669,7 +2689,7 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 		ignoreWrap := ui.Column(c.Key("settings-ignore-search")).FillWidth().MinWidth(0)
 		bui.Probe(ignoreWrap, "settings-ignore-search")
 		ignoreWrap.Children(func() {
-			bui.SettingsSectionTitle(c, theme.Tr("不参与搜索的文件夹", "Excluded folders"), nil)
+			bui.SettingsSectionTitle(c, theme.Tr("搜索排除", "Search exclusions"), nil)
 			ignoreCol := ui.Column(c.Key("settings-ignore-search-card")).FillWidth().MinWidth(0)
 			if theme.GlassShellEnabled() {
 				bui.GroupCardSurface(ignoreCol).Padding(theme.Space12)
@@ -2692,7 +2712,7 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 						m.searchIgnorePicker.Open = false
 						return
 					}
-					if bui.FolderAddTile(c, "settings-ignore-search-add", theme.Tr("添加不参与搜索的文件夹", "Exclude folder"), &m.searchIgnorePicker.TriggerRect) {
+					if bui.FolderAddTile(c, "settings-ignore-search-add", theme.Tr("搜索时排除此文件夹", "Exclude from search"), &m.searchIgnorePicker.TriggerRect) {
 						m.searchIgnorePicker.Open = !m.searchIgnorePicker.Open
 						m.searchIgnorePicker.Cursor = -1
 						m.searchIgnoreDir = ""
@@ -2719,7 +2739,6 @@ func (m *Manager) renderFolderRuleAdd(c *ui.Context, assetsName string) {
 	if !m.folderRuleAdding {
 		if bui.FolderAddTile(c, "settings-folder-rule-add", theme.Tr("添加隐藏文件夹", "Add hidden folder"), nil) {
 			m.folderRuleAdding = true
-			m.folderRuleDraft = ""
 			m.folderRuleError = ""
 		}
 		return
@@ -2728,8 +2747,8 @@ func (m *Manager) renderFolderRuleAdd(c *ui.Context, assetsName string) {
 		c,
 		"settings-folder-rule-input",
 		&m.folderRuleDraft,
-		theme.Tr("文件夹名，如 build", "Folder, e.g. build"),
-		theme.Tr("文件夹名称", "Folder name"),
+		theme.Tr("如 build", "e.g. build"),
+		theme.Tr("文件夹名", "Folder name"),
 	)
 	in.OnTextKey(func(k ui.TextKey) bool {
 		if k.Key == ui.KeyEscape {
@@ -2749,6 +2768,11 @@ func (m *Manager) renderFolderRuleAdd(c *ui.Context, assetsName string) {
 		case name == "":
 			m.folderRuleAdding = false
 		case strings.EqualFold(name, assetsName):
+			if hidden := m.currentState().HideAssetsFolder; hidden == nil || *hidden {
+				m.folderRuleError = theme.Tr("文件夹规则重复", "Duplicate folder rule")
+				in.Focus()
+				return
+			}
 			m.mutateState(func(s *model.AppState) {
 				v := true
 				s.HideAssetsFolder = &v
@@ -2759,6 +2783,8 @@ func (m *Manager) renderFolderRuleAdd(c *ui.Context, assetsName string) {
 			m.addFolderRule(false)
 			if m.folderRuleError == "" {
 				m.folderRuleAdding = false
+			} else {
+				in.Focus()
 			}
 		}
 	} else if !in.Focused() && strings.TrimSpace(m.folderRuleDraft) == "" {
@@ -2864,7 +2890,7 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 						ui.Row(c.Key("settings-ignore-search-head")).FillWidth().Height(theme.MenuItemHeight).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 							backBtn := bui.IconButton(c, icons.ChevronLeft, bui.IconButtonOptions{
 								ID:       "settings-ignore-search-back",
-								Label:    theme.Tr("返回上一级", "Back"),
+								Label:    theme.Tr("上一级", "Up"),
 								Size:     theme.MenuItemHeight,
 								IconSize: theme.IconInline,
 								Radius:   theme.RadiusMD,
@@ -2884,7 +2910,7 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 							exBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 								ID:                 "settings-ignore-search-exclude-current",
 								Label:              theme.Tr("排除", "Exclude"),
-								AccessibilityLabel: theme.Tr("排除此文件夹", "Exclude this folder"),
+								AccessibilityLabel: theme.Tr("排除此目录", "Exclude folder"),
 								Style:              bui.ButtonLink,
 								Height:             theme.MenuItemHeight,
 								PaddingX:           theme.Space10,
@@ -2898,7 +2924,7 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 					}
 					if len(entries) == 0 {
 						ui.Row(c).FillWidth().Height(theme.MenuItemHeight).PaddingX(theme.Space10).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, theme.Tr("没有子文件夹", "No subfolders")).FontSize(theme.FontBody).TextColor(pal.MenuMuted).SingleLine()
+							ui.Text(c, theme.Tr("无子文件夹", "No subfolders")).FontSize(theme.FontBody).TextColor(pal.MenuMuted).SingleLine()
 						})
 					}
 					for i, e := range entries {
@@ -3027,9 +3053,9 @@ func (m *Manager) addFolderRule(isRegex bool) {
 	}
 	for _, existing := range st.FolderRules {
 		if existing.Regex == isRegex && strings.EqualFold(existing.Pattern, valid) {
-			msg := theme.Tr("文件夹规则已存在", "Folder rule already exists")
+			msg := theme.Tr("文件夹规则重复", "Duplicate folder rule")
 			if isRegex {
-				m.regexRuleError = theme.Tr("正则表达式规则已存在", "Regex rule already exists")
+				m.regexRuleError = theme.Tr("正则规则重复", "Duplicate regex")
 			} else {
 				m.folderRuleError = msg
 			}
@@ -3131,15 +3157,15 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 				bui.SettingsRow(c, theme.Tr("新建笔记", "New note"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-new", "new_note", EffectiveShortcut(st, "new_note"))
 				})
-				bui.SettingsRow(c, theme.Tr("显示或隐藏侧栏", "Toggle sidebar"), func() {
+				bui.SettingsRow(c, theme.Tr("切换侧栏", "Toggle sidebar"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-sidebar", "toggle_sidebar", EffectiveShortcut(st, "toggle_sidebar"))
 				})
 				if m.AIEnabled == nil || m.AIEnabled() {
-					bui.SettingsRow(c, theme.Tr("AI Agent 面板", "AI Agent panel"), func() {
+					bui.SettingsRow(c, theme.Tr("切换 AI 面板", "Toggle AI panel"), func() {
 						m.shortcutRecorderTray(c, "settings-keycap-ai", "toggle_ai", EffectiveShortcut(st, "toggle_ai"))
 					})
 				}
-				bui.SettingsRow(c, theme.Tr("导出与生成图片", "Export & image"), func() {
+				bui.SettingsRow(c, theme.Tr("导出", "Export"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-export", "export_image", EffectiveShortcut(st, "export_image"))
 				})
 				bui.SettingsRow(c, theme.Tr("偏好设置", "Settings"), func() {
@@ -3269,9 +3295,9 @@ func (m *Manager) shortcutRecorderTray(c *ui.Context, id, kind, spec string) {
 		accLabel = theme.Tr("按下快捷键…", "Press shortcut…")
 	} else if emptySpec {
 		if kind == "global_summon" || kind == "quick_note" {
-			accLabel = theme.Tr("未设置", "Not set")
+			accLabel = theme.Tr("未设置", "Unset")
 		} else {
-			accLabel = theme.Tr("点击设置", "Click to set")
+			accLabel = theme.Tr("点击设置", "Assign")
 		}
 	}
 	trayBG := ui.Transparent
@@ -3543,7 +3569,7 @@ func (m *Manager) applyRecordedShortcut(action, spec string) {
 	normNew := normalizeShortcutSpec(spec)
 	if mods, key, ok := bui.ParseShortcut(spec); ok &&
 		(bui.IsFixedAppShortcut(mods, key) || (IsPluginCommandShortcutAction(action) && bui.IsHostReservedShortcut(mods, key))) {
-		m.shortcutConflictNotice = theme.Tr("该快捷键为系统保留，请选择其他组合", "This shortcut is reserved by Block")
+		m.shortcutConflictNotice = theme.Tr("系统保留，请换键", "System shortcut. Choose another.")
 		return
 	}
 	var conflictMsg string
@@ -3579,8 +3605,8 @@ func (m *Manager) applyRecordedShortcut(action, spec string) {
 				otherLabel := theme.Tr(other.zh, other.en)
 				if prevSpec == "" {
 					conflictMsg = theme.Tr(
-						fmt.Sprintf("该快捷键已被「%s」占用", otherLabel),
-						fmt.Sprintf("Shortcut is already used by %s", otherLabel),
+						fmt.Sprintf("快捷键已用于「%s」", otherLabel),
+						fmt.Sprintf("Already assigned to %s", otherLabel),
 					)
 					return
 				}
@@ -3590,8 +3616,8 @@ func (m *Manager) applyRecordedShortcut(action, spec string) {
 				}
 				setActionShortcut(s, other.action, reassigned)
 				conflictMsg = theme.Tr(
-					fmt.Sprintf("已将冲突快捷键从「%s」调整为 %s", otherLabel, formatShortcutLabel(prevSpec)),
-					fmt.Sprintf("Reassigned conflicting shortcut from %s to %s", otherLabel, formatShortcutLabel(prevSpec)),
+					fmt.Sprintf("「%s」快捷键已改为 %s", otherLabel, formatShortcutLabel(prevSpec)),
+					fmt.Sprintf("%s now uses %s", otherLabel, formatShortcutLabel(prevSpec)),
 				)
 				break
 			}
@@ -3613,13 +3639,13 @@ func (m *Manager) applyRecordedShortcut(action, spec string) {
 					setPluginCommandShortcut(s, otherAction, other.DefaultShortcut, swapSpec)
 					if swapSpec == "" {
 						conflictMsg = theme.Tr(
-							fmt.Sprintf("已清除冲突快捷键「%s」的绑定", other.Title),
-							fmt.Sprintf("Cleared conflicting shortcut from %s", other.Title),
+							fmt.Sprintf("已取消「%s」的快捷键", other.Title),
+							fmt.Sprintf("Shortcut removed from %s", other.Title),
 						)
 					} else {
 						conflictMsg = theme.Tr(
-							fmt.Sprintf("已将冲突快捷键从「%s」调整为 %s", other.Title, formatShortcutLabel(swapSpec)),
-							fmt.Sprintf("Reassigned conflicting shortcut from %s to %s", other.Title, formatShortcutLabel(swapSpec)),
+							fmt.Sprintf("「%s」快捷键已改为 %s", other.Title, formatShortcutLabel(swapSpec)),
+							fmt.Sprintf("%s now uses %s", other.Title, formatShortcutLabel(swapSpec)),
 						)
 					}
 					break

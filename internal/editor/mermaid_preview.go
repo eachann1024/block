@@ -694,7 +694,7 @@ func mermaidWarnings(c *ui.Context, g codepreview.MermaidGraph, pal theme.Palett
 	}
 	for _, gr := range g.Groups {
 		if gr.Direction != "" && gr.Direction != g.Direction {
-			ui.Text(c, theme.Tr("子图方向暂沿用主流程方向", "Subgraph direction follows the main flow direction")).FontSize(theme.FontSmall * zoom).TextColor(pal.TextSecondary)
+			ui.Text(c, theme.Tr("子图沿用主图方向", "Subgraphs follow the main flow")).FontSize(theme.FontSmall * zoom).TextColor(pal.TextSecondary)
 			break
 		}
 	}

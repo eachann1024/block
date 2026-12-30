@@ -241,8 +241,7 @@ func renderMindmapRaster(root *Node, layout LayoutMode, pal theme.Palette, visit
 	if scale < 1 {
 		if scale < 0.35 {
 			return nil, 0, 0, errors.New(theme.Tr(
-				"思维导图尺寸过大，单张图片缩放后文字将难以辨认，请折叠部分分支或改用 Markdown / OPML / XMind 导出",
-				"Mind map is too large to export legibly as a single image; fold some branches or export as Markdown / OPML / XMind",
+				"单图过大难辨，请折叠分支或导出 Markdown、OPML 或 XMind。", "Map too large. Fold branches or export as Markdown, OPML or XMind.",
 			))
 		}
 		renderW = max(int(float32(pageW)*scale+0.5), 1)

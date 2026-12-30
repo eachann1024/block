@@ -58,7 +58,7 @@ func newSlideDeck(pkg *office.Package) (*slideDeck, error) {
 		part := pkg.Rel(pkg.Main, id.RelID())
 		root, err := pkg.XML(part)
 		if err != nil || root == nil || root.Local != "sld" || seen[part] {
-			return nil, fmt.Errorf(theme.Tr("无法读取第 %d 张幻灯片。", "Cannot read slide %d."), i+1)
+			return nil, fmt.Errorf(theme.Tr("第 %d 张幻灯片读取失败", "Can’t read slide %d"), i+1)
 		}
 		seen[part] = true
 		page := slidePage{ref: id, root: root}
@@ -73,7 +73,7 @@ func newSlideDeck(pkg *office.Package) (*slideDeck, error) {
 		w.all = append(w.all, page.paragraphs...)
 	}
 	if len(w.pages) == 0 {
-		return nil, errors.New(theme.Tr("演示文稿中没有幻灯片。", "No slides in this presentation."))
+		return nil, errors.New(theme.Tr("无幻灯片", "No slides"))
 	}
 	return w, nil
 }
@@ -321,7 +321,7 @@ func (w *slideDeck) renderOutline(c *ui.Context, s *TabSurface) {
 	paras := w.pages[w.current].paragraphs
 	if len(paras) == 0 {
 		ui.Column(c).Grow(1).FillHeight().Center().Background(pal.Paper).Children(func() {
-			bui.EmptyLead(c, theme.Tr("此页没有可编辑文字。", "This slide has no editable text."))
+			bui.EmptyLead(c, theme.Tr("本页无可编辑文字", "No editable text here"))
 		})
 		return
 	}

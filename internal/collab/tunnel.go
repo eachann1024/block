@@ -122,29 +122,29 @@ func (tm *TunnelManager) DetectStatus(kind TunnelKind) TunnelStatus {
 	case TunnelCloudflare:
 		bin := resolveTunnelBinary(TunnelCloudflare)
 		if bin == "" {
-			st.StatusText = theme.Tr("未检测到 cloudflared", "cloudflared not found")
-			st.InstallHint = theme.Tr("安装方法（macOS）：brew install cloudflared", "To install on macOS: brew install cloudflared")
+			st.StatusText = theme.Tr("未找到 cloudflared", "cloudflared not found")
+			st.InstallHint = theme.Tr("macOS：brew install cloudflared", "macOS: brew install cloudflared")
 			return st
 		}
 		st.Installed = true
 		st.BinaryPath = bin
 		st.Ready = true
 		if running && pubURL != "" {
-			st.StatusText = theme.Tr("Cloudflare Tunnel 已运行", "Cloudflare Tunnel is running")
+			st.StatusText = theme.Tr("Cloudflare Tunnel 运行中", "Cloudflare Tunnel running")
 		} else if running {
-			st.StatusText = theme.Tr("正在分配 trycloudflare 临时公网地址…", "Getting a temporary trycloudflare address…")
+			st.StatusText = theme.Tr("申请 trycloudflare 公网地址…", "Requesting public trycloudflare URL…")
 		} else if lastErr != "" && activeKind == TunnelCloudflare {
 			st.StatusText = lastErr
 		} else {
-			st.StatusText = theme.Tr("已就绪，开启后将自动生成临时公网穿透地址（无需账号）", "Ready. Turning it on creates a temporary public address, no account needed")
+			st.StatusText = theme.Tr("开启获临时公网地址，免账号", "Temporary public URL. No account needed.")
 		}
 		return st
 
 	case TunnelTailscale:
 		bin := resolveTunnelBinary(TunnelTailscale)
 		if bin == "" {
-			st.StatusText = theme.Tr("未检测到 Tailscale CLI", "Tailscale CLI not found")
-			st.InstallHint = theme.Tr("请安装并登录 Tailscale（tailscale.com/download）", "Install Tailscale and sign in (tailscale.com/download)")
+			st.StatusText = theme.Tr("找不到 Tailscale CLI", "Tailscale CLI not found")
+			st.InstallHint = theme.Tr("安装并登录 Tailscale（tailscale.com/download）", "Install and sign in to Tailscale (tailscale.com/download)")
 			return st
 		}
 		st.Installed = true
@@ -153,8 +153,8 @@ func (tm *TunnelManager) DetectStatus(kind TunnelKind) TunnelStatus {
 		defer cancel()
 		out, err := exec.CommandContext(ctx, bin, "status", "--json").Output()
 		if err != nil {
-			st.StatusText = theme.Tr("Tailscale 未启动或未登录", "Tailscale isn’t running or signed in")
-			st.InstallHint = theme.Tr("请先打开 Tailscale 并完成登录授权", "Open Tailscale and sign in first")
+			st.StatusText = theme.Tr("Tailscale 未运行或未登录", "Tailscale stopped or signed out")
+			st.InstallHint = theme.Tr("登录并授权 Tailscale", "Sign in and authorize Tailscale")
 			return st
 		}
 		var ts struct {
@@ -167,19 +167,19 @@ func (tm *TunnelManager) DetectStatus(kind TunnelKind) TunnelStatus {
 			st.Ready = true
 			dns := strings.TrimSuffix(ts.Self.DNSName, ".")
 			if running && pubURL != "" {
-				st.StatusText = theme.Tr("Tailscale 隧道已运行：", "Tailscale tunnel is running: ") + pubURL
+				st.StatusText = theme.Tr("Tailscale 隧道运行中：", "Tailscale tunnel active: ") + pubURL
 			} else if dns != "" {
-				st.StatusText = fmt.Sprintf(theme.Tr("已登录 Tailscale（%s），支持安全转发", "Signed in to Tailscale (%s), secure forwarding available"), dns)
+				st.StatusText = fmt.Sprintf(theme.Tr("Tailscale 已登录（%s），可安全转发", "Tailscale signed in (%s). Secure forwarding available"), dns)
 			} else {
-				st.StatusText = theme.Tr("Tailscale 已在线", "Tailscale is online")
+				st.StatusText = theme.Tr("Tailscale 在线", "Tailscale online")
 			}
 		} else {
-			st.StatusText = fmt.Sprintf(theme.Tr("Tailscale 未登录（状态：%s）", "Not signed in to Tailscale (state: %s)"), ts.BackendState)
-			st.InstallHint = theme.Tr("请在 Tailscale 客户端中登录账号后再试", "Sign in to the Tailscale app and try again")
+			st.StatusText = fmt.Sprintf(theme.Tr("Tailscale 未登录（%s）", "Tailscale signed out (%s)"), ts.BackendState)
+			st.InstallHint = theme.Tr("登录 Tailscale 后重试", "Sign in to Tailscale and retry")
 		}
 		return st
 	default:
-		st.StatusText = theme.Tr("仅限本地局域网共享", "Local network only")
+		st.StatusText = theme.Tr("仅限局域网", "LAN only")
 		return st
 	}
 }
@@ -193,7 +193,7 @@ func (tm *TunnelManager) Start(kind TunnelKind, localPort int) error {
 
 	bin := resolveTunnelBinary(kind)
 	if bin == "" {
-		msg := fmt.Sprintf(theme.Tr("未找到 %s 命令，请先完成安装", "%s not found. Install it first"), kind)
+		msg := fmt.Sprintf(theme.Tr("未找到 %s，请安装", "%s missing. Install first."), kind)
 		tm.mu.Lock()
 		tm.activeKind = kind
 		tm.lastError = msg
@@ -215,7 +215,7 @@ func (tm *TunnelManager) Start(kind TunnelKind, localPort int) error {
 			cancel()
 			tm.mu.Lock()
 			tm.activeKind = kind
-			tm.lastError = theme.Tr("启动 cloudflared 失败：", "Couldn’t start cloudflared: ") + err.Error()
+			tm.lastError = theme.Tr("cloudflared 启动失败：", "cloudflared failed to start: ") + err.Error()
 			tm.mu.Unlock()
 			return err
 		}
@@ -256,7 +256,7 @@ func (tm *TunnelManager) Start(kind TunnelKind, localPort int) error {
 			if wasCurrent {
 				tm.running = false
 				if tm.publicURL == "" && tm.lastError == "" {
-					tm.lastError = theme.Tr("cloudflared 隧道进程已退出", "The cloudflared tunnel stopped")
+					tm.lastError = theme.Tr("cloudflared 已退出", "cloudflared exited")
 				}
 				tm.cmd = nil
 				tm.cancel = nil
@@ -305,9 +305,9 @@ func (tm *TunnelManager) Start(kind TunnelKind, localPort int) error {
 				}
 				tm.mu.Lock()
 				tm.activeKind = TunnelTailscale
-				tm.lastError = theme.Tr("Tailscale 启动失败：", "Couldn’t start Tailscale: ") + msg
+				tm.lastError = theme.Tr("Tailscale 启动失败：", "Tailscale failed to start: ") + msg
 				tm.mu.Unlock()
-				return fmt.Errorf(theme.Tr("Tailscale 启动失败：%s", "Couldn’t start Tailscale: %s"), msg)
+				return fmt.Errorf(theme.Tr("Tailscale 启动失败：%s", "Tailscale failed to start: %s"), msg)
 			}
 		}
 

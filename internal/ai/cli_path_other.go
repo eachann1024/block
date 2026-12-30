@@ -114,17 +114,17 @@ func findPlatformExecutable(cand string) (string, bool) {
 func validatePlatformCustomBinary(cand string) (string, string) {
 	info, err := os.Stat(cand)
 	if err != nil {
-		return "", theme.Tr("指定的可执行文件不存在", "Specified executable path does not exist")
+		return "", theme.Tr("找不到可执行文件", "Executable not found")
 	}
 	if info.IsDir() {
-		return "", theme.Tr("指定路径是文件夹，请填写可执行文件路径", "Specified path is a directory; enter an executable path")
+		return "", theme.Tr("请选择程序，不能选目录", "Choose an executable, not a folder")
 	}
 	if info.Mode()&0o111 == 0 {
-		return "", theme.Tr("指定文件没有可执行权限", "Specified file is not executable")
+		return "", theme.Tr("缺少执行权限", "File not executable")
 	}
 	abs, err := filepath.Abs(cand)
 	if err != nil {
-		return "", theme.Tr("指定的可执行文件路径无效", "Specified executable path is invalid")
+		return "", theme.Tr("可执行路径无效", "Invalid executable path")
 	}
 	return abs, ""
 }

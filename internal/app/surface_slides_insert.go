@@ -170,5 +170,5 @@ func (w *slideDeck) pastePicture(s *TabSurface, svc ui.Services) {
 		})
 		return
 	}
-	s.officeError(errors.New(theme.Tr("请复制一张可预览的 PNG、JPEG 或 GIF 图片。", "Copy a supported PNG, JPEG or GIF image first.")))
+	s.officeError(errors.New(theme.Tr("请复制可预览的 PNG、JPEG 或 GIF。", "Copy a viewable PNG, JPEG or GIF.")))
 }

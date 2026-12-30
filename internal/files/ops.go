@@ -58,7 +58,7 @@ func CreateNewNote(dir string, isEn bool) (string, error) {
 		}
 		return "", err
 	}
-	return "", fmt.Errorf("%w: %s", os.ErrExist, theme.Tr("无法分配唯一笔记名称，请重试", "Could not allocate a unique note name; please retry"))
+	return "", fmt.Errorf("%w: %s", os.ErrExist, theme.Tr("无可用笔记名，请重试", "No unique note name. Retry."))
 }
 
 // CreateTitledNote publishes the final name directly. O_EXCL also protects
@@ -74,7 +74,7 @@ func CreateTitledNote(dir, title string) (string, error) {
 	path := filepath.Join(dir, name)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if errors.Is(err, os.ErrExist) {
-		return "", alreadyExistsError{msg: theme.Tr("当前文件夹已存在同名项目", "An item with this name already exists")}
+		return "", alreadyExistsError{msg: theme.Tr("此处已有同名项", "Name already in use")}
 	}
 	if err != nil {
 		return "", err
@@ -108,7 +108,7 @@ func CreateNewFolder(dir string, isEn bool) (string, error) {
 		}
 		return "", err
 	}
-	return "", fmt.Errorf("%w: %s", os.ErrExist, theme.Tr("无法分配唯一文件夹名称", "Could not allocate a unique folder name"))
+	return "", fmt.Errorf("%w: %s", os.ErrExist, theme.Tr("无可用文件夹名", "No unique folder name"))
 }
 
 func isReservedName(name string) bool {
@@ -130,18 +130,18 @@ func isReservedName(name string) bool {
 func validateItemName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
 	if name == "" {
-		return "", errors.New(theme.Tr("名称不能为空", "Name cannot be empty"))
+		return "", errors.New(theme.Tr("名称必填", "Name required"))
 	}
 	if strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
-		return "", errors.New(theme.Tr("名称不能包含 / \\ : * ? \" < > |，不能以 . 开头，也不能以点或空格结尾", "Name cannot contain / \\ : * ? \" < > |, start with ., or end with a dot or space"))
+		return "", errors.New(theme.Tr("名称不能以点开头或以点、空格结尾", "No leading dot or trailing dot or space"))
 	}
 	for _, r := range name {
 		if r < 0x20 || r == 0x7f || strings.ContainsRune(`/\:*?"<>|`, r) {
-			return "", errors.New(theme.Tr("名称不能包含 / \\ : * ? \" < > |，不能以 . 开头，也不能以点或空格结尾", "Name cannot contain / \\ : * ? \" < > |, start with ., or end with a dot or space"))
+			return "", errors.New(theme.Tr("名称不能含控制字符或 / \\ : * ? \" < > |", "No control characters or / \\ : * ? \" < > | in names"))
 		}
 	}
 	if isReservedName(name) {
-		return "", errors.New(theme.Tr("该名称是系统保留名称", "This name is reserved by the system"))
+		return "", errors.New(theme.Tr("系统保留名称", "Reserved name"))
 	}
 	return name, nil
 }
@@ -185,7 +185,7 @@ func ValidateRenameTarget(oldPath, newName string) (string, error) {
 
 	if existing, err := os.Lstat(target); err == nil {
 		if statErr != nil || !strings.EqualFold(oldPath, target) || !os.SameFile(info, existing) {
-			return "", alreadyExistsError{msg: theme.Tr("当前文件夹已存在同名项目", "An item with this name already exists")}
+			return "", alreadyExistsError{msg: theme.Tr("此处已有同名项", "Name already in use")}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
@@ -214,7 +214,7 @@ func RenameItem(oldPath, newName string) (string, error) {
 
 	if err := renameItemExclusive(oldPath, target, info); err != nil {
 		if errors.Is(err, os.ErrExist) {
-			return "", alreadyExistsError{msg: theme.Tr("当前文件夹已存在同名项目", "An item with this name already exists")}
+			return "", alreadyExistsError{msg: theme.Tr("此处已有同名项", "Name already in use")}
 		}
 		return "", &os.LinkError{Op: "rename", Old: oldPath, New: target, Err: err}
 	}
@@ -268,7 +268,7 @@ func checkBatchSource(path string, expected os.FileInfo) error {
 	}
 	if expected == nil || !os.SameFile(expected, info) || info.Mode() != expected.Mode() ||
 		info.Size() != expected.Size() || !info.ModTime().Equal(expected.ModTime()) {
-		return fmt.Errorf(theme.Tr("文件已变化，已跳过 %s", "Skipped %s because it changed"), filepath.Base(path))
+		return fmt.Errorf(theme.Tr("文件已变，跳过 %s", "Skipped changed file %s"), filepath.Base(path))
 	}
 	return nil
 }
@@ -295,7 +295,7 @@ func (batch *FileOrderBatch) MoveItem(srcPath, dstDir string, expected os.FileIn
 		return target, nil
 	}
 	if _, err := os.Lstat(target); err == nil {
-		return "", alreadyExistsError{msg: theme.Tr("目标位置已存在同名项目", "Destination already has an item with this name")}
+		return "", alreadyExistsError{msg: theme.Tr("目标已有同名项", "Name taken at destination")}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
@@ -306,7 +306,7 @@ func (batch *FileOrderBatch) MoveItem(srcPath, dstDir string, expected os.FileIn
 	isDir := expected.IsDir()
 	if err := renameExclusive(src, target); err != nil {
 		if errors.Is(err, os.ErrExist) {
-			return "", alreadyExistsError{msg: theme.Tr("目标位置已存在同名项目", "Destination already has an item with this name")}
+			return "", alreadyExistsError{msg: theme.Tr("目标已有同名项", "Name taken at destination")}
 		}
 		return "", &os.LinkError{Op: "move", Old: src, New: target, Err: err}
 	}
@@ -337,7 +337,7 @@ func (batch *FileOrderBatch) CopyItem(srcPath, dstDir string) (string, error) {
 		return "", errors.New("destination is not a directory")
 	}
 	if info.IsDir() && (dst == src || strings.HasPrefix(dst, src+string(filepath.Separator))) {
-		return "", errors.New(theme.Tr("不能复制到自身内部", "Cannot copy into itself"))
+		return "", copyIntoSelfError()
 	}
 
 	target, err := allocateCopyTarget(dst, filepath.Base(src), info.IsDir())
@@ -369,7 +369,7 @@ func (batch *FileOrderBatch) CopyItem(srcPath, dstDir string) (string, error) {
 			return "", err
 		}
 		if os.SameFile(info, dstInfo) || isPathWithinCleanRoot(realDst, realSrc) {
-			return "", errors.New(theme.Tr("不能复制到自身内部", "Cannot copy into itself"))
+			return "", copyIntoSelfError()
 		}
 		// Never clean up a user-visible destination. Another writer may
 		// have won the name or added files during a large directory copy.
@@ -414,6 +414,10 @@ func (batch *FileOrderBatch) DuplicateItem(srcPath string) (string, error) {
 	return batch.CopyItem(clean, filepath.Dir(clean))
 }
 
+func copyIntoSelfError() error {
+	return errors.New(theme.Tr("不能复制到自身内部", "Cannot copy into itself"))
+}
+
 func allocateCopyTarget(dstDir, base string, isDir bool) (string, error) {
 	direct := filepath.Join(dstDir, base)
 	if _, err := os.Lstat(direct); errors.Is(err, os.ErrNotExist) {
@@ -448,7 +452,7 @@ func allocateCopyTarget(dstDir, base string, isDir bool) (string, error) {
 			return "", err
 		}
 	}
-	return "", fmt.Errorf("%w: %s", os.ErrExist, theme.Tr("无法分配唯一副本名称，请重试", "Could not allocate a unique copy name; please retry"))
+	return "", fmt.Errorf("%w: %s", os.ErrExist, theme.Tr("无可用副本名，请重试", "No unique copy name. Retry."))
 }
 
 func copySingleFile(src, dst string, perm os.FileMode) error {
@@ -510,7 +514,7 @@ func copyDirContents(src, dst string, destinationParent os.FileInfo) error {
 			// EvalSymlinks can preserve different spelling on a case-insensitive
 			// volume. Never descend into the directory containing our own stage.
 			if os.SameFile(info, destinationParent) {
-				return errors.New(theme.Tr("不能复制到自身内部", "Cannot copy into itself"))
+				return copyIntoSelfError()
 			}
 			childPerm := info.Mode().Perm()
 			if childPerm == 0 {
@@ -927,7 +931,7 @@ func CheckTextVersion(path string, expected int64) error {
 		return err
 	}
 	if !before.Mode().IsRegular() {
-		return errors.New(theme.Tr("文件类型或大小已变化，无法覆盖", "File type or size has changed"))
+		return errors.New(theme.Tr("类型或大小已变，无法覆盖", "Type or size changed. Can’t overwrite."))
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|oNonBlockFlag, 0)
 	if err != nil {
@@ -939,7 +943,7 @@ func CheckTextVersion(path string, expected int64) error {
 		return err
 	}
 	if !info.Mode().IsRegular() || !os.SameFile(before, info) {
-		return errors.New(theme.Tr("文件类型或大小已变化，无法覆盖", "File type or size has changed"))
+		return errors.New(theme.Tr("类型或大小已变，无法覆盖", "Type or size changed. Can’t overwrite."))
 	}
 	hash := fnv.New64a()
 	n, err := io.Copy(hash, f)
@@ -947,7 +951,7 @@ func CheckTextVersion(path string, expected int64) error {
 		return err
 	}
 	if n != info.Size() || int64(hash.Sum64()) != expected {
-		return errors.New(theme.Tr("磁盘上的文件已修改，未覆盖", "The file changed on disk and was not overwritten"))
+		return errors.New(theme.Tr("磁盘文件已变，未覆盖", "File changed on disk. Not overwritten."))
 	}
 	return nil
 }
@@ -1128,7 +1132,7 @@ func writeAtomicIn(dir *os.Root, name string, preservePerms, newOnly bool, fill 
 		}
 	}
 	if tmpFile == nil {
-		return errors.New(theme.Tr("无法创建临时文件", "Cannot allocate temporary file"))
+		return errors.New(theme.Tr("无法创建临时文件", "Can't create temp file"))
 	}
 
 	commitErr := func() error {
@@ -1233,7 +1237,7 @@ func (r *RecoveryDraft) Save(notePath string, source io.WriterTo, version int64,
 	if prev, err := dir.Lstat(name); err == nil {
 		newOnly = false
 		if !r.matches(prev) {
-			return errors.New(theme.Tr("已保留此前的恢复草稿", "An earlier recovery draft has been preserved"))
+			return errors.New(theme.Tr("已保留旧恢复草稿", "Earlier recovery draft kept"))
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -1298,7 +1302,7 @@ func WriteRecoveryCopy(path string, source io.WriterTo) error {
 			return err
 		}
 		if got != fmt.Sprintf("%x", hash.Sum(nil)) {
-			return errors.New(theme.Tr("恢复副本校验失败", "Recovery copy verification failed"))
+			return errors.New(theme.Tr("恢复副本校验失败", "Recovery copy failed verification"))
 		}
 		return nil
 	})

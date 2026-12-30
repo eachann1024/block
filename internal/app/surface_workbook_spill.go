@@ -18,7 +18,7 @@ import (
 func (part *workbookSheet) checkSpill(p csvPoint) error {
 	if src, ok := part.spills[p]; ok && p != src {
 		addr, _ := excelize.CoordinatesToCellName(src.col+1, src.row+1)
-		return fmt.Errorf(theme.Tr("这是溢出结果，请在 %s 编辑公式。", "This is a spill result. Edit the formula in %s."), addr)
+		return fmt.Errorf(theme.Tr("溢出结果，请在 %s 改公式", "Spill result. Edit formula in %s."), addr)
 	}
 	return nil
 }

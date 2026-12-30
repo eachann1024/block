@@ -69,7 +69,7 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, layout ShellLay
 					title := theme.Tr("反馈", "Feedback")
 					if viewingLog {
 						if w.modals.IsFeedbackLogIncluded() {
-							title = theme.Tr("将要发送的日志", "Log to be sent")
+							title = theme.Tr("待发送日志", "Log to send")
 						} else {
 							title = theme.Tr("诊断日志", "Diagnostic log")
 						}

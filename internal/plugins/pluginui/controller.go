@@ -38,6 +38,7 @@ type Controller struct {
 	storeQuery               string
 	storeSource              string
 	storeSort                string
+	storeCategorySelect      bui.DropdownSelectState
 	storeSortSelect          bui.DropdownSelectState
 	storeJumpToCatalog       bool
 	storeFilterOpen          bool
@@ -270,6 +271,7 @@ func (c *Controller) IsStoreLightboxOpen() bool {
 func (c *Controller) closeStoreMenus() {
 	c.storeFilterOpen = false
 	c.storeSortSelect.Open = false
+	c.storeCategorySelect.Open = false
 	c.storeDevMenuOpen = false
 	c.storeLinkDialogOpen = false
 	c.storeLocalImportOpen = false
@@ -486,10 +488,10 @@ func (c *Controller) RenderTabBody(ctx *ui.Context, tab string, onSelectTab func
 		ctx.Key("plugin-not-installed-" + pluginID)
 		bui.SettingsSection(ctx, func() {
 			bui.SettingsRowFrame(ui.Row(ctx)).Justify(ui.SpaceBetween).Children(func() {
-				ui.Text(ctx, theme.Tr("该插件尚未安装", "This plugin is not installed")).
+				ui.Text(ctx, theme.Tr("插件未安装", "Plugin not installed")).
 					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
 				pkgIc := icons.Package
-				btn := bui.ActionButton(ctx, "plugin-go-store-"+pluginID, theme.Tr("前往应用商店", "Go to App Store"), &pkgIc, bui.ButtonSecondary, false)
+				btn := bui.ActionButton(ctx, "plugin-go-store-"+pluginID, theme.Tr("打开应用商店", "Open App Store"), &pkgIc, bui.ButtonSecondary, false)
 				if btn.Clicked() && onSelectTab != nil {
 					onSelectTab(modals.TabAppStore)
 				}
@@ -563,10 +565,10 @@ func renderPluginDelistedBanner(ctx *ui.Context, ctrl *Controller, inst plugins.
 			icons.Draw(ctx, icons.PauseCircle, theme.IconRow, pal.TintedIconColors(pal.Warning))
 		})
 		ui.Column(ctx).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
-			ui.Text(ctx, theme.Tr("该插件已下架", "This plugin has been delisted")).
+			ui.Text(ctx, theme.Tr("插件已下架", "Plugin delisted")).
 				FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 				FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…")
-			ui.Text(ctx, theme.Tr("商店不再提供此插件的更新与支持，建议卸载", "No longer available or maintained in the App Store. Uninstalling is recommended.")).
+			ui.Text(ctx, theme.Tr("已停止更新和支持，建议卸载", "No updates or support. Uninstall recommended.")).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		})
 		label := theme.Tr("卸载", "Uninstall")
@@ -649,10 +651,7 @@ func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins
 				ui.Column(ctx).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
 					bui.FadeText(ctx, bannerTitle).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 						FontWeight(theme.WeightTitle).TextColor(pal.Text)
-					if !inst.NeedsUpdate {
-						ui.Text(ctx, theme.Tr("启用后即可使用插件功能与设置项", "Enable to use this plugin's features and settings")).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
-					}
+
 				})
 				if inst.NeedsUpdate {
 					entry := ctrl.findCatalogEntry(inst.Manifest.ID)
@@ -665,7 +664,7 @@ func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins
 				}
 				enableBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
 					ID:     "plugin-dormant-enable-" + inst.Manifest.ID,
-					Label:  theme.Tr("立即启用", "Enable"),
+					Label:  theme.Tr("启用", "Enable"),
 					Style:  bui.ButtonPrimary,
 					Height: theme.HeightControl,
 				})

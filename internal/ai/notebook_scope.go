@@ -74,7 +74,7 @@ func normalizeNotebookRoot(root string) string {
 
 func canonicalNotebook(root string) (string, error) {
 	if !filepath.IsAbs(root) {
-		return "", errors.New(theme.Tr("请选择一个已登记的笔记本", "Select a registered notebook"))
+		return "", errors.New(theme.Tr("选择已登记的笔记本", "Choose a registered notebook"))
 	}
 	return filepath.EvalSymlinks(root)
 }
@@ -89,7 +89,7 @@ func AuthorizedNotebookRoot(host model.WorkspaceHost, requested string) (string,
 func resolveNotebook(host model.WorkspaceHost, requested string) (string, string, error) {
 	root, err := canonicalNotebook(requested)
 	if err != nil || host == nil {
-		return "", "", errors.New(theme.Tr("请选择一个已登记的笔记本", "Select a registered notebook"))
+		return "", "", errors.New(theme.Tr("选择已登记的笔记本", "Choose a registered notebook"))
 	}
 	active := filepath.Clean(host.ActiveNotebook())
 	var workspaceRoot string
@@ -105,7 +105,7 @@ func resolveNotebook(host model.WorkspaceHost, requested string) (string, string
 		}
 	}
 	if workspaceRoot == "" {
-		return "", "", errors.New(theme.Tr("笔记本未授权", "Notebook is not authorized"))
+		return "", "", errors.New(theme.Tr("笔记本未授权", "Unauthorized notebook"))
 	}
 	return root, workspaceRoot, nil
 }
@@ -158,13 +158,13 @@ func conversationPageSwitched(conv *model.Conversation, currentPage string) bool
 func missingPageIDError(scope notebookScope) string {
 	if scope.pageSwitched {
 		return theme.Tr(
-			"会话中切换过打开页面，请明确指定 pageId，避免误改其他页面",
-			"The active page changed during this conversation; pass an explicit pageId to avoid editing the wrong note",
+			"页面已切换，请指定 pageId 防止误改",
+			"Page changed. Specify pageId to avoid editing the wrong note",
 		)
 	}
 	return theme.Tr(
-		"当前没有默认打开的页面，请明确指定 pageId",
-		"No default page is open; pass an explicit pageId",
+		"无默认页面，请指定 pageId",
+		"No default page. Specify pageId",
 	)
 }
 
@@ -269,7 +269,7 @@ func (scope notebookScope) open(host model.WorkspaceHost) (*os.Root, error) {
 	info, err := dir.Stat(".")
 	if err != nil || scope.info == nil || !os.SameFile(scope.info, info) {
 		dir.Close()
-		return nil, errors.New(theme.Tr("笔记本位置已变化", "The notebook location has changed"))
+		return nil, errors.New(theme.Tr("笔记本已移位", "Notebook moved"))
 	}
 	return dir, nil
 }
@@ -287,7 +287,7 @@ func referencePageID(root, path string) string {
 
 func notePageID(root, abs string) (string, error) {
 	if root == "" || !filepath.IsAbs(abs) {
-		return "", errors.New(theme.Tr("页面不在授权笔记本中", "The page is not in an authorized notebook"))
+		return "", errors.New(theme.Tr("页面超出授权范围", "Page outside authorized notebook"))
 	}
 	parent, err := filepath.EvalSymlinks(filepath.Dir(abs))
 	if err != nil {
@@ -295,7 +295,7 @@ func notePageID(root, abs string) (string, error) {
 	}
 	rel, err := filepath.Rel(root, filepath.Join(parent, filepath.Base(abs)))
 	if err != nil || !files.IsMarkdown(rel) {
-		return "", errors.New(theme.Tr("页面不在授权笔记本中", "The page is not in an authorized notebook"))
+		return "", errors.New(theme.Tr("页面超出授权范围", "Page outside authorized notebook"))
 	}
 	if err := validateRelativePagePath(filepath.ToSlash(rel)); err != nil {
 		return "", err
@@ -326,7 +326,7 @@ func noteFilename(page string) (string, error) {
 func openNotebook(root string) (*os.Root, error) {
 	canonical, err := canonicalNotebook(root)
 	if err != nil || canonical != root {
-		return nil, errors.New(theme.Tr("笔记本位置已变化", "The notebook location has changed"))
+		return nil, errors.New(theme.Tr("笔记本已移位", "Notebook moved"))
 	}
 	return os.OpenRoot(root)
 }
@@ -343,7 +343,7 @@ func inspectNote(root *os.Root, name string) (os.FileInfo, error) {
 			return info, nil
 		}
 		if i == len(parts)-1 || !info.IsDir() {
-			return nil, errors.New(theme.Tr("笔记路径包含链接或不受支持的文件", "The note path contains a link or an unsupported file"))
+			return nil, errors.New(theme.Tr("路径含链接或不支持的文件", "Link or unsupported file in note path"))
 		}
 	}
 	return nil, os.ErrNotExist
@@ -364,14 +364,14 @@ func readNotebookNote(ctx context.Context, root *os.Root, name string) (string, 
 	defer f.Close()
 	actual, err := f.Stat()
 	if err != nil || !actual.Mode().IsRegular() || !os.SameFile(info, actual) {
-		return "", errors.New(theme.Tr("笔记在读取时已变化", "The note changed while it was being read"))
+		return "", errors.New(theme.Tr("读取期间笔记有变更", "Note changed during read"))
 	}
 	data, err := io.ReadAll(f)
 	if err != nil {
 		return "", err
 	}
 	if !utf8.Valid(data) {
-		return "", errors.New(theme.Tr("笔记不是有效的 UTF-8 文本", "The note is not valid UTF-8 text"))
+		return "", errors.New(theme.Tr("笔记非有效 UTF-8", "Invalid UTF-8 in note"))
 	}
 	return string(data), ctx.Err()
 }

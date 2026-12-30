@@ -122,8 +122,12 @@ func (m *Manager) applyFeedbackConversation(conv feedback.Conversation, err erro
 	}
 	// An ongoing thread already gave the author a log, so replies start
 	// with it off; only the first message attaches it by default.
-	if !fb.convLoaded && len(conv.Messages) > 0 && !fb.updaterMode {
-		fb.includeLog = false
+	if !fb.convLoaded && len(conv.Messages) > 0 && !fb.regularLogChosen {
+		if fb.updaterMode {
+			fb.stashedIncludeLog = false
+		} else {
+			fb.includeLog = false
+		}
 	}
 	fb.convLoaded, fb.convFailed = true, false
 	known := make(map[string]bool, len(conv.Messages))
@@ -260,9 +264,7 @@ func (m *Manager) renderFeedbackThread(c *ui.Context) {
 		ui.Column(c.Key("feedback-empty")).FillWidth().Padding(theme.Space24, theme.Space8).
 			Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 			icons.Draw(c, icons.MessageSquare, 28, pal.DuoIconColors(pal.TextSecondary))
-			bui.EmptyHeading(c, theme.Tr("直接跟作者说", "Talk to the author"))
-			bui.EmptyLead(c, theme.Tr("截图和日志可以一起发，作者的回复会出现在这里。",
-				"Send screenshots and logs along. The author's replies show up here.")).TextAlign(ui.Center)
+			bui.EmptyLead(c, theme.Tr("可附截图或日志，作者在此回复。", "Attach screenshots or logs. The author replies here.")).TextAlign(ui.Center)
 		})
 		return
 	}
@@ -275,7 +277,7 @@ func (m *Manager) renderFeedbackThread(c *ui.Context) {
 		}
 		prev = t
 		if msg.Recalled {
-			ui.Text(c.Key("feedback-msg-"+msg.ID), theme.Tr("作者撤回了一条消息", "The author recalled a message")).
+			ui.Text(c.Key("feedback-msg-"+msg.ID), theme.Tr("作者已撤回消息", "Message withdrawn by author")).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).
 				AlignSelf(ui.Center).SingleLine()
 			continue
@@ -292,16 +294,21 @@ func (m *Manager) renderFeedbackThread(c *ui.Context) {
 }
 
 func feedbackTimeLabel(t time.Time) string {
+	return feedbackTimeLabelAt(t, time.Now())
+}
+
+func feedbackTimeLabelAt(t, now time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	now := time.Now()
+	t = t.In(now.Location())
 	y1, m1, d1 := now.Date()
+	y0, m0, d0 := now.AddDate(0, 0, -1).Date()
 	y2, m2, d2 := t.Date()
 	switch {
 	case y1 == y2 && m1 == m2 && d1 == d2:
 		return theme.Tr("今天 ", "Today ") + t.Format("15:04")
-	case y1 == y2 && now.Sub(t) < 48*time.Hour && now.AddDate(0, 0, -1).Day() == d2:
+	case y0 == y2 && m0 == m2 && d0 == d2:
 		return theme.Tr("昨天 ", "Yesterday ") + t.Format("15:04")
 	case y1 == y2:
 		return fmt.Sprintf(theme.Tr("%d月%d日 %s", "%[1]d/%[2]d %[3]s"), int(m2), d2, t.Format("15:04"))
@@ -377,7 +384,7 @@ func feedbackFileChip(c *ui.Context, key string, f feedback.MessageFile) {
 	label := f.Name
 	if f.Kind == "log" {
 		glyph = icons.ShieldCheck
-		label = theme.Tr("已附诊断日志", "Diagnostic log attached")
+		label = theme.Tr("已附诊断日志", "Log attached")
 	}
 	chip := ui.Row(c.Key(key)).Height(theme.HeightCompact).MaxWidthPercent(theme.AIChatBubbleMaxPct).MinWidth(0).
 		PaddingX(theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).Radius(theme.RadiusPill)
@@ -475,6 +482,7 @@ func (m *Manager) renderFeedbackPending(c *ui.Context, snap feedback.Snapshot) {
 				Height: theme.HeightCompact,
 			}).Clicked() {
 				m.backToFeedbackForm()
+				return
 			}
 			if feedbackRetryable(snap.Err) {
 				if bui.BtnRetry(c, "feedback-send-retry", bui.PresetOptions{
@@ -501,12 +509,9 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 	outer.Children(func() {
 		total := feedback.TotalBytes(draft.attachments)
 		switch {
-		case m.feedbackErr != "":
-			feedbackBand(c, "feedback-error", m.feedbackErr, true, nil)
 		case m.feedbackOverLimit() > 0:
 			feedbackBand(c, "feedback-limit", fmt.Sprintf(theme.Tr(
-				"视频最大 %s，其他文件最大 %s。把录屏剪短到出问题的那几秒再试。",
-				"Videos up to %s, other files up to %s. Trim the recording to the few seconds that show the problem."),
+				"视频限 %s，其他 %s。请剪短视频。", "Video limit %s, others %s. Trim video."),
 				feedback.FormatBytes(feedback.MaxVideoBytes), feedback.FormatBytes(feedback.MaxFileBytes)), true, func() {
 				if bui.BtnDelete(c, "feedback-remove-over", bui.PresetOptions{
 					Label:  theme.Tr("移除超限项", "Remove oversized"),
@@ -518,8 +523,7 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 			})
 		case total > feedback.MaxTotalBytes:
 			feedbackBand(c, "feedback-limit", fmt.Sprintf(theme.Tr(
-				"附件合计最多 %s，现在是 %s。移除一些再发。",
-				"Attachments can total %s; these total %s. Remove some to send."),
+				"上限 %s，已选 %s。请移除部分附件。", "Limit %s, selected %s. Remove files."),
 				feedback.FormatBytes(feedback.MaxTotalBytes), feedback.FormatBytes(total)), true, nil)
 		case draft.notice != "":
 			feedbackBand(c, "feedback-notice", draft.notice, false, nil)
@@ -548,14 +552,20 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 				})
 			}
 
-			ph := theme.Tr("说说遇到的问题或想法", "Describe a problem or an idea")
+			ph := theme.Tr("问题或建议", "Problem or suggestion")
 			if len(fb.conv.Messages) > 0 || len(fb.echo) > 0 {
-				ph = theme.Tr("回复作者", "Reply to the author")
+				ph = theme.Tr("回复作者", "Reply")
 			}
-			in := ui.TextAreaBase(c.Key("feedback-message"), &m.feedbackMessage).
-				FillWidth().MinWidth(0).Lines(1, 8).Padding(0).
+			inputID := "feedback-message"
+			if fb.updaterMode {
+				inputID = "feedback-updater-message"
+			}
+			_, winH := c.Size()
+			maxLines := min(8, max(1, int(winH/3/theme.LineBody)))
+			in := ui.TextAreaBase(c.Key(inputID), &m.feedbackMessage).
+				FillWidth().MinWidth(0).Lines(1, maxLines).Padding(0).
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-				Placeholder(ph).PlaceholderColor(pal.Placeholder).Label(theme.Tr("反馈内容", "Feedback message"))
+				Placeholder(ph).PlaceholderColor(pal.Placeholder).Label(theme.Tr("反馈内容", "Feedback"))
 			bui.AutoHideScrollbars(c, in)
 			bui.Probe(in, "feedback-message")
 			svc := c.Services()
@@ -577,13 +587,21 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 				m.persistFeedbackDraft()
 			}
 
-			full := len(draft.attachments)+len(draft.pending) >= feedback.MaxAttachments
+			_, problem := m.feedbackValidation()
+			if problem != "" && strings.TrimSpace(m.feedbackMessage) != "" {
+				feedbackBand(c, "feedback-message-error", problem, true, nil)
+			} else if m.feedbackErr != "" {
+				feedbackBand(c, "feedback-error", m.feedbackErr, true, nil)
+			}
+
+			full := draft.picking || len(draft.attachments)+len(draft.pending) >= feedback.MaxAttachments
 			ui.Row(c.Key("feedback-composer-actions")).FillWidth().MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 				ui.Spacer(c)
+				attachLabel := theme.Tr("添加附件", "Attach files")
 				attach := bui.IconButton(c, icons.Paperclip, bui.IconButtonOptions{
 					ID:           "feedback-add-file",
-					Label:        theme.Tr("添加图片或文件", "Add images or files"),
-					Tooltip:      theme.Tr("添加图片或文件", "Add images or files"),
+					Label:        attachLabel,
+					Tooltip:      attachLabel,
 					TooltipAbove: true,
 					Size:         theme.AIComposerActionSize,
 					IconSize:     theme.IconInline,
@@ -595,7 +613,7 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 				if attach.Clicked() {
 					m.pickFeedbackFiles(false)
 				}
-				canSend := m.feedbackCanSend()
+				canSend := problem == "" && !m.feedbackBusy()
 				send := bui.SendButton(c, bui.SendButtonOptions{
 					ID:      "feedback-send",
 					Label:   theme.Tr("发送", "Send"),
@@ -608,8 +626,25 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 			})
 		})
 
-		m.renderFeedbackLogStrip(c)
+		if fb.logLoading && fb.includeLog {
+			feedbackMeta(c, theme.Tr("正在准备脱敏日志…", "Preparing masked log…"), pal.TextSecondary)
+		} else if len(fb.log.Lines) > 0 {
+			m.renderFeedbackLogStrip(c)
+		}
 	})
+}
+
+// Both views edit the same choice. A late first conversation refresh may
+// supply a default, but never override the user's explicit selection.
+func (fb *feedbackUI) logSwitch(c *ui.Context, id string) string {
+	label := theme.Tr("附带脱敏日志", "Attach masked log")
+	if bui.SwitchWithOptions(c, bui.SwitchOptions{
+		ID: id, Label: label, Value: &fb.includeLog, Size: bui.SwitchCompact,
+		Disabled: len(fb.log.Lines) == 0,
+	}) && !fb.updaterMode {
+		fb.regularLogChosen = true
+	}
+	return label
 }
 
 // renderFeedbackLogStrip pairs the privacy commitment, direct log inspection
@@ -623,10 +658,11 @@ func (m *Manager) renderFeedbackLogStrip(c *ui.Context) {
 
 	ui.Row(c.Key("feedback-log-strip")).FillWidth().MinWidth(0).Padding(0, theme.Space4, 0, theme.Space2).
 		Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+		previewLabel := theme.Tr("预览待发日志", "Preview outgoing log")
 		btn := ui.ButtonBase(c.Key("feedback-log-view")).Grow(1).MinWidth(0).Height(theme.HeightCompact).
 			Padding(0, theme.Space6, 0, theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
 			Radius(theme.RadiusSM).Disabled(!hasLog).DimDisabled(false).
-			Label(theme.Tr("查看将要发送的日志", "View the log that will be sent"))
+			Label(previewLabel)
 		if hasLog {
 			btn.Cursor(ui.CursorPointer)
 		}
@@ -638,9 +674,8 @@ func (m *Manager) renderFeedbackLogStrip(c *ui.Context) {
 			bui.RichTooltip(c, btn, bui.TooltipSpec{
 				Placement: bui.TooltipAbove,
 				Rows: []bui.TooltipRow{{
-					Trigger: theme.Tr("点击查看将要发送的日志", "Inspect the log before sending"),
-					Detail: theme.Tr("用户名、路径、标题、密钥与邮箱均已打码，从不含笔记正文、AI 对话与剪贴板。",
-						"Names, paths, titles, keys and emails are masked. Never includes note text, AI chats or clipboard."),
+					Trigger: previewLabel,
+					Detail:  theme.Tr("用户名、路径、标题、密钥和邮箱已打码。不含正文、AI 对话或剪贴板。", "Usernames, paths, titles, keys and emails masked. No note text, AI chats or clipboard data."),
 				}},
 			})
 		}
@@ -655,7 +690,7 @@ func (m *Manager) renderFeedbackLogStrip(c *ui.Context) {
 		btn.Children(func() {
 			icons.Draw(c, icons.ShieldCheck, theme.IconInline, pal.DuoIconColors(iconFG))
 			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, theme.Tr("附带脱敏日志", "Masked log")).
+				ui.Text(c, theme.Tr("脱敏日志", "Masked log")).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightControl).TextColor(labelFG).SingleLine().Shrink(0)
 				bui.SemanticTag(c, bui.TagOptions{Label: theme.Tr("不含笔记", "No notes"), Compact: true, Truncate: true}).
@@ -673,13 +708,7 @@ func (m *Manager) renderFeedbackLogStrip(c *ui.Context) {
 		if btn.Clicked() && hasLog {
 			fb.view = feedbackViewLog
 		}
-		bui.SwitchWithOptions(c, bui.SwitchOptions{
-			ID:       "feedback-log-check",
-			Label:    theme.Tr("附带脱敏日志", "Attach masked log"),
-			Value:    &fb.includeLog,
-			Size:     bui.SwitchCompact,
-			Disabled: !hasLog,
-		})
+		fb.logSwitch(c, "feedback-log-check")
 	})
 }
 
@@ -794,8 +823,7 @@ func (m *Manager) renderFeedbackLogPane(c *ui.Context, padTop float32) {
 					"Never includes note text, AI chats, or clipboard")).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightControl).TextColor(pal.Text).FillWidth().MinWidth(0)
-				ui.Text(c, theme.Tr("用户名、路径、标题、密钥、邮箱与网址已替换为打码标签，以下就是将要发送的全部内容。",
-					"User names, paths, titles, keys, emails, and URLs are replaced with mask tags. Everything below is all that will be sent.")).
+				ui.Text(c, theme.Tr("发送全文如下，用户名、路径、标题、密钥和邮箱均已打码。", "Full report. Usernames, paths, titles, keys and emails masked.")).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 			})
@@ -814,16 +842,7 @@ func (m *Manager) renderFeedbackLogPane(c *ui.Context, padTop float32) {
 		})
 		ui.Row(c.Key("feedback-log-footer")).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-				bui.SwitchWithOptions(c, bui.SwitchOptions{
-					ID:    "feedback-log-include",
-					Label: theme.Tr("随反馈附带", "Include with report"),
-					Value: &fb.includeLog,
-					Size:  bui.SwitchCompact,
-				})
-				toggleLabel := theme.Tr("随反馈附带", "Include with report")
-				if !fb.includeLog {
-					toggleLabel = theme.Tr("暂不附带", "Not included")
-				}
+				toggleLabel := fb.logSwitch(c, "feedback-log-include")
 				ui.Text(c, toggleLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			})
@@ -879,13 +898,13 @@ func (m *Manager) addFeedbackImageBytes(raw []byte, ext string) {
 	fb.notice = ""
 	m.feedbackErr = ""
 	if len(fb.attachments)+len(fb.pending) >= feedback.MaxAttachments {
-		fb.notice = fmt.Sprintf(theme.Tr("最多 %d 个附件。", "Up to %d attachments."), feedback.MaxAttachments)
+		fb.notice = fmt.Sprintf(theme.Tr("最多 %d 个附件", "Attachment limit: %d"), feedback.MaxAttachments)
 		return
 	}
 	token := "paste:" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	m.prepareFeedbackAttachment(fb, token, func() (feedback.Attachment, error) {
 		return feedback.PastedImage(raw, ext)
-	}, theme.Tr("这张图片读不了，没有加入。", "That image could not be read and was not added."))
+	}, theme.Tr("已跳过不可读图片", "Unreadable image skipped"))
 }
 
 func (m *Manager) renderFeedbackLightbox(c *ui.Context) {

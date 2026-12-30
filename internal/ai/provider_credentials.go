@@ -81,9 +81,9 @@ var (
 
 func providerCredentialsMessage(err error) string {
 	if err == errProviderCredentialsRead {
-		return theme.Tr("无法读取 AI 凭证。请恢复凭证文件后重新打开 Block。", "Could not read AI credentials. Restore access to the credential files and reopen Block.")
+		return theme.Tr("AI 凭证不可读，请恢复文件并重开 Block。", "Unreadable AI credentials. Restore file and reopen Block.")
 	}
-	return theme.Tr("无法保存 AI 设置。上次保存的密钥仍保留。", "Could not save AI settings. Previously saved keys are still stored.")
+	return theme.Tr("AI 设置未保存，原密钥保留。", "AI settings unsaved. Old key kept.")
 }
 
 func decodeProviderConfig(data []byte, err error) (providerConfigFile, error) {

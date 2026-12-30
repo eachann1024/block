@@ -187,7 +187,7 @@ func (s *TabSurface) renderOfficeFormat(c *ui.Context, width float32) {
 		{"i", toggle(state.italic), icons.TbItalic, theme.Tr("斜体", "Italic"), state.italic},
 		{"u", toggle(state.under), icons.TbUnderline, theme.Tr("下划线", "Underline"), state.under},
 		{"align", "left", icons.AlignLeft, theme.Tr("左对齐", "Align left"), state.align == "left"},
-		{"align", "center", icons.AlignCenter, theme.Tr("居中对齐", "Center"), state.align == "center"},
+		{"align", "center", icons.AlignCenter, theme.Tr("居中", "Center"), state.align == "center"},
 		{"align", "right", icons.AlignRight, theme.Tr("右对齐", "Align right"), state.align == "right"},
 		{"strike", toggle(state.strike), icons.TbStrike, theme.Tr("删除线", "Strikethrough"), state.strike},
 	}

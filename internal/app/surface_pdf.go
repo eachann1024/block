@@ -29,10 +29,10 @@ const (
 
 	// Keep enough decoded pages around the viewport for instant scrolling while
 	// bounding bitmap memory on long documents.
-	pdfMaxCachedPages  = 12
-	pdfPrefetchMargin  = 1
-	pdfMaxWorkers      = 2
-	pdfRasterMinScale  = float32(2.0)
+	pdfMaxCachedPages   = 12
+	pdfPrefetchMargin   = 1
+	pdfMaxWorkers       = 2
+	pdfRasterMinScale   = float32(2.0)
 	pdfRescaleThreshold = 0.12
 
 	pdfDockBottomClear = theme.GlassCapsuleHeight + theme.Space24 + theme.Space20
@@ -68,18 +68,18 @@ type pdfViewerState struct {
 	loadErr   error
 	pageSizes []pdf.PageSize
 
-	cache    map[int]*pdfCachedPage
-	inFlight map[int]uint64
+	cache     map[int]*pdfCachedPage
+	inFlight  map[int]uint64
 	renderGen uint64
 	useClock  uint64
 	sem       chan struct{}
 
-	scroll       ui.ScrollState
-	zoomMode     pdfZoomMode
-	currentPage  int
-	lastScale    float32
-	lastVPW      float32
-	lastVPH      float32
+	scroll           ui.ScrollState
+	zoomMode         pdfZoomMode
+	currentPage      int
+	lastScale        float32
+	lastVPW          float32
+	lastVPH          float32
 	pendingPage      int
 	hasPendingPg     bool
 	restorePage      int
@@ -482,12 +482,12 @@ func (st *pdfViewerState) storeCachedPageLocked(index int, bmp *ui.Bitmap, pixel
 func (s *TabSurface) copyPDFText(c *ui.Context, doc pdf.Document, page int, all bool) {
 	var txt string
 	var err error
-	empty := theme.Tr("当前页没有可复制文本", "No selectable text on this page")
-	failed := theme.Tr("无法提取当前页文本", "Could not extract text from this page")
+	empty := theme.Tr("本页无可复制文字", "No text to copy on this page")
+	failed := theme.Tr("本页文本提取失败", "Can’t extract page text")
 	copied := theme.Tr("已复制当前页文本", "Copied current page text")
 	if all {
-		empty = theme.Tr("此 PDF 没有可复制文本", "No selectable text in this PDF")
-		failed = theme.Tr("无法提取 PDF 全文", "Could not extract all PDF text")
+		empty = theme.Tr("PDF 无可复制文本", "No copyable PDF text")
+		failed = theme.Tr("无法提取 PDF 全文", "Can’t extract all PDF text")
 		copied = theme.Tr("已复制 PDF 全文", "Copied all PDF text")
 	}
 	switch {
@@ -506,7 +506,7 @@ func (s *TabSurface) copyPDFText(c *ui.Context, doc pdf.Document, page int, all 
 		message, level = empty, "info"
 	case mygo.App.IsReady():
 		if err := mygo.Clipboard.Write(transfer.TextData(txt)); err != nil {
-			message, level = theme.Tr("无法写入剪贴板", "Could not write to the clipboard"), "error"
+			message, level = theme.Tr("无法写入剪贴板", "Can’t write to clipboard"), "error"
 		}
 	default:
 		c.Services().WriteClipboard(txt)
@@ -549,7 +549,7 @@ func (s *TabSurface) renderPDFPreview(
 		if loading || len(pageSizes) == 0 {
 			ui.Column(c.Key("pdf-loading-stage")).Fill().Center().Gap(theme.Space10).Children(func() {
 				icons.Duo(c, icons.FilePdf, theme.EmptyMascotCompactSize, false)
-				ui.Text(c, theme.Tr("正在打开 PDF…", "Opening PDF…")).
+				ui.Text(c, theme.Tr("打开 PDF…", "Opening PDF…")).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					TextColor(pal.TextSecondary)
 			})
@@ -837,7 +837,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 			bui.TooltipShortcut(
 				c,
 				pageChip,
-				fmt.Sprintf(theme.Tr("第 %d 页，共 %d 页（点击回到首页）", "Page %d of %d (click for first page)"), st.currentPage+1, pageCount),
+				fmt.Sprintf(theme.Tr("第 %d/%d 页（点按回首页）", "Page %d of %d (click for first page)"), st.currentPage+1, pageCount),
 				"Home",
 			)
 			if pageChip.Clicked() && st.currentPage > 0 {
@@ -981,12 +981,12 @@ func (s *TabSurface) renderPDFErrorStage(
 	onReveal func(path string),
 	onOpenExternal func(path string),
 ) {
-	reason := theme.Tr("无法预览此 PDF 文件，可使用默认应用打开。", "Unable to preview this PDF. You can open it in your default app.")
+	reason := theme.Tr("PDF 预览失败，请用默认应用打开。", "PDF preview failed. Open in the default app.")
 	switch {
 	case errors.Is(err, pdf.ErrLocked):
-		reason = theme.Tr("此 PDF 文件受密码保护，请在默认应用中打开查看。", "This PDF is password-protected. Open it in your default app to view.")
+		reason = theme.Tr("PDF 有密码保护，请用默认应用打开。", "Password-protected PDF. Open in the default app.")
 	case errors.Is(err, pdf.ErrEmpty):
-		reason = theme.Tr("此 PDF 文件不包含可预览的页面。", "This PDF has no previewable pages.")
+		reason = theme.Tr("PDF 无可预览页", "No previewable pages")
 	}
 
 	c.Key("pdf-preview-failed")

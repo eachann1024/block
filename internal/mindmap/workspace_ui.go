@@ -311,10 +311,10 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 								if parsed.mode == "drag" {
 									verb = theme.Tr("拖拽中", "Moving")
 								} else {
-									verb = theme.Tr("正在编辑", "Editing")
+									verb = theme.Tr("编辑", "Editing")
 								}
 							} else if sp.Editing {
-								verb = theme.Tr("正在编写", "Editing")
+								verb = theme.Tr("编辑", "Editing")
 							}
 							if okSum && sum.HasNode && sum.NodeText != "" {
 								tipLines = append(tipLines, fmt.Sprintf(theme.Tr("%s %s「%s」", "%s: %s “%s”"), pName, verb, sum.NodeText))
@@ -494,12 +494,12 @@ func (st *BlockState) renderSelectionBar(c *ui.Context, id string, cb Callbacks)
 func (st *BlockState) topicActions(c *ui.Context, cb Callbacks) [][]selectionAction {
 	var groups [][]selectionAction
 	if !st.hasMultiSelect() {
-		sibling := theme.Tr("添加同级主题", "Add sibling topic")
+		sibling := theme.Tr("添加同级主题", "Add sibling")
 		if n := st.selectedNode(); n != nil && n.IsTopic() {
 			sibling = theme.Tr("新建中心主题", "New central topic")
 		}
 		groups = append(groups, []selectionAction{
-			{key: "child", icon: icons.MapChild, label: theme.Tr("添加子主题", "Add child topic"), shortcut: "Tab",
+			{key: "child", icon: icons.MapChild, label: theme.Tr("添加子主题", "Add child"), shortcut: "Tab",
 				run: func(ui.Element) { st.resetTools(); st.opAddChild(cb) }},
 			{key: "sibling", icon: icons.MapSibling, label: sibling, shortcut: mmShortcutLabel("↵", "Enter"),
 				run: func(ui.Element) { st.resetTools(); st.opAddSibling(cb) }},
@@ -547,7 +547,7 @@ func (st *BlockState) topicActions(c *ui.Context, cb Callbacks) [][]selectionAct
 			st.ctxDirect = false
 			st.addMarker(c.Now(), kind, cb)
 			if st.tool == "relation" {
-				st.showNotice(c.Now(), theme.Tr("点击另一个主题建立关联", "Click another topic to connect"))
+				st.showNotice(c.Now(), theme.Tr("点另一主题建立关联", "Click another topic to connect"))
 			}
 		}}
 	}
@@ -580,7 +580,7 @@ func (st *BlockState) markActions(c *ui.Context, cb Callbacks) [][]selectionActi
 			label = theme.Tr("编辑外框标题", "Edit frame title")
 		}
 		if m.Kind == "relation" {
-			label = theme.Tr("编辑关联线说明", "Edit relation label")
+			label = theme.Tr("编辑关联说明", "Edit relation label")
 		}
 		edit = append(edit, selectionAction{key: "mark-edit", icon: icons.Pencil, label: label, run: open(true)})
 	}
@@ -659,7 +659,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 			linkLbl := theme.Tr("添加链接", "Add link")
 			if linkWarn {
 				linkIcon = icons.LinkOff
-				linkLbl = theme.Tr("重连链接", "Fix link")
+				linkLbl = theme.Tr("重连链接", "Reconnect")
 			} else if hasLink {
 				linkIcon = icons.LinkEdit
 				linkLbl = theme.Tr("编辑链接", "Edit link")
@@ -686,7 +686,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 		}
 		delIcon := icons.Trash
 		items = append(items, bui.MenuItemSpec{
-			ID: id + "-node-del", Label: theme.Tr("删除所选", "Delete selected"), Icon: &delIcon, Shortcut: "⌫", Danger: true,
+			ID: id + "-node-del", Label: theme.Tr("删除所选", "Delete selection"), Icon: &delIcon, Shortcut: "⌫", Danger: true,
 			OnClick: func() {
 				st.resetTools()
 				st.opDeleteWithNotice(c.Now(), cb)
@@ -888,15 +888,15 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 					placeholder := theme.Tr("画布名称", "Sheet name")
 					if mode == "frame" {
 						label = theme.Tr("外框标题", "Frame title")
-						placeholder = theme.Tr("输入标题（可留空）", "Title (optional)")
+						placeholder = theme.Tr("标题（可选）", "Optional title")
 					}
 					if mode == "summary" {
 						label = theme.Tr("概要", "Summary")
-						placeholder = theme.Tr("输入概要文字", "Summary text")
+						placeholder = theme.Tr("输入概要", "Summary text")
 					}
 					if mode == "relation" {
 						label = theme.Tr("关联说明", "Relation label")
-						placeholder = theme.Tr("输入关联说明（可留空）", "Relation label (optional)")
+						placeholder = theme.Tr("关联说明（可选）", "Optional relation label")
 					}
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 						ui.Text(c, label).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
@@ -934,7 +934,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				}
 
 				if mode == "style" || mode == "frame" {
-					title := theme.Tr("预设样式", "Presets")
+					title := theme.Tr("预设", "Presets")
 					if mode == "frame" {
 						title = theme.Tr("外框样式", "Frame style")
 					}
@@ -1034,7 +1034,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 					rightCtrls.Children(func() {
 						inhBtn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key(id+"-inherit")).
 							Height(theme.HeightCompact).PaddingX(theme.Space6).Radius(theme.RadiusSM).
-							Center().Cursor(ui.CursorPointer).Label(theme.Tr("跟随分支", "Inherit branch color")))
+							Center().Cursor(ui.CursorPointer).Label(theme.Tr("跟随分支", "Use branch color")))
 						if tone == 0 {
 							inhBtn.Background(pal.Selected)
 						} else if inhBtn.Hovered() {
@@ -1051,9 +1051,9 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 
 				ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Children(func() {
 					colorNames := []string{
-						theme.Tr("海蓝", "Ocean blue"),
+						theme.Tr("海蓝", "Ocean"),
 						theme.Tr("湖青", "Teal"),
-						theme.Tr("松绿", "Pine green"),
+						theme.Tr("松绿", "Pine"),
 						theme.Tr("琥珀", "Amber"),
 						theme.Tr("珊瑚", "Coral"),
 						theme.Tr("紫罗兰", "Violet"),

@@ -75,16 +75,16 @@ func DeriveRoomKeys(roomID, secret string) (RoomKeys, error) {
 	roomID = strings.TrimSpace(roomID)
 	secret = strings.TrimSpace(secret)
 	if roomID == "" {
-		return RoomKeys{}, errors.New(theme.Tr("房间标识不能为空", "Room ID is required"))
+		return RoomKeys{}, errors.New(theme.Tr("缺少房间 ID", "Room ID required"))
 	}
 	if secret == "" {
-		return RoomKeys{}, errors.New(theme.Tr("访问密码或协同密钥不能为空", "Passcode or key is required"))
+		return RoomKeys{}, errors.New(theme.Tr("缺少密码或协同密钥", "Passcode or key required"))
 	}
 
 	if strings.HasPrefix(secret, readOnlySecretPrefix) {
 		raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(secret, readOnlySecretPrefix))
 		if err != nil || len(raw) != 64 {
-			return RoomKeys{}, errors.New(theme.Tr("只读访问密钥格式无效", "The read-only key is invalid"))
+			return RoomKeys{}, errors.New(theme.Tr("只读密钥无效", "Invalid read-only key"))
 		}
 		var keys RoomKeys
 		keys.RoomID = roomID
@@ -204,7 +204,7 @@ func DecryptPayload(key [32]byte, aad, packed []byte) (epoch uint64, plaintext [
 	}
 	nonceSize := gcm.NonceSize()
 	if len(packed) < 8+nonceSize+gcm.Overhead() {
-		return 0, nil, errors.New(theme.Tr("密文数据长度无效", "The encrypted data is incomplete"))
+		return 0, nil, errors.New(theme.Tr("密文长度无效", "Invalid ciphertext length"))
 	}
 	epoch = binary.BigEndian.Uint64(packed[:8])
 	nonce := packed[8 : 8+nonceSize]
@@ -216,7 +216,7 @@ func DecryptPayload(key [32]byte, aad, packed []byte) (epoch uint64, plaintext [
 
 	plain, err := gcm.Open(nil, nonce, ciphertext, fullAAD)
 	if err != nil {
-		return epoch, nil, errors.New(theme.Tr("端到端解密失败：密钥不匹配或数据已损坏", "Couldn’t decrypt: the key doesn’t match or the data is damaged"))
+		return epoch, nil, errors.New(theme.Tr("解密失败，密钥不符或数据损坏", "Decryption failed. Wrong key or damaged data"))
 	}
 	return epoch, plain, nil
 }

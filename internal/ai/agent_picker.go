@@ -58,7 +58,7 @@ func (c *Controller) editAgent(k model.BackendKind, src registryAgent) {
 		c.addAgentStatus, c.addAgentHasStatus = st, true
 	}
 	c.addAgentModalOpen = true
-	c.addAgentProbing = false
+	c.addAgentProbe = nil
 	c.addAgentStep = 2
 	c.addAgentErr = ""
 	c.addAgentCopiedCmd = ""
@@ -117,7 +117,7 @@ func (c *Controller) renderAgentCatalog(u *ui.Context, pal theme.Palette, cfg mo
 			*open = false
 		}
 	})
-	placeholder := theme.Tr("搜索本机和在线目录中的 Agent", "Search local agents and the ACP Registry")
+	placeholder := theme.Tr("搜索本机和 ACP 目录", "Search local and ACP agents")
 	well, in := bui.InputWell(u, "agent-search-well", theme.Space12, theme.Space12, func() ui.Element {
 		icons.Draw(u, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 		return ui.TextInputBase(u.Key("agent-search"), &p.query).Label(placeholder).Placeholder(placeholder).FontSize(theme.FontBody).TextColor(pal.Text).PlaceholderColor(pal.Placeholder).OnTextKey(bui.TakeHostChord)
@@ -152,7 +152,7 @@ func (c *Controller) renderAgentCatalog(u *ui.Context, pal theme.Palette, cfg mo
 					ui.Box(u).Grow(1)
 					if refresh {
 						icon := icons.Refresh
-						id, label := "ai-add-agent-rescan", theme.Tr("重新检测", "Rescan")
+						id, label := "ai-add-agent-rescan", theme.Tr("重检", "Rescan")
 						if registry {
 							id, label = "agent-directory-refresh", theme.Tr("刷新", "Refresh")
 						}
@@ -229,8 +229,8 @@ func (c *Controller) renderAgentCatalog(u *ui.Context, pal theme.Palette, cfg mo
 					}
 				})
 			}
-			section(installed, theme.Tr("本机已安装", "Installed locally"), true)
-			section(others, theme.Tr("其他支持的 Agent", "Other supported agents"), false)
+			section(installed, theme.Tr("已安装", "Installed"), true)
+			section(others, theme.Tr("其他 Agent", "Other agents"), false)
 			if showMore {
 				return
 			}
@@ -265,7 +265,7 @@ func (c *Controller) renderAgentCatalog(u *ui.Context, pal theme.Palette, cfg mo
 				})
 			}
 			if count+len(results) == 0 && !index.loading && !index.failed {
-				bui.EmptyList(u, theme.Tr("没有匹配的 Agent", "No matching agents"), 64)
+				bui.EmptyList(u, theme.Tr("无匹配项", "No matches"), 64)
 			}
 		})
 	})
@@ -285,7 +285,7 @@ func (c *Controller) renderAgentCatalog(u *ui.Context, pal theme.Palette, cfg mo
 			})
 			ui.Column(u).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
 				ui.Text(u, theme.Tr("更多 Agent", "More agents")).FontSize(theme.FontBody).TextColor(pal.Text).FontWeight(theme.WeightTitle)
-				ui.Text(u, theme.Tr("在 ACP Registry 中查找第三方 Agent", "Browse third-party agents in the ACP Registry")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+				ui.Text(u, theme.Tr("ACP 第三方目录", "Third-party ACP registry")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 			})
 			icons.Draw(u, icons.ChevronRight, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 		})
@@ -299,13 +299,13 @@ func (c *Controller) renderAgentCatalog(u *ui.Context, pal theme.Palette, cfg mo
 func (c *Controller) renderAgentAccess(u *ui.Context, pal theme.Palette, k model.BackendKind) {
 	p := &c.agentPicker
 	ui.Column(u).FillWidth().Gap(theme.Space8).Children(func() {
-		ui.Text(u, theme.Tr("允许访问的内容", "Access")).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+		ui.Text(u, theme.Tr("权限", "Access")).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 		limited := supportsRestrictedACP(k)
 		if limited {
 			for _, item := range []struct{ key, label, hint string }{
-				{"chat", theme.Tr("仅对话", "Chat only"), theme.Tr("仅提供对话和你附加的内容，不接入笔记工具。", "Share chat and attachments without connecting note tools.")},
-				{"notes", theme.Tr("当前笔记本", "Current notebook"), theme.Tr("允许用 Block 工具搜索、读取和直接修改当前笔记本。", "Use Block tools to search, read and edit the active notebook directly.")},
-				{"full", theme.Tr("完整本机访问", "Full local access"), theme.Tr("还可使用本机文件和终端，范围不限于笔记本。", "Allow files and terminal access beyond the notebook.")},
+				{"chat", theme.Tr("仅对话", "Chat only"), theme.Tr("可发附件，禁用笔记工具。", "Attachments allowed. No note tools.")},
+				{"notes", theme.Tr("当前笔记本", "This notebook"), theme.Tr("可搜索、读取和直接修改笔记。", "Search, read and edit notes.")},
+				{"full", theme.Tr("本机完整权限", "Full local access"), theme.Tr("也可访问其他文件和终端。", "Also grants file and terminal access outside this notebook.")},
 			} {
 				selected := p.access == item.key
 				id := "agent-access-" + item.key
@@ -327,10 +327,10 @@ func (c *Controller) renderAgentAccess(u *ui.Context, pal theme.Palette, k model
 				}
 			}
 		} else {
-			ui.Text(u, theme.Tr("Block 无法限制此 Agent 的本机权限。它可能读写笔记本以外的文件、运行命令并访问网络。", "Block cannot restrict this agent. It may read and write other files, run commands and access the network.")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			ui.Text(u, theme.Tr("Agent 不受 Block 限制，可读写笔记本外文件、执行命令和联网。", "Unrestricted. Can read and write outside this notebook, run commands and go online.")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		}
 		if p.access == "full" {
-			bui.Checkbox(u, "agent-consent", theme.Tr("我信任此程序并允许完整本机访问", "I trust this program and allow full local access"), &p.consent, false)
+			bui.Checkbox(u, "agent-consent", theme.Tr("我信任并授予完整本机权限", "I trust this app with full local access"), &p.consent, false)
 		}
 	})
 }
@@ -342,29 +342,29 @@ func (c *Controller) renderManualCommand(u *ui.Context, pal theme.Palette) {
 			icons.RegistryMark(u, p.source.ID, 20, pal.AgentMark(p.source.ID))
 			bui.FadeText(u, p.source.Name).Grow(1).MinWidth(0).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 			link := icons.LinkOpen
-			if bui.SettingsTextAction(u, "agent-source", theme.Tr("查看来源", "View source"), &link).Clicked() {
+			if bui.SettingsTextAction(u, "agent-source", theme.Tr("来源", "Source"), &link).Clicked() {
 				c.openAIExternalURL(p.source.source())
 			}
 		})
 	}
-	hint := theme.Tr("使用已安装的 ACP 命令。参数每行一个，无需引号。请勿在此填写密钥。", "Use an installed ACP command. Enter one literal argument per line. Do not enter secrets.")
+	hint := theme.Tr("本机 ACP 命令。参数勿加引号或密钥。", "Local ACP command. No quotes or keys in arguments.")
 	if p.command == "npx" {
-		hint = theme.Tr("添加后 npx 会下载并运行下方第三方软件包。请先核对来源与版本。", "After you add this agent, npx will download and run the package below. Check the source and version first.")
+		hint = theme.Tr("npx 将下载并运行第三方包，请先核对来源和版本。", "Verify source and version before npx downloads and runs this third-party package.")
 	} else if p.source.ID != "" {
-		hint = theme.Tr("请先从来源安装并登录，再核对本机命令。启动参数每行一个。", "Install and sign in at the source first. Check the local command and enter one argument per line.")
+		hint = theme.Tr("先安装并登录，再核对命令。", "Install, sign in, then check the command.")
 	}
 	ui.Text(u, hint).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 	ui.Column(u).FillWidth().Gap(theme.Space6).Children(func() {
 		label := theme.Tr("可执行文件", "Executable")
 		ui.Text(u, label).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-		frame, in := bui.TextInput(u, &p.command, bui.TextInputOptions{ID: "agent-command", Label: label, Placeholder: theme.Tr("命令名或绝对路径", "Command name or absolute path"), Height: theme.HeightControl})
+		frame, in := bui.TextInput(u, &p.command, bui.TextInputOptions{ID: "agent-command", Label: label, Placeholder: theme.Tr("命令或绝对路径", "Command or absolute path"), Height: theme.HeightControl})
 		frame.FillWidth().MinWidth(0)
 		if in.Changed() {
 			p.consent = false
 		}
 	})
 	ui.Column(u).FillWidth().Gap(theme.Space6).Children(func() {
-		label := theme.Tr("启动参数（每行一个）", "Arguments (one per line)")
+		label := theme.Tr("参数（每行一个）", "Arguments (one per line)")
 		ui.Text(u, label).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 		in := bui.TextArea(u, &p.args, bui.TextAreaOptions{ID: "agent-args", Label: label, Placeholder: "acp", Height: 80}).FillWidth().MinWidth(0)
 		if in.Changed() {

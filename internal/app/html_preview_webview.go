@@ -654,7 +654,7 @@ window.addEventListener('keydown',function(e){
   else if(e.key==='f'||e.key==='F'){e.preventDefault();if(document.fullscreenElement){document.exitFullscreen();}else if(v.requestFullscreen){v.requestFullscreen();}}
 });
 </script></body></html>`, tc.bg, tc.fg, tc.cardBg, tc.border, html.EscapeString(posterSrc), html.EscapeString(videoSrc),
-			html.EscapeString(theme.Tr("当前视频格式不支持预览", "Preview isn’t available for this video format.")))
+			html.EscapeString(theme.Tr("此视频格式无法预览", "Unsupported video format")))
 
 	case previewKindAudio:
 		return fmt.Sprintf(`<!doctype html>
@@ -693,7 +693,7 @@ button{font:menu;padding:6px 12px}
 </style></head><body><div id="stage">
 <img id="img" draggable="false" src="%s" alt="%s" decoding="async">
 <button hidden id="retry">%s</button></div>
-<script>%s</script></body></html>`, tc.bg, tc.fg, html.EscapeString(escapedSrc), escapedTitle, theme.Tr("图片加载失败，点击重试", "Image unavailable. Click to retry."), pictureScript)
+<script>%s</script></body></html>`, tc.bg, tc.fg, html.EscapeString(escapedSrc), escapedTitle, theme.Tr("图片加载失败，点击重试", "Image failed to load. Click to retry."), pictureScript)
 		}
 		return fmt.Sprintf(`<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1769,7 +1769,7 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 			if left > 0 || entry.page.IsLoading() {
 				bui.ProgressBarIndeterminate(uiCtx, "html-link-load", theme.Space2, pal.Accent).
 					Absolute().Top(0).Left(0).IgnoreInput(true).
-					Label(theme.Tr("正在加载网页", "Loading page"))
+					Label(theme.Tr("加载网页中…", "Loading page…"))
 			} else {
 				entry.linkStarted.CompareAndSwap(started, 0)
 			}

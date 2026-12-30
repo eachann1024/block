@@ -703,7 +703,7 @@ func (s *TabSurface) cutCSV(g *csvSheet, svc ui.Services) {
 		if needsClipboardTextEscape(g, rows, cols) {
 			s.copyCSV(g, svc)
 			if s.book.clipboard == nil || s.book.clipboard.key == "" {
-				s.setSourceSaveStatus(theme.Tr("剪贴板无法保留文本类型，原单元格已保留。", "The clipboard cannot preserve the text type. Cells were kept."))
+				s.setSourceSaveStatus(theme.Tr("剪贴板无法保留文本类型，原格未变。", "Clipboard lost text type. Source cell unchanged."))
 				return
 			}
 			s.csvAction(g, csvClear, g.point(), true)
@@ -716,7 +716,7 @@ func (s *TabSurface) cutCSV(g *csvSheet, svc ui.Services) {
 	}
 	if strings.ReplaceAll(svc.ReadClipboard(), "\r\n", "\n") != text {
 		if s.OnNotify != nil {
-			s.OnNotify(theme.Tr("无法写入剪贴板，选区内容已保留。", "Could not copy to the clipboard. Cells were kept."), "error")
+			s.OnNotify(theme.Tr("复制失败，选区已保留", "Copy failed. Selection kept."), "error")
 		}
 		return
 	}
@@ -921,12 +921,12 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 			c.Invalidate()
 			return
 		}
-		msg := theme.Tr("表格内容为空", "Empty table")
+		msg := theme.Tr("空表格", "Empty table")
 		if g.tooLarge {
-			msg = theme.Tr("超出表格预览范围，请切换到原文查看完整内容。", "This file exceeds the table preview limits. Switch to Source for the full text.")
+			msg = theme.Tr("切到原文查看全表", "View full table in source")
 		}
 		if g.badLine > 0 {
-			msg = fmt.Sprintf(theme.Tr("第 %d 行引号格式有误，请切换到原文检查。", "Check the quotes on line %d in Source."), g.badLine)
+			msg = fmt.Sprintf(theme.Tr("第 %d 行引号有误，请核对原文", "Check source quotes on line %d"), g.badLine)
 		}
 		ui.Column(c).Fill().Children(func() {
 			if s.book == nil && !s.csv.fixedSeparator {
@@ -1013,7 +1013,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 				if canDrag {
 					grip := ui.Box(c).Absolute().Left(theme.Space2).Top(0).Bottom(0).Width(theme.Space20).Center().Cursor(ui.CursorGrab).Drag(csvRowDrag{g, rec})
 					grip.Children(func() { icons.Duo(c, icons.Drag, theme.IconInline, grip.Dragging()) })
-					bui.Tooltip(c, grip, theme.Tr("拖动调整行顺序", "Drag to move row"))
+					bui.Tooltip(c, grip, theme.Tr("拖动行排序", "Drag to reorder rows"))
 					_, y, _ := box.PointerPosition()
 					if y >= 0 && y < box.LayoutBounds().H {
 						hoverRow = rec
@@ -1250,7 +1250,7 @@ func (s *TabSurface) renderCSVBar(c *ui.Context, g *csvSheet, width float32) {
 			ui.Box(c).Grow(1)
 		}
 		if g.sort.Column != "" {
-			if bui.IconButton(c, icons.Refresh, bui.IconButtonOptions{ID: "csv-unsort", Tooltip: theme.Tr("恢复原始顺序", "Restore original order")}).Clicked() {
+			if bui.IconButton(c, icons.Refresh, bui.IconButtonOptions{ID: "csv-unsort", Tooltip: theme.Tr("恢复原序", "Restore original order")}).Clicked() {
 				g.sort = ui.SortOrder{}
 				c.Invalidate()
 			}
@@ -1260,7 +1260,7 @@ func (s *TabSurface) renderCSVBar(c *ui.Context, g *csvSheet, width float32) {
 		}
 		if width >= 590 && s.book == nil {
 			bui.VDivider(c, theme.LineSmall)
-			ui.Text(c, fmt.Sprintf(theme.Tr("%d 行  %d 列", "%d rows  %d columns"), len(g.rows), len(g.columns)-1)).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+			ui.Text(c, fmt.Sprintf(theme.Tr("%d 行  %d 列", "Rows: %d  Columns: %d"), len(g.rows), len(g.columns)-1)).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 		}
 		if s.book != nil && s.Source.ReadOnly {
 			ui.Text(c, theme.Tr("工作表只读", "Read-only worksheet")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)

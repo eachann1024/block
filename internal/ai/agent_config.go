@@ -71,7 +71,7 @@ func resolveManualExecutable(command string) (string, error) {
 			}
 		}
 	}
-	return "", errors.New(theme.Tr("请输入已安装的命令名或可执行文件的绝对路径。", "Enter an installed command or an absolute executable path."))
+	return "", errors.New(theme.Tr("输入命令或绝对路径。", "Enter command or absolute path."))
 }
 
 // AddConfiguredAgent records a confirmed choice. Commands and arguments are
@@ -90,12 +90,12 @@ func (c *Controller) AddConfiguredAgent(kind model.BackendKind, name, path strin
 		}
 	}
 	if !supportsCLI(kind) || !validAgentAccess(kind, access) {
-		return errors.New(theme.Tr("此 Agent 不支持所选的访问范围。", "This agent does not support the selected access level."))
+		return errors.New(theme.Tr("Agent 不支持此权限。", "Unsupported agent permission."))
 	}
 	name = strings.TrimSpace(name)
 	if isCustomACP(kind) {
 		if name == "" {
-			return errors.New(theme.Tr("请输入 Agent 名称。", "Enter the agent name."))
+			return errors.New(theme.Tr("填写 Agent 名称。", "Enter agent name."))
 		}
 		var err error
 		path, err = resolveManualExecutable(path)
@@ -104,7 +104,7 @@ func (c *Controller) AddConfiguredAgent(kind model.BackendKind, name, path strin
 		}
 		for _, arg := range args {
 			if strings.ContainsRune(arg, 0) {
-				return errors.New(theme.Tr("启动参数包含无效字符。", "Invalid character in launch arguments."))
+				return errors.New(theme.Tr("参数含无效字符。", "Invalid argument character."))
 			}
 		}
 	}
@@ -113,7 +113,7 @@ func (c *Controller) AddConfiguredAgent(kind model.BackendKind, name, path strin
 	opt := prev.Adapters[string(kind)]
 	if isCustomACP(kind) && !fresh && !opt.Added {
 		c.mu.Unlock()
-		return errors.New(theme.Tr("此 Agent 已移除。", "This agent has been removed."))
+		return errors.New(theme.Tr("已移除 Agent。", "Agent removed."))
 	}
 	next := cloneBackendsConfig(prev)
 	previousID := kind

@@ -11,7 +11,7 @@ import (
 // DockResizeHandle sits outside the clipped slab so its grip can fill the gap.
 // Start dragging at the displayed width, even if the preferred width is larger.
 func DockResizeHandle(c *ui.Context, id string, width, limit float32, setWidth func(float32)) {
-	if limit < theme.AIPanelMinWidth {
+	if limit <= theme.AIPanelMinWidth {
 		return
 	}
 	var changed bool

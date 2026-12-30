@@ -110,3 +110,16 @@ func fadeLine(c *ui.Context, live bool, build func() ui.Element) ui.Element {
 	})
 	return box
 }
+
+// RevealFadedText reuses the measured glyph width from FadeText (including
+// highlighted spans). A fitting label needs neither a tooltip nor a second
+// text measurement. Use only when the row has no more specific tooltip.
+func RevealFadedText(c *ui.Context, anchor, label ui.Element, text string) {
+	if !anchor.Hovered() {
+		return
+	}
+	st := ui.Local(label, fadeTextKey{}, func() fadeTextState { return fadeTextState{} })
+	if st.textW > st.boxW+0.5 {
+		WrappedTooltip(c, anchor, text)
+	}
+}

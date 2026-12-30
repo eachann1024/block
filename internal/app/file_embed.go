@@ -22,7 +22,7 @@ func (w *Workspace) PickEmbedFile(done func(string)) {
 	win := w.Window()
 	go func() {
 		paths, err := files.OpenDialog(win, mygo.OpenDialogOptions{
-			Title:   theme.Tr("重新选择文件", "Choose replacement file"),
+			Title:   theme.Tr("重选文件", "Choose another file"),
 			Filters: []mygo.FileFilter{{Name: "HTML / PDF", Extensions: []string{"html", "htm", "xhtml", "pdf"}}},
 		})
 		if err == nil && len(paths) > 0 {

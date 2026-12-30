@@ -98,7 +98,7 @@ const dynamicMetadata = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata></metadata>`
 
 func spillMetadataError() error {
-	return errors.New(theme.Tr("请在 Excel 中修改包含特殊元数据的数组公式。", "Edit array formulas containing custom metadata in Excel."))
+	return errors.New(theme.Tr("含特殊元数据的数组公式请用 Excel 修改", "Edit array formulas with special metadata in Excel"))
 }
 
 // Keep Excel's dynamic-array metadata, including its relationship. With a

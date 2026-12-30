@@ -180,7 +180,7 @@ func (s *Session) rightContentInset() float32 {
 		return minimalRightInset
 	}
 	if s.compactGutter {
-		return s.scale(16)
+		return s.leftContentGutter()
 	}
 	return editorRightInset * s.zoom()
 }

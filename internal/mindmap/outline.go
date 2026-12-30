@@ -408,7 +408,7 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 							}
 							addBtn.Children(func() {
 								icons.DrawAnimated(c, icons.Plus, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), addBtn.Hovered())
-								ui.Text(c, theme.Tr("点击添加第一个分支，或在标题按 ↵", "Click to add first item, or press Enter in title")).
+								ui.Text(c, theme.Tr("点击此处或在标题按 ↵ 添加分支", "Click or press Enter in the title to add a branch")).
 									FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 							})
 							if addBtn.Clicked() {
@@ -478,16 +478,17 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 // renderOutlineAddTopic draws the quiet "new central topic" row under the last topic.
 func (st *BlockState) renderOutlineAddTopic(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
+	newTopicLabel := theme.Tr("新建中心主题", "New central topic")
 	btn := ui.ButtonBase(c.Key("mm-out-add-topic-"+id)).
 		FillWidth().Height(theme.HeightChrome).Padding(0, theme.Space8).Margin(theme.Space12, 0, 0, 0).
 		AlignItems(ui.Center).Gap(theme.Space6).Radius(theme.RadiusSM).
-		Cursor(ui.CursorPointer).Label(theme.Tr("新建中心主题", "New central topic"))
+		Cursor(ui.CursorPointer).Label(newTopicLabel)
 	if btn.Hovered() || btn.Pressed() {
 		btn.Background(pal.Hover.Over(pal.Paper).Alpha(0.6))
 	}
 	btn.Children(func() {
 		icons.DrawAnimated(c, icons.Plus, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), btn.Hovered())
-		ui.Text(c, theme.Tr("新建中心主题", "New central topic")).
+		ui.Text(c, newTopicLabel).
 			FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 	})
 	if btn.Clicked() {
@@ -583,7 +584,7 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 			FontSize(theme.FontHeading).FontWeight(theme.WeightTitle).
 			FixedLineHeight(theme.LineHeading).
 			TextColor(pal.Text).CaretColor(pal.Accent).SelectionColor(pal.EditorSelectionBG()).
-			Placeholder(theme.Tr("输入主题…", "Untitled topic…")).PlaceholderColor(pal.Placeholder).
+			Placeholder(theme.Tr("主题…", "Topic…")).PlaceholderColor(pal.Placeholder).
 			Label(theme.Tr("中心主题", "Central topic"))
 		bui.InputEditMenu(ta)
 		bui.Probe(ta, fmt.Sprintf("mm-out-title-%s-%d", id, rootID))
@@ -863,7 +864,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 						foldBtn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-fold-%s-%d", id, node.ID))).
 							Size(outlineFoldSlotW-2, theme.LineTitle).Margin(0, 0, 0, theme.Space2).Center().Radius(theme.RadiusXS).
 							Cursor(ui.CursorPointer).Shrink(0).KeepFocus().
-							Label(theme.Tr("折叠或展开分支", "Toggle branch fold"))
+							Label(theme.Tr("展开或折叠分支", "Toggle branch"))
 						showFold := node.Folded || rowHovered || focused || foldBtn.Hovered()
 						if showFold {
 							iconGlyph := icons.ChevronDown
@@ -891,7 +892,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 						Size(outlineMarkSlotW, theme.LineTitle).Center().Shrink(0)
 					markCell.Children(func() {
 						if node.group {
-							label := fmt.Sprintf(theme.Tr("已完成 %.0f%%", "%.0f%% complete"), node.progress*100)
+							label := fmt.Sprintf(theme.Tr("完成 %.0f%%", "%.0f%% done"), node.progress*100)
 							pie := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-progress-%s-%d", id, node.ID))).Size(theme.IconRow, theme.IconRow).Disabled(cb.ReadOnly).KeepFocus().Cursor(ui.CursorPointer).Label(label)
 							pie.DrawOver(func(p *ui.Painter, r ui.Rect) { paintPie(p, r, node.progress, pal.Text) })
 							bui.Tooltip(c, pie, label)
@@ -934,7 +935,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					FontSize(theme.FontBody).FontWeight(weight).
 					FixedLineHeight(theme.LineTitle).
 					TextColor(txtCol).CaretColor(pal.Accent).SelectionColor(pal.EditorSelectionBG()).
-					Placeholder(theme.Tr("输入内容…", "Type something…")).PlaceholderColor(pal.Placeholder).
+					Placeholder(theme.Tr("内容…", "Type here…")).PlaceholderColor(pal.Placeholder).
 					Label(theme.Tr("大纲节点", "Outline item"))
 				bui.InputEditMenu(ta)
 				bui.Probe(ta, fmt.Sprintf("mm-out-ta-%s-%d", id, node.ID))
@@ -1220,10 +1221,11 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 func (st *BlockState) renderOutlineBullet(c *ui.Context, id string, node *Node, depth int, hasKids, focused bool) {
 	pal := theme.Ocean()
 	foldedHalo := hasKids && node.Folded
+	focusLabel := theme.Tr("聚焦分支", "Focus branch")
 	btn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-bul-%s-%d", id, node.ID))).
 		Size(18, 18).Center().Radius(theme.RadiusPill).
 		Cursor(ui.CursorPointer).KeepFocus().
-		Label(theme.Tr("聚焦此分支", "Zoom into branch"))
+		Label(focusLabel)
 	hov := btn.Hovered()
 	if foldedHalo {
 		alpha := float32(0.16)
@@ -1237,7 +1239,7 @@ func (st *BlockState) renderOutlineBullet(c *ui.Context, id string, node *Node, 
 	} else if hov {
 		btn.Background(pal.Hover)
 	}
-	bui.Tooltip(c, btn, theme.Tr("点击聚焦此分支", "Zoom into branch"))
+	bui.Tooltip(c, btn, focusLabel)
 
 	// Mirror Block editor's 3-tier list bullet hierarchy (internal/editor/list_marker.go).
 	dotSz := float32(5)
@@ -1309,7 +1311,7 @@ func (st *BlockState) renderOutlineLinkBadge(c *ui.Context, key string, node *No
 	switch status {
 	case LinkStatusBroken:
 		glyph = icons.LinkOff
-		tip = theme.Tr("目标笔记不存在，点击重连：", "Missing note, click to reconnect: ") + target
+		tip = theme.Tr("笔记不存在，点击重连：", "Note missing. Reconnect: ") + target
 	case LinkStatusExternal:
 		glyph = icons.LinkOpen
 	}
@@ -1324,9 +1326,9 @@ func (st *BlockState) renderOutlineLinkBadge(c *ui.Context, key string, node *No
 	if status == LinkStatusBroken {
 		rows := []bui.TooltipRow{
 			{
-				Trigger:     theme.Tr("目标笔记不存在", "Missing note"),
+				Trigger:     theme.Tr("笔记不存在", "Missing note"),
 				TriggerTone: bui.TooltipToneDanger,
-				Badge:       theme.Tr("点击重连", "Click to reconnect"),
+				Badge:       theme.Tr("重新关联", "Reconnect"),
 			},
 		}
 		if target != "" {
@@ -1399,7 +1401,6 @@ func (st *BlockState) renderOutlineNodeQuickActions(c *ui.Context, keyPrefix str
 	pal := theme.Ocean()
 	addBtn := bui.IconButton(c, icons.Plus, bui.IconButtonOptions{
 		ID:       keyPrefix + "-add",
-		Label:    theme.Tr("添加子节点", "Add child"),
 		Tooltip:  theme.Tr("添加子节点", "Add child"),
 		Variant:  bui.IconPlain,
 		Size:     theme.HeightMicro,
@@ -1416,7 +1417,7 @@ func (st *BlockState) renderOutlineNodeQuickActions(c *ui.Context, keyPrefix str
 	linkTip := theme.Tr("添加链接", "Add link")
 	if linkBroken {
 		linkGlyph = icons.LinkEdit
-		linkTip = theme.Tr("重新选择链接", "Reconnect link")
+		linkTip = theme.Tr("重选链接", "Reconnect link")
 	} else if hasLink {
 		linkGlyph = icons.LinkEdit
 		linkTip = theme.Tr("编辑链接", "Edit link")
@@ -1448,7 +1449,6 @@ func (st *BlockState) renderOutlineNodeQuickActions(c *ui.Context, keyPrefix str
 	if allowDelete {
 		delBtn := bui.IconButton(c, icons.Trash, bui.IconButtonOptions{
 			ID:       keyPrefix + "-del",
-			Label:    theme.Tr("删除分支", "Delete branch"),
 			Tooltip:  theme.Tr("删除分支", "Delete branch"),
 			Variant:  bui.IconPlain,
 			Size:     theme.HeightMicro,

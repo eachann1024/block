@@ -225,7 +225,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 		}
 		if len(rows) == 0 {
 			rows = append(rows, moveRow{parent: -1, spec: bui.MenuItemSpec{
-				Label:    theme.Tr("没有匹配的文件夹", "No matching folders"),
+				Label:    theme.Tr("无匹配文件夹", "No matching folders"),
 				Disabled: true,
 			}})
 		}
@@ -352,7 +352,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 	}
 	if len(rows) == 0 {
 		rows = append(rows, moveRow{parent: -1, spec: bui.MenuItemSpec{
-			Label:    theme.Tr("没有可移动的目标位置", "No available destinations"),
+			Label:    theme.Tr("无可用目标位置", "No destinations"),
 			Disabled: true,
 		}})
 	}

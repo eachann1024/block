@@ -203,7 +203,7 @@ func ValidateMarkdownPreflight(before, after string) error {
 			}
 		}
 		if !found {
-			return errors.New(theme.Tr("最终内容包含新增的未闭合代码围栏或破损 HTML 表格标签", "The result adds an unclosed code fence or malformed HTML table tags"))
+			return errors.New(theme.Tr("新增未闭合代码围栏或损坏的 HTML 表格标签", "New unclosed code fence or broken HTML table tags"))
 		}
 	}
 	afterMaps := extractMindMapBlocks(after)
@@ -235,7 +235,7 @@ func ValidateMarkdownPreflight(before, after string) error {
 				continue
 			}
 			if err := mindmap.ValidateSourceSyntax(blk); err != nil {
-				return fmt.Errorf("%s: %w", theme.Tr("思维导图代码块语法有误", "Mind map block syntax error"), err)
+				return fmt.Errorf("%s: %w", theme.Tr("导图块语法错误", "Mind map syntax error"), err)
 			}
 		}
 	}
@@ -252,23 +252,23 @@ func ValidateMarkdownPreflight(before, after string) error {
 			key := strings.TrimSpace(src)
 			renderable[key]--
 			if renderable[key] < 0 {
-				return errors.New(theme.Tr("导图未完整解析，请检查围栏与缩进", "Mind map did not parse completely; check fences and indentation"))
+				return errors.New(theme.Tr("导图解析不全，请检查围栏和缩进", "Incomplete mind map. Check fences and indentation"))
 			}
 		}
 	}
 	if markdown.SerializeMarkdown(doc) != after {
-		return errors.New(theme.Tr("Block 解析后内容发生变化，已停止写入，请核对原文", "Markdown round trip changed content; original preserved"))
+		return errors.New(theme.Tr("解析后内容有变，已停写。请核对原文", "Parse changed text. Write stopped. Check original"))
 	}
 	return nil
 }
 
 func validateRelativePagePath(page string) error {
 	if strings.TrimSpace(page) == "" || !filepath.IsLocal(filepath.FromSlash(page)) || strings.ContainsAny(page, "\\:\x00") {
-		return errors.New(theme.Tr("无效的笔记路径", "Invalid note path"))
+		return errors.New(theme.Tr("笔记路径无效", "Invalid note path"))
 	}
 	for _, part := range strings.Split(page, "/") {
 		if part == "" || strings.HasPrefix(part, ".") {
-			return errors.New(theme.Tr("无效的笔记路径", "Invalid note path"))
+			return errors.New(theme.Tr("笔记路径无效", "Invalid note path"))
 		}
 	}
 	return nil
@@ -403,7 +403,7 @@ func (c *Controller) SubmitQuestion(convID uint64, msgIdx int, skipped bool) {
 	} else {
 		c.pushMessageToConvLocked(convID, model.ChatMessage{
 			Role:    "assistant",
-			Content: theme.Tr("已收到你的选择。", "Preferences recorded."),
+			Content: theme.Tr("已收到选择。", "Choice received."),
 		})
 	}
 	step := 0
@@ -440,7 +440,7 @@ func (c *Controller) RespondApproval(convID uint64, msgIdx int, decision model.A
 	if c.mockApprovalFailOnce {
 		c.mockApprovalFailOnce = false
 		card.Failed = true
-		card.ErrorText = theme.Tr("审批提交失败，请重试", "Approval submission failed, please retry")
+		card.ErrorText = theme.Tr("审批提交失败，请重试", "Approval failed to send. Retry")
 		aKey := fmt.Sprintf("a-%d-%d", convID, msgIdx)
 		if st := c.approvalUI[aKey]; st != nil {
 			st.submitted = false

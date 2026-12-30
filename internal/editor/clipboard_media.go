@@ -268,7 +268,7 @@ func (s *Session) writeClipboardContent(svc ui.Services, plain, md, fragment str
 		if len(data.Items()) == 0 {
 			snap.batch.discard()
 			if s.onNotify != nil {
-				s.onNotify(theme.Tr("未能读取全部文件，未复制选区", "Could not read all selected files. Nothing was copied."), "warning")
+				s.onNotify(theme.Tr("文件读取失败，未复制", "File read failed. Nothing copied."), "warning")
 			}
 			return false
 		}
@@ -276,7 +276,7 @@ func (s *Session) writeClipboardContent(svc ui.Services, plain, md, fragment str
 			if err := snap.batch.publish(data); err != nil {
 				snap.batch.discard()
 				if s.onNotify != nil {
-					s.onNotify(theme.Tr("写入剪贴板失败，已保留原内容", "Could not write to the clipboard. The original content is unchanged."), "warning")
+					s.onNotify(theme.Tr("剪贴板写入失败，原内容保留", "Clipboard write failed. Original content kept."), "warning")
 				}
 				return false
 			}
@@ -559,7 +559,7 @@ func (s *Session) pasteMediaSnapshot(clip *clipboardSnapshot) bool {
 		md, rows, ok = s.importCopiedMedia(clip)
 		if !ok {
 			if s.onNotify != nil {
-				s.onNotify(theme.Tr("未能导入全部文件，未粘贴选区", "Could not import all files. Nothing was pasted."), "warning")
+				s.onNotify(theme.Tr("文件导入失败，未粘贴", "File import failed. Nothing pasted."), "warning")
 			}
 			return true
 		}

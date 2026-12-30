@@ -29,7 +29,7 @@ func WriteClipboardData(svc ui.Services, data transfer.Data, notify func(string,
 		return true
 	}
 	if notify != nil {
-		notify(theme.Tr("写入剪贴板失败，已保留原内容", "Could not write to the clipboard. The original content is unchanged."), "warning")
+		notify(theme.Tr("复制失败，剪贴板未变", "Copy failed. Clipboard unchanged."), "warning")
 	}
 	return false
 }

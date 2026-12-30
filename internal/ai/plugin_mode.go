@@ -263,23 +263,23 @@ func executeReadLocalFile(ctx context.Context, args map[string]any) (string, err
 	rawPath, _ := args["path"].(string)
 	path := expandHomePath(rawPath)
 	if path == "" {
-		return "", errors.New(theme.Tr("请提供要读取的文件路径", "File path is required"))
+		return "", errors.New(theme.Tr("缺少文件路径", "File path required"))
 	}
 	startLine, _, err := parseOptionalPositiveInt(args, "startLine")
 	if err != nil {
-		return "", errors.New(theme.Tr("startLine 必须是正整数", "startLine must be a positive integer"))
+		return "", errors.New(theme.Tr("startLine 须为正整数", "startLine must be a positive integer"))
 	}
 	if startLine <= 0 {
 		startLine = 1
 	}
 	lineCount, _, err := parseOptionalPositiveInt(args, "lineCount")
 	if err != nil {
-		return "", errors.New(theme.Tr("lineCount 必须是正整数", "lineCount must be a positive integer"))
+		return "", errors.New(theme.Tr("lineCount 须为正整数", "lineCount must be a positive integer"))
 	}
 
 	startByte, byByte, err := parseOptionalPositiveInt(args, "startByte")
 	if err != nil || byByte && (args["startLine"] != nil || lineCount > 0) {
-		return "", errors.New(theme.Tr("请按 nextByte 续读，不要混用行号", "Use nextByte without a line range"))
+		return "", errors.New(theme.Tr("用 nextByte 续读，勿带行号", "Use nextByte without line numbers"))
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -291,14 +291,14 @@ func executeReadLocalFile(ctx context.Context, args map[string]any) (string, err
 		return "", err
 	}
 	if info.IsDir() {
-		return "", errors.New(theme.Tr("目标路径是目录，请用 runShell 列出目录内容", "Path is a directory; list it with runShell instead"))
+		return "", errors.New(theme.Tr("路径是目录，用 runShell 列出内容", "Directory. List with runShell"))
 	}
 
 	// Bind the cursor to the open file without hashing the entire file on every read.
 	stamp := fmt.Sprintf("%s\x00%s:%d:%d", path, files.FileIdentityToken(info, f), info.Size(), info.ModTime().UnixNano())
 	revision := fmt.Sprintf("%x", sha256.Sum256([]byte(stamp)))
 	expected, _ := args["expectedRevision"].(string)
-	changed := errors.New(theme.Tr("文件已变化或缺少版本，请从头重读", "File changed or revision missing; restart the read"))
+	changed := errors.New(theme.Tr("文件已变或缺版本，请从头重读", "File changed or revision missing. Reread from start"))
 	if (startByte > 1 || args["expectedRevision"] != nil) && expected != revision {
 		return "", changed
 	}
@@ -306,7 +306,7 @@ func executeReadLocalFile(ctx context.Context, args map[string]any) (string, err
 	if byByte {
 		offset = int64(startByte - 1)
 		if offset > info.Size() {
-			return "", errors.New(theme.Tr("字节位置超出文件范围", "Byte offset exceeds file size"))
+			return "", errors.New(theme.Tr("字节位置越界", "Byte offset out of range"))
 		}
 		if _, err := f.Seek(offset, io.SeekStart); err != nil {
 			return "", err
@@ -353,7 +353,7 @@ func executeReadLocalFile(ctx context.Context, args map[string]any) (string, err
 			if out.Len() == 0 {
 				clipped := truncateUTF8Bytes(string(line), maxLocalFileBytes)
 				if len(clipped) == 0 {
-					return "", errors.New(theme.Tr("文件不是有效的 UTF-8 文本", "File is not valid UTF-8 text"))
+					return "", errors.New(theme.Tr("文件非有效 UTF-8", "Invalid UTF-8 in file"))
 				}
 				if strings.HasSuffix(clipped, "\r") && line[len(clipped)] == '\n' {
 					clipped = clipped[:len(clipped)-1]
@@ -372,10 +372,10 @@ func executeReadLocalFile(ctx context.Context, args map[string]any) (string, err
 	}
 	content := out.String()
 	if strings.IndexByte(content, 0) >= 0 {
-		return "", errors.New(theme.Tr("文件包含二进制内容，无法按文本读取", "File appears to be binary and cannot be read as text"))
+		return "", errors.New(theme.Tr("二进制文件不能按文本读", "Can’t read binary as text"))
 	}
 	if !utf8.ValidString(content) {
-		return "", errors.New(theme.Tr("文件不是有效的 UTF-8 文本", "File is not valid UTF-8 text"))
+		return "", errors.New(theme.Tr("文件非有效 UTF-8", "Invalid UTF-8 in file"))
 	}
 	after, err := os.Stat(path)
 	if err != nil {
@@ -466,11 +466,11 @@ func executeRunShell(ctx context.Context, args map[string]any) (string, error) {
 	}
 	command, _ := args["command"].(string)
 	if strings.TrimSpace(command) == "" {
-		return "", errors.New(theme.Tr("请提供要执行的命令", "Command is required"))
+		return "", errors.New(theme.Tr("缺少命令", "Command required"))
 	}
 	timeoutSec, hasTimeout, err := parseOptionalPositiveInt(args, "timeoutSec")
 	if err != nil {
-		return "", errors.New(theme.Tr("timeoutSec 必须是正整数", "timeoutSec must be a positive integer"))
+		return "", errors.New(theme.Tr("timeoutSec 须为正整数", "timeoutSec must be a positive integer"))
 	}
 	if !hasTimeout || timeoutSec <= 0 {
 		timeoutSec = defaultShellTimeoutSec
@@ -484,7 +484,7 @@ func executeRunShell(ctx context.Context, args map[string]any) (string, error) {
 		workDir = expandHomePath(rawDir)
 		info, statErr := os.Stat(workDir)
 		if statErr != nil || !info.IsDir() {
-			return "", errors.New(theme.Tr("workDir 不存在或不是目录", "workDir does not exist or is not a directory"))
+			return "", errors.New(theme.Tr("workDir 须为已有目录", "workDir must be an existing folder"))
 		}
 	} else if home, homeErr := os.UserHomeDir(); homeErr == nil && home != "" {
 		workDir = home
@@ -606,9 +606,9 @@ func (c *Controller) renderPluginEmptyState(cUI *ui.Context, pal theme.Palette, 
 	bui.Probe(col, "ai-plugin-empty-state")
 
 	ideas := []string{
-		theme.Tr("暖色护眼主题皮肤", "Warm eye-care theme"),
-		theme.Tr("状态栏实时字数统计", "Live word count in status bar"),
-		theme.Tr("编辑区淡网格背景", "Subtle grid editor background"),
+		theme.Tr("暖色护眼主题", "Warm eye-care theme"),
+		theme.Tr("状态栏实时字数", "Live status bar word count"),
+		theme.Tr("编辑区淡网格", "Faint editor grid"),
 	}
 
 	colWidth := theme.EmptyActionWidth

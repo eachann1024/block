@@ -1470,7 +1470,7 @@ func renderSearchHeaderView(
 					Absolute().Top(0).Bottom(0).Left(theme.Space4).Right(0).
 					AlignItems(ui.Center).IgnoreInput(true)
 				phRow.Children(func() {
-					bui.FadeText(c, theme.Tr("搜索标题与正文", "Search titles and content")).
+					bui.FadeText(c, theme.Tr("搜索标题和正文", "Search titles and text")).
 						FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).TextColor(pal.Placeholder)
 				})
 				bui.Probe(phRow, "search-placeholder")
@@ -1582,7 +1582,7 @@ func renderSearchHeaderView(
 		if !st.scopeMenuOpen {
 			tabHint := ""
 			if st.scopeFolder != "" {
-				tabHint = theme.Tr("改搜全部笔记本", "Search all notebooks")
+				tabHint = theme.Tr("搜全部笔记本", "Search all notebooks")
 			} else if cur := st.currentNotebookScope(activeNotebook); cur != "" {
 				tabHint = theme.Tr("只搜「"+searchFolderName(cur)+"」", "Search only "+searchFolderName(cur))
 			}
@@ -1837,7 +1837,7 @@ func renderSearchResults(
 		return
 	case len(hits) > 0:
 	case len(st.folders) == 0 && (query == "" || !opts.allowEmptyFoldersSearch):
-		renderSearchNotice(c, "search-empty", theme.Tr("请先在主窗口打开文件夹", "Open a folder in the main window first"), pal.TextSecondary)
+		renderSearchNotice(c, "search-empty", theme.Tr("先在主窗打开文件夹", "Open a folder in the main window"), pal.TextSecondary)
 		return
 	case query == "":
 		return
@@ -1845,7 +1845,7 @@ func renderSearchResults(
 		renderSearchWidenRow(c, pal, st.scopeLabel(), opts.onSearchAll)
 		return
 	default:
-		renderSearchNotice(c, "search-empty", theme.Tr("没有找到「"+query+"」", "No results for \""+query+"\""), pal.TextSecondary)
+		renderSearchNotice(c, "search-empty", theme.Tr("未找到「"+query+"」", "No results for “"+query+"”"), pal.TextSecondary)
 		return
 	}
 

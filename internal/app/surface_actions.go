@@ -248,7 +248,7 @@ func (s *TabSurface) CanFormatJSON() bool {
 // FormatJSON pretty-prints a JSON source surface in place with undo support and saves it.
 func (s *TabSurface) FormatJSON() (changed bool, err error) {
 	if !s.CanFormatJSON() {
-		return false, errors.New(theme.Tr("当前文件不支持 JSON 格式化", "Current file is not an editable JSON file"))
+		return false, errors.New(theme.Tr("此文件不支持格式化 JSON", "Can’t format JSON in this file"))
 	}
 	raw := s.CurrentText()
 	trimmed := strings.TrimSpace(raw)

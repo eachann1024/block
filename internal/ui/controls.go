@@ -341,8 +341,17 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 	if opts.CompactText || inSec {
 		gap = theme.Space4
 	}
-	btn := ui.ButtonBase(c).Height(h).Gap(gap).AlignItems(ui.Center).Justify(ui.Center).
+	btn := ui.ButtonBase(c).Gap(gap).AlignItems(ui.Center).Justify(ui.Center).
 		Radius(radius).Cursor(cursor).Disabled(isDisabled).DimDisabled(false).Label(a11yLabel)
+	wrapFooter := inFooter && opts.Width <= 0 && opts.Height <= 0 && !opts.Truncate
+	if wrapFooter {
+		btn.MinHeight(h).MaxWidthPercent(100)
+		if w, _ := c.Size(); w < 280 {
+			padX = min(padX, theme.Space6)
+		}
+	} else {
+		btn.Height(h)
+	}
 	if opts.Width > 0 {
 		btn.Width(opts.Width)
 	} else if padX > 0 {
@@ -502,7 +511,12 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 				opts.LeadingCustom(theme.IconAction, ic, hovered || pressed)
 			}
 		}
-		txt := ui.Text(c.Key("btn-label"), opts.Label).FontSize(fontSize).FixedLineHeight(lineHeight).FontWeight(weight).TextColor(fg).SingleLine()
+		txt := ui.Text(c.Key("btn-label"), opts.Label).FontSize(fontSize).FixedLineHeight(lineHeight).FontWeight(weight).TextColor(fg)
+		if wrapFooter {
+			txt.MinWidth(0).Shrink(1).TextAlign(ui.Center)
+		} else {
+			txt.SingleLine()
+		}
 		if opts.TabularLabelWidth > 0 {
 			ApplyUIFontFeatures(txt.Width(opts.TabularLabelWidth).TextAlign(ui.End).Shrink(0), "tnum")
 		}
@@ -542,8 +556,9 @@ type SegmentOption struct {
 
 // SegmentedControlOptions configures optional layout overrides for SegmentedControlWithOptions.
 type SegmentedControlOptions struct {
-	FillWidth   bool
-	TrackHeight float32
+	AccessibilityLabel string
+	FillWidth          bool
+	TrackHeight        float32
 	// InCapsule uses a transparent toolbar track with a pill in glass
 	// and the same active style as adjacent icon buttons in solid.
 	InCapsule bool
@@ -595,6 +610,9 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	}
 	seg := ui.SegmentedBase(c, active, len(options))
 	track := seg.Track.Height(trackH).Padding(trackPad).AlignItems(ui.Center).Radius(radius).Background(trackBG)
+	if opts.AccessibilityLabel != "" {
+		track.Label(opts.AccessibilityLabel)
+	}
 	if !opts.InCapsule && theme.GlassUsesOpaqueSurface(c.Preferences()) {
 		track.Border(theme.GlassAccessibleBorderWidth, pal.GlassOutlineOn(trackBG))
 		segH -= 2 * theme.GlassAccessibleBorderWidth
@@ -904,6 +922,7 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 		if item.Checked {
 			MenuCheck(c.Key("menu-check"), bg)
 		}
+		RevealFadedText(c, row, label, item.Label)
 		reindeerMark(c, label, item.Label, active, pressed, dangerMark)
 		// Keep the conditional hover pill last so mounting/unmounting it never shifts
 		// sibling child indices and triggers content-arrival fades on the row.
@@ -1045,6 +1064,7 @@ func renderMenuRowWithSwitch(
 				icons.DrawAnimated(c.Key("menu-submenu"), icons.TbChevronRight, MenuPx(theme.IconInline), chevIC, chevLit)
 			}
 		})
+		RevealFadedText(c, action, label, item.Label)
 		actionClicked = action.Clicked()
 
 		swSpec := item.Switch

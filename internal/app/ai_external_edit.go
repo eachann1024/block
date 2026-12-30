@@ -13,7 +13,7 @@ import (
 )
 
 func externalChanged() error {
-	return errors.New(theme.Tr("文件、标签或选区已变化，请重新发送。", "The file, tab or selection changed. Send again."))
+	return errors.New(theme.Tr("文件、标签或选区已变，请重发。", "File, tab or selection changed. Resend."))
 }
 
 // Match both the live buffer and its disk ancestor before invoking the same

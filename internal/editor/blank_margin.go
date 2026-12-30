@@ -434,7 +434,7 @@ func (s *Session) computeTrailingAddSlot() (trailingAddSlot, bool) {
 	lineTop := lastRow.Y + lastRow.H + gap
 	fontSize, _, lh := s.textMetrics(model.BlockParagraph)
 	lineH := fontSize * lh
-	btnSize := s.scale(24)
+	btnSize := s.gutterScale(24)
 	top := lineTop + max(lineH-btnSize, 0)*0.5
 	if top < s.scrollRect.Y || top+btnSize > s.scrollRect.Y+s.scrollRect.H {
 		return trailingAddSlot{}, false
@@ -498,7 +498,7 @@ func (s *Session) updateTrailingAddHover(c *ui.Context, root ui.Element, nextHov
 	}
 
 	handleW := s.handleWidth()
-	btnSz := s.scale(24)
+	btnSz := s.gutterScale(24)
 	if emptyTail {
 		clearTrailing()
 		btnLeft := lastRow.X + handleW - btnSz
@@ -554,8 +554,8 @@ func (s *Session) renderTrailingAddOverlay(c *ui.Context, readOnly bool) {
 			ID:          "trailing-add",
 			Label:       theme.Tr("添加块", "Add block"),
 			TooltipSpec: &tip,
-			Size:        s.scale(24),
-			IconSize:    s.scale(theme.IconChrome),
+			Size:        s.gutterScale(24),
+			IconSize:    s.gutterScale(theme.IconChrome),
 		})
 		addBtn.KeepFocus()
 		s.recordOverlayBtn("trailing-add", addBtn)

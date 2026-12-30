@@ -269,9 +269,9 @@ func (w *Workspace) stopCollabForNote(path string) {
 	busy := snap.Phase == collab.PhaseConnecting
 	w.collab.stop(clean)
 	if !guest && !busy {
-		w.notify(theme.Tr("协同已结束，原链接已失效", "Sharing ended. The link has expired."), "success")
+		w.notify(theme.Tr("协同结束，链接失效", "Sharing ended. Link expired."), "success")
 	} else if guest {
-		w.notify(theme.Tr("已退出协同", "Left collaboration"), "success")
+		w.notify(theme.Tr("已退出协同", "Left session"), "success")
 	}
 }
 
@@ -308,7 +308,7 @@ func (w *Workspace) stopCollabUnderDir(dir string) {
 	for _, p := range targets {
 		w.collab.stop(p)
 	}
-	w.notify(fmt.Sprintf(theme.Tr("已结束文件夹内 %d 篇笔记的协同", "Ended sharing for %d notes in folder"), len(targets)), "success")
+	w.notify(fmt.Sprintf(theme.Tr("文件夹内 %d 篇已停止协同", "Notes no longer shared in this folder: %d"), len(targets)), "success")
 }
 
 func (w *Workspace) startCollabForFolder(dir string) {
@@ -350,7 +350,7 @@ func (w *Workspace) stopCollabFolder(dir string) {
 	}
 	name := filepath.Base(cleanDir)
 	w.collab.stopFolder(cleanDir)
-	w.notify(fmt.Sprintf(theme.Tr("文件夹「%s」协同已结束，原链接已失效", "Folder sharing ended for “%s”."), name), "success")
+	w.notify(fmt.Sprintf(theme.Tr("「%s」协同结束，链接失效", "“%s” sharing ended. Link expired."), name), "success")
 }
 
 func (w *Workspace) collabFolderActive(dir string) bool {
@@ -387,7 +387,7 @@ func (wc *workspaceCollab) stopAll() {
 		wc.stop(p)
 	}
 	wc.closePanel()
-	wc.w.notify(theme.Tr("已结束全部协同，原链接均已失效", "Ended all sharing. Previous links have expired."), "success")
+	wc.w.notify(theme.Tr("全部协同结束，链接失效", "All sharing ended. Links expired."), "success")
 }
 
 func (wc *workspaceCollab) startFolder(dir string) {
@@ -481,18 +481,22 @@ func (wc *workspaceCollab) copyFolderInvite(dir string, rc *collab.RoomClient) {
 		wc.code.set(link)
 	}
 	name := filepath.Base(cleanDir)
+	wc.copyInviteLink(cleanDir, link, name, wc.activeFolderPanel == cleanDir)
+}
+
+func (wc *workspaceCollab) copyInviteLink(path, link, name string, visible bool) {
 	if link == "" {
-		wc.setProblem(cleanDir, theme.Tr("暂时无法生成链接，请检查网络后重试。", "Check your connection and try again."))
+		wc.setProblem(path, theme.Tr("链接生成失败，请检查网络重试。", "Link failed. Check network and retry."))
 	} else if err := mygo.Clipboard.Write(transfer.TextData(link)); err != nil {
-		wc.setProblem(cleanDir, theme.Tr("文件夹协同已开启，链接复制失败，请再试一次。", "Folder sharing is on. Try copying the link again."))
-	} else if wc.panelOpen {
-		wc.copiedPath = cleanDir
-		wc.copiedUntil = time.Now().Add(2600 * time.Millisecond)
-		if wc.activeFolderPanel != cleanDir {
-			wc.w.notify(fmt.Sprintf(theme.Tr("已复制文件夹「%s」的协同链接", "Copied link for folder “%s”"), name), "success")
-		}
+		wc.setProblem(path, theme.Tr("已开启协同，请重试复制。", "Sharing on. Try copying again."))
 	} else {
-		wc.w.notify(fmt.Sprintf(theme.Tr("文件夹「%s」协同链接已复制", "Link copied for folder “%s”"), name), "success")
+		if wc.panelOpen {
+			wc.copiedPath = path
+			wc.copiedUntil = time.Now().Add(2600 * time.Millisecond)
+		}
+		if !wc.panelOpen || !visible {
+			wc.w.notify(fmt.Sprintf(theme.Tr("已复制「%s」链接", "Copied link to “%s”"), name), "success")
+		}
 	}
 	if wc.problem != "" && !wc.panelOpen {
 		wc.w.setNotice(wc.problem)
@@ -683,7 +687,7 @@ func (wc *workspaceCollab) start(path string) {
 	}
 	clean := filepath.Clean(strings.TrimSpace(path))
 	if clean == "" {
-		wc.setProblem("", theme.Tr("请先打开一篇已保存的笔记。", "Open a saved note first."))
+		wc.setProblem("", theme.Tr("先打开已存笔记", "Open a saved note"))
 		return
 	}
 	if wc.notes[clean] != nil {
@@ -695,7 +699,7 @@ func (wc *workspaceCollab) start(path string) {
 	unsupported := w.draftTabs[clean]
 	w.mu.RUnlock()
 	if unsupported || isDraftTabPath(clean) {
-		wc.setProblem(clean, theme.Tr("请先打开一篇已保存的笔记。", "Open a saved note first."))
+		wc.setProblem(clean, theme.Tr("先打开已存笔记", "Open a saved note"))
 		return
 	}
 	var initialMD string
@@ -706,12 +710,12 @@ func (wc *workspaceCollab) start(path string) {
 		initialMD = sess.Markdown()
 	} else {
 		if !files.IsMarkdown(clean) {
-			wc.setProblem(clean, theme.Tr("仅支持对 Markdown 笔记开启协同。", "Collaboration is only available for Markdown notes."))
+			wc.setProblem(clean, theme.Tr("仅支持 Markdown 笔记", "Markdown notes only"))
 			return
 		}
 		raw, err := os.ReadFile(clean)
 		if err != nil {
-			wc.setProblem(clean, theme.Tr("无法读取笔记文件，请重试。", "Could not read the note file. Please try again."))
+			wc.setProblem(clean, theme.Tr("读取失败，请重试", "Can’t read note. Retry."))
 			return
 		}
 		initialMD = strings.ReplaceAll(string(raw), "\r\n", "\n")
@@ -765,23 +769,7 @@ func (wc *workspaceCollab) copyInvite(path string, rc *collab.RoomClient) {
 		wc.code.set(link)
 	}
 	name := files.DisplayName(filepath.Base(clean))
-	if link == "" {
-		wc.setProblem(clean, theme.Tr("暂时无法生成链接，请检查网络后重试。", "Check your connection and try again."))
-	} else if err := mygo.Clipboard.Write(transfer.TextData(link)); err != nil {
-		wc.setProblem(clean, theme.Tr("协同已开启，链接复制失败，请再试一次。", "Sharing is on. Try copying the link again."))
-	} else if wc.panelOpen {
-		wc.copiedPath = clean
-		wc.copiedUntil = time.Now().Add(2600 * time.Millisecond)
-		if active != clean {
-			wc.w.notify(fmt.Sprintf(theme.Tr("已复制「%s」的邀请链接", "Copied link for “%s”"), name), "success")
-		}
-	} else {
-		wc.w.notify(fmt.Sprintf(theme.Tr("「%s」邀请链接已复制", "Link copied for “%s”"), name), "success")
-	}
-	if wc.problem != "" && !wc.panelOpen {
-		wc.w.setNotice(wc.problem)
-	}
-	wc.w.RequestRedraw()
+	wc.copyInviteLink(clean, link, name, active == clean)
 }
 
 func (wc *workspaceCollab) stop(path string) {
@@ -909,7 +897,7 @@ func (wc *workspaceCollab) sortedNotePaths() []string {
 func (w *Workspace) OpenCollabInviteURL(raw string) {
 	link, err := collab.ParseCollabURL(raw)
 	if err != nil {
-		w.setNotice(theme.Tr("邀请链接不完整或无效，请向发起人索取新链接。", "Invalid invitation. Ask for a new link."))
+		w.setNotice(theme.Tr("邀请无效，请向发起人要新链接", "Invalid invite. Ask host for a new link."))
 		return
 	}
 	if !w.collaborationEnabled() {
@@ -919,7 +907,7 @@ func (w *Workspace) OpenCollabInviteURL(raw string) {
 		} else {
 			w.OpenPluginStoreSource(id)
 		}
-		w.notify(theme.Tr("请先安装并启用「协同工作」，再打开邀请链接。", "Install and enable Collaboration, then reopen the invitation."), "info")
+		w.notify(theme.Tr("请安装并启用「协同工作」", "Install and enable Collaboration"), "info")
 		return
 	}
 	w.modals.CloseSettings()
@@ -977,7 +965,7 @@ func (wc *workspaceCollab) join(link collab.CollabLink) {
 	}
 	sess := wc.w.SessionFor(path)
 	if sess == nil {
-		wc.w.setNotice(theme.Tr("无法打开协同笔记", "Could not open the shared note"))
+		wc.w.setNotice(theme.Tr("协同笔记打开失败", "Can’t open shared note"))
 		return
 	}
 	rc, err := wc.mgr.JoinInviteLink(path, link.NoteTitle, link, "", "")
@@ -1113,8 +1101,7 @@ func (n *collabNote) mergeCopyActionID() string {
 
 func (wc *workspaceCollab) offerMergeCopy(path string, n *collabNote) {
 	wc.w.offerSourceCopy(n.mergeCopyActionID(), path, theme.Tr(
-		"外部修改合并失败，已暂停协同写入。可另存协同版本，重新打开笔记时会重试合并。",
-		"Disk merge failed. Collaboration writes are paused. Save a copy of the shared version or reopen the note to retry."),
+		"合并失败，协同写入已暂停。可另存协同副本或重开笔记重试。", "Merge failed. Shared writes paused. Save a shared copy or reopen to retry."),
 		func() sourceOutput { return sourceOutput{body: strings.NewReader(n.client.Markdown())} },
 		func(bool) {})
 }
@@ -1522,6 +1509,9 @@ func (w *Workspace) collabSettingsChanged(open bool) {
 	}
 	if open {
 		wc := w.ensureCollab()
+		if wc.settings != nil && wc.settings.cancel != nil {
+			wc.settings.cancel()
+		}
 		cfg := wc.mgr.Config()
 		wc.settings = &collabSettings{
 			public:     cfg.PublicEnabled,
@@ -1547,19 +1537,35 @@ func (w *Workspace) collabSettingsChanged(open bool) {
 	}
 }
 
+// Compare canonical URLs so a trailing slash cannot revoke active invites.
+func (d *collabSettings) accessChange(cfg collab.ClientConfig) (string, bool, error) {
+	if !d.public {
+		return d.server, cfg.PublicEnabled, nil
+	}
+	base, err := collab.PublicServerURL(d.server)
+	if err != nil {
+		return "", true, err
+	}
+	return base, !cfg.PublicEnabled || base != cfg.PublicServer, nil
+}
+
 func (wc *workspaceCollab) saveSettings(d *collabSettings) {
-	if d.checking {
+	if d == nil || wc.settings != d || d.checking || wc.w.collab != wc || !wc.w.collaborationEnabled() {
+		return
+	}
+	base, changed, err := d.accessChange(wc.mgr.Config())
+	if !changed {
+		return
+	}
+	if err != nil {
+		d.problem = err.Error()
 		return
 	}
 	if !d.public {
 		wc.applyAccess(d)
 		return
 	}
-	base, err := collab.PublicServerURL(d.server)
-	if err != nil {
-		d.problem = theme.Tr("请填写以 https:// 开头的自部署服务地址。", "Enter an HTTPS address for your server.")
-		return
-	}
+	active := wc.w.ActiveNotePath()
 	d.server = base
 	d.checking = true
 	d.problem = ""
@@ -1573,15 +1579,18 @@ func (wc *workspaceCollab) saveSettings(d *collabSettings) {
 				return
 			}
 			d.checking = false
+			d.cancel = nil
 			switch {
+			case !d.public || d.server != base || wc.w.ActiveNotePath() != active:
+				d.problem = theme.Tr("笔记或设置已变，请确认后重试。", "Note or settings changed. Review and retry.")
 			case !result.HealthOK || result.ServerMode != "relay" && result.ServerMode != "standalone":
-				d.problem = theme.Tr("无法连接自部署服务，请检查地址后重试。", "Could not reach your server. Check the address and try again.")
+				d.problem = theme.Tr("连接失败，核对地址后重试。", "Connection failed. Check URL and retry.")
 			case !result.ProtoOK:
-				d.problem = theme.Tr("请先更新自部署服务，以便在发起人离线时暂停协同。", "Update the server to pause sharing when the host goes offline.")
+				d.problem = theme.Tr("请更新自部署服务以支持发起人离线时暂停协同。", "Update server to pause sharing when host goes offline.")
 			case !result.WebClient:
-				d.problem = theme.Tr("无法打开网页版，请检查自部署服务是否已更新，并开放了 /collab/ 路径。", "Update the server and make sure /collab/ is accessible.")
+				d.problem = theme.Tr("网页不可用，请更新服务并开放 /collab/。", "Web view unavailable. Update server and enable /collab/.")
 			case !result.OK:
-				d.problem = theme.Tr("连接失败，请稍后重试。", "Connection failed. Please try again.")
+				d.problem = theme.Tr("连接失败，稍后重试", "Connection failed. Retry later.")
 			default:
 				wc.applyAccess(d)
 			}
@@ -1592,7 +1601,7 @@ func (wc *workspaceCollab) saveSettings(d *collabSettings) {
 
 func (wc *workspaceCollab) applyAccess(d *collabSettings) {
 	if err := wc.mgr.SaveAccess(d.public, d.server); err != nil {
-		d.problem = theme.Tr("未能保存协同设置，请重试。", "Could not save sharing settings. Please retry.")
+		d.problem = theme.Tr("设置未保存，请重试", "Settings unsaved. Retry.")
 		return
 	}
 	path := ""

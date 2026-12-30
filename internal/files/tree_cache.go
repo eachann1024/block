@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"block/internal/model"
 )
@@ -57,6 +58,13 @@ func LoadTreeSnapshot(dataDir, folder string, opts ScanOptions) ([]model.FileEnt
 	return snap.Entries, true
 }
 
+// One writer per cache path. A busy writer keeps only the newest pending
+// tree. Directory scans and re-sorts publish immutable entry slices.
+var treeWrites = struct {
+	sync.Mutex
+	pending map[string]*treeSnapshotFile
+}{pending: make(map[string]*treeSnapshotFile)}
+
 // SaveTreeSnapshotAsync persists entries for folder in a background goroutine so
 // the next launch can populate the sidebar tree immediately before a full disk walk.
 func SaveTreeSnapshotAsync(dataDir, folder string, opts ScanOptions, entries []model.FileEntry) {
@@ -65,20 +73,36 @@ func SaveTreeSnapshotAsync(dataDir, folder string, opts ScanOptions, entries []m
 	}
 	clean := filepath.Clean(folder)
 	path := treeSnapshotPath(dataDir, clean)
-	snap := treeSnapshotFile{
+	snap := &treeSnapshotFile{
 		Version: treeSnapshotVersion,
 		Folder:  clean,
 		OptsKey: TreeSnapshotOptsKey(opts),
 		Entries: entries,
 	}
-	go func() {
-		raw, err := json.Marshal(snap)
-		if err != nil {
+	treeWrites.Lock()
+	_, running := treeWrites.pending[path]
+	treeWrites.pending[path] = snap
+	treeWrites.Unlock()
+	if !running {
+		go writeTreeSnapshots(path)
+	}
+}
+
+func writeTreeSnapshots(path string) {
+	for {
+		treeWrites.Lock()
+		snap := treeWrites.pending[path]
+		if snap == nil {
+			delete(treeWrites.pending, path)
+			treeWrites.Unlock()
 			return
 		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return
+		// Keep the key while writing so a new request can't start a second writer.
+		treeWrites.pending[path] = nil
+		treeWrites.Unlock()
+
+		if raw, err := json.Marshal(snap); err == nil {
+			_ = WriteFileAtomic(path, raw, 0o600)
 		}
-		_ = WriteFileAtomic(path, raw, 0o600)
-	}()
+	}
 }

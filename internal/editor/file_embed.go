@@ -200,7 +200,7 @@ func (s *Session) replaceEmbed(id model.BlockID, st *fileEmbed) {
 		blocks := s.copyFileAssets([]string{path}, false, false)
 		if len(blocks) != 1 || len(blocks[0].Spans) != 1 {
 			if host, ok := s.host.(pathNotifyHost); ok {
-				host.NotifyPathError(theme.Tr("无法导入所选文件", "Could not import the selected file"))
+				host.NotifyPathError(theme.Tr("所选文件导入失败", "File import failed"))
 			}
 			return
 		}
@@ -280,7 +280,7 @@ func (s *Session) renderFileEmbed(c *ui.Context, line ui.Element, idx int, b *mo
 			bui.FadeText(c.Key("name"), b.PlainText()).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).Shrink(1)
 			if st.missing {
 				ui.Text(c, theme.Tr("文件不可用", "File unavailable")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
-				if !readOnly && bui.ActionButton(c, "relink", theme.Tr("重新选择", "Choose file"), nil, bui.ButtonSecondary, false).Clicked() {
+				if !readOnly && bui.ActionButton(c, "relink", theme.Tr("重选文件", "Choose file"), nil, bui.ButtonSecondary, false).Clicked() {
 					s.replaceEmbed(id, st)
 				}
 			} else {
@@ -303,7 +303,7 @@ func (s *Session) renderFileEmbed(c *ui.Context, line ui.Element, idx int, b *mo
 				st.preview.Render(c)
 			}
 			if !st.active {
-				cover := ui.Box(c.Key("activate")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Label(theme.Tr("点击后在页面内滚动", "Click to scroll inside the preview")).Cursor(ui.CursorDefault)
+				cover := ui.Box(c.Key("activate")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Label(theme.Tr("点击在预览内滚动", "Click to scroll preview")).Cursor(ui.CursorDefault)
 				if cover.Clicked() {
 					st.active = true
 					c.Invalidate()
@@ -316,7 +316,7 @@ func (s *Session) renderFileEmbed(c *ui.Context, line ui.Element, idx int, b *mo
 
 func (s *Session) renderEmbedGrip(c *ui.Context, height *float32, resizing *bool, persist func()) {
 	pal := theme.Ocean()
-	grip := ui.Box(c.Key("embed-height")).FillWidth().Height(14).Cursor(ui.CursorResizeNS).Focusable().Label(theme.Tr("拖动调整高度，双击恢复默认", "Drag to resize, double-click to reset"))
+	grip := ui.Box(c.Key("embed-height")).FillWidth().Height(14).Cursor(ui.CursorResizeNS).Focusable().Label(theme.Tr("拖动调节高度，双击重置", "Drag to resize, double-click to reset"))
 	if grip.Focused() {
 		if c.Shortcut(0, ui.KeyDown) {
 			*height = min(maxEmbedHeight, *height+20)

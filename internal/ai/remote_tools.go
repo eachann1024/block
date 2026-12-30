@@ -68,7 +68,7 @@ func (c *Controller) remoteResult(s remoteServer, conn *remoteConnection, err er
 
 func (c *Controller) remoteConnect(ctx context.Context, r *turnRemote) (*remoteConnection, error) {
 	if !c.remoteEnabled(r.server) {
-		return nil, errors.New(theme.Tr("MCP 服务器配置已更改，请重新发送。", "MCP server configuration changed. Start a new turn."))
+		return nil, errors.New(theme.Tr("MCP 配置已变，请重发。", "MCP changed. Resend."))
 	}
 	if r.conn != nil {
 		return r.conn, nil

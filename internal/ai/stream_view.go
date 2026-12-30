@@ -888,7 +888,7 @@ func streamingLiveStep(partial string, haveSteps bool) (model.ProcessStep, bool)
 	if strings.TrimSpace(partial) != "" || haveSteps {
 		return st, false
 	}
-	st.Title = theme.Tr("等待模型响应", "Waiting for model response")
+	st.Title = theme.Tr("等待回复", "Awaiting reply")
 	return st, true
 }
 
@@ -1631,7 +1631,7 @@ func thinkParagraphs(raw string) []string {
 func processStepTitle(st model.ProcessStep) string {
 	if st.Kind == model.ToolKindThink {
 		if st.Title != "" && isGenericThinkTitle(st.Title) {
-			return theme.Tr("思考过程", "Thinking")
+			return theme.Tr("思考", "Thinking")
 		}
 		return st.Title
 	}
@@ -1714,7 +1714,7 @@ func renderProcessThinkBlock(cUI *ui.Context, pal theme.Palette, group ui.Elemen
 				TextColor(pal.TextSecondary.Alpha(0.84)).FillWidth()
 
 			if collapsible {
-				moreLabel := theme.Tr("展开完整思考", "Show full thinking")
+				moreLabel := theme.Tr("展开思考", "Show reasoning")
 				if *fullPtr {
 					moreLabel = theme.Tr("收起", "Collapse")
 				}
@@ -1966,12 +1966,12 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 			statusBase := theme.Tr("执行中…", "Running…")
 			statusTextCol := pal.TextSecondary
 			if stepFailed {
-				statusBase = theme.Tr("执行未完成", "Did not finish")
+				statusBase = theme.Tr("未完成", "Incomplete")
 				statusTextCol = pal.Danger
 			} else if stepStopped {
 				statusBase = theme.Tr("已停止", "Stopped")
 			} else if st.Done {
-				statusBase = theme.Tr("已完成", "Completed")
+				statusBase = theme.Tr("完成", "Done")
 			}
 			statusTool, statusTail := strings.TrimSpace(st.ToolName), ""
 			if statusTool == "" && rawDetail == "" {

@@ -667,7 +667,7 @@ func (w *Workspace) checkNotebookAvailability() {
 }
 
 func (w *Workspace) notifyNotebookMoved(newRoot string) {
-	w.notify(fmt.Sprintf(theme.Tr("文件夹已移动，已自动同步至 %s", "Folder moved, synced to %s"), filepath.Base(newRoot)), "info")
+	w.notify(fmt.Sprintf(theme.Tr("文件夹已移动，已同步至 %s", "Folder moved. Synced to %s."), filepath.Base(newRoot)), "info")
 }
 
 func rebasePath(path, from, to string) (string, bool) {
@@ -1180,10 +1180,9 @@ func (w *Workspace) reconcileOpenSessions(stop <-chan struct{}, folder string, a
 		switch {
 		case conflicts > 0:
 			w.notify(fmt.Sprintf(theme.Tr(
-				"笔记被外部修改，%d 处与你的改动冲突：已保留你的内容，磁盘版本放在下方提示块里",
-				"Note changed on disk: %d conflicting edit(s). Your text is kept; the disk version is in the callout below it"), conflicts), "warning")
+				"外部修改有 %d 处冲突。已保留你的内容，磁盘版本见下方提示块。", "%d external conflicts. Your edits are intact. See the disk version below."), conflicts), "warning")
 		case merged > 0:
-			w.notify(theme.Tr("已把外部修改合并进当前笔记", "Merged changes made on disk into this note"), "info")
+			w.notify(theme.Tr("已合并磁盘修改", "Merged changes from disk"), "info")
 		}
 		// A merge that kept local edits leaves the note dirty: save the result.
 		w.flushOrScheduleDirtySessions()
@@ -1226,8 +1225,8 @@ type externalApplyResult struct {
 
 func (w *Workspace) externalMergeOptions() textmerge.Options {
 	return textmerge.Options{
-		ConflictTitle: theme.Tr("磁盘上的版本（与你的改动冲突，确认后删除此提示块）", "Disk version (conflicts with your edits; delete this callout once resolved)"),
-		DeletedNote:   theme.Tr("（磁盘版本删除了这部分）", "(removed in the disk version)"),
+		ConflictTitle: theme.Tr("磁盘版本与本地冲突，解决后请删除此提示块", "Conflicting disk version. Delete this callout once resolved."),
+		DeletedNote:   theme.Tr("（磁盘版本已删除此处）", "(deleted on disk)"),
 	}
 }
 

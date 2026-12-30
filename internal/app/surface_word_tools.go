@@ -31,8 +31,8 @@ func (w *wordDocument) tools(c *ui.Context, s *TabSurface, width float32) {
 	}
 	if w.confirm {
 		yes, _ := bui.ConfirmDialog(c, &w.confirm, bui.ConfirmDialogOptions{
-			ID: "word-delete", Title: theme.Tr("删除此段落？", "Delete this paragraph?"),
-			Description:  theme.Tr("段落中的文字和图片也会删除。", "Text and pictures in this paragraph will also be removed."),
+			ID: "word-delete", Title: theme.Tr("删除此段？", "Delete this paragraph?"),
+			Description:  theme.Tr("段内图文也会删除。", "Also deletes text and images in this paragraph."),
 			ConfirmLabel: theme.Tr("删除", "Delete"), Danger: true})
 		if yes && w.canDelete(s, p) {
 			s.queueOfficeLayout(func(e *office.Editor) { e.Delete(p) }, nil)
@@ -148,7 +148,7 @@ func (w *wordDocument) tools(c *ui.Context, s *TabSurface, width float32) {
 		}{
 			{"before", 120, theme.Tr("增加段前间距", "Increase space before")},
 			{"after", 120, theme.Tr("增加段后间距", "Increase space after")},
-			{"space", 0, theme.Tr("清除段前段后间距", "Remove paragraph spacing")},
+			{"space", 0, theme.Tr("清除段前后间距", "Clear paragraph spacing")},
 			{"left", 360, theme.Tr("增加缩进", "Increase indent")},
 			{"left", -360, theme.Tr("减少缩进", "Decrease indent")},
 		} {

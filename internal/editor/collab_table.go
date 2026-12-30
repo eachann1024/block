@@ -309,10 +309,10 @@ func (s *Session) paintCollabTableSelections(p *ui.Painter, id model.BlockID, tb
 			case "col":
 				hint = fmt.Sprintf(theme.Tr("第%d列", "Col %d"), area.c0+1)
 			case "range":
-				hint = theme.Tr("多格选中", "Range")
+				hint = theme.Tr("选中多格", "Range")
 			case "cell":
 				if editing {
-					hint = fmt.Sprintf(theme.Tr("正在编写 %d行%d列", "Editing R%dC%d"), area.r0+1, area.c0+1)
+					hint = fmt.Sprintf(theme.Tr("编辑 %d行%d列", "Editing R%dC%d"), area.r0+1, area.c0+1)
 				} else {
 					hint = fmt.Sprintf(theme.Tr("%d行%d列", "R%dC%d"), area.r0+1, area.c0+1)
 				}

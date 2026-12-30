@@ -171,7 +171,7 @@ func drawerTools(p TitlebarProps) []drawerTool {
 	if p.CollabAnyActive {
 		collabHint = p.CollabStatusText
 	} else if !note {
-		collabLabel = theme.Tr("协同工作（请先打开笔记）", "Collaboration (open a note first)")
+		collabLabel = theme.Tr("先打开笔记再协同", "Open a note to collaborate")
 	}
 	tools := []drawerTool{
 		{toolCollab, theme.Tr("协同工作", "Collaboration"), bui.MenuItemSpec{
@@ -281,9 +281,6 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 			navigateTitlebarMenu(c, card, items, m)
 		}
 		pinKey := m.ToolDrawerOpen && card.OverlayShortcut(0, ui.KeyP) && !c.ShortcutRepeated()
-		if pinKey && m.MenuCursor >= start && m.MenuCursor < start+len(buttons) && p.OnTogglePinPlugin != nil {
-			p.OnTogglePinPlugin(pluginButtonSlotID(buttons[m.MenuCursor-start]))
-		}
 		if expanded {
 			card.Padding(0, theme.MenuPadding, theme.MenuPadding*progress, theme.MenuPadding).Clip().AlignItems(ui.End)
 			card.Radius(theme.GlassCapsuleHeight/2 + (theme.RadiusMenuG-theme.GlassCapsuleHeight/2)*progress)
@@ -308,7 +305,7 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 						for i, tool := range tools {
 							renderDrawerTool(c, p, tool, items[i], availW, i == m.MenuCursor, pinKey)
 						}
-						renderPageMoreExtensionsSection(c, p, buttons, pinned, items, start, true, availW)
+						renderDrawerExtensions(c, p, buttons, pinned, items, start, pinKey, availW)
 						for i := start + len(buttons); i < len(items); i++ {
 							bui.MenuRow(c, items[i], i == m.MenuCursor)
 						}
@@ -352,12 +349,12 @@ func renderDrawerTool(c *ui.Context, p TitlebarProps, tool drawerTool, item bui.
 		tip := fmt.Sprintf(theme.Tr("固定「%s」到顶栏", "Pin %s to titlebar"), tool.name)
 		shortcut := "P"
 		if locked {
-			tip = theme.Tr("协同进行中，暂不可收回顶栏", "Stays in titlebar while collaborating")
+			tip = theme.Tr("协同中无法收回顶栏", "Can’t unpin while sharing")
 			shortcut = ""
 		} else if fixed {
 			tip = fmt.Sprintf(theme.Tr("取消固定「%s」", "Unpin %s"), tool.name)
 			if !p.toolInline(tool.id, availW) && !item.Disabled {
-				tip += theme.Tr("（窗口加宽后显示）", " (shown when wider)")
+				tip = fmt.Sprintf(theme.Tr("取消固定「%s」（加宽窗口可见）", "Unpin %s. Widen the window to see it in the titlebar."), tool.name)
 			}
 		}
 		pinActive := fixed || locked
@@ -365,7 +362,7 @@ func renderDrawerTool(c *ui.Context, p TitlebarProps, tool drawerTool, item bui.
 			ID: "tools-pin-" + tool.id, Tooltip: tip, Shortcut: shortcut, Size: theme.HeightChrome, IconSize: theme.IconInline,
 			Active: pinActive, ActiveStyle: bui.ActiveAccentFlat, AlwaysDuo: pinActive, Disabled: locked,
 		}).KeepFocus()
-		if !locked && (pin.Clicked() || (pinKey && (selected || p.MenuState.MenuCursor < 0 && row.Hovered()))) {
+		if !locked && (pin.Clicked() || (pinKey && (selected || p.MenuState.MenuCursor < 0 && !item.SuppressHover && row.Hovered()))) {
 			p.toggleToolPin(tool.id)
 		}
 	})

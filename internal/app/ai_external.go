@@ -33,7 +33,7 @@ func (w *Workspace) ActiveExternalFile() ai.ExternalFile {
 		f.Instance, f.Read, f.RichText = weak.Make(sess), sess.Markdown, true
 		return f
 	case surf == nil:
-		f.Unavailable = theme.Tr("文件加载中", "File loading")
+		f.Unavailable = theme.Tr("正在加载文件", "Loading file")
 		return f
 	case !surf.hasTextSource() || surf.uncertainEncoding || surf.Source.BinaryPlist || surf.IsPluginViewer() || surf.book != nil || surf.office != nil:
 		// Keep Path to suppress stale note selections, without offering a file action.

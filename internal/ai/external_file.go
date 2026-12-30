@@ -125,11 +125,11 @@ func (c *Controller) captureExternalLocked(f ExternalFile, canPage bool) (*exter
 	}
 	body := f.Read()
 	if !utf8.ValidString(body) || strings.IndexByte(body, 0) >= 0 {
-		c.setTurnErrorLocked(c.currentID, theme.Tr("无法读取完整文本，请移除文件后发送。", "Text unavailable. Remove the file to send."), false)
+		c.setTurnErrorLocked(c.currentID, theme.Tr("读取不全，请移除文件再发。", "Incomplete read. Remove file to send."), false)
 		return nil, false
 	}
 	if len(body) > maxInitialActivePageBytes && !canPage {
-		c.setTurnErrorLocked(c.currentID, theme.Tr("此模型无法续读，请选择 24 KiB 以内的内容或移除文件。", "This model cannot page through text. Select up to 24 KiB or remove the file."), false)
+		c.setTurnErrorLocked(c.currentID, theme.Tr("模型无法续读，请选 ≤24 KiB 或移除文件。", "Can’t resume. Select ≤24 KiB or remove file."), false)
 		return nil, false
 	}
 	full := body
@@ -151,7 +151,7 @@ func (c *Controller) captureExternalLocked(f ExternalFile, canPage bool) (*exter
 	if f.Selection != "" {
 		s.selection = theme.Tr("仅选区", "Selection only")
 	} else {
-		s.selection = theme.Tr("全文", "Whole file")
+		s.selection = theme.Tr("全文", "Full text")
 	}
 	if len(body) > maxInitialActivePageBytes {
 		s.revision = fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
@@ -165,7 +165,7 @@ func (s *externalSnapshot) label() string {
 	}
 	info := s.selection
 	if len(s.text) == 0 {
-		info = theme.Tr("空文本", "Empty text")
+		info = theme.Tr("空文本", "No text")
 	} else if s.revision != "" {
 		info += theme.Tr("，按需续读", ", paged")
 	}

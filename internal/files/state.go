@@ -397,7 +397,7 @@ func UpdateState(fn func(*model.AppState)) (model.AppState, error) {
 func writeStateAtomicLocked(path string, st *model.AppState) error {
 	parent := filepath.Dir(path)
 	if parent == "" || parent == "." {
-		return errors.New(theme.Tr("无效的偏好路径", "Invalid preferences path"))
+		return errors.New(theme.Tr("偏好路径无效", "Invalid preferences path"))
 	}
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
@@ -427,7 +427,7 @@ func writeStateAtomicLocked(path string, st *model.AppState) error {
 		}
 	}
 	if tmpFile == nil {
-		return errors.New(theme.Tr("无法创建临时偏好文件", "Failed to create temporary preferences file"))
+		return errors.New(theme.Tr("无法创建临时偏好文件", "Can't create temporary preferences file"))
 	}
 
 	commitErr := func() error {

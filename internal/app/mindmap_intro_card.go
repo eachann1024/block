@@ -63,9 +63,9 @@ func (w *Workspace) renderIntroCard(c *ui.Context) {
 			c.Invalidate()
 		}
 	}
-	label := theme.Tr("在笔记里画思维导图", "Mind maps in notes")
+	label := theme.Tr("在笔记中绘制导图", "Mind maps in notes")
 	if m.failed {
-		label = theme.Tr("重新播放短片", "Try again")
+		label = theme.Tr("重播短片", "Replay video")
 	}
 	card.Children(func() {
 		play := ui.ButtonBase(c.Key("mindmap-intro-play")).Fill().Cursor(ui.CursorPointer).

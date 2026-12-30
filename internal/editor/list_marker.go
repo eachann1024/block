@@ -400,20 +400,22 @@ func listStemTopOffset(kind model.BlockKind, depth int, fontSize, lineH, zoom fl
 	return min(markerBottom+pad, max(lineH-1, markerBottom))
 }
 
-func listGuideX(leftGutter, zoom float32, anc listAncestor) float32 {
-	return float32(math.Round(float64(leftGutter + float32(min(anc.Indent, 12))*editorIndentStep*zoom + anc.Center*zoom)))
+func listGuideX(leftGutter, zoom, step float32, anc listAncestor) float32 {
+	return float32(math.Round(float64(leftGutter + float32(min(anc.Indent, 12))*step + anc.Center*zoom)))
 }
 
-func drawListGuides(c *ui.Context, id model.BlockID, ctx listCtx, leftGutter, zoom, selfStemTop float32, showSelfStem bool) {
+func (s *Session) drawListGuides(c *ui.Context, b *model.Block, ctx listCtx, selfStemTop float32, showSelfStem bool) {
 	if len(ctx.Ancestors) == 0 && !(showSelfStem && ctx.HasSelfGuide) {
 		return
 	}
-	if zoom <= 0 {
-		zoom = 1.0
-	}
+	id := b.ID
+	zoom, leftGutter, step := s.zoom(), s.leftContentGutter(), s.indentStep()
 	pal := theme.Ocean()
 	for i, anc := range ctx.Ancestors {
-		x := listGuideX(leftGutter, zoom, anc)
+		x := listGuideX(leftGutter, zoom, step, anc)
+		if step < editorIndentStep*zoom && x+theme.Space2*zoom > leftGutter+float32(min(b.Indent, 12))*step {
+			continue // compressed guides must not cross text or list markers
+		}
 		g := ui.Box(c.Key(listGuideUIKey{id: id, idx: i})).Absolute().Top(0).Bottom(0).Left(x).Width(1).
 			Background(pal.ListGuide).IgnoreInput(true)
 		if bui.IsProbeEnabled() {
@@ -421,7 +423,7 @@ func drawListGuides(c *ui.Context, id model.BlockID, ctx listCtx, leftGutter, zo
 		}
 	}
 	if showSelfStem && ctx.HasSelfGuide {
-		x := listGuideX(leftGutter, zoom, ctx.SelfGuide)
+		x := listGuideX(leftGutter, zoom, step, ctx.SelfGuide)
 		g := ui.Box(c.Key(listSelfGuideUIKey{id: id})).Absolute().Top(selfStemTop).Bottom(0).Left(x).Width(1).
 			Background(pal.ListGuide).IgnoreInput(true)
 		if bui.IsProbeEnabled() {

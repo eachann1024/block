@@ -481,6 +481,7 @@ type Session struct {
 	// Image block UI
 	frameImageToolbarBlock model.BlockID
 	frameSelectionToolbar  bool
+	sidebarDrawerOpen      bool
 	frameDeferredMutations []func()
 	inBlockFlow            bool
 	imagePopBlock          model.BlockID

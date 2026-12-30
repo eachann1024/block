@@ -8,9 +8,9 @@ import (
 )
 
 const (
-	DefaultMargin     = theme.PopoverMargin
-	DefaultGap        = theme.PopoverGap
-	DefaultCascadeGap = theme.SubmenuGap
+	DefaultMargin             = theme.PopoverMargin
+	DefaultGap                = theme.PopoverGap
+	DefaultCascadeGap         = theme.SubmenuGap
 	MinScrollHeight   float32 = 80
 )
 
@@ -199,7 +199,7 @@ func AvailableHeightForSpec(spec PlacementSpec, winW, winH, capH float32) float3
 	if placeAbove(spec, spaceAbove, spaceBelow, needH) {
 		avail = spaceAbove
 	}
-	avail = max(avail, 0)
+	avail = min(max(avail, 0), room)
 	if capH > 0 {
 		return min(avail, capH)
 	}

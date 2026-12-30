@@ -62,7 +62,7 @@ func collabPhaseLabel(s collab.ClientSnapshot) string {
 	switch s.Phase {
 	case collab.PhaseConnected:
 		if s.Role == collab.RoleView {
-			return theme.Tr("只读协同", "Viewing")
+			return theme.Tr("只读", "View only")
 		}
 		if len(s.Peers) > 1 {
 			return fmt.Sprintf(theme.Tr("%d 人协同", "%d online"), len(s.Peers))
@@ -71,9 +71,9 @@ func collabPhaseLabel(s collab.ClientSnapshot) string {
 	case collab.PhaseConnecting:
 		return theme.Tr("连接中…", "Connecting…")
 	case collab.PhaseRevoked:
-		return theme.Tr("协同已结束", "Sharing ended")
+		return theme.Tr("协同结束", "Sharing ended")
 	default:
-		return theme.Tr("协同暂停", "Paused")
+		return theme.Tr("协同暂停", "Sharing paused")
 	}
 }
 
@@ -141,11 +141,11 @@ func (w *Workspace) collabSummaryForTitlebar(path string) collabTitlebarSummary 
 			if s.Phase != collab.PhaseConnected {
 				peers = nil
 			}
-			status := theme.Tr("文件夹协同中", "Folder sharing")
+			status := theme.Tr("文件夹协同", "Folder sharing")
 			if s.Phase == collab.PhaseConnecting {
 				status = theme.Tr("连接中…", "Connecting…")
 			} else if s.Phase != collab.PhaseConnected {
-				status = theme.Tr("协同暂停", "Paused")
+				status = theme.Tr("协同暂停", "Sharing paused")
 			} else if len(peers) > 1 {
 				status = fmt.Sprintf(theme.Tr("%d 人协同", "%d online"), len(peers))
 			}
@@ -159,9 +159,9 @@ func (w *Workspace) collabSummaryForTitlebar(path string) collabTitlebarSummary 
 			}
 		}
 	}
-	status := fmt.Sprintf(theme.Tr("%d 项协同中", "%d sharing"), total)
+	status := fmt.Sprintf(theme.Tr("%d 项协同", "Sharing: %d"), total)
 	if !anyHealthy {
-		status = fmt.Sprintf(theme.Tr("%d 项协同暂停", "%d paused"), total)
+		status = fmt.Sprintf(theme.Tr("%d 项暂停", "Paused: %d"), total)
 	}
 	return collabTitlebarSummary{
 		AnyActive:  true,
@@ -201,16 +201,16 @@ func renderTitlebarCollabButton(c *ui.Context, p TitlebarProps) {
 			}
 			if len(editingNames) > 0 {
 				rows = append(rows, bui.TooltipRow{
-					Detail: fmt.Sprintf(theme.Tr("%s 正在编写", "%s editing"), strings.Join(editingNames, "、")),
+					Detail: fmt.Sprintf(theme.Tr("%s 正在编辑", "%s editing"), strings.Join(editingNames, "、")),
 				})
 			}
 			if p.CollabActive && p.CollabTotalCount > 1 {
 				rows = append(rows, bui.TooltipRow{
-					Detail: fmt.Sprintf(theme.Tr("另有 %d 篇笔记正在协同", "%d other notes sharing"), p.CollabTotalCount-1),
+					Detail: fmt.Sprintf(theme.Tr("另有 %d 篇协同", "Other shared notes: %d"), p.CollabTotalCount-1),
 				})
 			} else if !p.CollabActive && p.CollabTotalCount > 0 {
 				rows = append(rows, bui.TooltipRow{
-					Detail: fmt.Sprintf(theme.Tr("当前笔记未开启，共 %d 篇正在协同", "Current note not shared, %d active"), p.CollabTotalCount),
+					Detail: fmt.Sprintf(theme.Tr("本篇未共享，另有 %d 篇协同", "Not shared. Other shared notes: %d"), p.CollabTotalCount),
 				})
 			}
 		}
@@ -292,11 +292,11 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 		}
 		u, _ := url.Parse(link.ServerURL)
 		open := true
-		role := theme.Tr("一起编辑", "edit together")
+		role := theme.Tr("可编辑", "Can edit")
 		if link.Role == collab.RoleView {
-			role = theme.Tr("只读查看", "view only")
+			role = theme.Tr("只读", "View only")
 		}
-		ok, _ := bui.ConfirmDialog(c, &open, bui.ConfirmDialogOptions{ID: "collab-join", Width: 400, Title: fmt.Sprintf(theme.Tr("加入「%s」？", "Join “%s”?"), name), Description: fmt.Sprintf(theme.Tr("来自 %s 的邀请，加入后可%s。", "Invitation from %s (%s)"), u.Host, role), ConfirmLabel: theme.Tr("加入协同", "Join")})
+		ok, _ := bui.ConfirmDialog(c, &open, bui.ConfirmDialogOptions{ID: "collab-join", Width: 400, Title: fmt.Sprintf(theme.Tr("加入「%s」？", "Join “%s”?"), name), Description: fmt.Sprintf(theme.Tr("来自 %s（%s）", "From %s (%s)"), u.Host, role), ConfirmLabel: theme.Tr("加入", "Join")})
 		if !open {
 			wc.invite = nil
 		}
@@ -344,9 +344,9 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 				wc.codePath = activeFolder.dir
 				wc.code.set(wc.mgr.BuildFolderInviteURL(activeFolder.client, snap.DefaultRole))
 				if wc.code.bitmap != nil {
-					estHeight = bui.MenuPx(246)
+					estHeight = bui.MenuPx(290)
 					if wc.qrZoomed {
-						estHeight += bui.MenuPx(184)
+						estHeight += bui.MenuPx(124)
 					}
 				}
 			}
@@ -362,9 +362,9 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 					wc.code.set(wc.mgr.BuildInviteURL(n.client, snap.DefaultRole))
 				}
 				if wc.codePath == cleanPath && wc.code.bitmap != nil {
-					estHeight = bui.MenuPx(246)
+					estHeight = bui.MenuPx(290)
 					if wc.qrZoomed {
-						estHeight += bui.MenuPx(184)
+						estHeight += bui.MenuPx(124)
 					}
 				}
 				if snap.Mode != collab.ModePlan1Guest && len(snap.Peers) > 1 {
@@ -520,6 +520,116 @@ func (wc *workspaceCollab) mergedFolderPeers(f *collabFolder) []collab.PeerCurso
 	return out
 }
 
+// A host sets access before sharing. QR availability never gates link copying.
+func (wc *workspaceCollab) renderInvite(c *ui.Context, path string, n *collabNote, folder *collabFolder, role collab.RoomRole, public, ready, busy, retry bool) {
+	roleID := "collab-default-role"
+	if folder != nil {
+		roleID = "collab-folder-default-role"
+	}
+	idx := 0
+	if role == collab.RoleView {
+		idx = 1
+	}
+	if bui.SegmentedControlWithOptions(c, roleID, &idx, []bui.SegmentOption{
+		{ID: roleID + "-edit", Label: theme.Tr("允许编辑", "Can edit")},
+		{ID: roleID + "-view", Label: theme.Tr("只读", "Read-only")},
+	}, bui.SegmentedControlOptions{AccessibilityLabel: theme.Tr("默认访客权限", "Default guest access"), FillWidth: true, TrackHeight: theme.HeightControl}) {
+		next := collab.RoleEdit
+		if idx == 1 {
+			next = collab.RoleView
+		}
+		if folder != nil {
+			wc.setFolderDefaultRole(folder, next)
+			if ready {
+				wc.codePath = path
+				wc.code.set(wc.mgr.BuildFolderInviteURL(folder.client, next))
+			}
+		} else {
+			wc.mgr.SetDefaultRole(next)
+			if n != nil {
+				n.client.SetDefaultRole(next)
+				if ready {
+					wc.codePath = path
+					wc.code.set(wc.mgr.BuildInviteURL(n.client, next))
+				}
+			}
+		}
+		if wc.copiedPath == path {
+			wc.copiedPath = ""
+			wc.copiedUntil = time.Time{}
+		}
+	}
+	start := n == nil && folder == nil
+	if !start && !ready && !busy && !retry {
+		return
+	}
+	label, icon, style := theme.Tr("复制链接", "Copy link"), icons.TbLink, bui.ButtonPrimary
+	switch {
+	case start:
+		label = theme.Tr("共享并复制链接", "Share & copy link")
+		if public {
+			label = theme.Tr("公网共享并复制链接", "Share online & copy link")
+		}
+	case busy:
+		label = theme.Tr("连接中…", "Connecting…")
+	case retry:
+		label = theme.Tr("重试", "Retry")
+		icon = icons.Refresh
+	case wc.copiedPath == path && time.Until(wc.copiedUntil) > 0:
+		c.After(time.Until(wc.copiedUntil))
+		label, icon, style = theme.Tr("链接已复制", "Link copied"), icons.Check, bui.ButtonAccentSoft
+	}
+	showQR := ready && wc.codePath == path && wc.code.bitmap != nil
+	drawQR := func(size float32) {
+		tip := theme.Tr("放大笔记二维码", "Enlarge note QR code")
+		if folder != nil {
+			tip = theme.Tr("放大文件夹二维码", "Enlarge folder QR code")
+		}
+		if wc.qrZoomed {
+			tip = theme.Tr("收起二维码", "Collapse QR code")
+		}
+		btn := ui.ButtonBase(c.Key("collab-qr-toggle")).Size(size, size).Shrink(0).Radius(theme.RadiusSM).Center().Cursor(ui.CursorPointer).Label(tip)
+		btn.Children(func() {
+			img := ui.Image(c, wc.code.bitmap).Size(size, size).Radius(theme.RadiusSM).IgnoreInput(true)
+			bui.Probe(img, "collab-qr")
+		})
+		bui.Tooltip(c, btn, tip)
+		if btn.Clicked() {
+			wc.qrZoomed = !wc.qrZoomed
+			c.Invalidate()
+		}
+	}
+	expanded := showQR && wc.qrZoomed
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+		if showQR && !expanded {
+			drawQR(collabCompactQRSize)
+		}
+		btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: label, Leading: &icon, Style: style, Loading: busy, Height: theme.ModalButtonHeight, Pill: true, Grow: 1, Truncate: true})
+		if !btn.Clicked() || busy {
+			return
+		}
+		switch {
+		case start:
+			wc.start(path)
+		case folder != nil:
+			if retry {
+				folder.copyOnConnect = true
+				folder.client.RetryNow()
+			} else {
+				wc.copyFolderInvite(path, folder.client)
+			}
+		case retry:
+			n.copyOnConnect = true
+			n.client.RetryNow()
+		default:
+			wc.copyInvite(path, n.client)
+		}
+	})
+	if expanded {
+		ui.Row(c).FillWidth().Justify(ui.Center).Children(func() { drawQR(collabQRCodeSize) })
+	}
+}
+
 func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder, dismiss func()) {
 	pal := theme.Ocean()
 	snap := f.client.Snapshot()
@@ -534,36 +644,36 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 	retry := !busy && !ready && snap.Phase != collab.PhaseHostOffline && snap.Phase != collab.PhaseRevoked && snap.Phase != collab.PhaseIncompatible
 	folderName := filepath.Base(f.dir)
 
-	heading := fmt.Sprintf(theme.Tr("文件夹「%s」协同中", "Sharing folder “%s”"), folderName)
-	desc := fmt.Sprintf(theme.Tr("共 %d 篇笔记，拿到链接的人可浏览并编辑已有笔记。", "%d notes. Guests can browse and edit existing notes."), f.noteCount)
+	heading := fmt.Sprintf(theme.Tr("共享文件夹「%s」", "Sharing folder “%s”"), folderName)
+	desc := fmt.Sprintf(theme.Tr("%d 篇，持链接可编辑已有笔记", "Notes: %d. Link holders can edit existing notes."), f.noteCount)
 	if readOnlyDefault {
-		desc = fmt.Sprintf(theme.Tr("共 %d 篇笔记，拿到链接的人可浏览并只读查看。", "%d notes. Guests can browse in view-only mode."), f.noteCount)
+		desc = fmt.Sprintf(theme.Tr("%d 篇，持链接只读", "Notes: %d. View-only link."), f.noteCount)
 	}
 	if public {
 		if readOnlyDefault {
-			desc = fmt.Sprintf(theme.Tr("共 %d 篇笔记，可通过公网只读浏览整个文件夹。", "%d notes. View-only folder access over the internet."), f.noteCount)
+			desc = fmt.Sprintf(theme.Tr("%d 篇，公网只读", "Notes: %d. Public, read-only."), f.noteCount)
 		} else {
-			desc = fmt.Sprintf(theme.Tr("共 %d 篇笔记，可通过公网浏览并编辑已有笔记。", "%d notes. Edit existing notes over the internet."), f.noteCount)
+			desc = fmt.Sprintf(theme.Tr("%d 篇，公网可编辑已有笔记", "Notes: %d. Anyone online can edit existing notes."), f.noteCount)
 		}
 	}
 	switch {
 	case busy:
-		heading = theme.Tr("正在开启文件夹协同…", "Starting folder sharing…")
+		heading = theme.Tr("开启文件夹协同…", "Sharing folder…")
 	case snap.Phase == collab.PhaseHostOffline:
-		heading = theme.Tr("文件夹协同已暂停", "Folder sharing paused")
-		desc = theme.Tr("重新连上局域网后会自动继续。", "Sharing will resume when you rejoin the local network.")
+		heading = theme.Tr("文件夹协同暂停", "Folder sharing paused")
+		desc = theme.Tr("局域网重连后恢复", "Resumes on LAN reconnect")
 	case snap.Phase == collab.PhaseIncompatible:
-		heading = theme.Tr("暂时无法协同", "Cannot connect")
-		desc = theme.Tr("请将 Block 和协同服务更新到最新版本。", "Update Block and the sharing service.")
+		heading = theme.Tr("协同不可用", "Sharing unavailable")
+		desc = theme.Tr("请更新 Block 和协同服务。", "Update Block and sharing server.")
 	case retry:
-		heading = theme.Tr("文件夹协同已暂停", "Folder sharing paused")
-		desc = theme.Tr("暂时无法连接，网络恢复后会自动重试。", "Reconnecting automatically when the network returns.")
+		heading = theme.Tr("文件夹协同暂停", "Folder sharing paused")
+		desc = theme.Tr("联网后自动重试", "Retrying when online")
 	}
 	mergedPeers := wc.mergedFolderPeers(f)
 	if ready && len(mergedPeers) == 2 {
-		heading = fmt.Sprintf(theme.Tr("正在与%s协同「%s」", "Sharing with %s in “%s”"), wc.mgr.DisplayNameForGuest(mergedPeers[1].GuestID, mergedPeers[1].Name), folderName)
+		heading = fmt.Sprintf(theme.Tr("与%s协同「%s」", "With %s on “%s”"), wc.mgr.DisplayNameForGuest(mergedPeers[1].GuestID, mergedPeers[1].Name), folderName)
 	} else if ready && len(mergedPeers) > 2 {
-		heading = fmt.Sprintf(theme.Tr("%d 人正在协同「%s」", "%d online in “%s”"), len(mergedPeers), folderName)
+		heading = fmt.Sprintf(theme.Tr("%d 人协同「%s」", "%d collaborating on “%s”"), len(mergedPeers), folderName)
 	}
 	activeProblem := ""
 	if wc.problem != "" && (wc.problemPath == "" || wc.problemPath == f.dir) {
@@ -586,113 +696,21 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 			}
 			icons.DrawAnimated(c, icons.FolderOpen, theme.IconRow, ic, ready)
 			bui.FadeText(c, heading).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
-			if ready && f.noteCount > 0 {
-				ui.Text(c, fmt.Sprintf(theme.Tr("%d 篇", "%d"), f.noteCount)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-			}
-			if bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{ID: "collab-settings", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("协同设置", "Settings"), Tooltip: theme.Tr("协同设置", "Settings"), ChromeHover: true}).Clicked() {
+			if bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{ID: "collab-settings", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("协同设置", "Sharing settings"), Tooltip: theme.Tr("协同设置", "Sharing settings"), ChromeHover: true}).Clicked() {
 				openSettings()
 			}
-			if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Margin(0, -theme.Space4, 0, 0).Clicked() {
+			if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("收起协同", "Close sharing panel"), ChromeHover: true}).Margin(0, -theme.Space4, 0, 0).Clicked() {
 				dismiss()
 			}
 		})
 
-		if activeProblem != "" || !ready {
-			fg := pal.TextSecondary
-			if activeProblem != "" {
-				fg = pal.Danger
-			}
-			ui.Text(c, desc).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg).FillWidth().Wrap()
+		fg := pal.TextSecondary
+		if activeProblem != "" {
+			fg = pal.Danger
 		}
+		ui.Text(c, desc).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg).FillWidth().Wrap()
 
-		roleIdx := 0
-		if readOnlyDefault {
-			roleIdx = 1
-		}
-		copyLabel := theme.Tr("复制链接", "Copy link")
-		copyIcon := icons.TbLink
-		copyStyle := bui.ButtonPrimary
-		switch {
-		case busy:
-			copyLabel = theme.Tr("连接中…", "Connecting…")
-		case retry:
-			copyLabel = theme.Tr("立即重试", "Retry")
-			copyIcon = icons.Refresh
-		case ready:
-			if wc.copiedPath == f.dir {
-				if left := time.Until(wc.copiedUntil); left > 0 {
-					c.After(left)
-					copyLabel = theme.Tr("已复制链接", "Copied")
-					copyIcon = icons.Check
-					copyStyle = bui.ButtonAccentSoft
-				}
-			}
-		}
-
-		if ready && wc.codePath == f.dir && wc.code.bitmap != nil {
-			ui.Row(c.Key("collab-folder-share-card")).FillWidth().Padding(theme.Space10).Gap(theme.Space10).AlignItems(ui.Center).
-				Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.Hairline).Children(func() {
-				qrBtn := ui.Box(c).Key("collab-qr-toggle").Size(collabCompactQRSize, collabCompactQRSize).
-					Radius(theme.RadiusSM).Center().Cursor(ui.CursorPointer).
-					Label(theme.Tr("点击放大或收起二维码", "Toggle QR size"))
-				qrBtn.Children(func() {
-					qr := ui.Image(c, wc.code.bitmap).Size(collabCompactQRSize, collabCompactQRSize).Radius(theme.RadiusSM).IgnoreInput(true)
-					bui.Probe(qr, "collab-qr")
-				})
-				if qrBtn.Clicked() {
-					wc.qrZoomed = !wc.qrZoomed
-				}
-				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space8).Children(func() {
-					button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: copyLabel, Leading: &copyIcon, Style: copyStyle, Height: theme.ModalButtonHeight, Pill: true, Truncate: true}).FillWidth()
-					if button.Clicked() {
-						wc.copyFolderInvite(f.dir, f.client)
-					}
-					if bui.SegmentedControlWithOptions(c, "collab-folder-default-role", &roleIdx, []bui.SegmentOption{
-						{Label: theme.Tr("允许编辑", "Can edit")},
-						{Label: theme.Tr("只读", "Read-only")},
-					}, bui.SegmentedControlOptions{FillWidth: true, TrackHeight: theme.HeightCompact}) {
-						nextRole := collab.RoleEdit
-						if roleIdx == 1 {
-							nextRole = collab.RoleView
-						}
-						wc.setFolderDefaultRole(f, nextRole)
-						wc.codePath = f.dir
-						wc.code.set(wc.mgr.BuildFolderInviteURL(f.client, nextRole))
-						if wc.copiedPath == f.dir {
-							wc.copiedPath = ""
-							wc.copiedUntil = time.Time{}
-						}
-					}
-				})
-			})
-			if wc.qrZoomed {
-				ui.Column(c).FillWidth().Padding(theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
-					Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.Hairline).Children(func() {
-					ui.Image(c, wc.code.bitmap).Size(collabQRCodeSize, collabQRCodeSize).Radius(theme.RadiusSM).
-						Label(theme.Tr("手机扫码，用浏览器打开共享文件夹", "Scan to open shared folder in a browser"))
-					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-						ID:          "collab-qr-collapse",
-						Label:       theme.Tr("点击收起", "Collapse"),
-						Style:       bui.ButtonGhost,
-						Height:      theme.HeightCompact - 4,
-						PaddingX:    theme.Space8,
-						CompactText: true,
-					}).Clicked() {
-						wc.qrZoomed = false
-					}
-				})
-			}
-		} else {
-			button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: copyLabel, Leading: &copyIcon, Style: copyStyle, Loading: busy, Height: theme.ModalButtonHeight, Pill: true, Truncate: true}).FillWidth()
-			if button.Clicked() && !busy {
-				if retry {
-					f.copyOnConnect = true
-					f.client.RetryNow()
-				} else {
-					wc.copyFolderInvite(f.dir, f.client)
-				}
-			}
-		}
+		wc.renderInvite(c, f.dir, nil, f, defaultRole, public, ready, busy, retry)
 	})
 
 	if ready {
@@ -713,9 +731,9 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 	bui.MenuDivider(c.Key("collab-folder-end-div"), pal.Hairline, 0)
 	ui.Box(c.Key("collab-folder-end-wrap")).FillWidth().Padding(theme.Space8, theme.Space10).Children(func() {
 		stopIcon := icons.Stop
-		endLabel := theme.Tr("结束本次协同", "End sharing")
+		endLabel := theme.Tr("结束协同", "End sharing")
 		if busy {
-			endLabel = theme.Tr("取消协同", "Cancel")
+			endLabel = theme.Tr("取消协同", "Cancel sharing")
 		}
 		if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 			ID:      "collab-end",
@@ -729,7 +747,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 				dismiss()
 			}
 			if !busy {
-				wc.w.notify(fmt.Sprintf(theme.Tr("文件夹「%s」协同已结束，原链接已失效", "Folder sharing ended for “%s”."), folderName), "success")
+				wc.w.notify(fmt.Sprintf(theme.Tr("「%s」协同结束，链接失效", "“%s” sharing ended. Link expired."), folderName), "success")
 			}
 		}
 	})
@@ -749,9 +767,9 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 	guest := activeFolder == nil && snap.Mode == collab.ModePlan1Guest
 	public := (activeFolder != nil && activeFolder.client.Snapshot().Mode == collab.ModePlan2Connect) ||
 		snap.Mode == collab.ModePlan2Connect || (n == nil && activeFolder == nil && wc.mgr.Config().PublicEnabled)
-	hint := theme.Tr("请保持本机 Block 在线", "Keep Block online on this device")
+	hint := theme.Tr("本机 Block 须在线", "Keep Block online here")
 	if guest {
-		hint = theme.Tr("发起人需保持 Block 在线", "The host must keep Block online")
+		hint = theme.Tr("发起人须保持 Block 在线", "Host must keep Block online")
 	}
 
 	if activeFolder != nil {
@@ -770,18 +788,15 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 		}
 		readOnlyDefault := defaultRole == collab.RoleView
 
-		heading := fmt.Sprintf(theme.Tr("一起编辑「%s」", "Share “%s”"), name)
+		heading := fmt.Sprintf(theme.Tr("共享「%s」", "Share “%s”"), name)
+		desc := theme.Tr("局域网内凭链接可编辑", "LAN only. Edit via link.")
 		if readOnlyDefault {
-			heading = fmt.Sprintf(theme.Tr("只读共享「%s」", "Share “%s” read-only"), name)
-		}
-		desc := theme.Tr("仅同一局域网内拿到链接的人可编辑。", "Only people on this network with the link can edit.")
-		if readOnlyDefault {
-			desc = theme.Tr("仅同一局域网内拿到链接的人可只读查看。", "Only people on this network with the link can view.")
+			desc = theme.Tr("局域网内凭链接只读", "LAN only. View-only link.")
 		}
 		if public {
-			desc = theme.Tr("拿到链接的人可通过公网一起编辑。", "Anyone with the link can edit over the internet.")
+			desc = theme.Tr("公网凭链接可编辑", "Public link. Anyone can edit.")
 			if readOnlyDefault {
-				desc = theme.Tr("拿到链接的人可通过公网只读查看。", "Anyone with the link can view over the internet.")
+				desc = theme.Tr("公网凭链接只读", "Public link. View only.")
 			}
 		}
 		busy := snap.Phase == collab.PhaseConnecting
@@ -789,47 +804,47 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 		retry := false
 		switch {
 		case busy:
-			heading = theme.Tr("正在连接…", "Connecting…")
+			heading = theme.Tr("连接中…", "Connecting…")
 		case ready:
 			heading = fmt.Sprintf(theme.Tr("「%s」协同中", "Sharing “%s”"), name)
 			if !guest && wc.codePath == path && wc.code.bitmap != nil {
-				desc = theme.Tr("同一局域网内，扫码或打开链接即可编辑。", "Scan or open the link on this network to edit.")
+				desc = theme.Tr("局域网内扫码或凭链接编辑", "LAN only. Edit via link or QR.")
 				if readOnlyDefault {
-					desc = theme.Tr("同一局域网内，扫码或打开链接即可只读查看。", "Scan or open the link on this network to view.")
+					desc = theme.Tr("局域网内扫码或凭链接只读", "LAN only. View via link or QR.")
 				}
 				if public {
-					desc = theme.Tr("任何人扫码或打开链接都可通过公网编辑。", "Anyone can scan or open this link to edit online.")
+					desc = theme.Tr("公网凭链接或扫码可编辑", "Public link or QR. Anyone can edit.")
 					if readOnlyDefault {
-						desc = theme.Tr("任何人扫码或打开链接都可通过公网只读查看。", "Anyone can scan or open this link to view online.")
+						desc = theme.Tr("公网凭链接或扫码只读", "Public link or QR. View only.")
 					}
 				}
 			}
 			if guest {
-				desc = theme.Tr("你可以和发起人一起编辑这篇笔记。", "You can edit this note together.")
+				desc = theme.Tr("可与发起人共编", "Edit with host")
 				if snap.Role == collab.RoleView {
-					desc = theme.Tr("你可以实时查看这篇笔记。", "You can view this note in real time.")
+					desc = theme.Tr("实时只读", "Live, read-only")
 				}
 			}
 			if len(snap.Peers) == 2 {
-				heading = fmt.Sprintf(theme.Tr("正在与%s协同", "Editing with %s"), wc.mgr.DisplayNameForGuest(snap.Peers[1].GuestID, snap.Peers[1].Name))
+				heading = fmt.Sprintf(theme.Tr("与%s协同", "Sharing with %s"), wc.mgr.DisplayNameForGuest(snap.Peers[1].GuestID, snap.Peers[1].Name))
 			} else if len(snap.Peers) > 2 {
-				heading = fmt.Sprintf(theme.Tr("%d 人正在协同", "%d people online"), len(snap.Peers))
+				heading = fmt.Sprintf(theme.Tr("%d 人协同", "%d collaborating"), len(snap.Peers))
 			}
 		case snap.Mode == collab.ModePlan1Host && snap.Phase == collab.PhaseHostOffline:
-			heading = theme.Tr("协同已暂停", "Sharing paused")
-			desc = theme.Tr("重新连上局域网后会自动继续。", "Sharing will resume when you rejoin the local network.")
-			hint = theme.Tr("本机已离线", "This device is offline")
+			heading = theme.Tr("协同暂停", "Sharing paused")
+			desc = theme.Tr("局域网重连后恢复", "Resumes on LAN reconnect")
+			hint = theme.Tr("本机离线", "Device offline")
 		case snap.Phase == collab.PhaseRevoked:
-			heading = theme.Tr("邀请已失效", "Invitation expired")
-			desc = theme.Tr("请向发起人索取新的邀请链接。", "Ask the host for a new link.")
+			heading = theme.Tr("邀请失效", "Invite expired")
+			desc = theme.Tr("向发起人索取新链接", "Ask host for a new link")
 		case snap.Phase == collab.PhaseIncompatible:
-			heading = theme.Tr("暂时无法协同", "Cannot connect")
-			desc = theme.Tr("请将 Block 和协同服务更新到最新版本。", "Update Block and the sharing service.")
+			heading = theme.Tr("协同不可用", "Sharing unavailable")
+			desc = theme.Tr("请更新 Block 和协同服务。", "Update Block and sharing server.")
 		case n != nil:
-			heading = theme.Tr("协同已暂停", "Sharing paused")
-			desc = theme.Tr("暂时无法连接，网络恢复后会自动重试。", "Reconnecting automatically when the network returns.")
+			heading = theme.Tr("协同暂停", "Sharing paused")
+			desc = theme.Tr("联网后自动重试", "Retrying when online")
 			if guest {
-				desc = theme.Tr("暂时连不上发起人的 Block，正在自动重试。", "Waiting for the host to come back online.")
+				desc = theme.Tr("发起人不可达，重试中", "Host unreachable. Retrying…")
 			}
 			retry = true
 		}
@@ -856,146 +871,37 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				}
 				bui.FadeText(c, heading).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
 				if !guest {
-					if bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{ID: "collab-settings", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("协同设置", "Settings"), Tooltip: theme.Tr("协同设置", "Settings"), ChromeHover: true}).Clicked() {
+					if bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{ID: "collab-settings", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("协同设置", "Sharing settings"), Tooltip: theme.Tr("协同设置", "Sharing settings"), ChromeHover: true}).Clicked() {
 						openNoteSettings()
 					}
 				}
-				if !wc.hasIntro() && bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Margin(0, -theme.Space4, 0, 0).Clicked() {
+				if !wc.hasIntro() && bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("收起协同", "Close sharing panel"), ChromeHover: true}).Margin(0, -theme.Space4, 0, 0).Clicked() {
 					dismiss()
 				}
 			})
-			if !hostActiveCard || activeProblem != "" || !ready {
-				fg := pal.TextSecondary
-				if activeProblem != "" {
-					fg = pal.Danger
-				}
-				ui.Text(c, desc).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg).FillWidth().Wrap().Margin(-theme.Space6, 0, 0, 0)
+			fg := pal.TextSecondary
+			if activeProblem != "" {
+				fg = pal.Danger
 			}
-			roleIdx := 0
-			if readOnlyDefault {
-				roleIdx = 1
-			}
-			if ready && !guest && wc.codePath == path && wc.code.bitmap != nil {
-				copyLabel := theme.Tr("复制链接", "Copy link")
-				copyIcon := icons.TbLink
-				copyStyle := bui.ButtonPrimary
-				if wc.copiedPath == path {
-					if left := time.Until(wc.copiedUntil); left > 0 {
-						c.After(left)
-						copyLabel = theme.Tr("已复制链接", "Copied")
-						copyIcon = icons.Check
-						copyStyle = bui.ButtonAccentSoft
-					}
-				}
-				ui.Row(c.Key("collab-note-share-card")).FillWidth().Padding(theme.Space10).Gap(theme.Space10).AlignItems(ui.Center).
-					Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.Hairline).Children(func() {
-					qrBtn := ui.Box(c).Key("collab-qr-toggle").Size(collabCompactQRSize, collabCompactQRSize).
-						Radius(theme.RadiusSM).Center().Cursor(ui.CursorPointer).
-						Label(theme.Tr("点击放大或收起二维码", "Toggle QR size"))
-					qrBtn.Children(func() {
-						qr := ui.Image(c, wc.code.bitmap).Size(collabCompactQRSize, collabCompactQRSize).Radius(theme.RadiusSM).IgnoreInput(true)
-						bui.Probe(qr, "collab-qr")
-					})
-					if qrBtn.Clicked() {
-						wc.qrZoomed = !wc.qrZoomed
-					}
-					ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space8).Children(func() {
-						button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: copyLabel, Leading: &copyIcon, Style: copyStyle, Height: theme.ModalButtonHeight, Pill: true, Truncate: true}).FillWidth()
-						if button.Clicked() {
-							wc.copyInvite(path, n.client)
-						}
-						if bui.SegmentedControlWithOptions(c, "collab-default-role", &roleIdx, []bui.SegmentOption{
-							{Label: theme.Tr("允许编辑", "Can edit")},
-							{Label: theme.Tr("只读", "Read-only")},
-						}, bui.SegmentedControlOptions{FillWidth: true, TrackHeight: theme.HeightCompact}) {
-							nextRole := collab.RoleEdit
-							if roleIdx == 1 {
-								nextRole = collab.RoleView
-							}
-							wc.mgr.SetDefaultRole(nextRole)
-							n.client.SetDefaultRole(nextRole)
-							wc.codePath = path
-							wc.code.set(wc.mgr.BuildInviteURL(n.client, nextRole))
-							if wc.copiedPath == path {
-								wc.copiedPath = ""
-								wc.copiedUntil = time.Time{}
-							}
-						}
-					})
-				})
-				if wc.qrZoomed {
-					ui.Column(c).FillWidth().Padding(theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
-						Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.Hairline).Children(func() {
-						ui.Image(c, wc.code.bitmap).Size(collabQRCodeSize, collabQRCodeSize).Radius(theme.RadiusSM).
-							Label(theme.Tr("手机扫码，用浏览器打开笔记", "Scan to open in a browser"))
-						if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-							ID:          "collab-qr-collapse",
-							Label:       theme.Tr("点击收起", "Collapse"),
-							Style:       bui.ButtonGhost,
-							Height:      theme.HeightCompact - 4,
-							PaddingX:    theme.Space8,
-							CompactText: true,
-						}).Clicked() {
-							wc.qrZoomed = false
-						}
-					})
-				}
+			ui.Text(c, desc).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg).FillWidth().Wrap().Margin(-theme.Space6, 0, 0, 0)
+			if !guest {
+				wc.renderInvite(c, path, n, nil, defaultRole, public, ready, busy, retry)
 			} else {
-				if !guest {
-					if bui.SegmentedControlWithOptions(c, "collab-default-role", &roleIdx, []bui.SegmentOption{
-						{Label: theme.Tr("允许编辑", "Can edit")},
-						{Label: theme.Tr("只读", "Read-only")},
-					}, bui.SegmentedControlOptions{FillWidth: true, TrackHeight: theme.HeightControl}) {
-						nextRole := collab.RoleEdit
-						if roleIdx == 1 {
-							nextRole = collab.RoleView
-						}
-						wc.mgr.SetDefaultRole(nextRole)
-						if n != nil {
-							n.client.SetDefaultRole(nextRole)
-						}
-					}
-				}
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-					if n == nil || retry || busy {
-						label := theme.Tr("复制链接", "Copy link")
-						icon := icons.TbLink
-						style := bui.ButtonPrimary
-						switch {
-						case busy:
+					if busy || retry {
+						label := theme.Tr("重试", "Retry")
+						if busy {
 							label = theme.Tr("连接中…", "Connecting…")
-						case retry:
-							label = theme.Tr("立即重试", "Retry")
-							icon = icons.Refresh
 						}
-						action := label
-						if n == nil {
-							action = theme.Tr("开启协同并复制链接", "Start sharing and copy link")
-							if public {
-								label = theme.Tr("开启公网协同并复制链接", "Share online and copy link")
-								action = label
-							}
-						}
-						button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-							ID: "collab-invite", Label: label, AccessibilityLabel: action,
-							Leading: &icon, Style: style, Loading: busy, Height: theme.HeightControl + theme.Space2,
-							Pill: true, Grow: 1, Truncate: true,
-						})
-						if button.Clicked() && !busy {
-							if n == nil {
-								wc.start(path)
-							} else if retry {
-								n.copyOnConnect = !guest
-								n.client.RetryNow()
-							}
+						if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: label, Style: bui.ButtonPrimary, Loading: busy, Height: theme.ModalButtonHeight, Pill: true, Grow: 1, Truncate: true}).Clicked() && retry {
+							n.copyOnConnect = false
+							n.client.RetryNow()
 						}
 					}
-					if n != nil && guest {
-						if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-end", Label: theme.Tr("退出协同", "Leave"), Style: bui.ButtonSecondary, Height: theme.ModalButtonHeight, Pill: true, Grow: 1}).Clicked() {
-							wc.stop(path)
-							if len(wc.notes) == 0 && len(wc.folders) == 0 {
-								dismiss()
-							}
+					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-end", Label: theme.Tr("退出协同", "Leave session"), Style: bui.ButtonSecondary, Height: theme.ModalButtonHeight, Pill: true, Grow: 1}).Clicked() {
+						wc.stop(path)
+						if len(wc.notes) == 0 && len(wc.folders) == 0 {
+							dismiss()
 						}
 					}
 				})
@@ -1019,9 +925,9 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 			bui.MenuDivider(c.Key("collab-note-end-div"), pal.Hairline, 0)
 			ui.Box(c.Key("collab-note-end-wrap")).FillWidth().Padding(theme.Space8, theme.Space10).Children(func() {
 				stopIcon := icons.Stop
-				endLabel := theme.Tr("结束本次协同", "End sharing")
+				endLabel := theme.Tr("结束协同", "End sharing")
 				if busy {
-					endLabel = theme.Tr("取消协同", "Cancel")
+					endLabel = theme.Tr("取消协同", "Cancel sharing")
 				}
 				if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:      "collab-end",
@@ -1035,7 +941,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 						dismiss()
 					}
 					if !busy {
-						wc.w.notify(theme.Tr("协同已结束，原链接已失效", "Sharing ended. The link has expired."), "success")
+						wc.w.notify(theme.Tr("协同结束，链接失效", "Sharing ended. Link expired."), "success")
 					}
 				}
 			})
@@ -1069,7 +975,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 		Padding(theme.Space4, theme.Space12).MinHeight(theme.HeightLarge).Children(func() {
 		if path == "" && activeFolder == nil {
 			if bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{
-				ID: "collab-settings", Tooltip: theme.Tr("协同设置", "Settings"), Variant: bui.IconPlain,
+				ID: "collab-settings", Tooltip: theme.Tr("协同设置", "Sharing settings"), Variant: bui.IconPlain,
 			}).Clicked() {
 				dismiss()
 				wc.returnOpen = true
@@ -1077,13 +983,13 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				wc.w.OpenSettings(wc.w.modals.CollabTab)
 			}
 		}
-		if path != "" && activeFolder == nil && (n == nil || snap.Phase == collab.PhaseConnected) {
+		if path != "" && activeFolder == nil && n != nil && snap.Phase == collab.PhaseConnected {
 			ui.Box(c).Size(theme.Space6, theme.Space6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Success)
 		}
 		ui.Text(c, hint).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).Wrap()
 		if !wc.hasIntro() {
 			if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-				ID: "collab-intro-replay", Label: theme.Tr("回看演示", "Watch demo"),
+				ID: "collab-intro-replay", Label: theme.Tr("回看演示", "Replay demo"),
 				Style: bui.ButtonLink, Height: theme.HeightCompact, PaddingX: theme.Space4, CompactText: true,
 			}).Clicked() {
 				wc.playIntro()
@@ -1146,7 +1052,7 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 						wc.renameAutoFocus = false
 						frame, field := bui.TextInput(c, &wc.renameDraft, bui.TextInputOptions{
 							ID:          key + "-rename-input",
-							Placeholder: theme.Tr("输入备注名", "Add alias"),
+							Placeholder: theme.Tr("备注", "Alias"),
 							AutoFocus:   autoFocus,
 							Height:      theme.HeightCompact,
 						})
@@ -1184,12 +1090,12 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 					} else if p.ActiveRelPath != "" {
 						noteName := strings.TrimSuffix(filepath.Base(p.ActiveRelPath), filepath.Ext(p.ActiveRelPath))
 						if isEditing {
-							subtitle = fmt.Sprintf(theme.Tr("正在「%s」编写", "Editing \"%s\""), noteName)
+							subtitle = fmt.Sprintf(theme.Tr("编辑「%s」", "Editing “%s”"), noteName)
 						} else {
-							subtitle = fmt.Sprintf(theme.Tr("查看「%s」", "Viewing \"%s\""), noteName)
+							subtitle = fmt.Sprintf(theme.Tr("查看「%s」", "Viewing “%s”"), noteName)
 						}
 					} else if isEditing {
-						subtitle = theme.Tr("正在编写", "Editing")
+						subtitle = theme.Tr("编辑中", "Editing")
 					}
 					deviceTags := collab.DeviceTags(p.DeviceHint)
 					canJump := inCurrentNote || (folderDir != "" && p.ActiveRelPath != "")
@@ -1200,7 +1106,7 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 						if infoBtn.Hovered() {
 							infoBtn.Background(pal.Hover)
 						}
-						bui.Tooltip(c, infoBtn, theme.Tr("点击跳转到该协作者位置", "Click to jump to collaborator"))
+						bui.Tooltip(c, infoBtn, theme.Tr("跳到协作者", "Go to collaborator"))
 					}
 					infoBtn.Children(func() {
 						ui.Column(c).FillWidth().MinWidth(0).Gap(0).Children(func() {
@@ -1237,7 +1143,7 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 						if bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{
 							ID:      key + "-rename",
 							Variant: bui.IconPlain,
-							Tooltip: theme.Tr("备注名称", "Rename guest"),
+							Tooltip: theme.Tr("修改备注", "Edit alias"),
 						}).Clicked() {
 							wc.renamingGuestID = guestKey
 							if rec, ok := wc.mgr.GuestByID(p.GuestID); ok && rec.Alias != "" {
@@ -1279,13 +1185,13 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 					if bui.IconButton(c, icons.LinkOff, bui.IconButtonOptions{
 						ID:      key + "-kick",
 						Variant: bui.IconPlain,
-						Tooltip: theme.Tr("移出本次协同", "Remove from session"),
+						Tooltip: theme.Tr("移出协同", "Remove from session"),
 						Danger:  true,
 					}).Clicked() {
 						if onKick != nil {
-							onKick(p.PeerID, p.GuestID, theme.Tr("发起人已将你移出本次协同", "You were removed by the host"))
+							onKick(p.PeerID, p.GuestID, theme.Tr("发起人已将你移出", "Host removed you"))
 						}
-						wc.w.notify(fmt.Sprintf(theme.Tr("已将「%s」移出本次协同", "Removed “%s” from collaboration"), displayName), "success")
+						wc.w.notify(fmt.Sprintf(theme.Tr("已移出「%s」", "Removed “%s”"), displayName), "success")
 					}
 				})
 			}
@@ -1296,9 +1202,9 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, paths []string, standalone bool, dismiss func()) {
 	pal := theme.Ocean()
 	totalOther := len(folderDirs) + len(paths)
-	title := fmt.Sprintf(theme.Tr("其他正在协同（%d）", "Other active (%d)"), totalOther)
+	title := fmt.Sprintf(theme.Tr("其他协同（%d）", "Other sessions (%d)"), totalOther)
 	if standalone {
-		title = fmt.Sprintf(theme.Tr("正在协同（%d）", "Active collaborations (%d)"), totalOther)
+		title = fmt.Sprintf(theme.Tr("协同中（%d）", "Sharing (%d)"), totalOther)
 	}
 	padY := theme.Space10
 	if standalone {
@@ -1327,7 +1233,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 				}
 			}
 			if standalone {
-				if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Margin(0, -theme.Space4, 0, 0).Clicked() {
+				if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("收起协同", "Close sharing panel"), ChromeHover: true}).Margin(0, -theme.Space4, 0, 0).Clicked() {
 					dismiss()
 				}
 			}
@@ -1341,7 +1247,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 				snap := f.client.Snapshot()
 				itemReady := snap.Phase == collab.PhaseConnected
 				itemName := filepath.Base(dir)
-				meta := fmt.Sprintf(theme.Tr("%d 篇", "%d notes"), f.noteCount)
+				meta := fmt.Sprintf(theme.Tr("%d 篇", "Notes: %d"), f.noteCount)
 				dotColor := pal.Warning
 				if itemReady || snap.Phase == collab.PhaseConnecting {
 					dotColor = pal.Accent
@@ -1373,7 +1279,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 							if left := time.Until(wc.copiedUntil); left > 0 {
 								c.After(left)
 								copyIcon = icons.Check
-								copyTip = theme.Tr("文件夹链接已复制", "Link copied")
+								copyTip = theme.Tr("文件夹链接已复制", "Folder link copied")
 							}
 						}
 						if bui.IconButton(c, copyIcon, bui.IconButtonOptions{
@@ -1391,7 +1297,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 						Danger:  true,
 					}).Clicked() {
 						wc.stopFolder(dir)
-						wc.w.notify(fmt.Sprintf(theme.Tr("文件夹「%s」协同已结束", "Folder sharing ended for “%s”"), itemName), "success")
+						wc.w.notify(fmt.Sprintf(theme.Tr("「%s」文件夹协同结束", "Stopped sharing folder “%s”"), itemName), "success")
 					}
 				})
 			}
@@ -1432,12 +1338,12 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 					}
 					if !itemGuest && itemReady {
 						copyIcon := icons.LinkCopy
-						copyTip := theme.Tr("复制邀请链接", "Copy link")
+						copyTip := theme.Tr("复制邀请链接", "Copy invite link")
 						if wc.copiedPath == itemPath {
 							if left := time.Until(wc.copiedUntil); left > 0 {
 								c.After(left)
 								copyIcon = icons.Check
-								copyTip = theme.Tr("邀请链接已复制", "Link copied")
+								copyTip = theme.Tr("邀请链接已复制", "Invite link copied")
 							}
 						}
 						if bui.IconButton(c, copyIcon, bui.IconButtonOptions{
@@ -1450,7 +1356,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 					}
 					endTip := theme.Tr("结束协同", "End sharing")
 					if itemGuest {
-						endTip = theme.Tr("退出协同", "Leave")
+						endTip = theme.Tr("退出协同", "Leave session")
 					}
 					if bui.IconButton(c, icons.LinkOff, bui.IconButtonOptions{
 						ID:      rowKey + "-stop",
@@ -1460,7 +1366,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 					}).Clicked() {
 						wc.stop(itemPath)
 						if !itemGuest {
-							wc.w.notify(fmt.Sprintf(theme.Tr("「%s」协同已结束", "Sharing ended for “%s”"), itemName), "success")
+							wc.w.notify(fmt.Sprintf(theme.Tr("「%s」协同结束", "Stopped sharing “%s”"), itemName), "success")
 						}
 					}
 				})
@@ -1499,26 +1405,26 @@ func (w *Workspace) renderCollabSettings(c *ui.Context) {
 	cfg := wc.mgr.Config()
 	submit := false
 	ui.Column(c.Key("collab-settings-body")).FillWidth().Gap(theme.Space12).Children(func() {
-		bui.SettingsGroup(c, theme.Tr("邀请范围", "Invitation access"), nil, func() {
+		bui.SettingsGroup(c, theme.Tr("邀请范围", "Access"), nil, func() {
 			bui.SettingsRowFrame(ui.Row(c)).PaddingY(theme.Space10).Children(func() {
-				label := theme.Tr("允许公网协同", "Allow internet access")
+				label := theme.Tr("公网协同", "Online sharing")
 				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space4).Children(func() {
 					ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
-					hint := theme.Tr("默认仅限同一局域网。开启后可通过自部署服务邀请其他网络的人。", "By default, invitations work on your local network. Use your own server to invite others over the internet.")
-					if d.public {
-						hint = theme.Tr("通过你自己部署的服务，邀请其他网络的人一起编辑。", "Use your own server to collaborate across networks.")
+					if !d.public {
+						hint := theme.Tr("仅局域网，跨网须自部署。", "LAN only. Other networks need a self-hosted server.")
+						ui.Text(c, hint).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).FillWidth().Wrap()
 					}
-					ui.Text(c, hint).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).FillWidth().Wrap()
 				})
 				if bui.SwitchWithOptions(c, bui.SwitchOptions{ID: "collab-public", Label: label, Value: &d.public, Disabled: d.checking}) {
 					d.problem = ""
 				}
 			})
 			if d.public {
-				label := theme.Tr("自部署服务地址", "Server address")
-				bui.SettingsRow(c, label, func() {
+				label := theme.Tr("自部署地址", "Server URL")
+				bui.SettingsRowFrame(ui.Column(c)).AlignItems(ui.Start).Gap(theme.Space6).PaddingY(theme.Space10).Children(func() {
+					ui.Text(c, label).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
 					frame, field := bui.TextInput(c, &d.server, bui.TextInputOptions{ID: "collab-server", Label: label, Placeholder: "https://collab.example.com", Disabled: d.checking, Height: theme.HeightControl})
-					frame.Grow(1).MinWidth(0).MaxWidth(380)
+					frame.FillWidth().MinWidth(0)
 					if field.Changed() {
 						d.problem = ""
 					}
@@ -1526,34 +1432,38 @@ func (w *Workspace) renderCollabSettings(c *ui.Context) {
 				})
 			}
 		})
-		ui.Text(c, theme.Tr("只有这台电脑上的 Block 在线，且你已为笔记开启协同，受邀人才能加入和同步。", "Guests can join and sync only while Block is online here and sharing is enabled for the note.")).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).FillWidth().Wrap()
+		ui.Text(c, theme.Tr("加入与同步需本机 Block 在线且开启协同。", "Joining and sync require Block online with sharing on.")).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).FillWidth().Wrap()
 		if d.problem != "" {
 			ui.Text(c.Key("collab-settings-problem"), d.problem).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Danger).FillWidth().Wrap()
 		}
-		if d.public != cfg.PublicEnabled || (d.public && strings.TrimSpace(d.server) != cfg.PublicServer) {
+		if _, changed, _ := d.accessChange(cfg); changed {
 			hosts := wc.mgr.HostedNotes()
 			activeClean := ""
 			if cur := w.ActiveNotePath(); cur != "" {
 				activeClean = filepath.Clean(cur)
 			}
 			restart := activeClean != "" && slices.Contains(hosts, activeClean)
-			label := theme.Tr("保存并返回", "Save and return")
+			label := theme.Tr("保存并返回", "Save & return")
 			if restart {
-				label = theme.Tr("保存并复制新链接", "Save and copy new link")
+				label = theme.Tr("保存并复制新链接", "Save & copy new link")
 			}
 			if d.checking {
-				label = theme.Tr("正在连接…", "Connecting…")
+				label = theme.Tr("连接中…", "Connecting…")
 			}
-			ui.Row(c.Key("collab-settings-save-bar")).FillWidth().Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(func() {
-				if len(hosts) > 0 {
-					warning := theme.Tr("原邀请链接会失效，其他笔记将结束协同。", "Existing links will expire. Sharing will end for other notes.")
-					if restart && len(hosts) == 1 {
-						warning = theme.Tr("保存后，当前笔记的原邀请链接将失效。", "Saving will invalidate the current invitation link.")
+			ui.Column(c.Key("collab-settings-save-bar")).FillWidth().AlignItems(ui.End).Gap(theme.Space8).Children(func() {
+				folders := len(wc.mgr.HostedFolders())
+				if len(hosts) > 0 || folders > 0 {
+					warning := theme.Tr("原链接失效，已共享的笔记和文件夹将停止协同。", "Existing links expire. Shared notes and folders stop sharing.")
+					if restart {
+						warning = theme.Tr("原链接失效，仅重新共享当前笔记。其他笔记和文件夹将停止协同。", "Links expire. Only this note is shared again. Other notes and folders stop sharing.")
+						if len(hosts) == 1 && folders == 0 {
+							warning = theme.Tr("保存后原邀请失效。", "Saving revokes the old invite.")
+						}
 					}
-					ui.Text(c, warning).Grow(1).MinWidth(0).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Wrap()
+					ui.Text(c, warning).FillWidth().FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Wrap()
 				}
 				btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-save", Label: label, Style: bui.ButtonPrimary, Pill: true, Loading: d.checking, Height: theme.HeightLarge})
-				if btn.Clicked() || submit {
+				if (btn.Clicked() || submit) && !d.checking {
 					wc.saveSettings(d)
 				}
 			})
@@ -1566,20 +1476,20 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 	pal := theme.Ocean()
 	allGuests := wc.mgr.ListGuests()
 	policyOptions := []bui.SelectOption{
-		{ID: "follow", Value: string(collab.GuestPolicyFollow), Label: theme.Tr("跟随分享", "Follow share")},
+		{ID: "follow", Value: string(collab.GuestPolicyFollow), Label: theme.Tr("跟随分享", "Inherit access")},
 		{ID: "edit", Value: string(collab.GuestPolicyEdit), Label: theme.Tr("允许编辑", "Can edit")},
-		{ID: "view", Value: string(collab.GuestPolicyView), Label: theme.Tr("总是只读", "Always view")},
-		{ID: "deny", Value: string(collab.GuestPolicyDeny), Label: theme.Tr("禁止访问", "Blocked")},
+		{ID: "view", Value: string(collab.GuestPolicyView), Label: theme.Tr("总是只读", "Always read-only")},
+		{ID: "deny", Value: string(collab.GuestPolicyDeny), Label: theme.Tr("禁止访问", "Block access")},
 	}
 	if d.guestDrops == nil {
 		d.guestDrops = make(map[string]*bui.DropdownSelectState)
 	}
-	header := fmt.Sprintf(theme.Tr("已记住的访客（%d）", "Remembered guests (%d)"), len(allGuests))
+	header := fmt.Sprintf(theme.Tr("已记录访客（%d）", "Saved guests (%d)"), len(allGuests))
 	bui.SettingsGroup(c.Key("collab-remembered-guests"), header, nil, func() {
 		bui.SettingsRowFrame(ui.Row(c)).PaddingY(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 			frame, _ := bui.TextInput(c, &d.guestSearch, bui.TextInputOptions{
 				ID:          "collab-guests-search",
-				Placeholder: theme.Tr("搜索备注、昵称或设备…", "Search alias, name or device…"),
+				Placeholder: theme.Tr("备注、昵称或设备", "Alias, name or device"),
 				Height:      theme.HeightCompact,
 			})
 			frame.Grow(1).MinWidth(0)
@@ -1609,9 +1519,9 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 		}
 
 		if len(filtered) == 0 {
-			emptyMsg := theme.Tr("暂无已记住的访客。有人打开你的协同链接后会自动记录在这里，支持备注和独立权限。", "No remembered guests yet. Visitors appear here automatically once they join a shared note.")
+			emptyMsg := theme.Tr("打开链接即记录访客，可备注和授权。", "Opening the link records guests. Set aliases and access here.")
 			if len(allGuests) > 0 {
-				emptyMsg = theme.Tr("没有匹配的访客记录。", "No matching guests.")
+				emptyMsg = theme.Tr("无匹配访客", "No matching guests")
 			}
 			ui.Row(c).FillWidth().Padding(theme.Space16, theme.Space12).Justify(ui.Center).Children(func() {
 				ui.Text(c, emptyMsg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Wrap()
@@ -1647,7 +1557,7 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 					wc.renameAutoFocus = false
 					frame, field := bui.TextInput(c, &wc.renameDraft, bui.TextInputOptions{
 						ID:          rowKey + "-input",
-						Placeholder: theme.Tr("输入备注名", "Add alias"),
+						Placeholder: theme.Tr("备注", "Alias"),
 						AutoFocus:   autoFocus,
 						Height:      theme.HeightCompact,
 					})
@@ -1688,7 +1598,7 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 					if bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{
 						ID:      rowKey + "-rename",
 						Variant: bui.IconPlain,
-						Tooltip: theme.Tr("修改备注", "Rename"),
+						Tooltip: theme.Tr("修改备注", "Edit alias"),
 					}).Clicked() {
 						wc.renamingGuestID = g.GuestID
 						if g.Alias != "" {
@@ -1701,14 +1611,14 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 				}
 
 				policyVal := string(collab.NormalizeGuestPolicy(g.Policy))
-				if bui.DropdownSelect(c, rowKey+"-policy", &policyVal, policyOptions, dropState, theme.Tr("跟随分享", "Follow share")) {
+				if bui.DropdownSelect(c, rowKey+"-policy", &policyVal, policyOptions, dropState, theme.Tr("跟随分享", "Inherit access")) {
 					wc.mgr.SetGuestPolicy(g.GuestID, collab.GuestPolicy(policyVal))
 				}
 
 				if bui.IconButton(c, icons.Trash, bui.IconButtonOptions{
 					ID:      rowKey + "-delete",
 					Variant: bui.IconPlain,
-					Tooltip: theme.Tr("移除访客记录", "Forget guest"),
+					Tooltip: theme.Tr("移除记录", "Remove record"),
 					Danger:  true,
 				}).Clicked() {
 					if wc.renamingGuestID == g.GuestID {

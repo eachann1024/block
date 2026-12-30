@@ -296,7 +296,7 @@ func (c *Controller) renderDeepUICodeBlock(cUI *ui.Context, b *markdown.CodeBloc
 		ui.Row(cUI.Key(key + "-pending")).FillWidth().Height(theme.HeightCompact).PaddingX(0).Gap(theme.Space8).
 			AlignItems(ui.Center).Children(func() {
 			bui.SparkleLoader(cUI, theme.IconInline, pal.TextSecondary, pal.Accent)
-			bui.ShimmerText(cUI, theme.Tr("正在生成界面…", "Building view…"), theme.FontSmall, theme.WeightControl, pal.TextSecondary, pal.Text)
+			bui.ShimmerText(cUI, theme.Tr("生成界面…", "Building view…"), theme.FontSmall, theme.WeightControl, pal.TextSecondary, pal.Text)
 		})
 		return true
 	}
@@ -1003,7 +1003,7 @@ func renderDeepFold(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 	kids := deepNodes(deepArr(m, "blocks", "items"))
 	title := deepStr(m, "title", "l", "label")
 	if title == "" {
-		title = theme.Tr("展开详情", "Details")
+		title = theme.Tr("详情", "Details")
 	}
 	wrap := ui.Column(cUI.Key(key + "-fold")).FillWidth().Gap(theme.Space8)
 	open := ui.Local(wrap, deepFoldKey{}, func() bool { return deepBool(m, "open") })

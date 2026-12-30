@@ -244,7 +244,7 @@ func (s *Session) commitInlineTitleInternal(allowEmpty bool) error {
 	trimmed := strings.TrimSpace(draft)
 	if trimmed == "" {
 		if !allowEmpty && current != "" {
-			msg := theme.Tr("标题不能为空", "Title cannot be empty")
+			msg := theme.Tr("标题必填", "Title required")
 			s.inlineTitleErr = msg
 			s.inlineTitleEditing = true
 			return errors.New(msg)
@@ -419,7 +419,7 @@ func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 			Lines(1, 6).
 			Padding(0, 0, theme.Space6, 0).
 			Label(theme.Tr("笔记标题", "Note title")).
-			Placeholder(theme.Tr("输入标题…", "Note title…")).
+			Placeholder(theme.Tr("标题…", "Title…")).
 			PlaceholderColor(pal.Placeholder).
 			Font(resolvedEditorFont()).
 			FontSize(s.scale(theme.FontDisplay)).

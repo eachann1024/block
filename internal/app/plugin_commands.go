@@ -49,7 +49,7 @@ func (h *pluginHostUI) BuiltinCommands(id string, allowed func() bool) ([]plugin
 			available bool
 			run       func() bool
 		}{
-			{"toggle_sidebar", theme.Tr("显示或隐藏侧栏", "Toggle sidebar"), !fullMap, func() bool { w.ToggleSidebar(0); return true }},
+			{"toggle_sidebar", theme.Tr("切换侧栏", "Toggle sidebar"), !fullMap, func() bool { w.ToggleSidebar(0); return true }},
 			{"command_palette", theme.Tr("命令面板", "Command palette"), true, func() bool { w.ToggleCommandPalette(); return w.palette.IsOpen() }},
 			{"find", theme.Tr("查找", "Find"), find, func() bool { return w.TriggerFind(false) }},
 			{"zoom_in", theme.Tr("放大", "Zoom in"), true, func() bool { w.HandleZoomShortcut(1); return true }},

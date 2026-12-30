@@ -31,7 +31,7 @@ func RenderCompactVideo(c *ui.Context, player *ui.VideoPlayer, st *VideoControlS
 	closeLabel := theme.Tr("不看演示", "Skip demo")
 	if player != nil {
 		closeLabel = theme.Tr("关闭演示", "Close demo")
-		label = theme.Tr("继续播放", "Resume")
+		label = theme.Tr("继续", "Resume")
 		if player.Playing() {
 			label = theme.Tr("暂停", "Pause")
 			c.After(100 * time.Millisecond)
@@ -110,7 +110,7 @@ func renderCompactVideoDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 			key := id + suffix
 			return Probe(renderVideoGlyphButton(c, key, icon, label, "", false, true), key).Clicked()
 		}
-		playIcon, playTip := svgVidPlay, theme.Tr("继续播放", "Resume")
+		playIcon, playTip := svgVidPlay, theme.Tr("继续", "Resume")
 		if player.Playing() {
 			playIcon, playTip = svgVidPause, theme.Tr("暂停", "Pause")
 		}
@@ -132,7 +132,7 @@ func renderCompactVideoDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 		if button("-mute", volumeIcon, volumeTip) {
 			st.ToggleMute(target, now)
 		}
-		if button("-expand", svgVidExpand, theme.Tr("放大到整个窗口", "Expand to window")) {
+		if button("-expand", svgVidExpand, theme.Tr("放大至全窗", "Fit window")) {
 			opts.OnExpand()
 		}
 	})

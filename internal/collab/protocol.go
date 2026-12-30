@@ -339,11 +339,11 @@ func BuildFolderInviteURL(serverURL, roomID, folderName, secret string, role Roo
 func ParseCollabURL(raw string) (CollabLink, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return CollabLink{}, errors.New(theme.Tr("邀请链接不能为空", "Invite link is required"))
+		return CollabLink{}, errors.New(theme.Tr("缺少邀请链接", "Invite link required"))
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return CollabLink{}, fmt.Errorf(theme.Tr("邀请链接格式无效：%w", "The invite link is invalid: %w"), err)
+		return CollabLink{}, fmt.Errorf(theme.Tr("邀请链接无效：%w", "Invalid invite link: %w"), err)
 	}
 	scheme := strings.ToLower(u.Scheme)
 	q := u.Query()
@@ -357,7 +357,7 @@ func ParseCollabURL(raw string) (CollabLink, error) {
 		q.Set("name", frag.Get("name"))
 	case (scheme == "block" || scheme == "blockmd") && strings.EqualFold(u.Host, "collab"):
 	default:
-		return CollabLink{}, errors.New(theme.Tr("不是有效的 Block 协同邀请链接", "That isn’t a Block invite link"))
+		return CollabLink{}, errors.New(theme.Tr("Block 邀请无效", "Invalid Block invite"))
 	}
 	server := NormalizeHTTPBaseURL(q.Get("server"))
 	room := strings.TrimSpace(q.Get("room"))
@@ -373,7 +373,7 @@ func ParseCollabURL(raw string) (CollabLink, error) {
 		role = RoleView
 	}
 	if _, err := sanitizeRoomComponent(room); err != nil || secret == "" {
-		return CollabLink{}, errors.New(theme.Tr("邀请链接不完整，请让发起人重新复制", "The invite link is incomplete. Ask the host to copy it again"))
+		return CollabLink{}, errors.New(theme.Tr("链接不全，请发起人重新复制", "Incomplete link. Ask host to copy again."))
 	}
 	if _, err := validateServer(q.Get("server"), true); err != nil {
 		return CollabLink{}, err
@@ -400,7 +400,7 @@ func validateServer(raw string, allowLocal bool) (string, error) {
 			return NormalizeHTTPBaseURL(u.String()), nil
 		}
 	}
-	return "", errors.New(theme.Tr("请填写以 https:// 开头的自部署服务地址", "Enter a self-hosted server address that starts with https://"))
+	return "", errors.New(theme.Tr("自部署地址须以 https:// 开头", "Start server URL with https://"))
 }
 
 // NormalizeHTTPBaseURL normalizes http(s)/ws(s)/host:port inputs into canonical http:// or https:// base URL.
@@ -434,11 +434,11 @@ func NormalizeHTTPBaseURL(raw string) string {
 func ToWebSocketURL(baseURL string) (string, error) {
 	norm := NormalizeHTTPBaseURL(baseURL)
 	if norm == "" {
-		return "", errors.New(theme.Tr("服务器地址不能为空", "Server address is required"))
+		return "", errors.New(theme.Tr("缺少服务地址", "Server URL required"))
 	}
 	u, err := url.Parse(norm)
 	if err != nil || u.Host == "" {
-		return "", errors.New(theme.Tr("服务器地址格式无效", "The server address is invalid"))
+		return "", errors.New(theme.Tr("服务地址无效", "Invalid server URL"))
 	}
 	switch u.Scheme {
 	case "http":
@@ -631,9 +631,9 @@ type DiagnosticReport struct {
 
 func (r DiagnosticReport) FormatCopyReport() string {
 	var sb strings.Builder
-	sb.WriteString(theme.Tr("Block 实时协同连接诊断报告\n", "Block live collaboration diagnostics\n"))
+	sb.WriteString(theme.Tr("Block 协同诊断\n", "Block sharing diagnostics\n"))
 	sb.WriteString(fmt.Sprintf(theme.Tr("时间：%s\n", "Time: %s\n"), r.StartedAt.Format("2006-01-02 15:04:05")))
-	sb.WriteString(fmt.Sprintf(theme.Tr("服务地址：%s\n", "Server: %s\n"), r.ServerURL))
+	sb.WriteString(fmt.Sprintf(theme.Tr("服务：%s\n", "Server: %s\n"), r.ServerURL))
 	if r.RoomID != "" {
 		sb.WriteString(fmt.Sprintf(theme.Tr("房间 ID：%s\n", "Room ID: %s\n"), r.RoomID))
 	}

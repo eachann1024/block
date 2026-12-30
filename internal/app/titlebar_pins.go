@@ -73,9 +73,7 @@ func planTitlebarPins(bar ui.Element, p TitlebarProps, vpW, availW float32) *tit
 		target := float32(1)
 		if item.leaving {
 			target = 0
-			if p.MenuState.HoverPluginSlotID == id {
-				p.MenuState.HoverPluginSlotID = ""
-			}
+
 		}
 		item.progress = target
 		if p.dockPlugin != nil && id == pluginButtonSlotID(*p.dockPlugin) {

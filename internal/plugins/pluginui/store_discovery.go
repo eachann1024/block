@@ -36,7 +36,7 @@ func renderStoreNewArrivals(c *ui.Context, ctrl *Controller, view *storeViewSnap
 	pal := theme.Ocean()
 	title := theme.Tr("最近更新", "Recently updated")
 	if len(featured) > 0 {
-		title = theme.Tr("精选与最近更新", "Featured and updated")
+		title = theme.Tr("精选与更新", "Featured & updated")
 	}
 	ui.Column(c.Key("app-store-new")).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
@@ -66,7 +66,13 @@ func renderStoreNewArrivals(c *ui.Context, ctrl *Controller, view *storeViewSnap
 						}
 					}
 				})
-				if !wide && len(shown) > 0 {
+				if !wide && width > 0 && width < 2*theme.StoreNewCardMinWidth+theme.Space10 {
+					for _, card := range shown {
+						ui.Row(c.Key("app-store-new-row-" + card.entry.ID)).FillWidth().MinWidth(0).Children(func() {
+							renderStoreNewCard(c, ctrl, card, locale, installingID, onSelectTab)
+						})
+					}
+				} else if !wide && len(shown) > 0 {
 					ui.Row(c.Key("app-store-new-row-recent")).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
 						for _, card := range shown {
 							renderStoreNewCard(c, ctrl, card, locale, installingID, onSelectTab)

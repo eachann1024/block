@@ -169,7 +169,7 @@ func (m *Manager) loadConfig() {
 
 func (m *Manager) saveConfigLocked() error {
 	if m.dataDir == "" {
-		return errors.New(theme.Tr("没有可用的设置目录", "No settings folder is available"))
+		return errors.New(theme.Tr("设置目录不可用", "Settings folder unavailable"))
 	}
 	raw, err := json.MarshalIndent(m.cfg, "", "  ")
 	if err != nil {
@@ -334,7 +334,7 @@ func (m *Manager) StopNoteCollab(notePath string) {
 
 func (m *Manager) ensurePlan1HostLocked() (*RelayServer, string, error) {
 	if m.closed.Load() {
-		return nil, "", errors.New(theme.Tr("协同已关闭", "Collaboration is off"))
+		return nil, "", errors.New(theme.Tr("协同已关闭", "Sharing off"))
 	}
 	if m.hostServer != nil {
 		return m.hostServer, m.hostAdminSecret, nil
@@ -442,7 +442,7 @@ func (m *Manager) BestInviteServerURL(client *RoomClient) string {
 // StartPlan1Host starts or attaches a local Plan 1 host room for notePath and connects a host RoomClient.
 func (m *Manager) StartPlan1Host(notePath, noteTitle, initialMD, customSecret string) (*RoomClient, error) {
 	if notePath == "" {
-		return nil, errors.New(theme.Tr("请先打开或保存一篇笔记", "Open or save a note first"))
+		return nil, errors.New(theme.Tr("请打开或保存笔记", "Open or save a note"))
 	}
 	clean := filepath.Clean(notePath)
 
@@ -484,7 +484,7 @@ func (m *Manager) attach(path string, rc *RoomClient, host bool) (*RoomClient, e
 	defer m.mu.Unlock()
 	if m.closed.Load() || m.clientsByPath[path] != nil {
 		rc.cancel()
-		return nil, errors.New(theme.Tr("当前协同状态已变化，请重试", "The session changed. Try again"))
+		return nil, errors.New(theme.Tr("协同状态已变，请重试", "Session changed. Retry."))
 	}
 	m.clientsByPath[path] = rc
 	rc.Start(host)
@@ -504,7 +504,7 @@ func (m *Manager) StartShareWithRole(path, title, markdown string, defaultRole R
 	cfg := m.Config()
 	if !cfg.PublicEnabled {
 		if len(DiscoverLANAddresses()) == 0 {
-			return nil, errors.New(theme.Tr("请连接局域网后重试", "Connect to a local network and try again"))
+			return nil, errors.New(theme.Tr("连上局域网后重试", "Connect to LAN and retry"))
 		}
 		rc, err := m.StartPlan1Host(path, title, markdown, "")
 		if err == nil && rc != nil {
@@ -570,7 +570,7 @@ func (m *Manager) RebindFolderPath(oldDir, newDir, newName string) {
 func (m *Manager) StartFolderShare(dirPath, dirName string) (*RoomClient, error) {
 	clean := filepath.Clean(strings.TrimSpace(dirPath))
 	if clean == "" {
-		return nil, errors.New(theme.Tr("文件夹路径不能为空", "Folder path is required"))
+		return nil, errors.New(theme.Tr("缺少文件夹路径", "Folder path required"))
 	}
 	if dirName == "" {
 		dirName = filepath.Base(clean)
@@ -593,7 +593,7 @@ func (m *Manager) StartFolderShare(dirPath, dirName string) (*RoomClient, error)
 	var serverURL string
 	if !cfg.PublicEnabled {
 		if len(DiscoverLANAddresses()) == 0 {
-			return nil, errors.New(theme.Tr("请连接局域网后重试", "Connect to a local network and try again"))
+			return nil, errors.New(theme.Tr("连上局域网后重试", "Connect to LAN and retry"))
 		}
 		m.mu.Lock()
 		srv, _, sErr := m.ensurePlan1HostLocked()
@@ -621,7 +621,7 @@ func (m *Manager) StartFolderShare(dirPath, dirName string) (*RoomClient, error)
 	if m.closed.Load() || m.foldersByPath[clean] != nil {
 		m.mu.Unlock()
 		rc.cancel()
-		return nil, errors.New(theme.Tr("当前协同状态已变化，请重试", "The session changed. Try again"))
+		return nil, errors.New(theme.Tr("协同状态已变，请重试", "Session changed. Retry."))
 	}
 	m.foldersByPath[clean] = rc
 	m.mu.Unlock()
@@ -712,12 +712,12 @@ func (m *Manager) BuildFolderInviteURL(client *RoomClient, role RoomRole) string
 // ConnectPlan2 joins or initializes a room on a user-deployed standalone Plan 2 server.
 func (m *Manager) ConnectPlan2(notePath, noteTitle, serverURL, roomID, secret, initialMD string, createIfAbsent bool) (*RoomClient, error) {
 	if notePath == "" {
-		return nil, errors.New(theme.Tr("请先打开一篇用于协同的笔记", "Open a note to share first"))
+		return nil, errors.New(theme.Tr("先打开要共享的笔记", "Open a note to share"))
 	}
 	clean := filepath.Clean(notePath)
 	baseURL := NormalizeHTTPBaseURL(serverURL)
 	if baseURL == "" {
-		return nil, errors.New(theme.Tr("服务器地址不能为空", "Server address is required"))
+		return nil, errors.New(theme.Tr("缺少服务地址", "Server URL required"))
 	}
 	roomID = strings.TrimSpace(roomID)
 	if roomID == "" {
@@ -773,7 +773,7 @@ func (m *Manager) ConnectPlan2(notePath, noteTitle, serverURL, roomID, secret, i
 // JoinInviteLink connects as a guest (Plan 1 Guest or Plan 2 Guest) from a parsed block://collab link.
 func (m *Manager) JoinInviteLink(notePath, noteTitle string, link CollabLink, overrideSecret, nickname string) (*RoomClient, error) {
 	if notePath == "" {
-		return nil, errors.New(theme.Tr("目标笔记路径不能为空", "Note path is required"))
+		return nil, errors.New(theme.Tr("缺少笔记路径", "Note path required"))
 	}
 	clean := filepath.Clean(notePath)
 	secret := strings.TrimSpace(overrideSecret)
@@ -868,7 +868,7 @@ func (m *Manager) FetchAdminOverview(ctx context.Context, serverURL, adminToken 
 		return localSrv.Overview(localSrv.LocalBaseURL()), nil
 	}
 	if base == "" {
-		return RelayOverview{}, errors.New(theme.Tr("服务器地址不能为空", "Server address is required"))
+		return RelayOverview{}, errors.New(theme.Tr("缺少服务地址", "Server URL required"))
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/admin/overview", nil)
@@ -885,10 +885,10 @@ func (m *Manager) FetchAdminOverview(ctx context.Context, serverURL, adminToken 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
-		return RelayOverview{}, errors.New(theme.Tr("管理密钥（Admin Token）无效或未填写", "The admin token is missing or invalid"))
+		return RelayOverview{}, errors.New(theme.Tr("管理密钥缺失或无效", "Missing or invalid admin token"))
 	}
 	if resp.StatusCode != http.StatusOK {
-		return RelayOverview{}, fmt.Errorf(theme.Tr("服务器返回异常状态 HTTP %d", "The server returned HTTP %d"), resp.StatusCode)
+		return RelayOverview{}, fmt.Errorf(theme.Tr("服务异常 HTTP %d", "Server error HTTP %d"), resp.StatusCode)
 	}
 	var ov RelayOverview
 	if err := json.NewDecoder(resp.Body).Decode(&ov); err != nil {
@@ -923,7 +923,7 @@ func (m *Manager) TriggerSnapshotCleanup(ctx context.Context, serverURL, adminTo
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
-		return 0, 0, errors.New(theme.Tr("管理密钥无效", "The admin token is invalid"))
+		return 0, 0, errors.New(theme.Tr("管理密钥无效", "Invalid admin token"))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return 0, 0, fmt.Errorf(theme.Tr("清理失败：HTTP %d", "Cleanup failed: HTTP %d"), resp.StatusCode)
@@ -978,10 +978,10 @@ func (m *Manager) DownloadEncryptedBackup(ctx context.Context, serverURL, adminT
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
-		return 0, errors.New(theme.Tr("管理密钥无效，无法导出备份", "The admin token is invalid, so the backup can’t be exported"))
+		return 0, errors.New(theme.Tr("管理密钥无效，无法备份", "Invalid admin token. Backup blocked."))
 	}
 	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf(theme.Tr("导出备份失败：HTTP %d", "Backup export failed: HTTP %d"), resp.StatusCode)
+		return 0, fmt.Errorf(theme.Tr("备份导出失败：HTTP %d", "Backup export failed: HTTP %d"), resp.StatusCode)
 	}
 	return io.Copy(f, resp.Body)
 }

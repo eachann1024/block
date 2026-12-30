@@ -70,7 +70,7 @@ func (wc *workspaceCollab) renderIntro(c *ui.Context) {
 	}
 	wrap.Children(func() {
 		bui.RenderCompactVideo(c, player, controls, bui.CompactVideoOptions{
-			ID: string(collabFilm), Label: theme.Tr("播放协同工作教程，时长 36 秒", "Play the collaboration tutorial, 36 seconds"),
+			ID: string(collabFilm), Label: theme.Tr("播放协同教程（36 秒）", "Play sharing tutorial (36s)"),
 			Height: collabIntroHeight, Poster: cover, Duration: 36 * time.Second,
 			OnPlay: wc.playIntro,
 			OnDismiss: func() {

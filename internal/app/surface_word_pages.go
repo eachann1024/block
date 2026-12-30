@@ -296,7 +296,7 @@ func (w *wordDocument) render(c *ui.Context, s *TabSurface) {
 		width := max(1, viewport-2*gap)
 		if len(w.rows) == 0 {
 			bui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
-				bui.EmptyLead(c, theme.Tr("此文档没有可预览的段落。", "This document has no paragraphs to display.")).Wrap()
+				bui.EmptyLead(c, theme.Tr("无可预览段落", "No paragraphs to preview")).Wrap()
 			})
 			return
 		}

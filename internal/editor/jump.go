@@ -268,9 +268,9 @@ func (s *Session) JumpToHeadingAnchor(anchor string) {
 	}
 	if s.onNotify != nil {
 		if footnote {
-			s.onNotify(theme.Tr("没有找到对应的脚注或引用", "Footnote or reference not found"), "warning")
+			s.onNotify(theme.Tr("未找到脚注或引用", "Footnote or reference not found"), "warning")
 		} else {
-			s.onNotify(theme.Tr("没有找到链接指向的标题", "The linked heading was not found"), "warning")
+			s.onNotify(theme.Tr("未找到链接指向的标题", "Linked heading not found"), "warning")
 		}
 	}
 }
@@ -430,6 +430,9 @@ func (s *Session) canvasTopPad() float32 {
 		return s.scale(s.topPadOverride)
 	}
 	pad := s.scale(editorTopPad)
+	if s.compactGutter {
+		pad = s.scale(theme.Space20)
+	}
 	if theme.GlassShellEnabled() {
 		pad += theme.GlassTopOverlayClear
 	}
@@ -454,7 +457,7 @@ func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32
 		}
 	} else {
 		flowW := min(s.viewportWidth, s.outerFlowWidth())
-		indentW := float32(b.Indent) * s.scale(editorIndentStep)
+		indentW := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
 		textW = max(flowW-s.leftContentGutter()-s.rightContentInset()-indentW, 80)
 	}
 	var layout *ui.TextLayout

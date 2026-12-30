@@ -80,13 +80,13 @@ func (p *introPlayback) switchTo(url string, data []byte) bool {
 
 func (w *Workspace) introPlaybackFailed(kind introKind) {
 	if kind == collabFilm {
-		w.notify(theme.Tr("无法播放协同工作演示，请检查网络后重试", "Unable to play the collaboration demo. Check your connection and try again."), "error")
+		w.notify(theme.Tr("协同演示播放失败，请检查网络后重试", "Collaboration demo failed. Check network and retry."), "error")
 		return
 	}
 	if m := w.mindMapIntro; m != nil {
 		m.failed = true
 	}
-	w.notify(theme.Tr("无法播放思维导图短片，请检查网络后重试", "Unable to play the mind map film. Check your connection and try again."), "error")
+	w.notify(theme.Tr("导图短片播放失败，请检查网络后重试", "Map video failed. Check network and retry."), "error")
 }
 
 func (w *Workspace) closeIntroPlayer() {

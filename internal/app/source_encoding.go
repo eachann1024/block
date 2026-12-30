@@ -27,7 +27,7 @@ func (w *Workspace) writeEncodedSource(target model.VerifiedFileTarget, text str
 		return err
 	}
 	if cf.Source.DiskFingerprint != fp {
-		return errors.New(theme.Tr("保存后文件已变化，请重新打开", "The file changed after saving. Reopen it."))
+		return errors.New(theme.Tr("保存后文件已变，请重开", "File changed after saving. Reopen it."))
 	}
 	w.installTabSurface(path, NewTabSurfacePreloaded(path, cf), &target)
 	w.RescanNotebook()
@@ -69,7 +69,7 @@ func (w *Workspace) sourceEncodingMenu(s *TabSurface) []bui.MenuItemSpec {
 
 func (w *Workspace) reopenSourceEncoding(s *TabSurface, enc model.TextEncoding) {
 	path, fp := s.Path, s.DiskFingerprint
-	dirty := theme.Tr("请先保存或撤销修改，再按其他编码打开", "Save or undo your changes before reopening with another encoding")
+	dirty := theme.Tr("请保存或撤销修改后再切换编码", "Save or undo edits before changing encoding")
 	if s.IsDirty() {
 		w.setNotice(dirty)
 		return
@@ -96,7 +96,7 @@ func (w *Workspace) reopenSourceEncoding(s *TabSurface, enc model.TextEncoding) 
 			case s.IsDirty():
 				w.setNotice(dirty)
 			case s.DiskFingerprint != fp || fp != 0 && next.DiskFingerprint != fp:
-				w.setNotice(theme.Tr("磁盘上的文件已更改，请重新打开", "The file changed on disk. Reopen it."))
+				w.setNotice(theme.Tr("磁盘文件已变，请重开", "File changed on disk. Reopen it."))
 			default:
 				next.showFileSource = s.showFileSource
 				next.HTMLShowSource, next.SVGShowSource = s.HTMLShowSource, s.SVGShowSource

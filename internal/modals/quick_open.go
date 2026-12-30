@@ -156,7 +156,7 @@ func (m *Manager) openQuickOpenFile(index int) {
 	}
 	q.err = ""
 	if err := m.host.OpenNote(q.matches[index].path, 0); err != nil {
-		q.err = theme.Tr("无法打开文件，请检查文件是否仍然存在", "Unable to open this file. Check that it still exists.")
+		q.err = theme.Tr("打开失败，请检查文件是否存在", "Open failed. Check file exists.")
 		m.requestRedraw()
 		return
 	}
@@ -212,7 +212,7 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 				ui.Row(c.Key("quick-open-header")).FillWidth().Height(quickOpenHeaderHeight).Shrink(0).PaddingX(theme.Space16).Gap(theme.Space10).AlignItems(ui.Center).Children(func() {
 					icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 					well, in := bui.InputWell(c, "quick-open-input-well", 0, 0, func() ui.Element {
-						return ui.TextInputBase(c.Key("quick-open-input"), &q.query).Label(theme.Tr("快速打开", "Quick open")).Placeholder(theme.Tr("输入文件名…", "Type a filename…")).PlaceholderColor(pal.Placeholder).FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).TextColor(pal.Text).CaretColor(pal.Accent).Bind(&q.input).AutoFocus()
+						return ui.TextInputBase(c.Key("quick-open-input"), &q.query).Label(theme.Tr("快速打开", "Quick open")).Placeholder(theme.Tr("文件名…", "File name…")).PlaceholderColor(pal.Placeholder).FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).TextColor(pal.Text).CaretColor(pal.Accent).Bind(&q.input).AutoFocus()
 					})
 					well.Grow(1).MinWidth(0).Height(theme.HeightControl)
 					input = in
@@ -250,9 +250,9 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 					}
 				})
 				bui.MenuDivider(c, pal.MenuSeparator, 0)
-				label := theme.Tr("最近打开", "Recently opened")
+				label := theme.Tr("最近打开", "Recent")
 				if strings.TrimSpace(q.query) != "" {
-					label = theme.Tr("匹配文件", "Matching files")
+					label = theme.Tr("匹配文件", "Matches")
 				}
 				labelColor := pal.TextSecondary
 				if q.err != "" {
@@ -261,12 +261,12 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 				ui.Row(c).FillWidth().Height(labelH).PaddingX(theme.Space16).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, label).FontSize(theme.FontSmall).TextColor(labelColor).SingleLine().Ellipsis("…")
 				})
-				empty := theme.Tr("还没有最近打开的文件", "No recently opened files")
+				empty := theme.Tr("暂无最近文件", "No recent files")
 				if q.query != "" {
-					empty = theme.Tr("没有找到匹配的文件", "No matching files")
+					empty = theme.Tr("无匹配文件", "No matching files")
 				}
 				if q.root == "" {
-					empty = theme.Tr("请先打开一个工作区", "Open a workspace first")
+					empty = theme.Tr("先打开工作区", "Open a workspace first")
 				}
 				count := len(q.matches)
 				ui.Column(c).FillWidth().Padding(0, theme.Space8, theme.Space8, theme.Space8).Children(func() {

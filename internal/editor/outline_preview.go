@@ -219,7 +219,7 @@ func (s *Session) outlineGroupPreview(a *outlineSection, g outlineGroup) outline
 }
 
 func outlineTaskPreview(title string, total, done int, next string) outlinePreview {
-	card := outlinePreview{detail: fmt.Sprintf(theme.Tr("%s　已完成 %d/%d", "%s　%d/%d done"), title, done, total)}
+	card := outlinePreview{detail: fmt.Sprintf(theme.Tr("%s　完成 %d/%d", "%s　%d/%d done"), title, done, total)}
 	if next != "" {
 		card.text = outlineJoin(theme.Tr("下一项", "Next"), next)
 	}
@@ -255,7 +255,7 @@ func outlineFileLabel(sp model.Span) (string, string) {
 	}
 	if (u.Scheme != "" && u.Scheme != "file" && !isWindowsDrivePath(link)) || u.Host != "" {
 		if sp.Text == link && u.Hostname() != "" {
-			return theme.Tr("网页链接", "Web link"), u.Hostname()
+			return theme.Tr("网页", "Web link"), u.Hostname()
 		}
 		return "", ""
 	}

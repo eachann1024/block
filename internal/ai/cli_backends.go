@@ -290,11 +290,11 @@ func ProbeBackend(kind model.BackendKind) BackendStatus {
 	case model.BackendCodex:
 		out, err := cliCommand(ctx, "codex", "--version").Output()
 		if err != nil {
-			return BackendStatus{State: BackendStateError, Message: theme.Tr("无法检测 Codex CLI 版本", "Failed to detect Codex CLI version")}
+			return BackendStatus{State: BackendStateError, Message: theme.Tr("无法识别 Codex CLI 版本", "Unknown Codex CLI version")}
 		}
 		ver := strings.TrimSpace(string(out))
 		if err := cliCommand(ctx, "codex", "login", "status").Run(); err != nil {
-			return BackendStatus{State: BackendStateUnauth, Version: ver, Message: theme.Tr("请先使用 codex login 登录", "Sign in with codex login first")}
+			return BackendStatus{State: BackendStateUnauth, Version: ver, Message: theme.Tr("先运行 codex login", "Run codex login")}
 		}
 		return BackendStatus{State: BackendStateReady, Version: ver}
 
@@ -344,7 +344,7 @@ func ProbeBackend(kind model.BackendKind) BackendStatus {
 	case model.BackendAgy:
 		out, err := cliCommand(ctx, "agy", "--version").Output()
 		if err != nil {
-			return BackendStatus{State: BackendStateError, Message: theme.Tr("无法检测 agy CLI 版本", "Failed to detect agy CLI version")}
+			return BackendStatus{State: BackendStateError, Message: theme.Tr("无法识别 agy CLI 版本", "Unknown agy CLI version")}
 		}
 		ver := strings.TrimSpace(string(out))
 		// agy has no login status command; listing models reports a missing sign-in on stderr.
@@ -700,7 +700,7 @@ func (c *Controller) SetActiveBackend(kind model.BackendKind) error {
 	c.mu.Lock()
 	if !c.isCLIAvailableLocked(kind) {
 		c.mu.Unlock()
-		return fmt.Errorf("%s %s", kind.DisplayName(), theme.Tr("CLI 未安装或不可用", "CLI is not installed or unavailable"))
+		return fmt.Errorf("%s %s", kind.DisplayName(), theme.Tr("CLI 不可用", "CLI unavailable"))
 	}
 	if kind != model.BackendBuiltin {
 		if c.backendsCfg.Adapters == nil {
@@ -798,7 +798,7 @@ func (c *Controller) setBackendModelLocked(kind model.BackendKind, m string) err
 	}
 	opt := c.backendsCfg.Adapters[string(kind)]
 	if opt.Locked {
-		return errors.New(theme.Tr("后端已锁定", "Backend is locked"))
+		return errors.New(theme.Tr("后端锁定", "Backend locked"))
 	}
 	opt.Model = m
 	c.backendsCfg.Adapters[string(kind)] = opt
@@ -816,7 +816,7 @@ func (c *Controller) setBackendThinkingLocked(kind model.BackendKind, level stri
 	}
 	opt := c.backendsCfg.Adapters[string(kind)]
 	if opt.Locked {
-		return errors.New(theme.Tr("后端已锁定", "Backend is locked"))
+		return errors.New(theme.Tr("后端锁定", "Backend locked"))
 	}
 	opt.ThinkingLevel = level
 	c.backendsCfg.Adapters[string(kind)] = opt
@@ -989,7 +989,7 @@ func (c *Controller) finishModelRefreshLocked(kind model.BackendKind, gen uint64
 		}
 	}
 	if err != nil {
-		c.modelStatus[kind] = "error:" + fmt.Sprintf("%s: %v", theme.Tr("获取模型列表失败", "Could not load models"), err)
+		c.modelStatus[kind] = "error:" + fmt.Sprintf("%s: %v", theme.Tr("模型加载失败", "Model list unavailable"), err)
 		return true
 	}
 	if kind == model.BackendBuiltin {
@@ -1467,7 +1467,7 @@ func agySignInRequired(err error) bool {
 }
 
 func agySignInMessage() string {
-	return theme.Tr("请先在终端运行 agy 完成登录", "Run agy in a terminal to sign in first")
+	return theme.Tr("在终端运行 agy 登录", "Sign in via terminal with agy")
 }
 
 func listClaudeModels(parent context.Context) ([]ModelOption, error) {
@@ -2035,7 +2035,7 @@ func (c *Controller) startExternalTurn(turn *assistantTurn, kind model.BackendKi
 		partialText := st.partialTextSnapshotLocked()
 		partialThink := st.partialThinkSnapshotLocked()
 		if err == nil && strings.TrimSpace(partialText) == "" && len(st.partialSteps) == 0 {
-			err = errors.New(theme.Tr("本机 Agent 未返回回复，请重试。", "The local agent returned no reply. Try again."))
+			err = errors.New(theme.Tr("本机 Agent 未响应，请重试。", "No local agent reply. Retry."))
 		}
 		st.streaming = false
 		c.finishConvTurnLocked(turn.convID)
@@ -2048,7 +2048,7 @@ func (c *Controller) startExternalTurn(turn *assistantTurn, kind model.BackendKi
 			if think := strings.TrimSpace(partialThink); think != "" {
 				steps = append([]model.ProcessStep{{
 					ID: fmt.Sprintf("think-%d", turn.convID), Kind: model.ToolKindThink,
-					Title: theme.Tr("思考过程", "Thinking"), Detail: think, Done: true,
+					Title: theme.Tr("思考", "Thinking"), Detail: think, Done: true,
 				}}, steps...)
 			}
 			if strings.TrimSpace(partialText) != "" || len(steps) > 0 {
@@ -2147,13 +2147,13 @@ func (c *Controller) runCLIAdapterProcess(turn *assistantTurn, kind model.Backen
 		}
 	}()
 	if !supportsCLI(kind) {
-		return errors.New(theme.Tr("暂不支持此本机 Agent", "This local agent is not supported"))
+		return errors.New(theme.Tr("不支持此本机 Agent", "Unsupported local agent"))
 	}
 	if err := turn.ctx.Err(); err != nil {
 		return err
 	}
 	if turn.cliPath == "" {
-		return fmt.Errorf("%s %s", kind.DisplayName(), theme.Tr("CLI 未安装或不在 PATH 中", "CLI is not installed or not in PATH"))
+		return fmt.Errorf("%s %s", kind.DisplayName(), theme.Tr("CLI 未装或不在 PATH", "CLI missing or outside PATH"))
 	}
 	dir, err := os.MkdirTemp("", "block-ai-turn-")
 	if err != nil {
@@ -2434,9 +2434,9 @@ func (c *Controller) streamCodex(turn *assistantTurn, scanner *lineReader, stdin
 			if wanted != "" && frame["method"] == nil && rpcIDMatches(frame["id"], wanted) {
 				if frame["error"] != nil {
 					if msg := rpcErrorMessage(frame["error"]); msg != "" {
-						return nil, fmt.Errorf("%s: %s", theme.Tr("Codex 拒绝了本轮配置", "Codex rejected this turn's configuration"), msg)
+						return nil, fmt.Errorf("%s: %s", theme.Tr("Codex 拒绝本轮配置", "Codex rejected turn settings"), msg)
 					}
-					return nil, errors.New(theme.Tr("Codex 拒绝了本轮配置", "Codex rejected this turn's configuration"))
+					return nil, errors.New(theme.Tr("Codex 拒绝本轮配置", "Codex rejected turn settings"))
 				}
 				result, _ := frame["result"].(map[string]any)
 				return result, nil
@@ -2468,7 +2468,7 @@ func (c *Controller) streamCodex(turn *assistantTurn, scanner *lineReader, stdin
 								if lastErrMsg != "" {
 									return nil, errors.New(lastErrMsg)
 								}
-								return nil, errors.New(theme.Tr("Codex 本轮执行失败", "Codex turn failed"))
+								return nil, errors.New(theme.Tr("Codex 本轮失败", "Codex turn failed"))
 							}
 						}
 					}
@@ -2485,9 +2485,9 @@ func (c *Controller) streamCodex(turn *assistantTurn, scanner *lineReader, stdin
 			if lastErrMsg != "" {
 				return nil, errors.New(lastErrMsg)
 			}
-			return nil, errors.New(theme.Tr("Codex 进程意外退出", "Codex process exited unexpectedly"))
+			return nil, errors.New(theme.Tr("Codex 异常退出", "Codex exited unexpectedly"))
 		}
-		return nil, errors.New(theme.Tr("Codex 未完成会话初始化", "Codex did not finish starting the session"))
+		return nil, errors.New(theme.Tr("Codex 会话初始化未完成", "Codex session start incomplete"))
 	}
 
 	if err := send(1, "initialize", map[string]any{"clientInfo": map[string]string{"name": "block", "version": "1.0"}}); err != nil {
@@ -2516,7 +2516,7 @@ func (c *Controller) streamCodex(turn *assistantTurn, scanner *lineReader, stdin
 	thread, _ := result["thread"].(map[string]any)
 	id, _ := thread["id"].(string)
 	if id == "" {
-		return errors.New(theme.Tr("Codex 未返回会话 ID", "Codex did not return a session ID"))
+		return errors.New(theme.Tr("Codex 未返回会话 ID", "No session ID from Codex"))
 	}
 	c.handleCLIStreamFrame(turn.convID, turn.serial, map[string]any{
 		"method": "thread/started", "params": map[string]any{"thread": thread},
@@ -2661,7 +2661,7 @@ func (c *Controller) streamAgy(turn *assistantTurn, scanner *lineReader, stdin i
 					if msg := rpcErrorMessage(frame["error"]); msg != "" {
 						return nil, errors.New(msg)
 					}
-					return nil, errors.New(theme.Tr("Agy ACP 返回错误", "Agy ACP returned an error"))
+					return nil, errors.New(theme.Tr("Agy ACP 出错", "Agy ACP error"))
 				}
 				result, _ := frame["result"].(map[string]any)
 				return result, nil
@@ -2670,7 +2670,7 @@ func (c *Controller) streamAgy(turn *assistantTurn, scanner *lineReader, stdin i
 		if err := scanner.Err(); err != nil {
 			return nil, err
 		}
-		return nil, errors.New(theme.Tr("Agy ACP 进程意外退出", "Agy ACP process exited unexpectedly"))
+		return nil, errors.New(theme.Tr("Agy ACP 异常退出", "Agy ACP exited unexpectedly"))
 	}
 
 	if err := send(1, "initialize", map[string]any{
@@ -2706,7 +2706,7 @@ func (c *Controller) streamAgy(turn *assistantTurn, scanner *lineReader, stdin i
 	}
 	sessionID, _ := newRes["sessionId"].(string)
 	if sessionID == "" {
-		return errors.New(theme.Tr("Agy ACP 未返回会话 ID", "Agy ACP did not return a session ID"))
+		return errors.New(theme.Tr("Agy ACP 未返回会话 ID", "No session ID from Agy ACP"))
 	}
 	c.handleCLIStreamFrame(turn.convID, turn.serial, map[string]any{
 		"type": "session",
@@ -2899,7 +2899,7 @@ func (c *Controller) handleCLIStreamFrame(convID, serial uint64, frame map[strin
 							st.partialSteps = append(st.partialSteps, model.ProcessStep{
 								ID:     fmt.Sprintf("think-%d-%d", convID, len(st.partialSteps)),
 								Kind:   model.ToolKindThink,
-								Title:  theme.Tr("思考过程", "Thinking"),
+								Title:  theme.Tr("思考", "Thinking"),
 								Detail: strings.TrimSpace(th),
 								Done:   true,
 							})
@@ -3021,7 +3021,7 @@ func (c *Controller) handleCLIStreamFrame(convID, serial uint64, frame map[strin
 					upsertStep(model.ProcessStep{
 						ID:       itemID,
 						Kind:     model.ToolKindWrite,
-						Title:    theme.Tr("修改文件", "Edit file"),
+						Title:    theme.Tr("编辑文件", "Edit file"),
 						ToolName: "fileChange",
 						Done:     done,
 					})

@@ -24,6 +24,7 @@ import (
 const (
 	exportPrefsFilename    = "export-preferences.json"
 	optionsSidebarWidth    = float32(320)
+	compactFooterHeight    = 2*38 + 2*theme.Space12 + theme.Space8 + 1
 	previewPadX            = float32(32)
 	previewPadTop          = float32(36)
 	previewPadBottom       = float32(36)
@@ -105,6 +106,7 @@ type Controller struct {
 	exportDataRev    uint64
 	cachedExports    map[payloadKey]cachedExportPayload
 	wordCount        int
+	compactPreview   bool
 	sizeKey          exportSizeKey
 	sizeRunning      bool
 	sizeDone         chan struct{}
@@ -119,6 +121,7 @@ type Controller struct {
 	savedPath     string
 	copied        bool
 	actionRunning bool
+	actionID      uint64
 	inputFocused  bool
 
 	services ui.Services
@@ -258,7 +261,10 @@ func (c *Controller) OpenWithSelection(title, notePath string, wholeDoc, selecti
 func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc *model.Doc, preferSelection bool) {
 	c.mu.Lock()
 	c.loadPreferencesLocked()
+	c.actionID++
+	c.actionRunning, c.saving = false, false
 	c.open = true
+	c.compactPreview = false
 	t := strings.TrimSpace(title)
 	if t == "" && wholeDoc != nil {
 		t = strings.TrimSpace(wholeDoc.Title())
@@ -296,12 +302,8 @@ func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc 
 	c.aiDecoKey = ""
 	c.aiDecoData = nil
 	c.aiHint = ""
-	c.aiLoading = false
+	c.cancelAIDecoLocked()
 	c.aiErr = ""
-	if c.aiCancel != nil {
-		c.aiCancel()
-		c.aiCancel = nil
-	}
 	style := c.style
 	c.ensureAIDecoLocked()
 	c.beginExportLocked()
@@ -319,6 +321,8 @@ func (c *Controller) Close() {
 	}
 	c.flushWatermarkPendingLocked()
 	c.keepRecentPNGLocked()
+	c.actionID++
+	c.actionRunning, c.saving = false, false
 	c.open = false
 	c.wholeDoc, c.selectionDoc = nil, nil
 	c.preview = nil
@@ -330,11 +334,7 @@ func (c *Controller) Close() {
 	if c.previewCancel != nil {
 		c.previewCancel()
 	}
-	if c.aiCancel != nil {
-		c.aiCancel()
-		c.aiCancel = nil
-	}
-	c.aiLoading = false
+	c.cancelAIDecoLocked()
 	c.mu.Unlock()
 	c.notifyRedraw()
 }
@@ -364,6 +364,8 @@ func (c *Controller) SetFormat(f model.ExportFormat) {
 	c.savePreferencesLocked()
 	if formatSupportsAIDeco(f) {
 		c.ensureAIDecoLocked()
+	} else {
+		c.cancelAIDecoLocked()
 	}
 	if wmChanged || imageLayoutChanged || c.aiDeco {
 		c.queuePreviewLocked()
@@ -452,6 +454,7 @@ func (c *Controller) SetUseSelection(sel bool) {
 		c.mu.Unlock()
 		return
 	}
+	c.cancelAIDecoLocked()
 	c.useSelection = sel
 	c.wordCount = markdown.ExportWordCount(c.activeDocLocked())
 	c.flushWatermarkPendingLocked()
@@ -601,12 +604,7 @@ func (c *Controller) ToggleAIDeco() {
 	if c.aiDeco {
 		c.ensureAIDecoLocked()
 	} else {
-		if c.aiCancel != nil {
-			c.aiCancel()
-			c.aiCancel = nil
-		}
-		c.aiGen++
-		c.aiLoading = false
+		c.cancelAIDecoLocked()
 		c.aiErr = ""
 	}
 	c.queuePreviewLocked()
@@ -712,12 +710,12 @@ func (c *Controller) Render(ctx *ui.Context) {
 	savedPath := c.savedPath
 	copied := c.copied
 	busy := c.actionRunning || c.pngSave.pending
+	compactPreview := c.compactPreview
 	metrics := c.metricsLocked()
 	c.mu.Unlock()
 
 	pal := theme.Ocean()
-	bounds := bui.FullWindowBounds(ctx)
-	vpW, vpH := bounds.W, bounds.H
+	vpW, vpH := ctx.Size()
 	if vpW <= 0 {
 		vpW = 1200
 	}
@@ -738,10 +736,12 @@ func (c *Controller) Render(ctx *ui.Context) {
 	if glassShell {
 		rootBG = pal.Glass(false).ShellBG
 	}
-	root := ui.Column(ctx).Fill().Background(rootBG).TextColor(pal.Text).Label(theme.Tr("导出预览", "Export preview"))
-	if glassShell {
-		root.Gap(theme.GlassShellPad)
+	if vpW < 560+2*theme.GlassShellPad {
+		rootBG = pal.Paper
 	}
+	root := ui.Column(ctx).Fill().Background(rootBG).TextColor(pal.Text).Label(theme.Tr("导出预览", "Export preview"))
+	root.Padding(theme.GlassShellPad, 0, 0, 0)
+	stageH = max(0, stageH-theme.GlassShellPad)
 	bui.Probe(root, "export-view")
 	if root.PressedInside() || c.lastX != c.previewScroll.X || c.lastY != c.previewScroll.Y {
 		c.NoteInteraction()
@@ -749,6 +749,41 @@ func (c *Controller) Render(ctx *ui.Context) {
 	}
 
 	root.Children(func() {
+		if vpW < 560+2*theme.GlassShellPad {
+			// The options and a legible page cannot share this width. Keep one
+			// header and both scroll positions while switching panes.
+			tb := bui.TitleBar(ctx)
+			lead := tb.Left + theme.Space8
+			if bui.MacTrafficLightClear() {
+				lead = max(lead, theme.TrafficLeadingMacOS+theme.Space12)
+			}
+			bui.WindowTitleBarRow(ctx).DragWindow().Padding(0, tb.Right+theme.Space8, 0, lead).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+				back := bui.IconButton(ctx, icons.ArrowLeft, bui.IconButtonOptions{ID: "export-back", Tooltip: theme.Tr("返回", "Back")})
+				if back.Clicked() {
+					c.Close()
+				}
+				idx := 0
+				if compactPreview {
+					idx = 1
+				}
+				if bui.SegmentedControl(ctx, "export-pane", &idx, []bui.SegmentOption{{ID: "export-options-tab", Label: theme.Tr("选项", "Options")}, {ID: "export-preview-tab", Label: theme.Tr("预览", "Preview")}}) {
+					c.mu.Lock()
+					c.compactPreview = idx == 1
+					c.mu.Unlock()
+					ctx.Invalidate()
+				}
+			})
+			ui.Column(ctx).FillWidth().Grow(1).MinHeight(0).Children(func() {
+				if compactPreview {
+					ui.Row(ctx).FillWidth().Center().Children(func() { metrics.render(ctx, pal) })
+					c.renderStage(ctx, pal, preview, vpW, max(0, vpH-theme.TitleBarHeight-theme.HeightControl-compactFooterHeight), previewErr, title, metrics, false)
+				} else {
+					c.renderSidebar(ctx, pal, format, style, useSelection, hasSelection, showTitle, watermark, watermarkText, notice, savedPath, copied, busy, vpW, true)
+				}
+			})
+			c.renderFooter(ctx, pal, format, notice, savedPath, copied, busy)
+			return
+		}
 		if !glassShell {
 			c.renderHeader(ctx, pal, title, metrics, vpW)
 		}
@@ -757,8 +792,8 @@ func (c *Controller) Render(ctx *ui.Context) {
 			row.Gap(theme.GlassShellPad)
 		}
 		row.Children(func() {
-			c.renderStage(ctx, pal, preview, stageW, stageH, previewErr, title, metrics)
-			c.renderSidebar(ctx, pal, format, style, useSelection, hasSelection, showTitle, watermark, watermarkText, notice, savedPath, copied, busy, sideW)
+			c.renderStage(ctx, pal, preview, stageW, stageH, previewErr, title, metrics, true)
+			c.renderSidebar(ctx, pal, format, style, useSelection, hasSelection, showTitle, watermark, watermarkText, notice, savedPath, copied, busy, sideW, false)
 		})
 	})
 }
@@ -773,13 +808,13 @@ func previewPaperSize(innerW float32, pw, ph int) (float32, float32) {
 }
 
 func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title string, metrics exportMetrics, vpW float32) {
-	tb := bui.FullWindowTitleBar(ctx)
+	tb := bui.TitleBar(ctx)
 	compact := vpW > 0 && vpW < 780
 	showTrafficLights := bui.MacTrafficLightClear()
 	leftLead := theme.Space12
 	leftMinW := float32(140)
 	if showTrafficLights {
-		leftLead = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
+		leftLead = max(theme.TrafficLeadingMacOS+theme.Space12, tb.Left+theme.Space12)
 		leftMinW = 200
 	} else if tb.Left > 0 {
 		leftLead = max(leftLead, tb.Left+theme.Space12)
@@ -798,7 +833,6 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 			}
 			backBtn := bui.IconButton(ctx, icons.ArrowLeft, bui.IconButtonOptions{
 				ID:      "export-back",
-				Label:   theme.Tr("返回", "Back"),
 				Tooltip: theme.Tr("返回", "Back"),
 			})
 			if backBtn.Clicked() {
@@ -834,13 +868,13 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 	})
 }
 
-func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, preview *paperPreview, viewportW, viewportH float32, previewErr string, title string, metrics exportMetrics) {
+func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, preview *paperPreview, viewportW, viewportH float32, previewErr string, title string, metrics exportMetrics, header bool) {
 	glassShell := theme.GlassShellEnabled()
 	stageBorder := glassShell && theme.GlassUsesOpaqueSurface(ctx.Preferences())
 	padTop := previewPadTop
 	borderPad := float32(0)
 	statusMaxW := float32(520)
-	if glassShell {
+	if glassShell && header {
 		padTop += theme.GlassTopOverlayClear
 		if stageBorder {
 			borderPad = 2
@@ -901,12 +935,12 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, preview *pa
 						loadBox.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.SidebarBorder)
 					}
 					loadBox.Children(func() {
-						ui.Text(ctx, theme.Tr("正在生成预览…", "Rendering preview…")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+						ui.Text(ctx, theme.Tr("生成预览…", "Rendering preview…")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 					})
 				}
 			})
 		})
-		if glassShell {
+		if glassShell && header {
 			bui.GlassTopScrollEdge(ctx, "export-stage-top-edge", stageBG)
 			tb := bui.TitleBar(ctx)
 			leftLead := theme.GlassShellPad
@@ -931,7 +965,6 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, preview *pa
 				backCap.Children(func() {
 					backBtn := bui.IconButton(ctx, icons.ArrowLeft, bui.IconButtonOptions{
 						ID:      "export-back",
-						Label:   theme.Tr("返回", "Back"),
 						Tooltip: theme.Tr("返回", "Back"),
 						Size:    theme.GlassCapsuleBtnSize,
 						Radius:  theme.RadiusPill,
@@ -981,16 +1014,17 @@ func (c *Controller) renderSidebar(
 	copied bool,
 	busy bool,
 	sideW float32,
+	compact bool,
 ) {
 	glassShell := theme.GlassShellEnabled()
 	sidebar := ui.Column(ctx.Key("export-sidebar")).Width(sideW).Shrink(0).FillHeight().
 		Transition(bui.DockedPanelTransition(true))
-	if glassShell {
+	if !compact && glassShell {
 		bui.GlassSlabSurface(sidebar, false)
 		if !theme.IsMacOS() && bui.TitleBar(ctx).Right > 0 {
 			sidebar.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
 		}
-	} else {
+	} else if !compact {
 		sidebar.Background(pal.Paper).BorderWidth(0, 0, 0, 1).BorderColor(pal.SidebarBorder)
 	}
 	sidebar.Children(func() {
@@ -1003,30 +1037,31 @@ func (c *Controller) renderSidebar(
 				colGap = theme.GlassGroupGap
 			}
 			ui.Column(ctx).FillWidth().Padding(theme.Space16).Gap(colGap).Children(func() {
-				renderOptionSection(ctx, pal, theme.Tr("导出格式", "Format"), func() {
-					c.renderFormatBar(ctx, pal, format)
-				})
+				ui.Column(ctx.Key("export-target")).FillWidth().Gap(theme.Space8).Children(func() {
+					if hasSelection {
+						scopeIdx := 0
+						if useSelection {
+							scopeIdx = 1
+						}
+						if picked, changed := renderExportSegmented(ctx, "export-scope", theme.Tr("范围", "Scope"), scopeIdx, []segChoice{
+							{ID: "export-scope-whole", Label: theme.Tr("全文", "Full note"), Enabled: true},
+							{ID: "export-scope-selection", Label: theme.Tr("选区", "Selection"), Enabled: true},
+						}); changed {
+							c.SetUseSelection(picked == 1)
+						}
 
-				renderOptionSection(ctx, pal, theme.Tr("导出范围", "Scope"), func() {
-					scopeIdx := 0
-					if useSelection {
-						scopeIdx = 1
+					} else {
+						ui.Text(ctx, theme.Tr("全文", "Full note")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 					}
-					if picked, changed := renderExportSegmented(ctx, pal, "export-scope", scopeIdx, []segChoice{
-						{ID: "export-scope-whole", Label: theme.Tr("整篇笔记", "Full note"), Enabled: true},
-						{ID: "export-scope-selection", Label: theme.Tr("选中导出", "Selection"), Enabled: hasSelection},
-					}); changed {
-						c.SetUseSelection(picked == 1)
-					}
+					c.renderFormatBar(ctx, format)
 				})
-
-				renderOptionSection(ctx, pal, theme.Tr("纸面主题", "Paper theme"), func() {
+				renderOptionSection(ctx, pal, theme.Tr("主题", "Theme"), func() {
 					ui.Column(ctx).FillWidth().Gap(theme.Space8).Children(func() {
 						darkIdx := 0
 						if style.IsDark() {
 							darkIdx = 1
 						}
-						if picked, changed := renderExportSegmented(ctx, pal, "export-appearance", darkIdx, []segChoice{
+						if picked, changed := renderExportSegmented(ctx, "export-appearance", "", darkIdx, []segChoice{
 							{ID: "export-appearance-light", Label: theme.Tr("浅色", "Light"), Badge: strconv.Itoa(len(lightThemes)), Enabled: true},
 							{ID: "export-appearance-dark", Label: theme.Tr("深色", "Dark"), Badge: strconv.Itoa(len(darkThemes)), Enabled: true},
 						}); changed {
@@ -1036,21 +1071,21 @@ func (c *Controller) renderSidebar(
 					})
 				})
 
-				renderOptionSection(ctx, pal, theme.Tr("版面元素", "Page elements"), func() {
+				renderOptionSection(ctx, pal, theme.Tr("版面", "Layout"), func() {
 					elems := ui.Column(ctx).FillWidth()
 					if !glassShell {
 						elems.Padding(theme.Space2, theme.Space12).Radius(theme.RadiusXL).Background(pal.Shell).Border(1, pal.Hairline)
 					}
 					elems.Children(func() {
 						stVal := showTitle
-						if renderSwitchRow(ctx, pal, "export-title-toggle", theme.Tr("显示标题", "Show title"), &stVal) {
+						if renderSwitchRow(ctx, pal, "export-title-toggle", theme.Tr("标题", "Title"), &stVal) {
 							c.ToggleShowTitle()
 						}
 						if formatSupportsWatermark(format) {
 							ui.Column(ctx.Key("export-elem-watermark")).FillWidth().Children(func() {
 								bui.Divider(ctx)
 								wmVal := watermark
-								if renderSwitchRow(ctx, pal, "export-watermark", theme.Tr("底部水印", "Watermark"), &wmVal) {
+								if renderSwitchRow(ctx, pal, "export-watermark", theme.Tr("页脚水印", "Footer watermark"), &wmVal) {
 									c.ToggleWatermark()
 								}
 								if watermark {
@@ -1074,7 +1109,7 @@ func (c *Controller) renderSidebar(
 								}
 								if !aiReady {
 									ui.Box(ctx.Key("export-ai-unready")).FillWidth().Padding(0, 0, theme.Space8, 0).Children(func() {
-										ui.Text(ctx, theme.Tr("需先在设置里配置 AI", "Configure AI in Settings first")).
+										ui.Text(ctx, theme.Tr("先在设置中启用 AI", "Set up AI in Settings")).
 											FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 									})
 								} else if aiDeco {
@@ -1087,75 +1122,76 @@ func (c *Controller) renderSidebar(
 			})
 		})
 
-		// Pinned Footer
-		footer := ui.Column(ctx).FillWidth().Shrink(0).Padding(theme.Space12, theme.Space16).Gap(theme.Space10).
-			BorderWidth(1, 0, 0, 0)
-		if glassShell {
-			footer.BorderWidth(0.5, 0, 0, 0).BorderColor(pal.Glass(false).SlabBorder)
-		} else {
-			footer.Background(pal.Paper).BorderColor(pal.Hairline)
+		if !compact {
+			c.renderFooter(ctx, pal, format, notice, savedPath, copied, busy)
 		}
-		footer.Children(func() {
-			if notice != "" {
-				noticeRow := ui.Row(ctx.Key("export-footer-notice")).FillWidth().Padding(theme.Space8, theme.Space12).Gap(theme.Space8).AlignItems(ui.Center)
-				if glassShell {
-					bui.GroupCardSurface(noticeRow.Column().AlignItems(ui.Start))
-				} else {
-					noticeRow.Radius(theme.RadiusMD).Background(pal.Selected).Border(1, ui.Transparent)
-				}
-				noticeRow.Children(func() {
-					msg := ui.Text(ctx, notice).FontSize(theme.FontBody).TextColor(pal.Text).MinWidth(0)
-					if glassShell {
-						msg.FillWidth().MaxLines(2)
-					} else {
-						msg.Grow(1).SingleLine().Ellipsis("…")
-					}
-					if savedPath != "" {
-						rev := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
-							ID: "export-reveal", Label: revealLabel(), Style: bui.ButtonLink,
-							Height: theme.HeightCompact, PaddingX: theme.Space4,
-						})
-						if rev.Clicked() {
-							c.revealSaved()
-						}
-					}
-				})
+
+	})
+}
+
+// A single action area survives compact pane changes, including the size menu.
+func (c *Controller) renderFooter(ctx *ui.Context, pal theme.Palette, format model.ExportFormat, notice, savedPath string, copied, busy bool) {
+	glassShell := theme.GlassShellEnabled()
+	// Pinned Footer
+	footer := ui.Column(ctx).FillWidth().Shrink(0).Padding(theme.Space12, theme.Space16).Gap(theme.Space10).
+		BorderWidth(1, 0, 0, 0)
+	if glassShell {
+		footer.BorderWidth(0.5, 0, 0, 0).BorderColor(pal.Glass(false).SlabBorder)
+	} else {
+		footer.Background(pal.Paper).BorderColor(pal.Hairline)
+	}
+	footer.Children(func() {
+		if notice != "" {
+			noticeRow := ui.Row(ctx.Key("export-footer-notice")).FillWidth().Padding(theme.Space8, theme.Space12).Gap(theme.Space8).AlignItems(ui.Center)
+			if glassShell {
+				bui.GroupCardSurface(noticeRow.Column().AlignItems(ui.Start))
+			} else {
+				noticeRow.Radius(theme.RadiusMD).Background(pal.Selected).Border(1, ui.Transparent)
 			}
+			noticeRow.Children(func() {
+				msg := ui.Text(ctx, notice).FontSize(theme.FontBody).TextColor(pal.Text).MinWidth(0)
+				if glassShell {
+					msg.FillWidth().MaxLines(2)
+				} else {
+					msg.Grow(1).SingleLine().Ellipsis("…")
+				}
+				if savedPath != "" {
+					rev := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
+						ID: "export-reveal", Label: revealLabel(), Style: bui.ButtonLink,
+						Height: theme.HeightCompact, PaddingX: theme.Space4,
+					})
+					if rev.Clicked() {
+						c.revealSaved()
+					}
+				}
+			})
+		}
 
-			ui.Column(ctx.Key("export-footer-actions")).FillWidth().Gap(theme.Space8).Children(func() {
-				c.renderSaveButton(ctx, pal, format, busy)
-				ui.Row(ctx).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-					copyIcon := icons.Copy
-					copyLbl := theme.Tr("复制", "Copy")
-					if copied {
-						copyIcon = icons.Check
-						copyLbl = theme.Tr("已复制", "Copied")
-					}
-					copyBtn := renderFooterButton(ctx, pal, "export-copy", copyLbl, copyIcon, false, busy)
-					if copyBtn.Clicked() {
-						c.triggerCopy()
-					}
+		ui.Column(ctx.Key("export-footer-actions")).FillWidth().Gap(theme.Space8).Children(func() {
+			c.renderSaveButton(ctx, pal, format, busy)
+			ui.Row(ctx).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+				copyIcon := icons.Copy
+				copyLbl := theme.Tr("复制", "Copy")
+				if copied {
+					copyIcon = icons.Check
+					copyLbl = theme.Tr("已复制", "Copied")
+				}
+				copyBtn := renderFooterButton(ctx, pal, "export-copy", copyLbl, copyIcon, false, busy)
+				if copyBtn.Clicked() {
+					c.triggerCopy()
+				}
 
-					printBtn := renderFooterButton(ctx, pal, "export-print", theme.Tr("打印", "Print"), "", false, busy)
-					bui.Tooltip(ctx, printBtn, theme.Tr("打印当前文档", "Print document"))
-					if printBtn.Clicked() {
-						c.triggerPrint()
-					}
-				})
+				printBtn := renderFooterButton(ctx, pal, "export-print", theme.Tr("打印", "Print"), "", false, busy)
+
+				if printBtn.Clicked() {
+					c.triggerPrint()
+				}
 			})
 		})
 	})
 }
 
 func renderOptionSection(ctx *ui.Context, pal theme.Palette, title string, content func()) {
-	if theme.GlassShellEnabled() {
-		card := bui.GroupCardSurface(ui.Column(ctx).FillWidth().Padding(theme.GlassGroupPadY, theme.Space12).Gap(theme.Space8))
-		card.Children(func() {
-			ui.Text(ctx, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-			content()
-		})
-		return
-	}
 	ui.Column(ctx).FillWidth().Gap(theme.Space8).Children(func() {
 		ui.Text(ctx, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 		content()
@@ -1169,7 +1205,7 @@ type segChoice struct {
 	Enabled bool
 }
 
-func renderExportSegmented(ctx *ui.Context, pal theme.Palette, id string, active int, items []segChoice) (int, bool) {
+func renderExportSegmented(ctx *ui.Context, id, label string, active int, items []segChoice) (int, bool) {
 	cur := active
 	opts := make([]bui.SegmentOption, len(items))
 	for i, it := range items {
@@ -1181,14 +1217,15 @@ func renderExportSegmented(ctx *ui.Context, pal theme.Palette, id string, active
 		}
 	}
 	segmentOpts := bui.SegmentedControlOptions{
-		FillWidth:   true,
-		TrackHeight: 38,
+		AccessibilityLabel: label,
+		FillWidth:          true,
+		TrackHeight:        38,
 	}
 	changed := bui.SegmentedControlWithOptions(ctx, id, &cur, opts, segmentOpts)
 	return cur, changed
 }
 
-func (c *Controller) renderFormatBar(ctx *ui.Context, pal theme.Palette, current model.ExportFormat) {
+func (c *Controller) renderFormatBar(ctx *ui.Context, current model.ExportFormat) {
 	formats := []struct {
 		fmt   model.ExportFormat
 		label string
@@ -1211,7 +1248,7 @@ func (c *Controller) renderFormatBar(ctx *ui.Context, pal theme.Palette, current
 			Enabled: true,
 		}
 	}
-	if cur, changed := renderExportSegmented(ctx, pal, "export-format", activeIdx, items); changed && cur >= 0 && cur < len(formats) {
+	if cur, changed := renderExportSegmented(ctx, "export-format", theme.Tr("格式", "Format"), activeIdx, items); changed && cur >= 0 && cur < len(formats) {
 		c.SetFormat(formats[cur].fmt)
 	}
 }
@@ -1221,8 +1258,7 @@ func (c *Controller) renderMonoChoices(ctx *ui.Context, pal theme.Palette, activ
 	current := c.monoLayout.Normalized()
 	c.mu.Unlock()
 	name := ThemeLabel(model.ExportThemeMono)
-	ui.Column(ctx.Key("export-mono")).FillWidth().Padding(theme.Space6).Gap(theme.Space4).
-		Radius(theme.RadiusLG).Background(pal.Paper).Border(theme.GlassBorderWidth, pal.BtnBorder).Children(func() {
+	ui.Column(ctx.Key("export-mono")).FillWidth().Gap(theme.Space4).Children(func() {
 		ui.Row(ctx).FillWidth().AlignItems(ui.Center).PaddingX(theme.Space4).Children(func() {
 			ui.Text(ctx, name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0)
 			if active {
@@ -1240,11 +1276,7 @@ func (c *Controller) renderMonoChoices(ctx *ui.Context, pal theme.Palette, activ
 				btn.Children(func() {
 					ui.Box(ctx.Key("thumb")).FillWidth().Height(theme.ExportThemeThumbHeight).Draw(func(p *ui.Painter, r ui.Rect) {
 						markdown.PaintMonoThumb(p, r, layout, theme.RadiusSM)
-						border, weight := pal.Export().ChipBorder, float32(1)
-						if selected {
-							border, weight = pal.Text, 2
-						}
-						p.Stroke(ui.Rect{X: r.X + weight/2, Y: r.Y + weight/2, W: r.W - weight, H: r.H - weight}, border, theme.RadiusSM-weight/2, weight)
+
 					})
 					fg, bg := pal.TextSecondary, ui.Transparent
 					if selected {
@@ -1309,7 +1341,7 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 
 	hovered := btn.Hovered()
 	pressed := btn.Pressed()
-	bg, bd := pal.Paper, pal.BtnBorder
+	bg, bd := ui.Transparent, ui.Transparent
 	fg := pal.TextSecondary
 	if selected {
 		bg, bd = pal.Selected, pal.SelectedBorder
@@ -1330,14 +1362,12 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 		} else if selected {
 			bui.GlassListSelectedSurface(btn).Radius(theme.RadiusMenuG)
 		} else {
-			bui.GlassControlSurface(btn, hovered, pressed, false).Radius(theme.RadiusMenuG)
+			bui.ListRowSurface(btn, false, hovered || pressed)
 		}
 	} else {
 		bui.AnimateSurfaceColors(btn, bg, bd, true)
 	}
 	bui.TactileCard(btn, hovered, pressed, selected, false)
-
-	chipBorder := pal.Export().ChipBorder
 
 	btn.Children(func() {
 		ui.Box(ctx.Key("swatch-thumb")).FillWidth().Height(theme.ExportThemeThumbHeight).Shrink(0).
@@ -1345,7 +1375,7 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 			Draw(func(p *ui.Painter, r ui.Rect) {
 				c.prewarmThemeThumbs(r.W, r.H)
 				markdown.PaintThemeThumb(p, r, st, thumbRadius)
-				p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, chipBorder, max(thumbRadius-0.5, 0), 1)
+
 			})
 		ui.Row(ctx.Key("swatch-footer")).FillWidth().PaddingX(theme.Space4).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space4).Children(func() {
 			label := ui.Text(ctx.Key("swatch-label"), themeName).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Grow(1).MinWidth(0)
@@ -1412,7 +1442,7 @@ func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, load
 		ui.Row(ctx).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 			frame, in := bui.TextInput(ctx, &next, bui.TextInputOptions{
 				ID:          "export-ai-hint",
-				Placeholder: theme.Tr("想怎么改？留空按默认", "Any request? Blank uses default"),
+				Placeholder: theme.Tr("修改要求（可选）", "Optional changes"),
 			})
 			frame.Grow(1).MinWidth(0)
 			focused = in.Focused()
@@ -1610,7 +1640,7 @@ func (c *Controller) metricsLocked() exportMetrics {
 			size = theme.Tr("生成中 ", "Rendering ") + digits + "%"
 		}
 	}
-	return exportMetrics{words, fmt.Sprintf(theme.Tr("阅读约 %d 分钟", "~%d min read"), minutes), size, c.format == model.ExportPNG}
+	return exportMetrics{words, fmt.Sprintf(theme.Tr("约 %d 分钟", "~%d min"), minutes), size, c.format == model.ExportPNG}
 }
 
 var interactionClock = time.Now()

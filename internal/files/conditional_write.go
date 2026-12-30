@@ -1078,13 +1078,13 @@ func preserveExternalConflictInDir(dir *os.Root, tmpPath, baseName, hashHex stri
 		cand := fmt.Sprintf("%s.conflict-external-%s%s%s", stem, short, suffix, ext)
 		err := moveConditionalLeaf(dir, tmpPath, cand)
 		if err == nil {
-			return fmt.Errorf(theme.Tr("已保留冲突副本 %s", "Conflict copy saved as %s"), cand)
+			return fmt.Errorf(theme.Tr("已保存冲突副本 %s", "Conflict copy saved as %s"), cand)
 		}
 		if !errors.Is(err, os.ErrExist) {
 			break
 		}
 	}
-	return fmt.Errorf(theme.Tr("无法恢复文件，请检查 %s", "Could not restore file. Check %s"), tmpPath)
+	return fmt.Errorf(theme.Tr("恢复失败，请检查 %s", "Restore failed. Check %s"), tmpPath)
 }
 
 func restoreConditionalLeaf(dir *os.Root, tmpPath, base, hash string) error {
@@ -1158,13 +1158,13 @@ func (w *PendingNoteWrite) restoreOld() error {
 	}
 	_, hash, err := digestInDir(w.dir, w.old, w.oldInfo)
 	if err != nil || hash != w.oldHash || !sameInodeInDir(w.dir, w.old, w.oldInfo) {
-		return errors.Join(errors.New(theme.Tr("回滚副本已变化", "Rollback copy changed")), err, w.preserveOld(hash))
+		return errors.Join(errors.New(theme.Tr("回滚副本已变", "Rollback copy changed")), err, w.preserveOld(hash))
 	}
 	if err := restoreConditionalLeaf(w.dir, w.old, base, hash); err != nil {
 		return err
 	}
 	if !sameInodeInDir(w.dir, base, w.oldInfo) {
-		return errors.New(theme.Tr("恢复时目标文件已变化", "Target changed during restoration"))
+		return errors.New(theme.Tr("恢复时目标已变", "Target changed during restore"))
 	}
 	return nil
 }
@@ -1174,7 +1174,7 @@ func (w *PendingNoteWrite) preserveOld(hash string) error {
 		return nil
 	}
 	if !sameInodeInDir(w.dir, w.old, w.oldInfo) {
-		return fmt.Errorf(theme.Tr("回滚副本已丢失或被替换，请检查 %s", "Rollback copy missing or replaced. Check %s"), w.old)
+		return fmt.Errorf(theme.Tr("回滚副本丢失或被替换，检查 %s", "Rollback copy missing or replaced. Check %s"), w.old)
 	}
 	return preserveExternalConflictInDir(w.dir, w.old, filepath.Base(w.name), hash)
 }
@@ -1186,7 +1186,7 @@ func (w *PendingNoteWrite) rollback() error {
 	}
 	defer w.oldLease.release()
 	dir, base := w.dir, filepath.Base(w.name)
-	conflict := errors.New(theme.Tr("回滚时文件已变化", "File changed during rollback"))
+	conflict := errors.New(theme.Tr("回滚时文件已变", "File changed during rollback"))
 	// Do not disturb an already replaced or edited target. This check is only
 	// a fast refusal. The decision is made on the actual detached inode below.
 	if !sameInodeInDir(dir, base, w.info) || w.old != "" && !sameInodeInDir(dir, w.old, w.oldInfo) {
@@ -1237,7 +1237,7 @@ func WriteNoteForBatchAt(root *os.Root, name, content, expectedSHA256 string, er
 
 func writeNoteConditionalAt(root *os.Root, name, content string, expectedSHA256 *string, errConflict error, pending *PendingNoteWrite) (bool, error) {
 	if root == nil {
-		return false, errors.New(theme.Tr("无效的笔记根目录", "Invalid notebook root"))
+		return false, errors.New(theme.Tr("笔记根目录无效", "Invalid notebook root"))
 	}
 	parent := filepath.Dir(name)
 	requireExisting := expectedSHA256 != nil && *expectedSHA256 != ""
@@ -1342,7 +1342,7 @@ func digestConditionalFile(f *os.File, info os.FileInfo) (int64, string, error) 
 		return 0, "", err
 	}
 	if n != info.Size() || n != after.Size() || !info.ModTime().Equal(after.ModTime()) {
-		return 0, "", errors.New(theme.Tr("校验时文件发生变化", "File changed during verification"))
+		return 0, "", errors.New(theme.Tr("校验时文件已变", "File changed during validation"))
 	}
 	return int64(fp.Sum64()), fmt.Sprintf("%x", sum.Sum(nil)), nil
 }
@@ -1381,11 +1381,11 @@ func WriteNoteConditionalFingerprint(path, content string, expected int64) (int6
 // (expectedRootInfo) and target file identity (expectedInfo).
 func ReadNoteInRoot(confineRoot, confineRel string, expectedRootInfo, expectedInfo os.FileInfo) (string, int64, error) {
 	if strings.TrimSpace(confineRoot) == "" {
-		return "", 0, errors.New(theme.Tr("无效的受限目录", "Invalid confined directory"))
+		return "", 0, errors.New(theme.Tr("受限目录无效", "Invalid restricted folder"))
 	}
 	cleanRel := filepath.Clean(confineRel)
 	if cleanRel == "." || !filepath.IsLocal(cleanRel) {
-		return "", 0, errors.New(theme.Tr("目标路径超出允许范围", "Target path escapes allowed directory"))
+		return "", 0, errors.New(theme.Tr("目标路径越界", "Path outside allowed folder"))
 	}
 	root, err := os.OpenRoot(confineRoot)
 	if err != nil {
@@ -1396,7 +1396,7 @@ func ReadNoteInRoot(confineRoot, confineRel string, expectedRootInfo, expectedIn
 	if expectedRootInfo != nil {
 		rInfo, _, rErr := RootDirIdentityToken(root)
 		if rErr != nil || !os.SameFile(rInfo, expectedRootInfo) {
-			return "", 0, errors.New(theme.Tr("受限目录身份已变化", "Confined root directory identity changed"))
+			return "", 0, errors.New(theme.Tr("受限目录身份已变", "Restricted folder identity changed"))
 		}
 	}
 	if err := verifyNoSymlinkPathInRoot(root, cleanRel); err != nil {
@@ -1410,7 +1410,7 @@ func ReadNoteInRoot(confineRoot, confineRel string, expectedRootInfo, expectedIn
 	defer func() { _ = f.Close() }()
 
 	if expectedInfo != nil && !os.SameFile(info, expectedInfo) {
-		return "", 0, errors.New(theme.Tr("目标文件身份已变化", "Target file identity changed"))
+		return "", 0, errors.New(theme.Tr("目标文件身份已变", "Target file identity changed"))
 	}
 	return readVerifiedNote(f, info)
 }
@@ -1425,7 +1425,7 @@ func ReadNoteChecked(path string, expectedInfo os.FileInfo) (string, int64, erro
 	defer func() { _ = f.Close() }()
 
 	if expectedInfo != nil && !os.SameFile(info, expectedInfo) {
-		return "", 0, errors.New(theme.Tr("目标文件身份已变化", "Target file identity changed"))
+		return "", 0, errors.New(theme.Tr("目标文件身份已变", "Target file identity changed"))
 	}
 	return readVerifiedNote(f, info)
 }
@@ -1464,11 +1464,11 @@ func WriteBytesConditionalFingerprintInRoot(confineRoot, confineRel string, data
 // WriteStreamConditionalFingerprintInRoot stages a full snapshot without materializing a byte slice.
 func WriteStreamConditionalFingerprintInRoot(confineRoot, confineRel string, data io.WriterTo, expected int64, expectedRootInfo, expectedInfo os.FileInfo) (int64, os.FileInfo, string, error) {
 	if strings.TrimSpace(confineRoot) == "" {
-		return 0, nil, "", errors.New(theme.Tr("无效的受限目录", "Invalid confined directory"))
+		return 0, nil, "", errors.New(theme.Tr("受限目录无效", "Invalid restricted folder"))
 	}
 	cleanRel := filepath.Clean(confineRel)
 	if cleanRel == "." || !filepath.IsLocal(cleanRel) {
-		return 0, nil, "", errors.New(theme.Tr("目标路径超出允许范围", "Target path escapes allowed directory"))
+		return 0, nil, "", errors.New(theme.Tr("目标路径越界", "Path outside allowed folder"))
 	}
 	root, err := os.OpenRoot(confineRoot)
 	if err != nil {
@@ -1479,11 +1479,11 @@ func WriteStreamConditionalFingerprintInRoot(confineRoot, confineRel string, dat
 	if expectedRootInfo != nil {
 		rInfo, _, rErr := RootDirIdentityToken(root)
 		if rErr != nil || !os.SameFile(rInfo, expectedRootInfo) {
-			return 0, nil, "", errors.New(theme.Tr("受限目录身份已变化，未覆盖", "Confined root directory identity changed and was not overwritten"))
+			return 0, nil, "", errors.New(theme.Tr("受限目录身份已变，未覆盖", "Restricted folder changed. Not overwritten."))
 		}
 	}
 	if err := verifyNoSymlinkPathInRoot(root, cleanRel); err != nil {
-		return 0, nil, "", errors.New(theme.Tr("目标文件身份已变化，未覆盖", "Target file identity changed and was not overwritten"))
+		return 0, nil, "", errors.New(theme.Tr("文件身份已变，未覆盖", "File identity changed. Not overwritten."))
 	}
 
 	parent := filepath.Dir(cleanRel)
@@ -1518,8 +1518,8 @@ func WriteStreamConditionalFingerprintChecked(path string, data io.WriterTo, exp
 }
 
 func writeStreamConditionalFingerprintInDir(dir *os.Root, rootHint, base string, data io.WriterTo, expected int64, expectedInfo os.FileInfo) (int64, os.FileInfo, string, error) {
-	conflictErr := errors.New(theme.Tr("磁盘上的文件已修改，未覆盖", "The file changed on disk and was not overwritten"))
-	identityErr := errors.New(theme.Tr("目标文件身份已变化，未覆盖", "Target file identity changed and was not overwritten"))
+	conflictErr := errors.New(theme.Tr("磁盘文件已变，未覆盖", "File changed on disk. Not overwritten."))
+	identityErr := errors.New(theme.Tr("文件身份已变，未覆盖", "File identity changed. Not overwritten."))
 
 	unlockPath := lockConditionalWritePath(dir.Name(), base)
 	defer unlockPath()
@@ -1583,7 +1583,7 @@ func (w *PendingNoteWrite) stageAndPublish(data io.WriterTo, before os.FileInfo,
 		}
 	}
 	if tmpFile == nil {
-		return 0, "", false, errors.New(theme.Tr("无法创建临时文件", "Cannot allocate temporary file"))
+		return 0, "", false, errors.New(theme.Tr("无法创建临时文件", "Can't create temp file"))
 	}
 
 	var (
@@ -1641,7 +1641,7 @@ func (w *PendingNoteWrite) stageAndPublish(data io.WriterTo, before os.FileInfo,
 	if stagedFP, stagedHash, readErr := digestInDir(dir, tmpPath, ourTmpInfo); readErr != nil {
 		return 0, "", false, readErr
 	} else if stagedFP != newFP || stagedHash != fmt.Sprintf("%x", hash.Sum(nil)) {
-		return 0, "", false, errors.New(theme.Tr("暂存内容校验失败，未覆盖原文件", "Staged file verification failed. Original unchanged."))
+		return 0, "", false, errors.New(theme.Tr("暂存校验失败，未覆盖原件", "Staging check failed. Original intact."))
 	}
 	// Verify tmpPath still names our exact staged temp file before publishing.
 	if !sameInodeInDir(dir, tmpPath, ourTmpInfo) {

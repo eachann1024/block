@@ -995,7 +995,7 @@ func buildFactCells(pal PaperThemeSpec, vars templateVars, w float32) ([]factCel
 	}
 	rows := [][2]string{
 		{theme.Tr("日期", "Date"), vars.expand(theme.Tr("{dateCN}", "{dateEN}"))},
-		{theme.Tr("字数", "Length"), theme.Tr(fmt.Sprintf("%d 字", st.words), fmt.Sprintf("%d words", st.words))},
+		{theme.Tr("字数", "Words"), fmt.Sprintf(theme.Tr("%d 字", "%d"), st.words)},
 		third,
 	}
 	cellW := w/float32(len(rows)) - 16

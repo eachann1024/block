@@ -43,7 +43,7 @@ func (c *Controller) renderSettingsSource(ctx *ui.Context, pal theme.Palette, cf
 			}
 		}
 		ui.Row(ctx).Gap(theme.Space10).AlignItems(ui.Center).Children(func() {
-			label := theme.Tr("启用 AI Agent", "Enable AI Agent")
+			label := theme.Tr("启用 AI", "Enable AI")
 			ui.Text(ctx, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text)
 			if bui.TogglePill(ctx, "ai-enabled-switch", label, &cfg.Enabled, false) {
 				_ = c.SaveProviderConfig(*cfg)
@@ -56,25 +56,9 @@ func (c *Controller) renderSettingsSource(ctx *ui.Context, pal theme.Palette, cf
 func settingsHint(ctx *ui.Context, pal theme.Palette, text string) {
 	ui.Text(ctx, text).FillWidth().MinWidth(0).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Margin(0, 0, theme.Space8, 0)
 }
-func (c *Controller) renderLocalAgentScope(ctx *ui.Context, pal theme.Palette) {
-	bui.SettingsGroup(ctx, theme.Tr("配置范围", "Configuration"), nil, func() {
-		for _, item := range [][2]string{
-			{theme.Tr("对话模型", "Chat models"), theme.Tr("在聊天栏为每个 Agent 选择模型，Block 会分别记住你的选择。独立启动时沿用 Agent 自己的默认模型。", "Block remembers your choice for each agent in the composer. Outside Block, agents use their own defaults.")},
-			{theme.Tr("系统提示词与 MCP 服务器", "System prompt and MCP servers"), theme.Tr("在各自的 Agent 中配置。内置 AI 的设置只用于 API 对话。", "Configure these in each agent. Built-in AI settings apply only to API chats.")},
-		} {
-			bui.SettingsRowFrame(ui.Row(ctx)).Children(func() {
-				ui.Column(ctx).FillWidth().MinWidth(0).Padding(theme.Space8, 0, 0, 0).Gap(theme.Space4).Children(func() {
-					ui.Text(ctx, item[0]).FontSize(theme.FontBody).TextColor(pal.Text)
-					settingsHint(ctx, pal, item[1])
-				})
-			})
-		}
-	})
-}
-
 func (c *Controller) saveBuiltinLocked(next builtinOptions) error {
 	if err := c.writeJSONFile(builtinOptionsFile, next); err != nil {
-		return errors.New(theme.Tr("无法保存内置 AI 设置。", "Could not save built-in AI settings."))
+		return errors.New(theme.Tr("内置 AI 设置未保存。", "Built-in AI settings unsaved."))
 	}
 	c.builtinOpts = next
 	return nil
@@ -109,7 +93,7 @@ func (c *Controller) renderBuiltinOptions(ctx *ui.Context, pal theme.Palette) {
 			}
 			if result.loading {
 				d.expand()
-				d.message = theme.Tr("无法读取原请求头，请重新填写。取消可保留原设置。", "Could not read saved headers. Re-enter them or cancel to keep the original settings.")
+				d.message = theme.Tr("请求头不可读，请重填或取消以保留原设置。", "Unreadable headers. Re-enter or cancel to keep settings.")
 			}
 		} else if result.loading {
 			d.headers = result.rows
@@ -123,11 +107,13 @@ func (c *Controller) renderBuiltinOptions(ctx *ui.Context, pal theme.Palette) {
 	}
 	bui.SettingsGroup(ctx, theme.Tr("系统提示词", "System prompt"), nil, func() {
 		send, text := opts.SendPrompt, opts.Prompt
-		label := theme.Tr("发送自定义系统提示词", "Send custom system prompt")
-		bui.SettingsRow(ctx, label, func() { bui.TogglePill(ctx, "builtin-send-prompt", label, &send, false) })
+		label := theme.Tr("每轮发送", "Send each turn")
+		bui.SettingsRow(ctx, label, func() {
+			bui.TogglePill(ctx, "builtin-send-prompt", theme.Tr("每轮发送系统提示词", "Send system prompt each turn"), &send, false)
+		})
 		if send {
-			bui.TextArea(ctx, &text, bui.TextAreaOptions{ID: "builtin-prompt", Label: label, Placeholder: theme.Tr("例如，使用简体中文回答，保留笔记中的链接。", "Example: Keep links intact when editing notes."), Height: theme.LineBody*4 + theme.Space16}).FillWidth().MinWidth(0).Margin(0, 0, theme.Space8, 0)
-			settingsHint(ctx, pal, theme.Tr("每轮内置 AI 对话都会附加这段提示词，并计入用量。", "Appended to each built-in AI chat turn and counted toward token usage."))
+			bui.TextArea(ctx, &text, bui.TextAreaOptions{ID: "builtin-prompt", Label: theme.Tr("系统提示词", "System prompt"), Placeholder: theme.Tr("例如：保留笔记链接", "Keep note links intact"), Height: theme.LineBody*4 + theme.Space16}).FillWidth().MinWidth(0).Margin(0, 0, theme.Space8, 0)
+			settingsHint(ctx, pal, theme.Tr("提示词计入每轮用量。", "Counts toward each turn’s usage."))
 		}
 		if send != opts.SendPrompt || text != opts.Prompt {
 			c.mu.Lock()
@@ -145,7 +131,7 @@ func (c *Controller) renderBuiltinOptions(ctx *ui.Context, pal theme.Palette) {
 			c.renderRemoteRow(ctx, pal, s, failures[s.ID])
 		}
 		c.renderRemoteForm(ctx, pal)
-		settingsHint(ctx, pal, theme.Tr("内置 AI 可直接调用已启用服务器的全部工具。", "Built-in AI can use all tools on enabled servers without prompting."))
+		settingsHint(ctx, pal, theme.Tr("启用即允许 AI 调用全部工具。", "AI can use all tools on enabled servers."))
 	})
 }
 
@@ -214,7 +200,7 @@ func (c *Controller) renderRemoteRow(ctx *ui.Context, pal theme.Palette, s remot
 		ui.Column(ctx).Grow(1).Basis(0).MinWidth(0).Gap(theme.Space2).Children(func() {
 			ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				bui.FadeText(ctx, s.Name).MinWidth(0).Shrink(1).FontSize(theme.FontBody).TextColor(pal.Text)
-				bui.CountTag(ctx, fmt.Sprintf(theme.Tr("%d 个工具", "%d tools"), s.Count), s.Enabled)
+				bui.CountTag(ctx, fmt.Sprintf(theme.Tr("%d 个工具", "Tools: %d"), s.Count), s.Enabled)
 			})
 			addr := s.URL
 			if u, err := remoteEndpoint(addr); err == nil {
@@ -261,15 +247,15 @@ func (c *Controller) renderRemoteForm(ctx *ui.Context, pal theme.Palette) {
 	d := &c.remoteUI
 	busy := d.pending != nil
 	bui.SettingsRowFrame(ui.Row(ctx)).Padding(theme.Space8, 0).Gap(theme.Space8).Children(func() {
-		label := theme.Tr("MCP 服务器地址", "MCP server URL")
-		frame, in := bui.TextInput(ctx, &d.endpoint, bui.TextInputOptions{ID: "mcp-url-" + d.editing, Label: label, Placeholder: theme.Tr("粘贴 MCP 服务器地址", "Paste an MCP server URL"), Height: theme.HeightControl, Disabled: busy})
+		label := theme.Tr("MCP 地址", "MCP URL")
+		frame, in := bui.TextInput(ctx, &d.endpoint, bui.TextInputOptions{ID: "mcp-url-" + d.editing, Label: label, Placeholder: theme.Tr("服务器地址", "Server URL"), Height: theme.HeightControl, Disabled: busy})
 		frame.Grow(1).Basis(0).MinWidth(0)
 		if in.Changed() {
 			d.message = ""
 			if d.editing != "" && len(d.headers) > 0 {
 				d.headers = nil
 				d.expanded = false
-				d.message = theme.Tr("地址已更改，如需认证请重新填写请求头。", "URL changed. Re-enter headers if required.")
+				d.message = theme.Tr("地址已变，认证需重填请求头。", "URL changed. Re-enter headers for authentication.")
 			}
 		}
 		action := theme.Tr("添加", "Add")
@@ -355,7 +341,7 @@ func (c *Controller) renderRemoteForm(ctx *ui.Context, pal theme.Palette) {
 		d.headers = slices.Delete(d.headers, remove, remove+1)
 		d.expanded = len(d.headers) > 0
 	}
-	settingsHint(ctx, pal, theme.Tr("请求头保存在系统钥匙串中。", "Headers are stored in the system keychain."))
+	settingsHint(ctx, pal, theme.Tr("请求头存入系统钥匙串。", "Headers saved in system keychain."))
 }
 
 func (c *Controller) submitRemote() {
@@ -378,7 +364,7 @@ func (c *Controller) submitRemote() {
 	duplicate := slices.ContainsFunc(c.builtinOpts.Servers, func(s remoteServer) bool { return s.URL == endpoint && s.ID != id })
 	c.mu.RUnlock()
 	if duplicate {
-		d.message = theme.Tr("已添加该服务器。", "This server has already been added.")
+		d.message = theme.Tr("已添加此服务器。", "Server already added.")
 		return
 	}
 	done := make(chan remoteUpdate, 1)
@@ -399,7 +385,7 @@ func (c *Controller) submitRemote() {
 				server.Enabled = old.Enabled
 				next.Servers[i] = server
 			} else {
-				err = errors.New(theme.Tr("服务器已移除。", "Server was removed."))
+				err = errors.New(theme.Tr("服务器已移除。", "Server removed."))
 			}
 			if err == nil {
 				err = c.saveBuiltinLocked(next)

@@ -2,13 +2,11 @@ package export
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"block/internal/markdown"
 	"block/internal/mindmap"
 	"block/internal/model"
-	"block/internal/theme"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -76,7 +74,7 @@ func (c *Controller) renderPreviews() {
 		var page *markdown.ExportRaster
 		var err error
 		if req.doc == nil {
-			err = errors.New(theme.Tr("当前没有可导出的内容", "Nothing to export"))
+			err = emptyExportError()
 		} else {
 			page, err = markdown.NewExportRaster(ctx, req.doc, req.notePath, req.prefs)
 		}

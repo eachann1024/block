@@ -85,9 +85,12 @@ type Workspace struct {
 	lastDiskMarkdown     map[string]diskMarkdownSnapshot // disk text and its block-editor representation
 	lastDiskCleanRev     map[string]diskCleanRevEntry    // cached DocRev already verified clean against lastDiskMarkdown
 	headlessMainMu       sync.Mutex                      // serializes headless frames, plugin UI calls and external sync
-	ghostTitle           string                          // title typed on the no-note ghost page
-	noteSource           noteSourceView                  // editable Markdown source view of the active note
-	noteSourceSyncedTab  string                          // last active tab whose saved source mode was synced
+	ghostTitle           string                          // editable title for the current notebook
+	otherGhostTitles     map[string]string               // switched-away notebooks, memory only
+	ghostTitleError      string
+	notebookGeneration   atomic.Uint64
+	noteSource           noteSourceView // editable Markdown source view of the active note
+	noteSourceSyncedTab  string         // last active tab whose saved source mode was synced
 
 	codec        *markdown.Codec
 	loader       *noteLoader
@@ -755,11 +758,11 @@ func (w *Workspace) activateTemporaryExternalFile(rawPath string) bool {
 		activeTab:   w.state.ActiveTab,
 		tabBindings: clonePersistedTabBindings(w.state.TabBindings),
 	}
+	w.switchGhostTitle(w.state.Folder, folder)
 	w.state.Folder = folder
 	w.state.OpenTabs = []string{clean}
 	w.state.ActiveTab = clean
 	w.state.TabBindings = nil
-	w.ghostTitle = ""
 	return true
 }
 
@@ -842,7 +845,7 @@ func quitForUpdate(startInstaller func() error) error {
 		}
 		offQuit = mygo.App.OnQuit(func() { finish(startInstaller()) })
 		offCancel = mygo.App.OnQuitCanceled(func() {
-			finish(errors.New(theme.Tr("应用未退出，已取消安装更新", "The application did not quit. Update installation was canceled.")))
+			finish(errors.New(theme.Tr("应用仍在运行，安装已取消", "App still running. Install canceled.")))
 		})
 		queued = true
 		mygo.App.Quit()
@@ -998,7 +1001,7 @@ func (w *Workspace) pickAIAttachments() {
 	win := w.Window()
 	go func() {
 		paths, err := files.OpenDialog(win, mygo.OpenDialogOptions{
-			Title:    theme.Tr("添加附件", "Add attachments"),
+			Title:    theme.Tr("添加附件", "Attach files"),
 			Multiple: true,
 		})
 		if err != nil || len(paths) == 0 {
@@ -1062,11 +1065,11 @@ func (w *Workspace) inlineAIStreamRespond(ctx context.Context, ctxText, orig, dr
 }
 
 func errInlineAINotReady() error {
-	return errors.New(theme.Tr("AI 未就绪，请先在设置里配置可用的模型。", "AI is not ready. Set up a working model in Settings first."))
+	return errors.New(theme.Tr("请在设置中配置 AI 模型", "Choose an AI model in Settings"))
 }
 
 func errInlineAIEmpty() error {
-	return errors.New(theme.Tr("AI 返回为空，请重试。", "AI returned nothing. Try again."))
+	return errors.New(theme.Tr("AI 无回复，请重试", "No AI response. Retry."))
 }
 
 func (w *Workspace) annotationAIRespond(docMarkdown string, pending []*model.Annotation) map[string]model.AnnotationReply {
@@ -1075,7 +1078,7 @@ func (w *Workspace) annotationAIRespond(docMarkdown string, pending []*model.Ann
 		return out
 	}
 
-	failMsg := theme.Tr("AI 未就绪，批注已保留。请先在设置里配置模型。", "AI is not ready. Annotation kept. Set up a model in Settings.")
+	failMsg := theme.Tr("批注已保留，请在设置中配置 AI", "Comment kept. Configure AI in Settings.")
 	if w.ai.IsLiveProviderReady() {
 		type reqItem struct {
 			ID         string                 `json:"id"`
@@ -1107,11 +1110,11 @@ When unsure, prefer "answer". Return ONLY valid JSON: [{"id":"...","kind":"edit"
 		raw, err := w.ai.CompletePrompt(context.Background(), sysPrompt, userPrompt)
 		switch {
 		case err != nil:
-			failMsg = theme.Tr("AI 请求失败，批注已保留。", "AI request failed. Annotation kept.")
+			failMsg = theme.Tr("AI 请求失败，批注已保留。请重试。", "AI request failed. Comment kept. Try again.")
 		case strings.TrimSpace(raw) == "":
-			failMsg = theme.Tr("AI 返回为空，请重试。", "AI returned nothing. Try again.")
+			failMsg = theme.Tr("AI 无回复，请重试", "No AI response. Retry.")
 		default:
-			failMsg = theme.Tr("AI 没有给这条批注返回可用结果，请重试。", "AI returned no usable reply for this note. Try again.")
+			failMsg = theme.Tr("AI 批注无效，请重试", "Invalid AI comment. Retry.")
 		}
 		if err == nil && strings.TrimSpace(raw) != "" {
 			clean := stripOuterMarkdownFence(raw)
@@ -1428,7 +1431,7 @@ func (w *Workspace) wireModalCallbacks() {
 		w.mu.Unlock()
 		w.scheduleSaveSidebarWidth(clamped)
 	}
-	w.modals.SearchShortcutFn = w.runSearchPassthroughShortcut
+	w.modals.SearchShortcutFn = w.runWorkspaceAction
 	w.modals.OnStepAppZoom = w.StepAppZoom
 	w.modals.RecentNotesFn = w.recentNotePaths
 	w.modals.SetOpenFromSearchFn(func(hit model.SearchHit) {
@@ -1448,14 +1451,14 @@ func (w *Workspace) wireModalCallbacks() {
 	w.modals.ExportFn = func(format model.ExportFormat, outPath string) error {
 		active := w.ActiveNotePath()
 		if active == "" {
-			return errors.New(theme.Tr("当前没有打开的笔记", "No active note to export"))
+			return errors.New(theme.Tr("未打开笔记", "No open note"))
 		}
 		if w.noteSourceActive(active) {
 			w.syncNoteSourceBuffer()
 		}
 		sess := w.SessionFor(active)
 		if sess == nil {
-			return errors.New(theme.Tr("无法读取当前笔记", "Could not read active note"))
+			return errors.New(theme.Tr("读取笔记失败", "Can’t read note"))
 		}
 		var prefs model.ExportPreferences
 		w.mu.RLock()
@@ -1945,7 +1948,7 @@ func (w *Workspace) applyRecoveryDraft() (string, error) {
 	}
 	p, content, version := draft.Path, draft.Source, draft.DiskVersion
 	if version == nil {
-		return p, errors.New(theme.Tr("此恢复草稿缺少原始版本，请保留草稿并手动合并", "The recovery draft needs to be merged manually"))
+		return p, errors.New(theme.Tr("缺少原版，请保留草稿并手动合并。", "Original missing. Keep the draft and merge manually."))
 	}
 	if w.isNoteEditorDirty(p) {
 		return p, plugins.ErrNoteConflict
@@ -2286,6 +2289,9 @@ func (w *Workspace) installTabSurface(clean string, surf *TabSurface, verified *
 
 // OpenExportStage opens the full-window 12-theme A-Export stage for the active Markdown note.
 func (w *Workspace) OpenExportStage() bool {
+	if w.exportCtrl.IsOpen() {
+		return true
+	}
 	active := w.ActiveNotePath()
 	if active == "" {
 		return false
@@ -2622,7 +2628,7 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 				}
 			}
 			if src == nil || src.ReadOnly || src.BinaryPlist {
-				return errors.New(theme.Tr("无法确定原文件编码，未覆盖", "Cannot determine the original encoding. File not overwritten."))
+				return errors.New(theme.Tr("编码不明，未覆盖", "Unknown encoding. Not overwritten."))
 			}
 			if src.Encoding != model.TextEncodingUTF8 {
 				return w.writeEncodedSource(target, content, src)
@@ -3010,7 +3016,7 @@ func (w *Workspace) OpenInBrowser(absPath string) {
 		}
 		files.LogWarnf("open in browser failed: path=%s err=%v", absPath, err)
 		w.RunOnMain(func() {
-			w.notify(theme.Tr("无法在浏览器中打开此文件", "Couldn't open this file in a browser"), "error")
+			w.notify(theme.Tr("浏览器无法打开此文件", "Can’t open in browser"), "error")
 			w.RequestRedraw()
 		})
 	}()
@@ -3044,7 +3050,7 @@ func (w *Workspace) openInDefaultApp(absPath string) {
 		if err := mygo.Shell.OpenPath(absPath); err != nil {
 			files.LogWarnf("open file in default app failed: path=%s err=%v", absPath, err)
 			w.RunOnMain(func() {
-				w.notify(theme.Tr("没有能打开此文件的默认应用", "No default app could open this file"), "error")
+				w.notify(theme.Tr("无默认应用", "No default app"), "error")
 				w.RequestRedraw()
 			})
 		}
@@ -4175,7 +4181,6 @@ func (w *Workspace) setNotebook(folder string, deferActiveLoad bool) error {
 	var restoredTabs []string
 	var restoredActive string
 	if switched {
-		w.ghostTitle = ""
 		if err := w.flushDirtySessionsLocked(); err != nil {
 			w.bgSaveMu.Unlock()
 			return err
@@ -4222,6 +4227,7 @@ func (w *Workspace) setNotebook(folder string, deferActiveLoad bool) error {
 	w.mu.Lock()
 	w.applySyncedStateLocked(next, !switched)
 	if switched {
+		w.switchGhostTitle(prevFolder, clean)
 		for _, sess := range w.sessions {
 			if sess != nil {
 				oldSessions = append(oldSessions, sess)
@@ -4775,25 +4781,46 @@ func (w *Workspace) handleExternalNotebookReclaim(renamedFrom, newRoot, nbID str
 	}
 }
 
-// ChooseNotebookDialog opens the native directory picker to switch notebooks.
-func (w *Workspace) ChooseNotebookDialog() {
-	w.chooseFolder(func(path string) { _ = w.SetNotebook(path) })
+// Keep unfinished titles local to their notebook. Call only after a successful switch.
+func (w *Workspace) switchGhostTitle(from, to string) {
+	w.notebookGeneration.Add(1)
+	w.ghostTitleError = ""
+	if from != "" && w.ghostTitle != "" {
+		if w.otherGhostTitles == nil {
+			w.otherGhostTitles = make(map[string]string)
+		}
+		w.otherGhostTitles[from] = w.ghostTitle
+	}
+	w.ghostTitle = w.otherGhostTitles[to]
+	delete(w.otherGhostTitles, to)
 }
 
-// chooseFolder reports the folder picked in the native dialog on the main thread.
-func (w *Workspace) chooseFolder(picked func(path string)) {
+// ChooseNotebookDialog shares one picker across the menu, welcome page and sidebar.
+func (w *Workspace) ChooseNotebookDialog() {
 	if !mygo.App.IsReady() {
 		return
 	}
-	win := w.Window()
+
+	win, generation, folder := w.Window(), w.notebookGeneration.Load(), w.ActiveNotebook()
+	title := theme.Tr("选择笔记本目录", "Choose notebook folder")
 	go func() {
-		paths, err := files.OpenDialog(win, mygo.OpenDialogOptions{
-			Title:     theme.Tr("选择笔记本文件夹", "Choose notebook folder"),
-			Directory: true,
+		paths, err := files.OpenDialog(win, mygo.OpenDialogOptions{Title: title, Directory: true})
+		mygo.RunOnMain(func() {
+			if generation != w.notebookGeneration.Load() || folder != w.ActiveNotebook() || win != w.Window() {
+				return
+			}
+			if err != nil {
+				if !errors.Is(err, context.Canceled) {
+					w.setNotice(err.Error())
+				}
+				return
+			}
+			if len(paths) > 0 && paths[0] != "" {
+				if err := w.SetNotebook(paths[0]); err != nil {
+					w.setNotice(err.Error())
+				}
+			}
 		})
-		if err == nil && len(paths) > 0 && paths[0] != "" {
-			mygo.RunOnMain(func() { picked(paths[0]) })
-		}
 	}()
 }
 
@@ -4843,8 +4870,8 @@ func (w *Workspace) resortNotebook(folder string, opts files.ScanOptions, target
 			if w.state.Folder == folder && w.entriesRevision == rev && w.lastScanErr == "" && scanOptionsEqual(opts, w.scanOptionsLocked()) {
 				w.entries = sorted
 				w.entriesRevision++
-				w.mu.Unlock()
 				files.SaveTreeSnapshotAsync(w.dataDir, folder, opts, sorted)
+				w.mu.Unlock()
 				return
 			}
 			w.mu.Unlock()
@@ -4896,10 +4923,11 @@ func (w *Workspace) rescanNotebook() bool {
 			w.entriesRevision++
 		}
 	}
-	w.mu.Unlock()
+	// Queue under the publication lock so saves follow entriesRevision order.
 	if err == nil && folder != "" && (changed || len(entries) == 0) {
 		files.SaveTreeSnapshotAsync(w.dataDir, folder, opts, list)
 	}
+	w.mu.Unlock()
 	if err != nil && changed {
 		files.LogWarnf("workspace scan failed: folder=%s err=%v", folder, err)
 		w.notify(scanErr, "error")
@@ -5012,7 +5040,7 @@ func (w *Workspace) OpenNewTab() {
 func (w *Workspace) openDraftTab(focusTitle bool) {
 	folder := w.ActiveNotebook()
 	if folder == "" {
-		w.setNotice(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
+		w.setNotice(theme.Tr("先打开笔记本", "Open a notebook first"))
 		return
 	}
 	w.modals.CloseSettings()
@@ -5169,16 +5197,27 @@ func (w *Workspace) materializeDraftTab(draftPath string, pendingPaste bool) (st
 		dir = folder
 	}
 	if dir == "" {
-		return "", errors.New(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
+		return "", errors.New(theme.Tr("先打开笔记本", "Open a notebook first"))
 	}
 	return w.createDraftFile(cleanDraft, sess, folder, dir, "")
 }
 
-// CreateNewNote creates an Untitled.md / 未命名.md note, switches to it immediately, and starts inline rename.
+// CreateNewNote submits the visible start-page title or opens an untitled note for inline rename.
 func (w *Workspace) CreateNewNote() (string, error) {
 	folder := w.ActiveNotebook()
 	if folder == "" {
-		return "", errors.New(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
+		return "", errors.New(theme.Tr("先打开笔记本", "Open a notebook first"))
+	}
+	// A typed start-page title belongs to the same New Note command.
+	// Folder context menus still call CreateNewNoteIn with an explicit target.
+	if w.ActiveNotePath() == "" && strings.TrimSpace(w.ghostTitle) != "" && (len(w.Entries()) == 0 || theme.Ocean().StartActions()[0] == "") {
+		path, err := w.createNamedNote(folder, w.ghostTitle)
+		if err != nil {
+			w.ghostTitleError = err.Error()
+			return "", err
+		}
+		w.ghostTitle, w.ghostTitleError = "", ""
+		return path, nil
 	}
 	return w.CreateNewNoteIn(w.targetCreateDir(folder))
 }
@@ -5187,7 +5226,7 @@ func (w *Workspace) CreateNewNote() (string, error) {
 func (w *Workspace) CreateNewNoteIn(dir string) (string, error) {
 	folder := w.ActiveNotebook()
 	if folder == "" || dir == "" {
-		return "", errors.New(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
+		return "", errors.New(theme.Tr("先打开笔记本", "Open a notebook first"))
 	}
 	created, err := files.CreateNewNote(dir, theme.IsEn())
 	if err != nil {
@@ -5211,7 +5250,7 @@ func (w *Workspace) CreateNewNoteIn(dir string) (string, error) {
 func (w *Workspace) CreateNewFolder() (string, error) {
 	folder := w.ActiveNotebook()
 	if folder == "" {
-		return "", errors.New(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
+		return "", errors.New(theme.Tr("先打开笔记本", "Open a notebook first"))
 	}
 	return w.CreateNewFolderIn(w.targetCreateDir(folder))
 }
@@ -5221,7 +5260,7 @@ func (w *Workspace) CreateNewFolder() (string, error) {
 func (w *Workspace) CreateNewFolderIn(dir string) (string, error) {
 	folder := w.ActiveNotebook()
 	if folder == "" || dir == "" {
-		return "", errors.New(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
+		return "", errors.New(theme.Tr("先打开笔记本", "Open a notebook first"))
 	}
 	created, err := files.CreateNewFolder(dir, theme.IsEn())
 	if err != nil {
@@ -5377,20 +5416,20 @@ func (w *Workspace) materializeDraftTabWithTitle(draftPath, newTitle string) (st
 	w.mu.RLock()
 	if !w.draftTabs[cleanDraft] {
 		w.mu.RUnlock()
-		return "", errors.New(theme.Tr("草稿标签页已失效", "Draft tab is no longer active"))
+		return "", errors.New(theme.Tr("草稿标签失效", "Draft tab expired"))
 	}
 	sess := w.sessions[cleanDraft]
 	folder := w.state.Folder
 	w.mu.RUnlock()
 	if sess == nil {
-		return "", errors.New(theme.Tr("草稿标签页已失效", "Draft tab is no longer active"))
+		return "", errors.New(theme.Tr("草稿标签失效", "Draft tab expired"))
 	}
 	dir := filepath.Dir(cleanDraft)
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		dir = folder
 	}
 	if dir == "" {
-		return "", errors.New(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
+		return "", errors.New(theme.Tr("先打开笔记本", "Open a notebook first"))
 	}
 	if strings.TrimSpace(newTitle) == "" {
 		return "", errors.New(theme.Tr("名称不能为空", "Name cannot be empty"))
@@ -5405,7 +5444,7 @@ func (w *Workspace) createDraftFile(cleanDraft string, sess *editor.Session, fol
 	w.mu.Lock()
 	if !w.draftTabs[cleanDraft] || w.sessions[cleanDraft] != sess {
 		w.mu.Unlock()
-		return "", errors.New(theme.Tr("草稿标签页已失效", "Draft tab is no longer active"))
+		return "", errors.New(theme.Tr("草稿标签失效", "Draft tab expired"))
 	}
 	var cleanCreated string
 	var err error
@@ -8105,7 +8144,7 @@ func (item *fileBatchItem) check(w *Workspace) error {
 		if sourceChanged ||
 			(tab.session != nil && (w.sessions[path] != tab.session || tab.session.Dirty() || tab.session.DocRev() != tab.rev)) ||
 			(tab.surface != nil && (w.surfaces[path] != tab.surface || tab.surface.IsDirty())) {
-			return fmt.Errorf(theme.Tr("编辑内容已变化，已跳过 %s", "Skipped %s because the editor changed"), filepath.Base(path))
+			return fmt.Errorf(theme.Tr("内容已变，跳过 %s", "Content changed. Skipped %s."), filepath.Base(path))
 		}
 	}
 	return nil
@@ -8297,7 +8336,7 @@ func (w *Workspace) flushSingleSessionLockedOpts(path string, onSaved func(strin
 	}
 	if source != nil && source.IsDirty() {
 		if source.IsPluginViewer() {
-			return errors.New(theme.Tr("请先在插件中保存修改", "Save changes in the plugin first"))
+			return errors.New(theme.Tr("先在插件中保存", "Save in plugin first"))
 		}
 		return source.saveSource()
 	}
@@ -8306,7 +8345,7 @@ func (w *Workspace) flushSingleSessionLockedOpts(path string, onSaved func(strin
 	}
 	if isVirtual {
 		if sess.HasInlineTitleDraft() || draftHasContent(sess, noteSourceActive, sourceDirty, sourceText) {
-			return errors.New(theme.Tr("草稿尚未保存，请重试", "The draft is still unsaved. Try again."))
+			return errors.New(theme.Tr("草稿未保存，请重试", "Draft unsaved. Retry."))
 		}
 		return nil
 	}
@@ -8892,21 +8931,15 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		w.ToggleSidebar(vpW)
 		return
 	}
-	if matchAction("new_note") {
-		_, _ = w.CreateNewNote()
-		return
-	}
-	if matchRaw("cmd-t") {
-		w.OpenNewTab()
-		return
-	}
-	if matchRaw("cmd-shift-n") {
-		_, _ = w.CreateNewFolder()
-		return
-	}
-	if matchRaw("cmd-o") {
-		w.ChooseNotebookDialog()
-		return
+	for _, key := range [...]struct{ id, shortcut string }{
+		{"new_note", modals.EffectiveShortcut(st, "new_note")}, {"new_tab", "cmd-t"}, {"new_folder", "cmd-shift-n"}, {"open_folder", "cmd-o"},
+	} {
+		if matchRaw(key.shortcut) {
+			if !c.ShortcutRepeated() {
+				w.runWorkspaceAction(key.id)
+			}
+			return
+		}
 	}
 	if matchRaw("cmd-w") || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyF4)) {
 		w.CloseActiveTab()
@@ -8933,7 +8966,9 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		}
 	}
 	if matchAction("export_image") {
-		w.OpenExportStage()
+		if !c.ShortcutRepeated() {
+			w.runWorkspaceAction("export_image")
+		}
 		return
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyS) {
@@ -8991,12 +9026,9 @@ func (w *Workspace) handlePluginCommandShortcuts(c *ui.Context) {
 	textFocused := c.FocusTakesText() || w.sidebarUI.HasTreeFocus(c) ||
 		(sess != nil && (sess.IsFindOpen() || sess.IsInlineAIOpen() || sess.IsSlashMenuOpen()))
 	run := func(pluginID, commandID string) {
-		sup.RunCommandAsync(pluginID, commandID, plugins.CommandContext{
-			Note:      sup.ActiveNoteRel(),
-			File:      w.ActiveNotePath(),
-			Selection: w.activeSelectionText(),
-			Source:    "shortcut",
-		})
+		if !c.ShortcutRepeated() {
+			w.runPluginAction(pluginID, commandID, "shortcut")
+		}
 	}
 	w.armPluginChords()
 	if p := w.pluginChordFrame; p != nil {
@@ -9244,7 +9276,11 @@ func (w *Workspace) renderFullWindowStage(c *ui.Context, stage windowCornerStage
 	bui.ApplyUIFontFeatures(root)
 	bui.Probe(root, "workspace-root")
 	root.Children(func() {
-		bui.FullWindow(c, id).Transition(bui.SurfaceStageTransition()).Children(render)
+		if stage == windowStageExport {
+			bui.EdgeToEdgePage(c, id).Transition(bui.SurfaceStageTransition()).Children(render)
+		} else {
+			bui.FullWindow(c, id).Transition(bui.SurfaceStageTransition()).Children(render)
+		}
 		if stage != windowStageExport {
 			w.modals.RenderModals(c)
 		}
@@ -9337,13 +9373,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					sourceDirty := w.noteSourceDirtyLocked(notePath)
 					w.mu.RUnlock()
 					if currentSession != nil && (currentSession.Dirty() || sourceDirty) {
-						w.historyView.ErrorMsg = theme.Tr("笔记已有新编辑，无法恢复", "The note has newer edits")
+						w.historyView.ErrorMsg = theme.Tr("笔记已变，无法恢复", "Note changed. Can’t restore.")
 						w.RequestRedraw()
 						return
 					}
 					restoredText, err := files.ReadHistorySnapshotForRestore(notePath, snapID)
 					if err == nil && (snapID != w.historyView.SelectedID || restoredText != previewText) {
-						err = errors.New(theme.Tr("所选版本与预览不符，请重新选择", "The selected version does not match the preview. Select it again."))
+						err = errors.New(theme.Tr("版本与预览不符，请重选", "Version mismatch. Choose again."))
 					}
 					if err != nil {
 						w.historyView.ErrorMsg = err.Error()
@@ -9352,7 +9388,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					}
 					preRestore, _, err := files.ReadNote(notePath)
 					if err == nil && preRestore != w.historyView.CurrentText {
-						err = errors.New(theme.Tr("文件已变化，请重新对比", "The file changed. Compare it again before restoring"))
+						err = errors.New(theme.Tr("文件已变，请重新对比", "File changed. Compare again."))
 					}
 					if err == nil {
 						_, err = files.RecordHistorySnapshot(notePath, preRestore, model.HistoryBeforeRestore)
@@ -9370,7 +9406,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					w.historyToast = &HistoryToast{
 						Active:              true,
 						NotePath:            notePath,
-						Message:             theme.Tr("已恢复到所选历史版本", "Restored selected snapshot"),
+						Message:             theme.Tr("已恢复所选版本", "Version restored"),
 						UndoContent:         preRestore,
 						RestoredFingerprint: files.TextFingerprint(restoredText, false),
 						CanUndo:             preRestore != restoredText,
@@ -9522,10 +9558,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 	tbSurface := SurfaceEmpty
 	var srcStatus, zoomPctStr string
+	var srcStatusError bool
 	var zoomFit, svgShowSource, htmlShowSource, htmlHasSource bool
 	if activeSurf != nil {
 		tbSurface = activeSurf.TitlebarSurface()
-		srcStatus = activeSurf.SourceStatusLabel()
+		srcStatus, srcStatusError = activeSurf.sourceStatus()
 		if activeSurf.IsPreviewZoomActive() {
 			zoomPctStr = activeSurf.ZoomPctString()
 		}
@@ -9560,7 +9597,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	c.Key("workspace-root")
 	root := ui.Column(c).Fill().Background(shellGround).TextColor(pal.Text).Clip()
 	if glassShell && !aiImmersive {
-		root.Padding(theme.GlassShellPad)
+		root.Padding(theme.GlassShellPad, 0, 0, 0)
+		if inSettings {
+			root.Background(pal.Glass(false).SettingsCanvasBG)
+		} else {
+			root.Background(pal.Paper)
+		}
 	}
 	if feats := theme.UIFontFeatures(); len(feats) > 0 {
 		root.FontFeatures(feats...)
@@ -9719,18 +9761,16 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			}
 			pluginButtons, dockPlugin := w.pluginTitlebarButtons()
 			tbProps = TitlebarProps{
-				OnDocumentScroll:   scrollNote,
-				DeferMenus:         w.deferChromePopup,
-				SidebarWide:        sidebarWide,
-				SidebarAutoHidden:  sidebarAutoHidden,
-				SidebarFloating:    w.edgeFloat.LeftOpen() || layout.SidebarDrawer,
-				SidebarExpandCueAt: sidebarExpandCueAt,
-				SidebarWidth:       dockedSidebarWidth,
-				InSettings:         inSettings,
-				SettingsTabLabel:   w.modals.ActiveSettingsTabTitle(),
-				RenderSettingsLeading: func(c *ui.Context) bool {
-					return w.modals.RenderSettingsTitlebarLeading(c, func() { w.ToggleSidebar(vpW) })
-				},
+				OnDocumentScroll:         scrollNote,
+				DeferMenus:               w.deferChromePopup,
+				SidebarWide:              sidebarWide,
+				SidebarAutoHidden:        sidebarAutoHidden,
+				SidebarFloating:          w.edgeFloat.LeftOpen() || layout.SidebarDrawer,
+				SidebarExpandCueAt:       sidebarExpandCueAt,
+				SidebarWidth:             dockedSidebarWidth,
+				InSettings:               inSettings,
+				SettingsTabLabel:         w.modals.ActiveSettingsTabTitle(),
+				RenderSettingsLeading:    w.modals.RenderSettingsTitlebarLeading,
 				RenderSettingsTrailing:   settingsTrailing,
 				SettingsTrailingIsField:  settingsTrailing != nil && w.modals.SettingsTitlebarTrailingIsField(),
 				SettingsStoreDetail:      settingsTrailing != nil && modals.IsStoreTab(w.modals.ActiveSettingsTab()) && !w.modals.SettingsTitlebarTrailingIsField(),
@@ -9777,17 +9817,18 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				IsDirty: func(path string) bool {
 					return dirtyTabs[path]
 				},
-				ActiveSurface:   tbSurface,
-				SourceStatus:    srcStatus,
-				PreviewZoomPct:  zoomPctStr,
-				PreviewZoomFit:  zoomFit,
-				SVGShowSource:   svgShowSource,
-				HTMLShowSource:  htmlShowSource,
-				HTMLHasSource:   htmlHasSource,
-				NoteSourceView:  w.noteSourceActive(activeTab),
-				SourceWrap:      activeSurf.sourceWrap(),
-				HasCopyableText: activeSurf != nil && activeSurf.HasCopyableText(),
-				CanFormatJSON:   activeSurf != nil && activeSurf.CanFormatJSON(),
+				ActiveSurface:     tbSurface,
+				SourceStatus:      srcStatus,
+				SourceStatusError: srcStatusError,
+				PreviewZoomPct:    zoomPctStr,
+				PreviewZoomFit:    zoomFit,
+				SVGShowSource:     svgShowSource,
+				HTMLShowSource:    htmlShowSource,
+				HTMLHasSource:     htmlHasSource,
+				NoteSourceView:    w.noteSourceActive(activeTab),
+				SourceWrap:        activeSurf.sourceWrap(),
+				HasCopyableText:   activeSurf != nil && activeSurf.HasCopyableText(),
+				CanFormatJSON:     activeSurf != nil && activeSurf.CanFormatJSON(),
 				sourceEncodingMenu: func() []bui.MenuItemSpec {
 					return w.sourceEncodingMenu(activeSurf)
 				},
@@ -9868,7 +9909,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				CollabBadge:      w.collabBadgeForPath,
 				OnToggleCollab:   toggleCollab,
 				OnCollabPinLocked: func() {
-					w.notify(theme.Tr("协同进行中，暂不可收回顶栏", "Stays in titlebar while collaborating"), "info")
+					w.notify(theme.Tr("协同中无法收回顶栏", "Can’t unpin while sharing"), "info")
 				},
 				OnToggleAI: func() {
 					w.ToggleAIPanel()
@@ -9891,7 +9932,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					}
 					if txt := activeSurf.CurrentText(); txt != "" {
 						c.Services().WriteClipboard(txt)
-						w.notify(theme.Tr("已复制全部内容", "Copied content"), "success")
+						w.notify(theme.Tr("已全部复制", "Copied all"), "success")
 					}
 				},
 				OnFormatJSON: func() {
@@ -9904,7 +9945,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						return
 					}
 					if !changed {
-						w.notify(theme.Tr("JSON 已是规范格式", "JSON is already formatted"), "info")
+						w.notify(theme.Tr("JSON 已格式化", "JSON already formatted"), "info")
 						return
 					}
 					w.notify(theme.Tr("已格式化 JSON", "Formatted JSON"), "success")
@@ -10046,6 +10087,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				StartupReveal:              reveal.Active,
 				RevealOpacity:              reveal.Opacity,
 			}
+			if inSettings && w.modals.ActiveSettingsTab() == "appearance" {
+				tbProps.SettingsTabLabel = "appearance"
+			}
 			if !glassShell {
 				// Reserve the normal titlebar row now, then fill it after the editor
 				// has handed us its live query and actions for this frame.
@@ -10104,7 +10148,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						glassBrandFn = func() { renderBrandBand("sidebar-brand-band", headerWidth) }
 					}
 					dockOpen := layout.SidebarDocked && !layout.SidebarDrawer
-					tbProps.sidebarReveal = bui.DockPanelGapSnap(c, "docked-sidebar-slot", dockOpen, layout.SidebarWidth, dockGap, false, exitedAIImmersive, func() {
+					tbProps.sidebarReveal = bui.DockPanelGapSnap(c, "docked-sidebar-slot", dockOpen, layout.SidebarWidth, 0, false, exitedAIImmersive, func() {
 						if layout.SidebarDrawer {
 							ui.Box(c.Key("docked-sidebar-drawer-placeholder")).Width(layout.SidebarWidth).FillHeight()
 							return
@@ -10135,43 +10179,25 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						sidebarHeader.Opacity(smoothStep(tbProps.sidebarReveal)).IgnoreInput(true)
 					}
 
-					// Right Floating Paper Card (Settings Canvas, or Note Editor + Docked AI Panel).
-					cardLeft := theme.SolidShellInset
-					if layout.SidebarDocked || glassShell {
-						cardLeft = 0
-					}
-					cardPadRight, cardPadBottom := theme.SolidShellInset, theme.SolidShellInset
-					if glassShell {
-						cardPadRight, cardPadBottom = 0, 0
-					}
+					// The native window owns the outside edge. Only floating drawers
+					// and popovers need a second rounded surface.
 					aiEligible := aiEnabled && !inSettings && w.ai.IsOpen() && activeSurf == nil && activeSess != nil && activeSess.IsMarkdownNote()
 					if !aiEligible {
 						w.syncAIEditorSelectionHidden(activeTab)
 					}
 					if inSettings {
-						minMainW := max(min(layout.ContentFloor, vpW)-cardLeft-cardPadRight, 0)
+						minMainW := max(min(layout.ContentFloor, vpW), 0)
 						if glassShell {
 							minMainW = 0
 						}
-						ui.Box(c.Key("stage-settings-slot")).Grow(1).MinWidth(minMainW).FillHeight().
-							Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
-							settingsRad := theme.RadiusLG
+						ui.Box(c.Key("stage-settings-slot")).Grow(1).MinWidth(minMainW).FillHeight().Children(func() {
 							settingsBG := chrome.Card
 							if glassShell {
-								settingsRad = theme.RadiusSlab
 								settingsBG = pal.Glass(false).SettingsCanvasBG
 							}
-							settingsCard := bui.Elevate(
-								ui.Column(c.Key("stage-settings")).Fill().Radius(settingsRad).Clip().
-									Background(settingsBG).
-									Transition(bui.SurfaceStageTransition()),
-								theme.ElevationCard,
-							)
-							if theme.VellumEnabled() {
-								settingsCard.NoShadow().Border(1, pal.Hairline)
-							}
-							if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
-								settingsCard.Border(0.5, pal.Glass(false).PaperBorder)
+							settingsCard := ui.Column(c.Key("stage-settings")).Fill().Clip().Background(settingsBG).Transition(bui.SurfaceStageTransition())
+							if layout.SidebarDocked {
+								settingsCard.InsetShadow(1, 0, 0, 0, pal.Hairline)
 							}
 							settingsCard.Children(func() {
 								bui.ClearWebViewHoles()
@@ -10181,18 +10207,17 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									})
 								})
 								if glassShell {
-									bui.GlassTopScrollEdge(c, "settings-top-scroll-edge", settingsBG)
+									bui.GlassTitlebarEdge(c, "settings-top-scroll-edge", settingsBG)
 								}
 							})
 						})
 					} else {
-						cardHorizMargin := cardLeft + cardPadRight
-						effMainW := max(layout.MainWidth-cardHorizMargin, 0)
+						effMainW := max(layout.MainWidth, 0)
 						minMainW := float32(0)
 						// Keep the floor off until the AI slot finishes closing, or it would
 						// shove the closing panel out instead of letting it slide away.
 						if !glassShell && !layout.ChatDocked && w.chatDockP <= 0 {
-							minMainW = max(min(layout.ContentFloor, vpW)-cardHorizMargin, 0)
+							minMainW = max(min(layout.ContentFloor, vpW), 0)
 						}
 						aiOpen := w.ai.IsOpen()
 						if aiOpen && w.pluginUI != nil {
@@ -10228,26 +10253,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							bui.ClearWebViewHoles()
 						}
 
-						ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().
-							Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
-							cardElev := theme.ElevationCard
-							if pal.Dark && pal.SkinRepaintsShell() {
-								cardElev = theme.ElevationDialog
-							}
-							cardRad := theme.RadiusLG
-							if glassShell {
-								cardRad = theme.RadiusSlab
-							}
-							panelCard := bui.Elevate(
-								ui.Row(c.Key("workspace-panel-card")).Fill().Radius(cardRad).Clip().
-									Background(chrome.Card),
-								cardElev,
-							)
-							if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
-								panelCard.Border(theme.GlassBorderWidth, pal.Glass(false).PaperBorder)
-							}
-							if theme.VellumEnabled() {
-								panelCard.NoShadow().Border(1, pal.Hairline)
+						ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().Children(func() {
+							panelCard := ui.Row(c.Key("workspace-panel-card")).Fill().Clip().Background(chrome.Card)
+							if layout.SidebarDocked {
+								panelCard.InsetShadow(1, 0, 0, 0, pal.Hairline)
 							}
 							bui.Probe(panelCard, "workspace-panel-card")
 							paperEdgeBG := chrome.Card
@@ -10285,7 +10294,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 													w.bgSaveMu.Lock()
 													defer w.bgSaveMu.Unlock()
 													if sess := w.SessionFor(toast.NotePath); sess != nil && (sess.Dirty() || w.noteSourceDirty(toast.NotePath)) {
-														w.setNotice(theme.Tr("笔记已有新编辑，无法撤回恢复", "The note has newer edits"))
+														w.setNotice(theme.Tr("笔记已变，无法撤回恢复", "Note changed. Can’t undo restore."))
 														return
 													}
 													if err := files.CheckTextVersion(toast.NotePath, toast.RestoredFingerprint); err != nil {
@@ -10353,7 +10362,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												w.renderNoteSource(c, activeSess, &tbProps)
 												w.syncCollabFrame(activeSess, activeTab)
 											case activeSess != nil:
+												activeSess.SetCompactGutter(effMainW < 600*theme.Zoom())
 												activeSess.SetEdgeFloatInsets(edgeSafeL, edgeSafeR)
+												activeSess.SetSidebarDrawerOpen(layout.SidebarDrawer && !aiImmersive)
 												activeSess.SetOutlineForceNarrow(!layout.ShowOutline || w.edgeFloat.LeftOpen())
 												activeSess.SetOutlineViewMode(stSnap.OutlineView)
 												activeSess.SetRenderMarkdownCodeBlocks(stSnap.RenderMarkdownCodeBlocks)
@@ -10403,7 +10414,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
 												if heldSess != nil {
+													heldSess.SetCompactGutter(effMainW < 600*theme.Zoom())
 													heldSess.SetEdgeFloatInsets(edgeSafeL, edgeSafeR)
+													heldSess.SetSidebarDrawerOpen(layout.SidebarDrawer && !aiImmersive)
 													heldSess.SetOutlineForceNarrow(!layout.ShowOutline || w.edgeFloat.LeftOpen())
 													heldSess.SetOutlineViewMode(stSnap.OutlineView)
 													heldSess.SetRenderMarkdownCodeBlocks(stSnap.RenderMarkdownCodeBlocks)
@@ -10432,7 +10445,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 								})
 
 								if glassShell {
-									bui.GlassTopScrollEdge(c, "paper-top-scroll-edge", paperEdgeBG)
+									bui.GlassTitlebarEdge(c, "paper-top-scroll-edge", paperEdgeBG)
 								} else {
 									w.chatDockP = bui.DockPanelHandoff(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, exitedAIImmersive, dockHandoff, func() {
 										if mindMapAIOpen {
@@ -10514,7 +10527,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				if scrim.Clicked() {
 					w.ToggleSidebar(vpW)
 				}
-				drawerW := min(ClampSidebarWidth(w.sidebarWidth), max(vpW-40, SidebarMinW))
+				drawerW := min(ClampSidebarWidth(w.sidebarWidth), max(vpW-40, 1))
 				c.Key("sidebar-drawer-panel")
 				drawerBox := ui.Row(c).Absolute().
 					Left(drawerInset).Top(drawerTop).Bottom(drawerInset).
@@ -11017,9 +11030,9 @@ func (w *Workspace) renderPluginOverlays(c *ui.Context, dockID string) {
 		w.pluginUI.renderToast(c, dockID)
 	}
 	if w.palette.IsOpen() {
-		var items []PaletteItem
+		items := make([]PaletteItem, 0, 12)
+		st := w.State()
 		if sup := w.Plugins(); sup != nil {
-			st := w.State()
 			for _, cmd := range sup.Commands() {
 				var ic *plugins.DuoIconSpec
 				if len(cmd.Icon.StrokePaths) > 0 {
@@ -11035,24 +11048,67 @@ func (w *Workspace) renderPluginOverlays(c *ui.Context, dockID string) {
 				})
 			}
 		}
+		items = w.appendWorkspaceCommands(items, st)
 		w.palette.Render(c, items, func(chosen PaletteItem) {
 			files.LogActionf("command %s", chosen.ID)
-			sup := w.Plugins()
-			if sup == nil {
+			if pluginID, cmdID, ok := strings.Cut(chosen.ID, "/"); ok {
+				w.runPluginAction(pluginID, cmdID, "palette")
 				return
 			}
-			pluginID, cmdID, ok := strings.Cut(chosen.ID, "/")
-			if !ok {
-				return
+			// Recheck the current view, since a note can close while filtering.
+			for _, cmd := range w.appendWorkspaceCommands(nil, w.State()) {
+				if cmd.ID == chosen.ID {
+					w.runWorkspaceAction(cmd.ID)
+					return
+				}
 			}
-			sup.RunCommandAsync(pluginID, cmdID, plugins.CommandContext{
-				Note:      sup.ActiveNoteRel(),
-				File:      w.ActiveNotePath(),
-				Selection: w.activeSelectionText(),
-				Source:    "palette",
-			})
 		})
 	}
+}
+
+func (w *Workspace) runPluginAction(pluginID, cmdID, source string) {
+	if sup := w.Plugins(); sup != nil {
+		sup.RunCommandAsync(pluginID, cmdID, plugins.CommandContext{
+			Note: sup.ActiveNoteRel(), File: w.ActiveNotePath(), Selection: w.activeSelectionText(), Source: source,
+		})
+	}
+}
+
+func (w *Workspace) appendWorkspaceCommands(items []PaletteItem, st model.AppState) []PaletteItem {
+	sess := w.ActiveSession()
+	if sess != nil && (sess.HasMindMapFullscreen() || sess.IsLightboxOpen()) || w.sidebarUI.RenamingPath != "" {
+		return items
+	}
+	add := func(id, title, shortcut string) {
+		if shortcut == "" {
+			shortcut = modals.EffectiveShortcut(st, id)
+		}
+		items = append(items, PaletteItem{ID: id, Title: title, Shortcut: shortcut})
+	}
+	if st.Folder != "" {
+		add("quick_open", theme.Tr("快速打开", "Quick open"), "")
+		add("search", theme.Tr("搜索笔记", "Search notes"), "")
+		add("new_note", theme.Tr("新建笔记", "New note"), "")
+		add("new_tab", theme.Tr("新建标签页", "New tab"), "cmd-t")
+		add("new_folder", theme.Tr("新建文件夹", "New folder"), "cmd-shift-n")
+	}
+	surf := w.ActiveSurface()
+	if sess != nil || surf != nil && (surf.ShowsSource() || surf.csv != nil && surf.csv.sheet != nil) {
+		add("find", theme.Tr("页内查找", "Find in page"), "")
+	}
+	if sess != nil {
+		add("export_image", theme.Tr("导出…", "Export…"), "")
+		if !isDraftTabPath(st.ActiveTab) {
+			add("page_history", theme.Tr("页面历史…", "Page history…"), "")
+		}
+	}
+	add("open_folder", theme.Tr("打开文件夹…", "Open folder…"), "cmd-o")
+	add("toggle_sidebar", theme.Tr("切换侧栏", "Toggle sidebar"), "")
+	if w.ai.Enabled() {
+		add("toggle_ai", theme.Tr("切换 AI 面板", "Toggle AI panel"), "")
+	}
+	add("settings", theme.Tr("设置", "Settings"), bui.SettingsShortcut)
+	return items
 }
 
 func (w *Workspace) renderSidebarColumn(
@@ -11311,7 +11367,7 @@ func (w *Workspace) unpinAllTitlebarTools() bool {
 		s.UnpinnedPluginButtons = append(ids, cleanSlotList(s.UnpinnedPluginButtons, live)...)
 	})
 	if err != nil {
-		w.notify(theme.Tr("保存固定设置失败", "Failed to save pinned tools"), "error")
+		w.notify(theme.Tr("固定设置未保存", "Pins not saved"), "error")
 		return false
 	}
 	w.mu.Lock()
@@ -11340,7 +11396,7 @@ func (w *Workspace) setPinnedTitlebarTools(ids []string) bool {
 	})
 	if err != nil {
 		files.LogWarnf("save pinned titlebar tools: %v", err)
-		w.notify(theme.Tr("保存固定设置失败", "Failed to save pinned tools"), "error")
+		w.notify(theme.Tr("固定设置未保存", "Pins not saved"), "error")
 		return false
 	}
 	w.mu.Lock()
@@ -11362,7 +11418,7 @@ func (w *Workspace) togglePinnedPluginButton(slotID string) bool {
 	})
 	if err != nil {
 		files.LogWarnf("pinned plugin buttons save failed: %v", err)
-		msg := theme.Tr("保存固定设置失败", "Failed to save pinned tools")
+		msg := theme.Tr("固定设置未保存", "Pins not saved")
 		w.notify(msg, "error")
 		w.RequestRedraw()
 		return false
@@ -11387,7 +11443,7 @@ func (w *Workspace) reorderPluginTitlebarButton(slotID, targetSlotID string, aft
 	})
 	if err != nil {
 		files.LogWarnf("reorder plugin titlebar buttons save failed: %v", err)
-		msg := theme.Tr("保存拓展排序失败", "Failed to save extension order")
+		msg := theme.Tr("扩展排序未保存", "Extension order not saved")
 		w.notify(msg, "error")
 		w.RequestRedraw()
 		return false
@@ -11411,7 +11467,7 @@ func (w *Workspace) setPluginToolbarPosition(pos string) bool {
 	})
 	if err != nil {
 		files.LogWarnf("plugin toolbar position save failed: %v", err)
-		msg := theme.Tr("保存工具栏位置失败", "Failed to save toolbar position")
+		msg := theme.Tr("工具栏位置未保存", "Toolbar position not saved")
 		w.notify(msg, "error")
 		w.RequestRedraw()
 		return false
@@ -11427,7 +11483,7 @@ func (w *Workspace) setPluginToolbarPosition(pos string) bool {
 // whether an update check is currently in flight, and concise labels for tooltip & menu.
 func brandUpdateHint(snap updater.Indicator) (hasUpdate, checking bool, tip, menuLabel, menuHint string) {
 	if snap.Status == updater.StatusChecking {
-		return false, true, "", theme.Tr("正在检查更新…", "Checking for updates…"), ""
+		return false, true, "", theme.Tr("检查更新中…", "Checking for updates…"), ""
 	}
 	if !snap.HasActionableUpdate() {
 		return false, false, "", "", ""
@@ -11440,12 +11496,12 @@ func brandUpdateHint(snap updater.Indicator) (hasUpdate, checking bool, tip, men
 	case updater.StatusDownloading:
 		return false, false, "", theme.Tr("正在下载更新", "Downloading update"), fmt.Sprintf("%d%%", snap.Percent)
 	case updater.StatusInstalling:
-		return false, false, "", theme.Tr("正在重启安装…", "Restarting to install…"), ""
+		return false, false, "", theme.Tr("重启安装…", "Restarting to install…"), ""
 	case updater.StatusReady:
 		return false, false, "", theme.Tr("新版本已就绪", "Update ready"), ver
 	case updater.StatusAvailable:
 		return true, false,
-			fmt.Sprintf(theme.Tr("发现新版本 %s", "Update %s available"), nonEmptyOr(ver, theme.Tr("更新", "update"))),
+			fmt.Sprintf(theme.Tr("新版本 %s", "Update %s"), nonEmptyOr(ver, theme.Tr("更新", "update"))),
 			theme.Tr("发现新版本", "Update available"),
 			ver
 	default:
@@ -11478,15 +11534,15 @@ func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, e
 	box := bui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
 		if activeNB == "" {
 			// Leave all three recent notebooks reachable in a zoomed, short window.
-			if _, h := c.Size(); icons.HasIllustration(icons.MascotNoFolder, pal) && h < WindowMinH && len(st.Notebooks) >= 2 {
+			if _, h := c.Size(); icons.HasIllustration(icons.MascotNoFolder, pal) && h < 560 && len(st.Notebooks) >= 2 {
 				mascotSize = theme.EmptyMascotCompactSize
 				if len(st.Notebooks) >= 3 {
 					mascotSize = theme.EmptyMascotSize / 2
 				}
 			}
 			icons.Mascot(c, icons.MascotNoFolder, mascotSize)
-			bui.EmptyHeading(c, theme.Tr("打开一个文件夹开始记录", "Open a folder to start writing"))
-			bui.EmptyLead(c, theme.Tr("笔记就是这个文件夹里的 Markdown 文件。", "Notes are the Markdown files in that folder."))
+			bui.EmptyHeading(c, theme.Tr("打开文件夹开始记录", "Open a folder to start"))
+			bui.EmptyLead(c, theme.Tr("文件夹里的 Markdown 即笔记。", "Markdown files become notes here."))
 			renderWorkspaceEmptyActions(c, func() {
 				if bui.EmptyActionGlyphRow(c, "empty-choose-folder", theme.Tr("选择文件夹…", "Choose folder…"), icons.FolderOpen, "").Clicked() {
 					w.ChooseNotebookDialog()
@@ -11518,16 +11574,25 @@ func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, e
 			})
 			return
 		}
-		icons.Mascot(c, icons.MascotEmptyFolder, mascotSize)
-		bui.EmptyHeading(c, theme.Tr("这个笔记本还没有笔记", "This notebook has no notes yet"))
+		_, height := c.Size()
+		if height >= 420 {
+			icons.Mascot(c, icons.MascotEmptyFolder, mascotSize)
+		}
+		if height >= 320 {
+			bui.EmptyHeading(c, theme.Tr("暂无笔记", "No notes yet"))
+		}
 		renderWorkspaceEmptyActions(c, func() {
-			if bui.EmptyActionGlyphRow(c, "empty-new-note", theme.Tr("新建笔记", "New note"), icons.NotePlus, modals.EffectiveShortcut(st, "new_note")).Clicked() {
-				_, _ = w.CreateNewNote()
+			frame, in := bui.TextInput(c, &w.ghostTitle, bui.TextInputOptions{ID: "empty-note-title", Label: theme.Tr("新笔记标题", "New note title"), Placeholder: theme.Tr("标题（可选）", "Title (optional)")})
+			frame.FillWidth().MinWidth(0)
+			if allowGhostFocus {
+				in.AutoFocus()
 			}
+			create := bui.EmptyActionGlyphRow(c, "empty-new-note", theme.Tr("新建笔记", "New note"), icons.NotePlus, modals.EffectiveShortcut(st, "new_note"))
+			w.handleNoteTitle(c, in, create.Clicked())
 			if bui.EmptyActionGlyphRow(c, "empty-new-folder", theme.Tr("新建文件夹", "New folder"), icons.FolderPlus, "").Clicked() {
 				_, _ = w.CreateNewFolder()
 			}
-			if bui.EmptyActionGlyphRow(c, "empty-switch-notebook", theme.Tr("切换到其他笔记本", "Switch notebook"), icons.FolderOpen, "").Clicked() {
+			if bui.EmptyActionGlyphRow(c, "empty-switch-notebook", theme.Tr("切换笔记本", "Switch notebook"), icons.FolderOpen, "").Clicked() {
 				w.ChooseNotebookDialog()
 			}
 		})
@@ -11611,7 +11676,7 @@ func (w *Workspace) renderGhostPage(c *ui.Context, st model.AppState, allowAutoF
 		}
 		in := ui.TextInputBase(c.Key("empty-ghost-title"), &w.ghostTitle).
 			FillWidth().Padding(0).Label(theme.Tr("新笔记标题", "New note title")).
-			Placeholder(theme.Tr("输入标题…", "Note title…")).PlaceholderColor(pal.Placeholder).
+			Placeholder(theme.Tr("笔记标题…", "Note title…")).PlaceholderColor(pal.Placeholder).
 			FontSize(theme.FontDisplay).FixedLineHeight(theme.LineDisplay).FontWeight(theme.WeightTitle).
 			TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).OnTextKey(bui.TakeHostChord)
 		if allowAutoFocus {
@@ -11619,16 +11684,11 @@ func (w *Workspace) renderGhostPage(c *ui.Context, st model.AppState, allowAutoF
 		}
 		bui.InputEditMenu(in)
 		bui.Probe(in, "empty-ghost-title")
-		if in.Submitted() && w.createTitledNote(w.ghostTitle) {
-			w.ghostTitle = ""
-		}
-		if in.Shortcut(0, ui.KeyEscape) {
-			w.ghostTitle = ""
-		}
-		hint := theme.Tr("直接输入就会新建一篇笔记，也可以从左侧选一篇。", "Type a title and press Return to create a note, or pick one on the left.")
+		w.handleNoteTitle(c, in, false)
+		hint := theme.Tr("回车新建，或从侧栏选择。", "Press Enter to create or choose from the sidebar.")
 		glassShell := theme.GlassShellEnabled()
 		if glassShell {
-			hint = theme.Tr("输入标题后按回车新建笔记。", "Type a title and press Return to create a note.")
+			hint = theme.Tr("回车新建", "Press Enter to create")
 		}
 		ui.Text(c, hint).
 			FillWidth().MinWidth(0).FontSize(theme.FontEditor).FixedLineHeight(theme.LineEditor).TextColor(pal.TextSecondary).Margin(theme.Space12, 0, 0, 0)
@@ -11653,27 +11713,55 @@ func (w *Workspace) renderGhostPage(c *ui.Context, st model.AppState, allowAutoF
 	bui.Probe(box, "workspace-empty")
 }
 
+// Both empty views submit the same draft. A failed create leaves the title
+// editable and explains the error next to the field.
+func (w *Workspace) handleNoteTitle(c *ui.Context, in ui.Element, clicked bool) {
+	if in.Changed() {
+		w.ghostTitleError = ""
+	}
+	if !in.Composing() {
+		if in.Shortcut(0, ui.KeyEscape) {
+			w.ghostTitle, w.ghostTitleError = "", ""
+		} else if clicked || (in.Submitted() && !c.ShortcutRepeated()) {
+			if w.createTitledNote(w.ghostTitle) {
+				w.ghostTitle, w.ghostTitleError = "", ""
+			} else {
+				in.Focus()
+			}
+		}
+	}
+	if w.ghostTitleError != "" {
+		ui.Text(c.Key("empty-note-error"), w.ghostTitleError).Role(ui.RoleStatus).FillWidth().MinWidth(0).Wrap().FontSize(theme.FontSmall).TextColor(theme.Ocean().Danger)
+	}
+}
+
 // createTitledNote creates a note in the target folder, names it title when
 // given, opens it with the caret in the body, and reports success. A title
 // that can't be used as a file name leaves nothing behind.
 func (w *Workspace) createTitledNote(title string) bool {
+	folder := w.ActiveNotebook()
+	if folder == "" {
+		return false
+	}
+	_, err := w.createNamedNote(folder, title)
+	if err != nil {
+		w.ghostTitleError = err.Error()
+	}
+	return err == nil
+}
+
+func (w *Workspace) createNamedNote(folder, title string) (string, error) {
 	title = strings.TrimSpace(title)
 	if ext := filepath.Ext(title); strings.EqualFold(ext, ".md") {
 		title = strings.TrimSpace(strings.TrimSuffix(title, ext))
 	}
 	if title == "" {
-		_, err := w.CreateNewNote()
-		return err == nil
-	}
-	folder := w.ActiveNotebook()
-	if folder == "" {
-		return false
+		return w.CreateNewNoteIn(w.targetCreateDir(folder))
 	}
 	w.markSelfWriteWindow(800 * time.Millisecond)
 	path, err := files.CreateTitledNote(w.targetCreateDir(folder), title)
 	if err != nil {
-		w.setNotice(err.Error())
-		return false
+		return "", err
 	}
 	w.notifyPluginNoteSaved(path)
 	w.RescanNotebook()
@@ -11682,7 +11770,7 @@ func (w *Workspace) createTitledNote(title string) bool {
 	} else if sess := w.SessionFor(path); sess != nil {
 		sess.FocusBlock(0)
 	}
-	return true
+	return path, nil
 }
 
 func (w *Workspace) syncAIEditorSelectionHidden(activeTab string) {
@@ -11828,12 +11916,17 @@ func (w *Workspace) syncAIEditorSelection(c *ui.Context, sess *editor.Session) {
 	}
 }
 
-// runSearchPassthroughShortcut 执行搜索框开着时按下的 App 快捷键，搜索框已经收起。
-func (w *Workspace) runSearchPassthroughShortcut(action string) {
+// runWorkspaceAction is called after the search or command overlay has closed.
+// Only app-owned action IDs reach this switch. Plugin commands retain their namespace.
+func (w *Workspace) runWorkspaceAction(action string) {
 	w.mu.Lock()
 	vpW := w.lastViewportW
 	w.mu.Unlock()
 	switch action {
+	case "search":
+		w.modals.OpenSearch(false)
+	case "page_history":
+		w.OpenPageHistory()
 	case "settings":
 		w.ToggleSettings()
 	case "toggle_sidebar":

@@ -376,7 +376,7 @@ func (s *Session) renderMarkdownCodePreview(c *ui.Context, idx int, b *model.Blo
 	box.Children(func() {
 		if data == nil || len(data.blocks) == 0 {
 			emptySz := theme.FontBody * s.zoom()
-			ui.Text(c, theme.Tr("Markdown 内容为空", "Empty Markdown")).
+			ui.Text(c, theme.Tr("Markdown 为空", "Empty Markdown")).
 				FontSize(emptySz).TextColor(pal.TextSecondary)
 			return
 		}
@@ -408,17 +408,17 @@ func (s *Session) renderMarkdownPreviewTruncationBar(c *ui.Context, data *markdo
 	switch {
 	case data.blocksOmitted > 0 && data.inputTruncated:
 		msg = fmt.Sprintf(
-			theme.Tr("内容较长，仅预览前 %d 个块（点击「源码」查看完整内容）", "Long content: showing first %d blocks (switch to Source for full content)"),
+			theme.Tr("仅预览前 %d 块，全文见「源码」", "First %d blocks. See Source for all."),
 			maxMarkdownPreviewBlocks,
 		)
 	case data.blocksOmitted > 0:
 		msg = fmt.Sprintf(
-			theme.Tr("已省略其余 %d 个块（仅展示前 %d 个块）", "%d more blocks omitted (showing first %d blocks)"),
+			theme.Tr("省略 %d 块，仅显示前 %d 块", "Blocks omitted: %d. Showing first %d."),
 			data.blocksOmitted, maxMarkdownPreviewBlocks,
 		)
 	default:
 		msg = fmt.Sprintf(
-			theme.Tr("内容已截断预览（上限 %d 行 / 64KB，点击「源码」查看完整内容）", "Preview truncated (limit %d lines / 64KB; switch to Source for full content)"),
+			theme.Tr("预览限 %d 行 / 64 KB，全文见「源码」", "Limit: %d lines / 64 KB. See Source for all."),
 			maxMarkdownPreviewLines,
 		)
 	}
@@ -724,17 +724,17 @@ func (s *Session) renderMarkdownPreviewTable(
 			switch {
 			case rowsOmitted > 0 && colsOmitted > 0:
 				note = fmt.Sprintf(
-					theme.Tr("表格已省略 %d 行、%d 列", "Table omitted %d rows and %d columns"),
+					theme.Tr("表格省略 %d 行、%d 列", "Table rows omitted: %d, columns: %d"),
 					rowsOmitted, colsOmitted,
 				)
 			case rowsOmitted > 0:
 				note = fmt.Sprintf(
-					theme.Tr("表格已省略其余 %d 行（仅展示前 %d 行）", "Table omitted %d more rows (showing first %d)"),
+					theme.Tr("省略 %d 行，仅显示前 %d 行", "Rows omitted: %d. Showing first %d."),
 					rowsOmitted, maxMarkdownPreviewTableRows,
 				)
 			default:
 				note = fmt.Sprintf(
-					theme.Tr("表格已省略其余 %d 列（仅展示前 %d 列）", "Table omitted %d more columns (showing first %d)"),
+					theme.Tr("省略 %d 列，仅显示前 %d 列", "Columns omitted: %d. Showing first %d."),
 					colsOmitted, maxMarkdownPreviewTableCols,
 				)
 			}
@@ -785,7 +785,7 @@ func (s *Session) renderMarkdownPreviewNestedCode(c *ui.Context, nc *mdPreviewNe
 
 		if nc.omittedLines > 0 {
 			ui.Text(c, fmt.Sprintf(
-				theme.Tr("已省略其余 %d 行代码（仅展示前 %d 行）", "%d more code lines omitted (showing first %d)"),
+				theme.Tr("省略 %d 行代码，仅显示前 %d 行", "Code lines omitted: %d. Showing first %d."),
 				nc.omittedLines, maxMarkdownPreviewNestedCodeLines,
 			)).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 		}

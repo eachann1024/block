@@ -163,7 +163,7 @@ func New(md string, opts Options) *Session {
 							BlockIdx:    blockIdx,
 							TriggerRect: triggerRect,
 							Placeholder: theme.Tr("搜索书签…", "Search bookmarks…"),
-							EmptyText:   theme.Tr("没有匹配的书签", "No matching bookmarks"),
+							EmptyText:   theme.Tr("无匹配书签", "No matching bookmarks"),
 							Limit:       20,
 							Search: func(query string, limit int) []editor.SearchPickerItem {
 								hits := searchFn(query, limit)

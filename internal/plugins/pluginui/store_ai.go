@@ -124,7 +124,7 @@ func (c *Controller) copyAIPluginPromptTarget(ctx *ui.Context, prefillIdea strin
 		info = c.sup.EnsureMCPReady()
 	}
 	prompt := plugins.BuildAIPluginPromptWithMCP(c.localeString(), prefillIdea, info)
-	title := theme.Tr("无法写入剪贴板，请手动复制 AI 提示词", "Clipboard unavailable — copy the AI prompt manually")
+	title := theme.Tr("复制失败，请手动复制提示词", "Copy failed. Copy the prompt manually.")
 	ok := c.writeClipboardWithRetry(ctx, title, prompt)
 	if ok {
 		c.markPromptCopied(ctx, stamp)
@@ -145,9 +145,9 @@ func (c *Controller) isAICreatorReady() bool {
 
 func (c *Controller) createPluginTooltip() string {
 	if c.isAICreatorReady() {
-		return theme.Tr("打开 AI 面板直接创建并安装插件", "Open AI panel to create and install a plugin")
+		return theme.Tr("用 AI 创建并安装插件", "Create and install with AI")
 	}
-	return theme.Tr("复制完整提示词，粘贴给任意 AI 创建插件", "Copy full prompt to create a plugin with any AI")
+	return theme.Tr("复制 AI 建插件提示词", "Copy plugin creation prompt")
 }
 
 // startCreatePluginFlow routes "Create Plugin" directly to Block's built-in AI
@@ -199,7 +199,7 @@ func (c *Controller) pickLocalArchiveFile() {
 		return
 	}
 	c.sup.PickFile(
-		theme.Tr("选择插件压缩包 (.zip / .tar.gz)", "Choose plugin archive (.zip / .tar.gz)"),
+		theme.Tr("选择插件包（.zip / .tar.gz）", "Choose plugin archive (.zip or .tar.gz)"),
 		[]string{"zip", "gz", "tgz"},
 		func(chosen string) {
 			if strings.TrimSpace(chosen) == "" {
@@ -215,7 +215,7 @@ func (c *Controller) pickLocalPluginDirectory() {
 		return
 	}
 	c.sup.PickDirectory(
-		theme.Tr("选择本地插件目录", "Choose local plugin directory"),
+		theme.Tr("选择插件目录", "Choose plugin folder"),
 		func(chosen string) {
 			if strings.TrimSpace(chosen) == "" {
 				return
@@ -268,7 +268,7 @@ func (c *Controller) copyErrorReportForAI(
 		ErrorDetail:      detail,
 		ExtraFrontendErr: frontendErr,
 	})
-	title := theme.Tr("无法写入剪贴板，请手动复制报错信息", "Clipboard unavailable — copy the error report manually")
+	title := theme.Tr("复制失败，请手动复制错误", "Copy failed. Copy error manually.")
 	return c.writeClipboardWithRetry(ctx, title, report)
 }
 
@@ -335,11 +335,21 @@ func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller, hm storeHead
 		style = bui.ButtonSuccess
 		leading = icons.Check
 	}
-	a11yLabel := theme.Tr("创建插件：复制完整 AI 提示词", "Create Plugin: copy full AI prompt")
+	a11yLabel := theme.Tr("创建插件：复制提示词", "Create plugin: copy prompt")
 	if aiReady {
 		a11yLabel = theme.Tr("创建插件", "Create plugin")
 	}
 
+	if hm.inTitlebar && vpW > 0 && vpW < 500 {
+		hint := ctrl.createPluginTooltip()
+		if copied {
+			hint = label
+		}
+		if bui.IconButton(c, leading, bui.IconButtonOptions{ID: "app-store-create-plugin", Size: hm.height, Label: a11yLabel, Tooltip: hint}).Clicked() {
+			ctrl.startCreatePluginFlow(c, "")
+		}
+		return
+	}
 	zeroShrink := float32(0)
 	btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 		ID:                 "app-store-create-plugin",
@@ -380,10 +390,10 @@ func renderStoreDropOverlay(c *ui.Context) {
 				Radius(theme.RadiusLG).Background(drop.BadgeBG).Border(1, drop.BadgeBorder).Children(func() {
 				icons.Draw(c, icons.Package, theme.FolderTileGlyph, pal.LitDuoIconColors(pal.Accent))
 			})
-			ui.Text(c, theme.Tr("松开以安装插件", "Drop to install plugin")).
+			ui.Text(c, theme.Tr("松开安装", "Drop to install")).
 				FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 				FontWeight(theme.WeightTitle).TextColor(drop.Text).TextAlign(ui.Center)
-			ui.Text(c, theme.Tr("支持 .zip、.tar.gz 压缩包或本地插件目录", "Supports .zip, .tar.gz archives or local plugin folders")).
+			ui.Text(c, theme.Tr("支持 .zip、.tar.gz 或本地插件目录", ".zip, .tar.gz or local plugin folder")).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				TextColor(pal.TextSecondary).TextAlign(ui.Center)
 		})
@@ -396,7 +406,7 @@ func renderStoreLocalImportDialog(c *ui.Context, ctrl *Controller, installingID 
 		return
 	}
 	pal := theme.Ocean()
-	title := theme.Tr("从本地压缩包或目录安装", "Install from local archive or folder")
+	title := theme.Tr("本地安装", "Install locally")
 	busy := installingID != ""
 
 	bui.Dialog(c, "app-store-local-import-dialog", title, &ctrl.storeLocalImportOpen, bui.ModalLayout{
@@ -407,8 +417,7 @@ func renderStoreLocalImportDialog(c *ui.Context, ctrl *Controller, installingID 
 		body := bui.ModalBody(c, func() {
 			bui.ModalTitle(c, title)
 			ui.Text(c, theme.Tr(
-				"选择或拖入 .zip / .tar.gz 压缩包或插件目录。",
-				"Choose or drop a .zip / .tar.gz archive or plugin folder.",
+				"拖入 .zip、.tar.gz 或插件目录", "Drop a .zip, .tar.gz or plugin folder",
 			)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).MinWidth(0)
 
 			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
@@ -416,7 +425,7 @@ func renderStoreLocalImportDialog(c *ui.Context, ctrl *Controller, installingID 
 					arcIc := icons.FileArchive
 					arcBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "app-store-pick-archive",
-						Label:    theme.Tr("选择压缩包 (.zip / .tar.gz)", "Choose archive (.zip / .tar.gz)"),
+						Label:    theme.Tr("选择压缩包", "Choose archive"),
 						Leading:  &arcIc,
 						Style:    bui.ButtonAccentOutline,
 						Height:   theme.HeightLarge,
@@ -477,9 +486,9 @@ func renderStoreDevErrorDialog(c *ui.Context, ctrl *Controller) {
 	}
 	detail := strings.TrimSpace(dp.Err)
 	if detail == "" {
-		detail = theme.Tr("插件配置无效，请检查 manifest.json。", "Invalid plugin manifest. Please inspect manifest.json.")
+		detail = theme.Tr("配置无效，请检查 manifest.json", "Invalid config. Check manifest.json.")
 	}
-	title := theme.Tr("本地插件配置有误", "Local plugin configuration error")
+	title := theme.Tr("本地插件配置错误", "Invalid local plugin config")
 
 	copied := !ctrl.storeDevErrCopiedAt.IsZero() && !testing.Testing() &&
 		c.Now().Sub(ctrl.storeDevErrCopiedAt) < storeErrCopiedHold
@@ -524,7 +533,7 @@ func renderStoreDevErrorDialog(c *ui.Context, ctrl *Controller) {
 					}
 				}
 
-				copyLbl := theme.Tr("复制报错给 AI", "Copy error for AI")
+				copyLbl := theme.Tr("复制错误给 AI", "Copy error for AI")
 				copyIc := icons.Sparkles
 				copyStyle := bui.ButtonPrimary
 				if copied {
@@ -570,7 +579,7 @@ func renderStoreClipboardFallbackDialog(c *ui.Context, ctrl *Controller) {
 	}
 	title := strings.TrimSpace(ctrl.storeClipFallbackTitle)
 	if title == "" {
-		title = theme.Tr("手动复制内容", "Copy manually")
+		title = theme.Tr("手动复制", "Copy manually")
 	}
 	readonlyText := ctrl.storeClipFallbackText
 

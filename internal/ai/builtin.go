@@ -131,12 +131,17 @@ func loopbackProviderHost(host string) bool {
 	return err == nil && addr.Unmap().IsLoopback()
 }
 
+func providerKeyRequired(id, host string) bool {
+	p := findProviderPreset(id)
+	return !loopbackProviderHost(host) && (p == nil || p.KeyRequired)
+}
+
 func providerEndpoint(raw string) (*url.URL, error) {
 	endpoint, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil ||
 		endpoint.ForceQuery || endpoint.RawQuery != "" || endpoint.Fragment != "" ||
 		(endpoint.Scheme != "https" && endpoint.Scheme != "http") {
-		return nil, errors.New(theme.Tr("请填写有效的 HTTP 或 HTTPS 供应商地址", "Enter a valid HTTP or HTTPS provider URL"))
+		return nil, errors.New(theme.Tr("请输入有效的 HTTP(S) 地址", "Enter a valid HTTP(S) URL"))
 	}
 	return endpoint, nil
 }
@@ -455,24 +460,20 @@ func resolveProviderExecutionConfig(cfg model.AIProviderConfig) model.AIProvider
 func validateProviderConfig(cfg model.AIProviderConfig) (string, bool) {
 	cfg = resolveProviderExecutionConfig(cfg)
 	if !cfg.Enabled {
-		return theme.Tr("请先在「设置 › AI Agent」启用 AI Agent", "Enable AI Agent in Settings › AI Agent first"), true
+		return theme.Tr("在设置中启用 AI Agent", "Enable AI Agent in Settings"), true
 	}
 	if strings.TrimSpace(cfg.BaseURL) == "" {
-		return theme.Tr("请前往「设置 › AI Agent」配置供应商与接口地址", "Go to Settings › AI Agent to configure a provider and Base URL"), true
+		return theme.Tr("请在 AI Agent 设置中填供应商和地址", "Set provider and URL in AI Agent settings"), true
 	}
 	endpoint, err := providerEndpoint(cfg.BaseURL)
 	if err != nil {
 		return err.Error(), true
 	}
-	keyReq := !loopbackProviderHost(endpoint.Hostname())
-	if p := findProviderPreset(cfg.Provider); p != nil && !p.KeyRequired {
-		keyReq = false
-	}
-	if keyReq && strings.TrimSpace(cfg.APIKey) == "" {
-		return theme.Tr("请前往「设置 › AI Agent」填写 API 密钥", "Go to Settings › AI Agent to enter an API Key"), true
+	if providerKeyRequired(cfg.Provider, endpoint.Hostname()) && strings.TrimSpace(cfg.APIKey) == "" {
+		return theme.Tr("请在 AI Agent 设置中填 API 密钥", "Add API key in AI Agent settings"), true
 	}
 	if strings.TrimSpace(cfg.Model) == "" {
-		return theme.Tr("请前往对话栏或「设置 › AI Agent」选择默认模型", "Select a default model in chat or Settings › AI Agent"), true
+		return theme.Tr("在聊天栏或 AI 设置选默认模型", "Choose a default model in chat or AI settings"), true
 	}
 	return "", false
 }
@@ -623,7 +624,7 @@ func (c *Controller) annotationBuiltinConfigLocked() (model.AIProviderConfig, er
 	if !ok {
 		entry, ok = latestEnabledProviderEntry(cfg)
 		if !ok {
-			return cfg, errors.New(theme.Tr("默认模型的供应商尚未配置", "The default model provider is not configured"))
+			return cfg, errors.New(theme.Tr("未配置默认模型的供应商", "Default model lacks a provider"))
 		}
 		if targetProv != entry.ID {
 			_, rawModel = splitProviderModelRef(entry.Model)
@@ -812,10 +813,10 @@ func formatProviderError(raw string) string {
 	switch {
 	case strings.Contains(low, "401") || strings.Contains(low, "403") || strings.Contains(low, "unauthorized") ||
 		strings.Contains(low, "authentication_error") || strings.Contains(low, "api_key") || strings.Contains(low, "api key"):
-		return theme.Tr("密钥无效或未配置", "Invalid or missing API Key")
+		return theme.Tr("密钥无效或缺失", "Missing or invalid key")
 	case strings.Contains(low, "timeout") || strings.Contains(low, "timed out") ||
 		strings.Contains(low, "connection refused") || strings.Contains(low, "no such host"):
-		return theme.Tr("网络请求失败，请检查网络或接口地址", "Network request failed. Check your connection or Base URL")
+		return theme.Tr("请求失败，请检查网络或接口地址", "Request failed. Check network or URL")
 	case strings.Contains(low, "canceled") || strings.Contains(low, "cancelled") || strings.Contains(low, "abort"):
 		return theme.Tr("已停止", "Stopped")
 	default:
@@ -973,7 +974,7 @@ func formatHTTPErrorBody(statusCode int, raw []byte) string {
 		}
 	}
 	if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
-		return theme.Tr("密钥无效或未配置", "Invalid or missing API Key")
+		return theme.Tr("密钥无效或缺失", "Missing or invalid key")
 	}
 	return fmt.Sprintf("AI service returned %d", statusCode)
 }
@@ -1039,18 +1040,14 @@ func readBuiltinModelPage(body io.ReadCloser) (builtinModelPage, error) {
 // listBuiltinModels queries GET /models from the configured OpenAI/DeepSeek/Anthropic endpoint.
 func listBuiltinModels(ctx context.Context, cfg model.AIProviderConfig) ([]string, error) {
 	if strings.TrimSpace(cfg.BaseURL) == "" {
-		return nil, errors.New(theme.Tr("请前往「设置 › AI Agent」配置服务商与接口地址", "Go to Settings › AI Agent to configure a provider and Base URL"))
+		return nil, errors.New(theme.Tr("请在 AI Agent 设置中填供应商和地址", "Set provider and URL in AI Agent settings"))
 	}
 	endpoint, err := providerEndpoint(cfg.BaseURL)
 	if err != nil {
 		return nil, err
 	}
-	keyReq := !loopbackProviderHost(endpoint.Hostname())
-	if p := findProviderPreset(cfg.Provider); p != nil && !p.KeyRequired {
-		keyReq = false
-	}
-	if keyReq && strings.TrimSpace(cfg.APIKey) == "" {
-		return nil, errors.New(theme.Tr("请前往「设置 › AI Agent」选择服务商并填写 API 密钥", "Go to Settings › AI Agent to select a provider and enter an API Key"))
+	if providerKeyRequired(cfg.Provider, endpoint.Hostname()) && strings.TrimSpace(cfg.APIKey) == "" {
+		return nil, errors.New(theme.Tr("在 AI 设置选供应商并填 API 密钥", "Set provider and API key in AI settings"))
 	}
 	var all []builtinModelItem
 	seenCursors := make(map[string]bool)
@@ -1114,18 +1111,14 @@ func testBuiltinConnection(ctx context.Context, cfg model.AIProviderConfig) erro
 func openBuiltinConnectionTest(ctx context.Context, cfg model.AIProviderConfig) (io.ReadCloser, error) {
 	cfg = resolveProviderExecutionConfig(cfg)
 	if strings.TrimSpace(cfg.BaseURL) == "" {
-		return nil, errors.New(theme.Tr("请前往「设置 › AI Agent」配置供应商与接口地址", "Go to Settings › AI Agent to configure a provider and Base URL"))
+		return nil, errors.New(theme.Tr("请在 AI Agent 设置中填供应商和地址", "Set provider and URL in AI Agent settings"))
 	}
 	endpoint, err := providerEndpoint(cfg.BaseURL)
 	if err != nil {
 		return nil, err
 	}
-	keyReq := !loopbackProviderHost(endpoint.Hostname())
-	if p := findProviderPreset(cfg.Provider); p != nil && !p.KeyRequired {
-		keyReq = false
-	}
-	if keyReq && strings.TrimSpace(cfg.APIKey) == "" {
-		return nil, errors.New(theme.Tr("请前往「设置 › AI Agent」填写 API 密钥", "Go to Settings › AI Agent to enter an API Key"))
+	if providerKeyRequired(cfg.Provider, endpoint.Hostname()) && strings.TrimSpace(cfg.APIKey) == "" {
+		return nil, errors.New(theme.Tr("请在 AI Agent 设置中填 API 密钥", "Add API key in AI Agent settings"))
 	}
 	path := "/models"
 	if cfg.Protocol == model.ProtocolAnthropic {
@@ -1240,7 +1233,7 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 			} `json:"choices"`
 		}
 		if json.Unmarshal(data, &chunk) != nil {
-			emitSSE(ctx, out, sseEvent{err: theme.Tr("AI 响应数据不完整，请重试。", "Invalid AI response data. Please retry.")})
+			emitSSE(ctx, out, sseEvent{err: theme.Tr("回复不全，请重试。", "Incomplete reply. Retry.")})
 			return
 		}
 		if chunk.Error != nil && chunk.Error.Message != "" {
@@ -1290,16 +1283,16 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 	}
 	if !completed {
 		files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=stream ended without completion", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond))
-		emitSSE(ctx, out, sseEvent{err: theme.Tr("AI 响应中断，请重试。", "AI response interrupted. Please retry.")})
+		emitSSE(ctx, out, sseEvent{err: theme.Tr("回复中断，请重试。", "Reply interrupted. Retry.")})
 		return
 	}
 	if finishReason == "length" {
 		if len(calls) > 0 {
 			files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=tool call truncated by length limit", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond))
-			emitSSE(ctx, out, sseEvent{err: theme.Tr("AI 输出达到长度上限，工具调用参数可能不完整，请缩小单次修改范围后重试。", "AI output reached the length limit and tool arguments may be incomplete. Narrow the edit scope and retry.")})
+			emitSSE(ctx, out, sseEvent{err: theme.Tr("输出超限，工具参数可能缺失。请缩小范围重试。", "Output limit. Tool inputs may be incomplete. Retry a smaller edit.")})
 			return
 		}
-		emitSSE(ctx, out, sseEvent{delta: "\n\n" + theme.Tr("（回复已达长度上限，内容可能不完整。）", "(Response reached the length limit and may be truncated.)")})
+		emitSSE(ctx, out, sseEvent{delta: "\n\n" + theme.Tr("（回复超限，可能有缺漏。）", "(Limit reached. Reply may be incomplete.)")})
 	}
 	for i := range calls {
 		if calls[i].ID == "" {
@@ -1427,7 +1420,7 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 			} `json:"delta"`
 		}
 		if json.Unmarshal(data, &ev) != nil {
-			emitSSE(ctx, out, sseEvent{err: theme.Tr("AI 响应数据不完整，请重试。", "Invalid AI response data. Please retry.")})
+			emitSSE(ctx, out, sseEvent{err: theme.Tr("回复不全，请重试。", "Incomplete reply. Retry.")})
 			return
 		}
 		switch ev.Type {
@@ -1438,7 +1431,7 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 		case "message_stop":
 			completed = true
 		case "error":
-			msg := theme.Tr("Anthropic 服务返回错误", "Anthropic service error")
+			msg := theme.Tr("Anthropic 服务出错", "Anthropic error")
 			if ev.Error != nil && ev.Error.Message != "" {
 				msg = ev.Error.Message
 			} else {
@@ -1491,16 +1484,16 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 	}
 	if !completed {
 		files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=stream ended without completion", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond))
-		emitSSE(ctx, out, sseEvent{err: theme.Tr("AI 响应中断，请重试。", "AI response interrupted. Please retry.")})
+		emitSSE(ctx, out, sseEvent{err: theme.Tr("回复中断，请重试。", "Reply interrupted. Retry.")})
 		return
 	}
 	if stopReason == "max_tokens" {
 		if len(calls) > 0 {
 			files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=tool call truncated by max_tokens", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond))
-			emitSSE(ctx, out, sseEvent{err: theme.Tr("AI 输出达到长度上限，工具调用参数可能不完整，请缩小单次修改范围后重试。", "AI output reached the length limit and tool arguments may be incomplete. Narrow the edit scope and retry.")})
+			emitSSE(ctx, out, sseEvent{err: theme.Tr("输出超限，工具参数可能缺失。请缩小范围重试。", "Output limit. Tool inputs may be incomplete. Retry a smaller edit.")})
 			return
 		}
-		emitSSE(ctx, out, sseEvent{delta: "\n\n" + theme.Tr("（回复已达长度上限，内容可能不完整。）", "(Response reached the length limit and may be truncated.)")})
+		emitSSE(ctx, out, sseEvent{delta: "\n\n" + theme.Tr("（回复超限，可能有缺漏。）", "(Limit reached. Reply may be incomplete.)")})
 	}
 	finalCalls := make([]streamToolCall, len(calls))
 	for i, c := range calls {
@@ -1849,7 +1842,7 @@ func (c *Controller) startBuiltinTurn(turn *assistantTurn, step int) {
 		if turn.convID == c.currentID {
 			c.clearStreamRedrawLocked()
 		}
-		st.turnError = fmt.Sprintf(theme.Tr("本轮已达到 %d 步上限，已停止。可以发送“继续”接着做。", "This turn hit the %d-step limit and stopped. Send \"continue\" to keep going."), builtinMaxSteps)
+		st.turnError = fmt.Sprintf(theme.Tr("已达 %d 步，发“继续”可恢复。", "%d-step limit. Send “continue” to resume."), builtinMaxSteps)
 		st.resetPartialLocked()
 		c.recordTurnOutcomeForConvLocked(turn.convID, "failed")
 		c.mu.Unlock()
@@ -1975,7 +1968,7 @@ func (c *Controller) startBuiltinTurn(turn *assistantTurn, step int) {
 						proc = append(proc, model.ProcessStep{
 							ID:     fmt.Sprintf("think-%d-%d", turn.convID, step),
 							Kind:   model.ToolKindThink,
-							Title:  theme.Tr("思考过程", "Thinking"),
+							Title:  theme.Tr("思考", "Thinking"),
 							Detail: strings.TrimSpace(think),
 							Done:   true,
 						})
@@ -2134,7 +2127,7 @@ func (c *Controller) handleBuiltinToolCalls(turn *assistantTurn, step int, text,
 		assistantProc = append(assistantProc, model.ProcessStep{
 			ID:     fmt.Sprintf("think-%d-%d", turn.convID, step),
 			Kind:   model.ToolKindThink,
-			Title:  theme.Tr("思考过程", "Thinking"),
+			Title:  theme.Tr("思考", "Thinking"),
 			Detail: strings.TrimSpace(think),
 			Done:   true,
 		})
@@ -2513,7 +2506,7 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 		return marshalJSON(map[string]any{"error": message}), nil, nil
 	}
 	if ctx.Err() != nil {
-		return fail(theme.Tr("本轮已结束", "This turn has ended"))
+		return fail(theme.Tr("本轮已结束", "Turn ended"))
 	}
 	if pluginMode {
 		c.mu.RLock()
@@ -2541,7 +2534,7 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 	}
 
 	if input.invalid {
-		return fail(theme.Tr("无效的工具参数", "Invalid tool arguments"))
+		return fail(theme.Tr("工具参数无效", "Invalid tool arguments"))
 	}
 	args := input.args
 	if !pluginMode && name == "editCurrentFile" {
@@ -2587,7 +2580,7 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 
 	if name == "webSearch" {
 		if !c.webSearchEnabled() {
-			return fail(theme.Tr("联网搜索未开启", "Web search is disabled"))
+			return fail(theme.Tr("联网搜索已关", "Web search off"))
 		}
 		q, _ := args["query"].(string)
 		maxRes, _, _ := parseOptionalPositiveInt(args, "maxResults")
@@ -2600,7 +2593,7 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 
 	if name == "webFetch" {
 		if !c.webSearchEnabled() {
-			return fail(theme.Tr("联网搜索未开启", "Web search is disabled"))
+			return fail(theme.Tr("联网搜索已关", "Web search off"))
 		}
 		rawURL, _ := args["url"].(string)
 		maxChars, _, _ := parseOptionalPositiveInt(args, "maxChars")
@@ -2622,7 +2615,7 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 	c.mu.RUnlock()
 	root, err := scope.open(host)
 	if err != nil {
-		return fail(theme.Tr("没有可用的授权笔记本", "No authorized notebook is available"))
+		return fail(theme.Tr("无授权笔记本", "No authorized notebook"))
 	}
 	defer root.Close()
 
@@ -2635,13 +2628,13 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 		results := make([]map[string]any, 0, len(pages))
 		for _, filename := range pages {
 			if ctx.Err() != nil {
-				return fail(theme.Tr("本轮已结束", "This turn has ended"))
+				return fail(theme.Tr("本轮已结束", "Turn ended"))
 			}
 			page := displayPageID(filename)
 			item := map[string]any{"pageId": page, "title": pathBaseSlash(page)}
 			if name == "searchNotes" {
 				if lowQ == "" {
-					return fail(theme.Tr("请提供搜索关键词", "Enter a search keyword"))
+					return fail(theme.Tr("输入关键词", "Enter keywords"))
 				}
 				body, err := readNotebookNote(ctx, root, filename)
 				if !strings.Contains(strings.ToLower(page), lowQ) && (err != nil || !strings.Contains(strings.ToLower(body), lowQ)) {
@@ -2674,11 +2667,11 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 		}
 		startLine, _, err := parseOptionalPositiveInt(args, "startLine")
 		if err != nil {
-			return fail(theme.Tr("startLine 必须是正整数", "startLine must be a positive integer"))
+			return fail(theme.Tr("startLine 须为正整数", "startLine must be a positive integer"))
 		}
 		lineCount, _, err := parseOptionalPositiveInt(args, "lineCount")
 		if err != nil {
-			return fail(theme.Tr("lineCount 必须是正整数", "lineCount must be a positive integer"))
+			return fail(theme.Tr("lineCount 须为正整数", "lineCount must be a positive integer"))
 		}
 		filename, err := noteFilename(page)
 		if err != nil {
@@ -2686,13 +2679,13 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 		}
 		md, err := readNotebookNote(ctx, root, filename)
 		if err != nil {
-			return fail(theme.Tr("无法读取页面", "The page could not be read"))
+			return fail(theme.Tr("页面读取失败", "Page unreadable"))
 		}
 		src := []model.SourceNote{{Title: pathBaseSlash(page), Path: filepath.Join(scope.root, filename)}}
 		revision := fmt.Sprintf("%x", sha256.Sum256([]byte(md)))
 		startByte, byByte, err := parseOptionalPositiveInt(args, "startByte")
 		if err != nil || byByte && (startLine > 0 || lineCount > 0 || startByte-1 > len(md) || startByte <= len(md) && !utf8.RuneStart(md[startByte-1])) {
-			return fail(theme.Tr("请按 nextByte 续读，不要混用行号", "Use nextByte without a line range"))
+			return fail(theme.Tr("用 nextByte 续读，勿带行号", "Use nextByte without line numbers"))
 		}
 		expected, _ := args["expectedRevision"].(string)
 		if (startByte > 1 || expected != "") && expected != revision {

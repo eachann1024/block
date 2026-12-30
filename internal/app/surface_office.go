@@ -226,7 +226,7 @@ func (s *TabSurface) persistOffice(data []byte) error {
 		return errors.New(theme.Tr("此文件只读。", "This file is read-only."))
 	}
 	if int64(len(data)) > files.PreviewLimit {
-		return errors.New(theme.Tr("编辑后文件超过 16 MiB。", "Edited file exceeds 16 MiB."))
+		return errors.New(theme.Tr("编辑后超过 16 MiB", "Edit exceeds 16 MiB"))
 	}
 	return s.writeOfficeBytes(data)
 }
@@ -290,7 +290,7 @@ func (s *TabSurface) applyOfficeLayout(job *officeLayout) error {
 			i := slices.Index(v.content.paragraphs(), anchor)
 			fresh, doc, err := readOffice(v.data, strings.ToLower(filepath.Ext(s.Path)))
 			if err != nil || i < 0 || i >= len(doc.paragraphs()) || fresh.Text(doc.paragraphs()[i]) != v.text(anchor) {
-				return s.officeError(errors.New(theme.Tr("未找到原来的文字选区。", "The text selection is no longer available.")))
+				return s.officeError(errors.New(theme.Tr("原选区已丢失", "Original selection lost")))
 			}
 			source, anchor = fresh, doc.paragraphs()[i]
 		}

@@ -142,7 +142,7 @@ func (w *wordDocument) drop(c *ui.Context, s *TabSurface, sheet ui.Element, page
 		s.office.selected = p
 		s.queueOfficeLayout(func(e *office.Editor) {
 			if wordCrossesRange(src.block) || s.office.pkg.ComplexFieldCrossing(src.block) {
-				e.Fail(errors.New(theme.Tr("此处有跨段书签、批注或域，无法单独移动。", "This block belongs to a bookmark, comment or field spanning multiple blocks.")))
+				e.Fail(errors.New(theme.Tr("跨段书签、批注或域无法单独移动", "Can’t move cross-paragraph bookmarks, comments or fields separately")))
 				return
 			}
 			e.Move(src.block, w.body, before)

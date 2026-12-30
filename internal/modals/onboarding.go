@@ -50,7 +50,7 @@ func onboardingHeading(c *ui.Context, text string) {
 
 func (m *Manager) onboardingLook(c *ui.Context, st model.AppState) {
 	pal := theme.Ocean()
-	onboardingHeading(c, theme.Tr("选一个喜欢的样子", "Pick a look you like"))
+	onboardingHeading(c, theme.Tr("选择外观", "Choose a look"))
 
 	all, keys := m.appearanceChoices()
 	// The bundled layouts precede any installed color themes.
@@ -102,7 +102,7 @@ func (m *Manager) onboardingLook(c *ui.Context, st model.AppState) {
 		}
 	})
 	if m.themePickError {
-		ui.Text(c, theme.Tr("无法应用主题，请重试。", "Could not apply theme. Please try again.")).FontSize(theme.FontSmall).TextColor(pal.Danger)
+		ui.Text(c, theme.Tr("主题应用失败，请重试", "Theme failed. Try again.")).FontSize(theme.FontSmall).TextColor(pal.Danger)
 	}
 
 	row := func(label string, control func()) {
@@ -117,7 +117,7 @@ func (m *Manager) onboardingLook(c *ui.Context, st model.AppState) {
 			label := theme.Tr("窗口透明", "Translucency")
 			row(label, func() {
 				if theme.WindowGlassNeedsRestart(glassOn) {
-					ui.Text(c, theme.Tr("重启后生效", "Applies after restart")).
+					ui.Text(c, theme.Tr("重启生效", "Restart to apply")).
 						FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 				}
 				if bui.Switch(c, "onboarding-window-glass", label, &glassOn) {
@@ -136,7 +136,7 @@ func (m *Manager) onboardingLook(c *ui.Context, st model.AppState) {
 			}
 		})
 		showTitle := st.ShowNoteTitleOn()
-		showTitleLabel := theme.Tr("页面顶部显示标题", "Show note title at top")
+		showTitleLabel := theme.Tr("顶部显示标题", "Title at top")
 		row(showTitleLabel, func() {
 			if bui.Switch(c, "onboarding-show-title", showTitleLabel, &showTitle) {
 				on := showTitle

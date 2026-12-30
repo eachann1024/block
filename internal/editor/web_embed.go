@@ -206,7 +206,7 @@ func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed) bool {
 		ui.Row(c.Key("web-title")).FillWidth().Height(embedTitleHeight).Padding(0, theme.Space8, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			bui.FadeText(c.Key("address"), webTitle(e.link)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).Shrink(1)
 			load = button("reload", icons.Refresh, theme.Tr("刷新", "Refresh"))
-			if button("browser", icons.LinkOpen, theme.Tr("在默认浏览器中打开", "Open in default browser")) {
+			if button("browser", icons.LinkOpen, theme.Tr("用默认浏览器打开", "Open in default browser")) {
 				c.OpenURL(e.link)
 			}
 			embedSwitch(c, true, func() { collapse = true })

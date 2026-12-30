@@ -33,6 +33,8 @@ func activePickerToken(text string, composing bool, dismissed bool) (string, boo
 	return "", false
 }
 
+// Each new folder/page/skill snapshot invalidates this cache at publication.
+// Cache hits must not traverse the notebook again.
 type pickerItemsCache struct {
 	valid       bool
 	token       string
@@ -41,12 +43,6 @@ type pickerItemsCache struct {
 	rawNotePath string
 	pickerRoot  string
 	backend     model.BackendKind
-	foldersHash uint64
-	foldersLen  int
-	pagesHash   uint64
-	pagesLen    int
-	skillsHash  uint64
-	skillsLen   int
 	cmdsHash    uint64
 	cmdsLen     int
 	refsHash    uint64
@@ -78,15 +74,6 @@ func hashStringSlice64(xs []string) uint64 {
 	return h
 }
 
-func hashSkillSlice64(xs []model.SkillSpec) uint64 {
-	h := fnvOffset64
-	for i := range xs {
-		h = hashString64(h, xs[i].Name)
-		h = hashString64(h, xs[i].Description)
-	}
-	return h
-}
-
 func hashModelOptions64(xs []ModelOption) uint64 {
 	h := fnvOffset64
 	for i := range xs {
@@ -107,9 +94,6 @@ func (c *Controller) pickerItemsLocked(token string) []pickItem {
 		rawNotePath = c.host.ActiveNotePath()
 	}
 	selected := c.selectedBackendLocked()
-	foldersHash := hashStringSlice64(c.pickerFolders)
-	pagesHash := hashStringSlice64(c.pickerPages)
-	skillsHash := hashSkillSlice64(c.pickerSkills)
 	cmdsHash, cmdsLen := c.backendCommandsHashLocked(selected)
 	refsHash := hashStringSlice64(c.draftRefs)
 	localeEn := theme.IsEn()
@@ -121,12 +105,6 @@ func (c *Controller) pickerItemsLocked(token string) []pickItem {
 		c.pickerCache.rawNotePath == rawNotePath &&
 		c.pickerCache.pickerRoot == c.pickerRoot &&
 		c.pickerCache.backend == selected &&
-		c.pickerCache.foldersLen == len(c.pickerFolders) &&
-		c.pickerCache.foldersHash == foldersHash &&
-		c.pickerCache.pagesLen == len(c.pickerPages) &&
-		c.pickerCache.pagesHash == pagesHash &&
-		c.pickerCache.skillsLen == len(c.pickerSkills) &&
-		c.pickerCache.skillsHash == skillsHash &&
 		c.pickerCache.cmdsLen == cmdsLen &&
 		c.pickerCache.cmdsHash == cmdsHash &&
 		c.pickerCache.refsLen == len(c.draftRefs) &&
@@ -145,12 +123,6 @@ func (c *Controller) pickerItemsLocked(token string) []pickItem {
 		rawNotePath: rawNotePath,
 		pickerRoot:  c.pickerRoot,
 		backend:     selected,
-		foldersHash: foldersHash,
-		foldersLen:  len(c.pickerFolders),
-		pagesHash:   pagesHash,
-		pagesLen:    len(c.pickerPages),
-		skillsHash:  skillsHash,
-		skillsLen:   len(c.pickerSkills),
 		cmdsHash:    cmdsHash,
 		cmdsLen:     cmdsLen,
 		refsHash:    refsHash,
@@ -176,7 +148,7 @@ func (c *Controller) computePickerItemsLocked(token, currentPage string) []pickI
 				items = append(items, pickItem{
 					kind:  pickFolder,
 					value: parent,
-					label: theme.Tr("返回上级", "Parent folder"),
+					label: theme.Tr("上级", "Parent"),
 					root:  c.pickerRoot,
 				})
 			}
@@ -266,13 +238,13 @@ func (c *Controller) computePickerItemsLocked(token, currentPage string) []pickI
 				kind:  pickCreatePlugin,
 				value: "create-plugin",
 				label: createPluginLabel,
-				hint:  theme.Tr("用 AI 生成并安装插件", "Build & install a plugin with AI"),
+				hint:  theme.Tr("生成并安装", "Build & install"),
 			},
 			{
 				kind:  pickNewConv,
 				value: "",
 				label: newLabel,
-				hint:  theme.Tr("开启空白对话", "Start a new chat"),
+				hint:  theme.Tr("新对话", "New chat"),
 			},
 		}
 		existingLower := map[string]bool{
@@ -410,7 +382,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 	if selected >= len(items) {
 		selected = max(len(items)-1, 0)
 	}
-	loading := c.pickerLoading
+	loading := c.pickerScan != nil
 	pickerRootSnap := c.pickerRoot
 	selectedBackend := c.selectedBackendLocked()
 	cmdLoading := c.backendCommandsLoadingLocked(selectedBackend)
@@ -426,11 +398,11 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 	isRef := strings.HasPrefix(token, "@")
 	probeID := "ai-skill-picker"
 	headerTitle := pickerSlashHeaderTitle(selectedBackend, cmdLoading, hasBackendCmds)
-	emptyMsg := theme.Tr("没有匹配的指令或技能", "No matching commands or skills")
+	emptyMsg := theme.Tr("无匹配项", "No matches")
 	if isRef {
 		probeID = "ai-ref-picker"
 		headerTitle = theme.Tr("引用文件", "Reference file")
-		emptyMsg = theme.Tr("没有匹配的文件", "No matching files")
+		emptyMsg = theme.Tr("无匹配文件", "No matches")
 	} else if cmdLoading && !hasBackendCmds {
 		loading = true
 	}
@@ -492,7 +464,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 			if len(items) == 0 {
 				msg := emptyMsg
 				if loading {
-					msg = theme.Tr("正在加载…", "Loading…")
+					msg = theme.Tr("加载中…", "Loading…")
 				}
 				ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary).Padding(theme.Space10, theme.Space12)
 				return
@@ -730,15 +702,15 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 		}
 	}
 
-	ph := theme.Tr("向 AI 提问，/ 技能，@ 文件", "Ask AI, / skills, @ files")
+	ph := theme.Tr("提问、/ 技能、@ 文件", "Ask, / skills, @ files")
 	if pluginMode {
 		if hasConv {
-			ph = theme.Tr("继续调整这个插件…", "Refine this plugin…")
+			ph = theme.Tr("调整插件…", "Refine plugin…")
 		} else {
-			ph = theme.Tr("描述你想做的插件，支持粘贴或拖入截图…", "Describe the plugin, or drop a screenshot…")
+			ph = theme.Tr("描述插件，可粘贴或拖入截图…", "Describe plugin, paste or drop screenshots…")
 		}
 	} else if hasConv {
-		ph = theme.Tr("继续追问…", "Ask a follow-up…")
+		ph = theme.Tr("追问…", "Follow up…")
 	}
 
 	glassShell := c.panelGlassStyle()
@@ -809,7 +781,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					PaddingX(theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).
 					Radius(dropRadius).Background(ais.TintedSelectedBG).Children(func() {
 					icons.Draw(cUI, icons.Image, theme.IconMicro, pal.DuoIconColors(pal.Accent))
-					ui.Text(cUI, theme.Tr("松开以添加图片或文件", "Drop images or files to attach")).
+					ui.Text(cUI, theme.Tr("松开添加附件", "Drop to attach")).
 						FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 				})
 			}
@@ -869,7 +841,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				FillWidth().Lines(1, 6).Padding(0).FontSize(m.font).LineHeight(theme.LineBody / theme.AIChatFont).TextColor(pal.Text).
 				CaretColor(pal.Accent).CaretWidth(2).
 				Placeholder(ph).PlaceholderColor(pal.Placeholder).Bind(&c.composerHandle).
-				Label(theme.Tr("AI 输入框", "AI composer"))
+				Label(theme.Tr("AI 输入框", "AI input"))
 			if len(labels) > 0 {
 				inputEl.Font(cUI.Theme().Font + ", Block Inline")
 			}
@@ -975,7 +947,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					}
 					return true
 				case k.Key == ui.KeyEnter && k.Mods == 0:
-					if open && len(items) == 0 && (c.pickerLoading || (strings.HasPrefix(tok, "@") && !c.pickerInjected && c.pickerRefreshed.IsZero())) {
+					if open && len(items) == 0 && (c.pickerScan != nil || (strings.HasPrefix(tok, "@") && !c.pickerInjected && c.pickerRefreshed.IsZero())) {
 						c.mu.Unlock()
 						return true
 					}
@@ -1092,7 +1064,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				}
 				actionButtons.Children(func() {
 					if onPickAttachments != nil {
-						attachTip := theme.Tr("添加图片或文件", "Add images or files")
+						attachTip := theme.Tr("添加附件", "Attach files")
 						attachBtn := bui.IconButton(cUI, icons.Image, bui.IconButtonOptions{
 							ID:           "ai-attach-file",
 							Label:        attachTip,
@@ -1111,7 +1083,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					}
 
 					if busy {
-						stopTip := theme.Tr("停止生成", "Stop generating")
+						stopTip := theme.Tr("停止生成", "Stop")
 						stopBtn := ui.ButtonBase(cUI.Key("ai-chat-stop")).
 							Size(theme.AIComposerActionSize, theme.AIComposerActionSize).Shrink(0).Center().
 							Radius(theme.RadiusPill).Cursor(ui.CursorPointer).
@@ -1128,18 +1100,18 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					} else {
 						canSend := strings.TrimSpace(draft) != "" || len(atts) > 0
 						dest := c.agentLabel(backend)
-						scope := theme.Tr("发送聊天文字与附件", "Sends chat text and attachments")
+						scope := theme.Tr("发送文字和附件", "Sends text and attachments")
 						if pluginMode {
-							scope = theme.Tr("使用无沙箱本机与 Block 插件工具自动构建并安装", "Uses unsandboxed local and Block plugin tools to build and install")
+							scope = theme.Tr("无沙箱本机工具与 Block 插件工具将自动构建并安装", "Unsandboxed local tools and Block plugin tools build and install automatically")
 						} else {
 							switch backend {
 							case model.BackendBuiltin:
-								scope = theme.Tr("发送聊天文字、附件、当前页名称与本轮笔记工具结果", "Sends chat text, attachments, the current page name, and this turn’s notebook tool results")
+								scope = theme.Tr("发送文字、附件、当前页名和本轮笔记工具结果", "Sends text, attachments, page name and this turn’s note tool results")
 							default:
 								if access == "chat" || !usesMCPBridge(backend) {
 									break
 								}
-								scope = theme.Tr("发送聊天文字、附件与本轮笔记工具结果", "Sends chat text, attachments, and this turn’s notebook tool results")
+								scope = theme.Tr("发送文字、附件和本轮笔记工具结果", "Sends text, attachments and this turn’s note tool results")
 							}
 						}
 						if backend == model.BackendBuiltin {
@@ -1148,22 +1120,22 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 							}
 						}
 						if current.off {
-							scope = theme.Tr("已关闭自动识别，保留聊天记录、手动引用和工具权限", "Automatic context off. History, manual references and tool access remain.")
+							scope = theme.Tr("自动识别已关，历史、手动引用和工具权限不变", "Auto context off. History, manual references and tool access remain")
 						} else if current.folder {
-							scope = theme.Tr("仅附上文件夹位置，不自动读取目录内容", "Includes the folder location without reading its contents")
+							scope = theme.Tr("只发文件夹路径，不读内容", "Folder path only. Contents unread")
 						} else if file.Path != "" && !pluginMode {
 							switch choice.mode {
 							case externalInclude:
 								if file.Editable {
-									scope = theme.Tr("随消息附上外部文件，可直接修改", "Include and edit the external file")
+									scope = theme.Tr("附上外部文件，可直接改", "Attach editable external file")
 									break
 								}
-								scope = theme.Tr("随消息发送当前外部文件的只读快照", "Includes a read-only snapshot of the external file")
+								scope = theme.Tr("附上外部文件只读快照", "Attach read-only file snapshot")
 							case externalSkip:
-								scope = theme.Tr("不附上外部文件", "Excludes the external file")
+								scope = theme.Tr("不附外部文件", "Skip external file")
 							default:
 								if file.Read != nil {
-									scope = theme.Tr("发送前选择是否附上外部文件", "Choose whether to include the file before sending")
+									scope = theme.Tr("发送前确认是否附上文件", "Confirm file inclusion before sending")
 								}
 							}
 						}
@@ -1171,7 +1143,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 							Placement: bui.TooltipAbove,
 							Rows: []bui.TooltipRow{
 								{
-									Trigger:   theme.Tr("发送目标", "Destination"),
+									Trigger:   theme.Tr("发给", "To"),
 									Badge:     dest,
 									BadgeTone: bui.TooltipToneAccent,
 								},
@@ -1179,21 +1151,21 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 								{
 									Trigger:     "Enter",
 									TriggerTone: bui.TooltipToneAccent,
-									Detail:      theme.Tr("发送消息", "to send"),
+									Detail:      theme.Tr("发送", "Send"),
 								},
 								{
 									Trigger: "⇧ + Enter",
-									Detail:  theme.Tr("换行输入", "for new line"),
+									Detail:  theme.Tr("换行", "New line"),
 								},
 							},
 						}
 						if access != "chat" && !pluginMode && notebook != "" && (backend == model.BackendBuiltin || usesMCPBridge(backend)) {
-							label := fmt.Sprintf(theme.Tr("Block 笔记工具可读取「%s」内已保存的 Markdown", "Block’s note tools may read saved Markdown in %s"), notebook)
+							label := fmt.Sprintf(theme.Tr("笔记工具可读「%s」内已保存的 Markdown", "Note tools can read saved Markdown in %s"), notebook)
 							sendTip.Rows = append(sendTip.Rows, bui.TooltipRow{Detail: label})
 						}
 						if nativeTools {
 							sendTip.Rows = append(sendTip.Rows, bui.TooltipRow{
-								Detail: theme.Tr("本机工具已启用，可运行命令和访问本机文件。", "Local tools are enabled and can run commands and access local files."),
+								Detail: theme.Tr("本机工具可执行命令、访问文件。", "Local tools can run commands and access files."),
 							})
 						}
 						sendBtn := bui.SendButton(cUI, bui.SendButtonOptions{
@@ -1256,12 +1228,12 @@ func (c *Controller) renderSelectionChip(cUI *ui.Context, pal theme.Palette, sel
 		bui.FadeText(cUI, label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 		if sel.IsMindMap && sel.MindMapDescendantCount > 0 {
 			ui.Row(cUI).Shrink(0).AlignItems(ui.Center).Children(func() {
-				bui.MetaBadge(cUI, fmt.Sprintf(theme.Tr("+%d 子节点", "+%d children"), sel.MindMapDescendantCount))
+				bui.MetaBadge(cUI, fmt.Sprintf(theme.Tr("+%d 子节点", "Children: +%d"), sel.MindMapDescendantCount))
 			})
 		}
 		xBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 			ID:       "ai-selection-chip-x",
-			Label:    theme.Tr("移除选中内容", "Remove selection"),
+			Label:    theme.Tr("移除选区", "Remove selection"),
 			Size:     theme.HeightMicro - theme.Space6,
 			IconSize: theme.IconMicro,
 			Radius:   theme.RadiusXS,
@@ -1448,18 +1420,18 @@ func (c *Controller) renderContextRow(u *ui.Context, pal theme.Palette, current 
 	}
 	chip := ui.Row(u.Key("ai-external-chip")).FillWidth().Height(theme.HeightChrome).AlignItems(ui.Center).Gap(theme.Space6)
 	bui.Probe(chip, "ai-external-chip")
-	tip := theme.Tr("附上后，每次发送都会将最新文本交给当前模型。只读，不会添加到笔记本。", "When included, the latest text goes to the selected model with each message. Read-only. No notebook is added.")
+	tip := theme.Tr("每次发最新文本给模型，只读且不加入笔记本。", "Sends latest text each time. Read-only, outside notebook.")
 	if f.Editable && f.Selection != "" {
-		tip = theme.Tr("仅发送选中内容，AI 可以直接编辑选区。", "Only the selection is sent. AI can edit it directly.")
+		tip = theme.Tr("只发选区，AI 可直接改。", "Selection only. AI can edit it.")
 	} else if f.Editable {
-		tip = theme.Tr("发送时附上最新文本，AI 可直接编辑、新建同目录文件或将当前文件移到废纸篓。", "Includes the latest text. AI can edit, create a sibling file or move the current file to Trash.")
+		tip = theme.Tr("每次发最新文本。AI 可编辑、移入废纸篓或在同目录新建文件。", "Sends latest text each time. AI can edit, trash or create files here.")
 	}
 	leading := icons.Note
 	if current.folder {
 		leading = icons.Folder
-		tip = theme.Tr("仅提供文件夹位置，不自动读取目录内容", "Only the folder location is included")
+		tip = theme.Tr("只发文件夹路径，不读内容", "Folder path only. Contents unread")
 	} else if f.Path == "" {
-		tip = theme.Tr("提供文件位置，首条消息可附上已保存的 Markdown 正文", "Includes the file location. The first message can include saved Markdown.")
+		tip = theme.Tr("提供路径，首条消息可附已存 Markdown。", "Shares path. First message may include saved Markdown.")
 	}
 	chip.Children(func() {
 		target := ui.ButtonBase(u.Key("ai-context-open")).Justify(ui.Start).Grow(1).Shrink(1).MinWidth(0).FillHeight().Gap(theme.Space6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(theme.Tr("打开 ", "Open ") + name)
@@ -1479,24 +1451,24 @@ func (c *Controller) renderContextRow(u *ui.Context, pal theme.Palette, current 
 			ui.Text(u, label).SingleLine().Shrink(0).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 		}
 		if f.Read != nil && !f.Editable {
-			hint := theme.Tr("AI 只能读取此文件", "AI can only read this file")
+			hint := theme.Tr("AI 只读此文件", "AI can only read this file")
 			glyph := icons.Draw(u, icons.FileLock, theme.IconInline, pal.DuoIconColors(pal.TextSecondary)).Shrink(0).Label(hint)
 			bui.Tooltip(u, glyph, hint)
 		}
-		action := theme.Tr("关闭本会话的自动识别，可在模型菜单中恢复", "Turn off automatic context for this chat. Restore it in the model menu.")
+		action := theme.Tr("本次关闭自动识别，可在模型菜单恢复", "Turn off for this chat. Restore in model menu")
 		btn := bui.IconButton(u, icons.Close, bui.IconButtonOptions{ID: "ai-external-toggle", Label: action, Tooltip: action, Size: theme.HeightMicro, IconSize: theme.IconInline, Radius: theme.RadiusXS}).Shrink(0)
 		if btn.Clicked() {
 			c.setContextOff(true)
 		}
 	})
 	if choice.mode == externalConfirm && canSend {
-		msg := theme.Tr("将最新正文发给当前模型？后续提问沿用此选择。", "Send the latest text to this model? This also applies to follow-ups.")
+		msg := theme.Tr("向模型发送最新正文？后续沿用。", "Send latest text to this model now and in future?")
 		if f.Selection != "" {
-			msg = theme.Tr("仅将选中内容发给当前模型？", "Send only the selected text to this model?")
+			msg = theme.Tr("只向模型发送选区？", "Send only the selection to this model?")
 		}
 		ui.Text(u, msg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		ui.Row(u).FillWidth().Justify(ui.End).Children(func() {
-			include, skip := bui.InlineConfirm(u, bui.InlineConfirmOptions{ID: "ai-external", ConfirmLabel: theme.Tr("附上并发送", "Include & send"), CancelLabel: theme.Tr("仅发问题", "Skip file")})
+			include, skip := bui.InlineConfirm(u, bui.InlineConfirmOptions{ID: "ai-external", ConfirmLabel: theme.Tr("附上并发送", "Attach & send"), CancelLabel: theme.Tr("仅发问题", "Send without file")})
 			if include {
 				c.sendExternalChoice(choice.key, externalInclude)
 			} else if skip {

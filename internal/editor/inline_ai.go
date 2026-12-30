@@ -576,9 +576,9 @@ func (s *Session) IsInlineAIOpen() bool {
 
 func inlineAIInputPlaceholder(emptyCtx bool) string {
 	if emptyCtx {
-		return theme.Tr("写点什么，或直接点下面标签…", "Write something, or pick a tag below…")
+		return theme.Tr("描述需求或选标签…", "Enter a prompt or pick a tag…")
 	}
-	return theme.Tr("怎么改这段话，或直接点下面标签…", "How to edit this, or pick a tag below…")
+	return theme.Tr("输入修改要求或选标签…", "Describe edits or pick a tag…")
 }
 
 const inlineAIContextRunes = 1000
@@ -814,7 +814,7 @@ func (s *Session) commitInlineAIDraft(clean string) bool {
 	s.selAnchor = Position{Block: firstIdx, Offset: ai.Parts[0].StartRune}
 	s.selHead = Position{Block: lastIdx, Offset: ai.Parts[len(ai.Parts)-1].EndRune}
 	if !s.ReplaceAIMarkdown(clean) {
-		s.restoreInlineAIInput(theme.Tr("无法在当前选区应用此格式，请选择完整块后重试", "Select whole blocks to apply this format"))
+		s.restoreInlineAIInput(theme.Tr("选完整块再设置格式", "Select whole blocks to format"))
 		return false
 	}
 	s.inlineAI = nil
@@ -834,7 +834,7 @@ func (s *Session) handleInlineAIResult(res aiAsyncResult, now time.Time, immedia
 	}
 	clean := cleanInlineAIMarkdown(res.Draft)
 	if clean == "" {
-		s.restoreInlineAIInput(theme.Tr("AI 未返回可写入的内容。", "AI returned an empty response."))
+		s.restoreInlineAIInput(theme.Tr("AI 未返回可写内容", "No usable AI output"))
 		return false
 	}
 	if instantSettle || (immediateIfUnstreamed && !ai.StreamedAny.Load()) {
@@ -966,7 +966,7 @@ func (s *Session) aiRun(instruction, restoreInput string) {
 	if s.inlineAIStreamResponder == nil && s.inlineAIResponder == nil {
 		cancelCtx()
 		ai.CancelCtx = nil
-		s.handleInlineAIResult(aiAsyncResult{Serial: serial, Err: theme.Tr("AI 未就绪，请先在设置里配置 AI。", "AI is not ready. Set up AI in Settings first.")}, time.Now(), true, bui.IsProbeEnabled())
+		s.handleInlineAIResult(aiAsyncResult{Serial: serial, Err: theme.Tr("先在设置中配置 AI", "Set up AI in Settings")}, time.Now(), true, bui.IsProbeEnabled())
 		return
 	}
 
@@ -1086,7 +1086,7 @@ func (s *Session) checkInlineAITarget() bool {
 	if s.validateInlineAITarget() {
 		return true
 	}
-	s.inlineAI.Error = theme.Tr("原文或选区已变化，请重新选择后再试。", "The text or selection target changed. Select it again.")
+	s.inlineAI.Error = theme.Tr("原文或选区已变，请重选", "Text or selection changed. Select again.")
 	return false
 }
 
@@ -1810,7 +1810,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 							p.AnimationFrame()
 						}
 					})
-					lbl := theme.Tr("正在生成…", "Generating…")
+					lbl := theme.Tr("生成中…", "Generating…")
 					ui.Text(c, lbl).FontSize(fontSmall).TextColor(pal.TextSecondary).Grow(1).SingleLine()
 					stopBtn := ui.ButtonBase(c.Key("ai-stop")).Height(heightMicro).PaddingX(space8).Center().Radius(bui.MenuPx(theme.RadiusSM)).
 						Cursor(ui.CursorPointer).Label(theme.Tr("停止", "Stop"))
@@ -1875,7 +1875,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 						ID: "ai-send", Label: theme.Tr("发送（回车）", "Send (Enter)"),
 						Enabled: canSend, Size: heightMicro, IconSize: bui.MenuPx(theme.IconMicro),
 					})
-					bui.WrappedTooltip(c, sendBtn, fmt.Sprintf(theme.Tr("在线 AI 服务会收到指令、选区或当前块的内容（空白时为草稿），以及紧邻其前的最多 %d 个字符。", "Online AI receives your instruction, the selection or current block (draft if empty), and up to %d characters immediately before it."), inlineAIContextRunes))
+					bui.WrappedTooltip(c, sendBtn, fmt.Sprintf(theme.Tr("在线 AI 将收到指令、选区或当前块（空白时为草稿）及前文最多 %d 字。", "Online AI receives your prompt, selection or current block (draft if blank), plus up to %d preceding characters."), inlineAIContextRunes))
 					if sendBtn.Clicked() && canSend {
 						s.aiSubmitInput()
 					}
@@ -1944,9 +1944,9 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 										}
 
 										starID := fmt.Sprintf("ai-saved-star-%d", ix)
-										starTip := theme.Tr("收藏该提示词（防被新输入顶掉）", "Star prompt to keep permanently")
+										starTip := theme.Tr("收藏以免被替换", "Star to keep this prompt")
 										if it.Starred {
-											starTip = theme.Tr("取消收藏该提示词", "Unstar prompt")
+											starTip = theme.Tr("取消收藏", "Unstar prompt")
 										}
 										starSz := bui.MenuPx(20)
 										starBtn := ui.ButtonBase(c.Key(starID)).Size(starSz, starSz).Center().Radius(bui.MenuPx(theme.RadiusXS)).

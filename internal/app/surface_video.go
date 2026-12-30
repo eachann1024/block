@@ -209,7 +209,7 @@ func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path 
 		bui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
 			icons.Mascot(c, icons.MascotReadError, theme.EmptyMascotSize)
 			bui.EmptyHeading(c, filepath.Base(s.Path))
-			bui.EmptyLead(c, theme.Tr("当前视频格式不支持预览", "This video format can't be previewed")).
+			bui.EmptyLead(c, theme.Tr("此视频格式无法预览", "Unsupported video format")).
 				MaxWidth(theme.EmptyActionWidth)
 			ui.Row(c).Margin(theme.Space20, 0, 0, 0).Children(func() {
 				ic := icons.LinkOpen

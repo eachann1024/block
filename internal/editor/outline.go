@@ -1041,7 +1041,7 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 			s.JumpToBlock(item.BlockIndex)
 			c.Invalidate()
 		}
-		label := theme.Tr("切换为目录视图", "Switch to outline list")
+		label := theme.Tr("目录视图", "Outline view")
 		expandBtn := bui.IconButton(c, icons.AiList, bui.IconButtonOptions{
 			ID: "outline-expand-btn", Label: label,
 			TooltipSpec: &bui.TooltipSpec{Rows: []bui.TooltipRow{{
@@ -1161,7 +1161,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 					inputFocused = in.Focused()
 				})
 
-				toggleTooltip := theme.Tr("切换为卡片视图", "Switch to card preview")
+				toggleTooltip := theme.Tr("卡片视图", "Card view")
 				toggleBtn := bui.IconButton(c, icons.WindowRestore, bui.IconButtonOptions{
 					ID:       "outline-view-toggle-btn",
 					Label:    toggleTooltip,
@@ -1287,7 +1287,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 				s.outlineRevealPending = false
 				if len(filtered) == 0 {
 					ui.Row(c).FillWidth().Padding(space12, space8).Justify(ui.Center).Children(func() {
-						ui.Text(c, theme.Tr("无匹配标题", "No matching headings")).
+						ui.Text(c, theme.Tr("无匹配标题", "No headings match")).
 							FontSize(fontSmall).TextColor(pal.TextSecondary).SingleLine()
 					})
 				}

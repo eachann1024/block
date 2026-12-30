@@ -94,19 +94,19 @@ func CollabActivityLabel(peer CollabPeerOverlay, contextHint string, now time.Ti
 		case "edit":
 			return theme.Tr("编辑节点", "Editing node")
 		case "outedit":
-			return theme.Tr("大纲编辑", "Editing outline")
+			return theme.Tr("编辑大纲", "Editing outline")
 		case "link":
 			return theme.Tr("编辑链接", "Editing link")
 		case "drag":
-			return theme.Tr("拖拽节点", "Moving node")
+			return theme.Tr("拖动节点", "Moving node")
 		case "src":
 			if editing {
-				return theme.Tr("正在编辑导图源码", "Editing source")
+				return theme.Tr("编辑导图源码", "Editing source")
 			}
 			return theme.Tr("导图源码", "Source")
 		case "out":
 			if editing {
-				return theme.Tr("正在编辑大纲", "Editing outline")
+				return theme.Tr("编辑大纲", "Editing outline")
 			}
 			return theme.Tr("导图大纲", "Outline")
 		default:
@@ -165,21 +165,21 @@ func (s *Session) CollabPeerModuleSummary(peer CollabPeerOverlay, blockIdx int, 
 	editing := peer.IsActivelyEditing(now)
 	verb := theme.Tr("查看", "Viewing")
 	if editing {
-		verb = theme.Tr("正在编写", "Editing")
+		verb = theme.Tr("编辑", "Editing")
 	}
 	t := peer.Target
 	switch {
 	case strings.HasPrefix(t, "title:"):
 		return collabAct(verb, theme.Tr("标题", "Title"))
 	case strings.HasPrefix(t, "annot:edit:"):
-		return theme.Tr("正在编写批注", "Editing note")
+		return theme.Tr("编辑批注", "Editing note")
 	case strings.HasPrefix(t, "annot:"):
 		return theme.Tr("查看批注", "Viewing note")
 	case strings.HasPrefix(t, "mm:"):
 		if summary, ok := s.describeMindMapSummary(peer, blockIdx, editing); ok {
 			return summary
 		}
-		return collabAct(verb, theme.Tr("思维导图", "Mind map"))
+		return collabAct(verb, theme.Tr("导图", "Mind map"))
 	case strings.HasPrefix(t, "table:"):
 		if s != nil && s.doc != nil && blockIdx >= 0 && blockIdx < len(s.doc.Blocks) && s.doc.Blocks[blockIdx].Table != nil {
 			tbl := s.doc.Blocks[blockIdx].Table
@@ -193,15 +193,15 @@ func (s *Session) CollabPeerModuleSummary(peer CollabPeerOverlay, blockIdx int, 
 		}
 		return collabAct(verb, theme.Tr("表格", "Table"))
 	case t == "image:resize":
-		return theme.Tr("正在调整图片尺寸", "Resizing image")
+		return theme.Tr("调整图片大小", "Resizing image")
 	case t == "image:crop":
-		return theme.Tr("正在裁剪图片", "Cropping image")
+		return theme.Tr("裁剪图片", "Cropping image")
 	case t == "image:alt":
-		return theme.Tr("正在编写图片说明", "Editing image alt")
+		return theme.Tr("编辑图片说明", "Editing image alt")
 	case t == "image:lightbox":
-		return theme.Tr("在灯箱查看图片", "Viewing image")
+		return theme.Tr("灯箱查看图片", "Viewing image")
 	case strings.HasPrefix(t, "image:") && t != "image:select" && t != "image:size" && t != "image:more":
-		return theme.Tr("在灯箱查看行内图", "Viewing inline image")
+		return theme.Tr("灯箱查看行内图", "Viewing inline image")
 	case t == "video:view":
 		return theme.Tr("查看视频", "Watching video")
 	}
@@ -245,7 +245,7 @@ func (s *Session) CollabPeerModuleSummary(peer CollabPeerOverlay, blockIdx int, 
 			if summary, ok := s.describeMindMapSummary(peer, blockIdx, editing); ok {
 				return summary
 			}
-			return collabAct(verb, theme.Tr("思维导图", "Mind map"))
+			return collabAct(verb, theme.Tr("导图", "Mind map"))
 		case "mermaid":
 			return collabAct(verb, "Mermaid")
 		case "latex":
@@ -297,15 +297,15 @@ func (s *Session) describeMindMapSummary(peer CollabPeerOverlay, blockIdx int, e
 	}
 	action := theme.Tr("查看", "Viewing")
 	if editing {
-		action = theme.Tr("正在编写", "Editing")
+		action = theme.Tr("编辑", "Editing")
 	}
 	switch sum.Mode {
 	case "edit", "outedit":
-		action = theme.Tr("正在编写", "Editing")
+		action = theme.Tr("编辑", "Editing")
 	case "link":
-		action = theme.Tr("正在编辑", "Editing")
+		action = theme.Tr("编辑", "Editing")
 	case "drag":
-		action = theme.Tr("正在拖拽", "Moving")
+		action = theme.Tr("拖动", "Moving")
 	}
 	sheet := truncateCollabRunes(sum.SheetName, 10)
 	if sum.HasNode && sum.NodeText != "" {
@@ -313,9 +313,9 @@ func (s *Session) describeMindMapSummary(peer CollabPeerOverlay, blockIdx int, e
 		return collabAct(action, sheet+collabQuote(node)), true
 	}
 	if sheet != "" {
-		return collabAct(action, theme.Tr("思维导图", "mind map")+collabQuote(sheet)), true
+		return collabAct(action, theme.Tr("导图", "mind map")+collabQuote(sheet)), true
 	}
-	return collabAct(action, theme.Tr("思维导图", "mind map")), true
+	return collabAct(action, theme.Tr("导图", "mind map")), true
 }
 
 func (s *Session) peerRuneOffsetInBlock(peer CollabPeerOverlay, idx int) int {

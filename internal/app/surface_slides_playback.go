@@ -233,7 +233,7 @@ func (w *slideDeck) previewTools(c *ui.Context, s *TabSurface, width float32) {
 	}
 	if width > 395 {
 		ui.Text(c, theme.Tr("动画预览", "Animation preview")).FontSize(theme.FontSmall).TextColor(theme.Ocean().TextSecondary)
-		if officeButton(c, "ppt-replay", icons.Refresh, theme.Tr("重新播放", "Replay")) {
+		if officeButton(c, "ppt-replay", icons.Refresh, theme.Tr("重播", "Replay")) {
 			w.startPreview(c, v)
 		}
 	}

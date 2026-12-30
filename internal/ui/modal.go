@@ -34,9 +34,13 @@ func Dialog(c *ui.Context, id, title string, open *bool, layout ModalLayout, bod
 	}
 	w, h := c.Size()
 	margin := theme.ModalMargin
-	top := min(float32(96), max(h/4, 0))
+	top := min(float32(96), max(h/4, 0), max(h-320, theme.Space8))
 	if layout.Centered {
-		margin, top = theme.ModalMarginCentered, theme.ModalMarginCentered
+		margin = theme.ModalMarginCentered
+	}
+	margin = min(margin, max((w-320)/2, theme.Space8), max((h-320)/2, theme.Space8))
+	if layout.Centered {
+		top = margin
 	}
 	prefW := layout.Width
 	if prefW <= 0 {
@@ -112,7 +116,11 @@ func (m scrimMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float3
 // ModalBody wraps standard modal content with Space20 padding and Space16
 // inter-group spacing.
 func ModalBody(c *ui.Context, children func()) ui.Element {
-	return ui.Column(c).FillWidth().MinWidth(0).Padding(theme.ModalPad).Gap(theme.ModalSectionGap).Children(children)
+	pad, gap := theme.ModalPad, theme.ModalSectionGap
+	if w, h := c.Size(); w < 280 || h < 220 {
+		pad, gap = theme.Space8, theme.Space4
+	}
+	return ui.Column(c).FillWidth().MinWidth(0).Padding(pad).Gap(gap).Children(children)
 }
 
 // ModalTitle renders a system modal title (FontBody, title weight, primary text).
@@ -136,7 +144,7 @@ func ModalField(c *ui.Context, label, help string, control func()) ui.Element {
 	return ui.Column(c).FillWidth().MinWidth(0).Gap(theme.ModalGroupGap).Children(func() {
 		if label != "" {
 			ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+				FontWeight(theme.WeightControl).TextColor(pal.Text).MinWidth(0)
 		}
 		if control != nil {
 			control()
@@ -154,8 +162,12 @@ func ModalField(c *ui.Context, label, help string, control func()) ui.Element {
 func ModalFooter(c *ui.Context, children func()) ui.Element {
 	modalFooterDepth++
 	defer func() { modalFooterDepth-- }()
-	return ui.Row(c).FillWidth().MinWidth(0).Margin(theme.ModalFooterTopGap, 0, 0, 0).
-		AlignItems(ui.Center).Justify(ui.End).Gap(theme.ModalButtonGap).Children(children)
+	top, gap := theme.ModalFooterTopGap, theme.ModalButtonGap
+	if _, h := c.Size(); h < 220 {
+		top, gap = theme.Space4, theme.Space4
+	}
+	return ui.Row(c).FillWidth().MinWidth(0).Margin(top, 0, 0, 0).
+		AlignItems(ui.Center).Justify(ui.End).Wrap().Gap(gap).Children(children)
 }
 
 // ConfirmDialogOptions configures a reusable system-style confirmation modal.
@@ -189,23 +201,31 @@ func ConfirmDialog(c *ui.Context, open *bool, opts ConfirmDialogOptions) (confir
 	reservedH := 2*theme.ModalPad + theme.ModalSectionGap + theme.ModalFooterTopGap + theme.HeightCompact
 	maxContentH := float32(420)
 	if winH > 0 {
-		maxContentH = max(winH-2*theme.ModalMarginCentered-reservedH, 1)
+		maxContentH = max(winH-2*theme.ModalMarginCentered-reservedH, theme.LineBody)
 	}
+	// A wrapped footer can exceed the entire height of a short window.
+	// Let the card scroll as a unit so Tab can reveal either action.
+	scrollCard := winH > 0 && winH < 180
 	wasOpen := *open
 	Dialog(c, opts.ID, opts.Title, open, ModalLayout{
 		Width:    opts.Width,
 		Centered: true,
-		NoScroll: true,
+		NoScroll: !scrollCard,
 	}, func() {
 		ModalBody(c, func() {
-			Scroll(c.Key(opts.ID + "-content")).Column().FillWidth().MinWidth(0).MinHeight(0).Shrink(1).MaxHeight(maxContentH).Children(func() {
+			content := func() {
 				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.ModalGroupGap).Children(func() {
 					ModalTitle(c, opts.Title)
 					if opts.Description != "" {
 						ModalDescription(c, opts.Description)
 					}
 				})
-			})
+			}
+			if scrollCard {
+				content()
+			} else {
+				Scroll(c.Key(opts.ID + "-content")).Column().FillWidth().MinWidth(0).MinHeight(0).Shrink(1).MaxHeight(maxContentH).Children(content)
+			}
 			ModalFooter(c, func() {
 				cancelBtn := ActionButtonWithOptions(c, ActionButtonOptions{
 					ID:    opts.ID + "-cancel",

@@ -66,9 +66,9 @@ func resolveStoreEmptySpec(
 ) storeEmptySpec {
 	query := strings.TrimSpace(ctrl.storeQuery)
 	if query != "" {
-		body := theme.Tr("换个关键词，或用 AI 直接做一个。", "Try another keyword, or build one with AI.")
+		body := ""
 		if selectedCat != "" || ctrl.storeSource != "" {
-			body = theme.Tr("换个关键词，或切换到「全部」分类再试。", "Try another keyword, or switch back to All.")
+			body = theme.Tr("请清除筛选后重试。", "Try clearing filters.")
 		}
 		secLabel := theme.Tr("用 AI 创建", "Create with AI")
 		secIcon := icons.Sparkles
@@ -80,7 +80,7 @@ func resolveStoreEmptySpec(
 		}
 		return storeEmptySpec{
 			glyph:        icons.FindSearch,
-			title:        fmt.Sprintf(theme.Tr("没有找到「%s」相关插件", "No plugins found for %q"), query),
+			title:        fmt.Sprintf(theme.Tr("未找到「%s」", "No results for “%s”"), query),
 			body:         body,
 			primaryID:    "app-store-empty-clear-search",
 			primaryLabel: theme.Tr("清除搜索", "Clear search"),
@@ -105,8 +105,7 @@ func resolveStoreEmptySpec(
 	if ctrl.storeSource != "" {
 		return storeEmptySpec{
 			glyph:        icons.FindSearch,
-			title:        theme.Tr("当前筛选条件下暂无插件", "No plugins match the current filter"),
-			body:         theme.Tr("切换来源筛选，或查看全部插件。", "Try switching the source filter or viewing all plugins."),
+			title:        theme.Tr("无匹配插件", "No matching plugins"),
 			primaryID:    "app-store-empty-reset-filter",
 			primaryLabel: theme.Tr("重置筛选", "Reset filters"),
 			primaryIcon:  icons.Refresh,
@@ -125,7 +124,7 @@ func resolveStoreEmptySpec(
 			title:        title,
 			body:         body,
 			primaryID:    "app-store-empty-idea",
-			primaryLabel: theme.Tr("提交插件想法", "Suggest a plugin"),
+			primaryLabel: theme.Tr("建议新插件", "Suggest a plugin"),
 			primaryIcon:  icons.Plus,
 			onPrimary: func() {
 				ctrl.suggestPlugin(selectedCat)
@@ -136,10 +135,9 @@ func resolveStoreEmptySpec(
 
 	return storeEmptySpec{
 		glyph:        icons.Package,
-		title:        theme.Tr("暂无可用插件", "No plugins available"),
-		body:         theme.Tr("插件上架后会出现在这里。", "Plugins will appear here once published."),
+		title:        theme.Tr("暂无插件", "No plugins yet"),
 		primaryID:    "app-store-empty-idea",
-		primaryLabel: theme.Tr("提交插件想法", "Suggest a plugin"),
+		primaryLabel: theme.Tr("建议新插件", "Suggest a plugin"),
 		primaryIcon:  icons.Plus,
 		onPrimary: func() {
 			ctrl.suggestPlugin("")
@@ -187,11 +185,13 @@ func renderStoreEmptyState(
 					FontWeight(theme.WeightTitle).
 					TextColor(pal.Text).
 					TextAlign(ui.Center)
-				ui.Text(c, spec.body).
-					FontSize(theme.FontBody).
-					FixedLineHeight(theme.LineBody).
-					TextColor(pal.TextSecondary).
-					TextAlign(ui.Center)
+				if spec.body != "" {
+					ui.Text(c, spec.body).
+						FontSize(theme.FontBody).
+						FixedLineHeight(theme.LineBody).
+						TextColor(pal.TextSecondary).
+						TextAlign(ui.Center)
+				}
 			})
 
 		ui.Row(c).
@@ -236,7 +236,7 @@ func renderStoreEmptyState(
 				}
 
 				if spec.showGuide {
-					guideLabel := theme.Tr("插件开发指南", "Plugin developer guide")
+					guideLabel := theme.Tr("开发指南", "Developer guide")
 					link := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID: "app-store-empty-guide", Label: guideLabel, Style: bui.ButtonLink,
 						Height: theme.HeightControl, PaddingX: theme.Space4,

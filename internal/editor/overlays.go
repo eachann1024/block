@@ -240,7 +240,6 @@ func (s *Session) renderFindBar(c *ui.Context) {
 
 					prevBtn := bui.IconButton(c, icons.ChevronUp, bui.IconButtonOptions{
 						ID:       "find-prev",
-						Label:    theme.Tr("上一处", "Previous match"),
 						Tooltip:  theme.Tr("上一处", "Previous match"),
 						Shortcut: formatShortcutDisplay("⇧↩", "Shift+Enter"),
 						Size:     theme.HeightControl,
@@ -253,7 +252,6 @@ func (s *Session) renderFindBar(c *ui.Context) {
 
 					nextBtn := bui.IconButton(c, icons.ChevronDown, bui.IconButtonOptions{
 						ID:       "find-next",
-						Label:    theme.Tr("下一处", "Next match"),
 						Tooltip:  theme.Tr("下一处", "Next match"),
 						Shortcut: formatShortcutDisplay("↩", "Enter"),
 						Size:     theme.HeightControl,
@@ -266,7 +264,6 @@ func (s *Session) renderFindBar(c *ui.Context) {
 
 					closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 						ID:       "find-close",
-						Label:    theme.Tr("关闭查找", "Close find"),
 						Tooltip:  theme.Tr("关闭查找", "Close find"),
 						Shortcut: "Esc",
 						Size:     theme.HeightControl,
@@ -552,13 +549,13 @@ func (s *Session) enabledToolbarItems(caps toolbarCaps) []toolbarItemSpec {
 		if caps.Comment {
 			items = append(items, toolbarItemSpec{
 				Kind: tbComment, ID: "tb-comment", Group: 1, Width: btnW,
-				Icon: icons.TbComment, Label: theme.Tr("添加批注", "Add annotation"),
+				Icon: icons.TbComment, Label: theme.Tr("加批注", "Annotate"),
 			})
 		}
 		if caps.Reaction {
 			items = append(items, toolbarItemSpec{
 				Kind: tbReaction, ID: "tb-reaction", Group: 1, Width: btnW,
-				Icon: icons.TbReaction, Label: theme.Tr("添加表情回应", "Add reaction"),
+				Icon: icons.TbReaction, Label: theme.Tr("表情回应", "React"),
 			})
 		}
 	}
@@ -593,7 +590,7 @@ func (s *Session) enabledToolbarItems(caps toolbarCaps) []toolbarItemSpec {
 			},
 			toolbarItemSpec{
 				Kind: tbPalette, ID: "tb-palette", Group: 3, Width: bui.MenuPx(41),
-				Icon: icons.TbPalette, Label: theme.Tr("文本与高亮颜色", "Text and highlight color"), HasSubmenu: true,
+				Icon: icons.TbPalette, Label: theme.Tr("文字与高亮色", "Text & highlight colors"), HasSubmenu: true,
 			},
 		)
 	}
@@ -922,7 +919,16 @@ func (s *Session) toolbarDropSpec(btnID string, align bui.AlignXKind, vp, anchor
 	return spec
 }
 
+// SetSidebarDrawerOpen keeps the selection and popover draft while the drawer owns clicks.
+func (s *Session) SetSidebarDrawerOpen(open bool) {
+	s.sidebarDrawerOpen = open
+}
+
 func (s *Session) renderSelectionToolbar(c *ui.Context) {
+	if s.sidebarDrawerOpen {
+		s.clearToolbarBtnRects()
+		return
+	}
 	if s.annotationsDisabled && (s.toolbarPop == "comment" || s.toolbarPop == "reactions") {
 		s.toolbarPop = ""
 	}
@@ -1134,7 +1140,7 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 							break
 						}
 					}
-					moreLbl := theme.Tr("更多格式", "More formatting")
+					moreLbl := theme.Tr("更多格式", "More formats")
 					moreTip := moreLbl
 					if s.toolbarPop == "more" {
 						moreTip = ""
@@ -1450,7 +1456,7 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, anchor ui.Rect) 
 					}
 
 					bui.MenuDivider(c, pal.MenuSeparator, space4)
-					ui.Text(c, theme.Tr("高亮背景", "Highlight")).FontSize(fontSmall).FontWeight(theme.WeightControl).
+					ui.Text(c, theme.Tr("高亮", "Highlight")).FontSize(fontSmall).FontWeight(theme.WeightControl).
 						TextColor(pal.MenuMuted).Padding(space4, space10)
 
 					for j, bgName := range bgChoices {
@@ -1507,7 +1513,8 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, anchor ui.Rect) 
 func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, spec bui.PlacementSpec) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	hasLink := !s.toolbarTargetChanged && s.selectionLinkURL() != ""
+	current := s.selectionLinkURL()
+	hasLink := !s.toolbarTargetChanged && current != ""
 	estW := bui.MenuPx(320)
 	if hasLink {
 		estW = bui.MenuPx(354)
@@ -1536,17 +1543,26 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, spec bui.Plac
 		s.recordOverlayPanel("format-link-card", card)
 
 		card.Children(func() {
-			ui.Row(c.Key("format-link-row")).FillWidth().Padding(space8, space10).Gap(space6).AlignItems(ui.Center).Children(func() {
+			compact := cardW < bui.MenuPx(286)
+			row := ui.Row(c.Key("format-link-row")).FillWidth().Padding(space8, space10).Gap(space6).AlignItems(ui.Center)
+			if compact {
+				row.Wrap().Justify(ui.End)
+			}
+			row.Children(func() {
 				linkPadX := space8
 				if glassShell {
 					linkPadX = space10
 				}
 				well, in := bui.InputWell(c, "link-input-well", linkPadX, linkPadX, func() ui.Element {
 					return ui.TextInputBase(c.Key("link-input"), &s.linkDraft).FontSize(bui.MenuPx(theme.FontBody)).FixedLineHeight(bui.MenuPx(theme.LineBody)).
-						TextColor(pal.Text).Placeholder("https://...").PlaceholderColor(pal.Placeholder).Label(theme.Tr("链接地址", "Link address")).
+						TextColor(pal.Text).Placeholder(theme.Tr("网址或相对路径", "URL or relative path")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("链接地址", "Link address")).
 						Bind(&s.linkInputHandle)
 				})
 				well.Grow(1).MinWidth(0).Height(btnSize).Radius(bui.MenuPx(theme.RadiusSM))
+				if compact {
+					well.FillWidth().Shrink(0)
+				}
+				bui.Probe(well, "link-address")
 				bui.StyleInputFrame(well, in, theme.RadiusPill)
 				bui.InputEditMenu(in)
 				if in.Changed() {
@@ -1571,10 +1587,15 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, spec bui.Plac
 					s.linkFocusPending = false
 				}
 				apply := func(url string) {
-					if s.toolbarPop != "link" || s.toolbarTargetChanged || composing {
+					if s.toolbarPop != "link" || s.toolbarTargetChanged || composing || s.readOnly {
 						return
 					}
-					if strings.TrimSpace(url) == "" && !hasLink || !s.ApplyLinkOnSelection(url) {
+					url = strings.TrimSpace(url)
+					if hasLink && url == current {
+						s.finishToolbarInput()
+						return
+					}
+					if url == "" && !hasLink || !s.ApplyLinkOnSelection(url) {
 						s.linkInvalid = true
 						s.linkFocusPending = true
 						return
@@ -1587,6 +1608,12 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, spec bui.Plac
 
 				chkIc := icons.Check
 				applyOpts := bui.ActionButtonOptions{ID: "link-apply", Disabled: s.readOnly || s.toolbarTargetChanged, Label: theme.Tr("应用", "Apply"), Leading: &chkIc, Style: bui.ButtonPrimary}
+				removing := hasLink && strings.TrimSpace(s.linkDraft) == ""
+				if removing {
+					applyOpts.Label = theme.Tr("移除链接", "Remove link")
+					chkIc = icons.LinkOff
+					applyOpts.Style = bui.ButtonDanger
+				}
 				if glassShell {
 					applyOpts.Height, applyOpts.PaddingX = btnSize, space10
 				} else {
@@ -1596,10 +1623,10 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, spec bui.Plac
 				if applyBtn.Clicked() {
 					apply(s.linkDraft)
 				}
-				if hasLink {
+				if hasLink && !removing {
 					rmLbl := theme.Tr("移除链接", "Remove link")
 					rmBtn := bui.IconButton(c, icons.LinkOff, bui.IconButtonOptions{
-						ID: "link-remove", Label: rmLbl, Tooltip: rmLbl, Size: btnSize, IconSize: bui.MenuPx(theme.IconAction), Danger: true,
+						ID: "link-remove", Label: rmLbl, Tooltip: rmLbl, Size: btnSize, IconSize: bui.MenuPx(theme.IconAction), Danger: true, Disabled: s.readOnly || composing,
 					})
 					if rmBtn.Clicked() {
 						apply("")
@@ -1609,7 +1636,7 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, spec bui.Plac
 			if s.toolbarTargetChanged {
 				renderDraftWarning(c, draftTargetChangedMessage())
 			} else if s.linkInvalid {
-				renderDraftWarning(c, theme.Tr("请输入有效的网址或相对路径", "Enter a valid URL or relative path"))
+				renderDraftWarning(c, theme.Tr("请输入有效网址或相对路径", "Enter a valid URL or relative path"))
 			}
 		})
 		s.dismissToolbarPopOnOutsidePress("link", card)
@@ -2754,7 +2781,7 @@ func (s *Session) renderAnnotationHeader(c *ui.Context, ann *model.Annotation, s
 			bui.FadeText(c, head).Grow(1).MinWidth(0).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		} else {
 			title := ui.ButtonBase(c.Key("annotation-locate-" + ann.ID)).Grow(1).MinWidth(0).KeepFocus().Cursor(ui.CursorPointer).
-				Label(theme.Tr("定位原文", "Go to source") + " " + head)
+				Label(theme.Tr("回到原文", "Go to source") + " " + head)
 			title.Children(func() {
 				bui.FadeText(c, head).FillWidth().MinWidth(0).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 			})
@@ -2846,7 +2873,7 @@ func (s *Session) renderAnnotationNote(c *ui.Context, ann *model.Annotation) {
 			ID: "annotation-accept-" + ann.ID, Label: label, Leading: &sparkles, Style: bui.ButtonSecondary, Height: theme.HeightCompact,
 		})
 		if ann.RewritePrompt == "" {
-			bui.Tooltip(c, btn, theme.Tr("发送这条批注和本篇正文", "Send this annotation and the note text"))
+			bui.Tooltip(c, btn, theme.Tr("发送此批注和全文", "Send this annotation and the full note"))
 		}
 		if btn.Clicked() {
 			if ann.RewritePrompt != "" {
@@ -2865,7 +2892,7 @@ func (s *Session) renderAnnotationBusy(c *ui.Context, ann *model.Annotation, mod
 	isFollowup := len(ann.Thread) > 0
 	statusLabel := theme.Tr("思考中…", "Thinking…")
 	if isFollowup {
-		statusLabel = theme.Tr("正在按追问改写…", "Revising follow-up…")
+		statusLabel = theme.Tr("按追问改写中…", "Revising follow-up…")
 	}
 	ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.HeightCompact).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 		ui.Row(c).Width(theme.IconInline).Shrink(0).Center().Children(func() {
@@ -2970,7 +2997,7 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 				}
 			})
 		case !narrow && !isAnswer:
-			ui.Text(c, theme.Tr("批注", "Note")).Shrink(0).SingleLine().
+			ui.Text(c, theme.Tr("批注", "Annotation")).Shrink(0).SingleLine().
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder)
 			bui.FadeText(c, activeVer.Prompt).Grow(1).Shrink(1).MinWidth(0).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
@@ -2978,7 +3005,7 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 			ui.Text(c, theme.Tr("AI 回答", "AI answer")).Shrink(0).SingleLine().
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Padding(0, 0, 0, theme.Space8).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
-				ui.Text(c, theme.Tr("批注", "Note")).Shrink(0).SingleLine().
+				ui.Text(c, theme.Tr("批注", "Annotation")).Shrink(0).SingleLine().
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder)
 				bui.FadeText(c, activeVer.Prompt).Grow(1).Shrink(1).MinWidth(0).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text)
@@ -3058,7 +3085,7 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 	renderTurnRow := func(turnIdx int, text string) {
 		label := theme.Tr("追问", "Follow-up")
 		if turnIdx == 0 {
-			label = theme.Tr("批注", "Note")
+			label = theme.Tr("批注", "Annotation")
 		} else if len(prompts) > 2 {
 			label = fmt.Sprintf(theme.Tr("追问 %d", "Follow-up %d"), turnIdx)
 		}
@@ -3110,13 +3137,13 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 			if n > 2 {
 				toggle := ui.ButtonBase(c.Key("ann-thread-toggle-" + id)).Height(theme.HeightMicro).PaddingX(theme.Space4).
 					Radius(theme.RadiusSM).AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).
-					Label(theme.Tr("收起历史", "Collapse history"))
+					Label(theme.Tr("收起历史", "Hide history"))
 				if toggle.Hovered() {
 					toggle.Background(pal.Hover)
 				}
 				toggle.Children(func() {
 					icons.DrawAnimated(c, icons.ChevronUp, theme.IconMicro, pal.DuoIconColors(pal.Placeholder), toggle.Hovered() || toggle.Pressed())
-					ui.Text(c, theme.Tr("收起历史", "Collapse history")).SingleLine().
+					ui.Text(c, theme.Tr("收起历史", "Hide history")).SingleLine().
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder)
 				})
 				if toggle.Clicked() {
@@ -3138,7 +3165,7 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 			hidden = n - 3
 		}
 		if hidden > 0 {
-			lbl := fmt.Sprintf(theme.Tr("展开其余 %d 条追问", "Show %d earlier follow-ups"), hidden)
+			lbl := fmt.Sprintf(theme.Tr("展开另 %d 条追问", "Show %d earlier follow-ups"), hidden)
 			toggle := ui.ButtonBase(c.Key("ann-thread-toggle-" + id)).Height(theme.HeightMicro).PaddingX(theme.Space4).
 				Radius(theme.RadiusSM).AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Label(lbl)
 			if toggle.Hovered() {
@@ -3178,9 +3205,9 @@ func (s *Session) renderAnnotationFollowup(c *ui.Context, ann *model.Annotation,
 		draft = new(string)
 		s.followupDrafts[ann.ID] = draft
 	}
-	ph := theme.Tr("不满意？继续追问…", "Not quite right? Ask a follow-up…")
+	ph := theme.Tr("继续追问…", "Ask a follow-up…")
 	if hasMultipleTurns {
-		ph = theme.Tr("还想怎么改？继续追问…", "Refine further…")
+		ph = theme.Tr("还想怎么改？", "Refine further…")
 	}
 	hasDraft := strings.TrimSpace(*draft) != ""
 	id := ann.ID
@@ -3289,7 +3316,7 @@ func (s *Session) renderAnnotationEditor(c *ui.Context, ann *model.Annotation) {
 	pal := theme.Ocean()
 	in := ui.TextAreaBase(c.Key("edit-ann-"+ann.ID), &s.editingAnnotText).FillWidth().MinWidth(0).Lines(1, 8).
 		Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-		Placeholder(theme.Tr("写下批注…", "Write a note…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("批注内容", "Annotation")).
+		Placeholder(theme.Tr("写批注…", "Add a comment…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("批注内容", "Annotation")).
 		Bind(&s.editingHandle)
 	bui.AutoHideScrollbars(c, in)
 	bui.InputEditMenu(in)

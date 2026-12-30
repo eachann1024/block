@@ -172,7 +172,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	}
 	// The host passes a docking panel's target width at once; the full-width
 	// body follows the pane it actually has so its right edge is never clipped.
-	s.viewportWidth = max(canvasWidth, 240)
+	s.viewportWidth = max(canvasWidth, 1)
 	s.updateFullBodyWidth()
 	commentAtLayout := s.commentAnchor
 	wasInMargin := s.frameAnnotations.railWidth >= annotationCardMinWidth
@@ -392,6 +392,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					if !canVirt || len(s.folded) > 0 || s.currentDragVirtKey() != 0 {
 						frameMeta = s.prepareFrameBlocks()
 					}
+					hasPeers := len(s.collabPeersSnapshot()) > 0
 					renderIdx := func(i int) {
 						if s.doc == nil || i < 0 || i >= len(s.doc.Blocks) {
 							c.Invalidate()
@@ -410,7 +411,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						if canVirt {
 							s.virtIndex.drawing[s.doc.Blocks[i].ID] = meta.List
 						}
-						hovered := s.renderBlockRowMeta(c, i, readOnly, meta, &pal)
+						hovered := s.renderBlockRowMeta(c, i, readOnly, hasPeers, meta, &pal)
 						if hovered {
 							nextHover = i
 						}
@@ -631,6 +632,9 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		} else {
 			scroll := bui.Scroll(c.Key("editor-scroll"), &s.bodyScroll).Fill().
 				ObserveInput(s.onScrollObserveInput)
+			if !s.minimal && !s.notePreview && s.topPadOverride == 0 && theme.GlassShellEnabled() {
+				scroll.ScrollbarInsets(theme.GlassTopOverlayClear, 0, theme.Space8, 0)
+			}
 			// A single table or code block can span thousands of lines.
 			// Keep the thumb available for a direct jump even while idle.
 			if s.bodyScroll.MaxY >= 1000*theme.LineTitle {
@@ -1008,8 +1012,20 @@ func (s *Session) blockGap(prev, cur *model.Block) float32 {
 	return max(above, below)
 }
 
+func (s *Session) recordRowBounds(c *ui.Context, idx int, id model.BlockID, r ui.Rect) {
+	s.recordVirtMeasuredHeight(idx, r.H)
+	if s.recordBlockWinRect(id, r) {
+		if s.frameSelectionToolbar || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || len(s.frameAnnotations.right) > 0 {
+			c.Invalidate()
+		}
+	}
+	if bui.IsProbeEnabled() {
+		bui.RecordBounds(fmt.Sprintf("block-%d", id), r)
+	}
+}
+
 // The draw callbacks for all blocks in a frame share the same palette.
-func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta frameBlockMeta, pal *theme.Palette) bool {
+func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly, hasPeers bool, meta frameBlockMeta, pal *theme.Palette) bool {
 	b := &s.doc.Blocks[idx]
 	id := b.ID
 
@@ -1060,32 +1076,32 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 			p.Fill(highlightBand(r), pal.EditorSelectionBG().Alpha(s.jumpAlpha), theme.RadiusSM)
 		})
 	}
-	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		s.recordVirtMeasuredHeight(idx, r.H)
-		if s.recordBlockWinRect(id, r) {
-			if s.frameSelectionToolbar || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || len(s.frameAnnotations.right) > 0 {
-				c.Invalidate()
+	// Most visible rows only record their geometry. Avoid capturing the
+	// palette, block and overlay state on every row of a scrolling document.
+	if !hasPeers && !dragTarget && highlightBand == nil {
+		row.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+			s.recordRowBounds(c, idx, id, r)
+		})
+	} else {
+		row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			s.recordRowBounds(c, idx, id, r)
+			if highlightBand != nil {
+				band := highlightBand(r)
+				p.Stroke(band, pal.Editor().JumpRing.Alpha(s.jumpAlpha), theme.RadiusSM, theme.JumpHighlightBorderW)
+				bui.RecordBounds("outline-target-highlight", band)
 			}
-		}
-		if bui.IsProbeEnabled() {
-			bui.RecordBounds(fmt.Sprintf("block-%d", id), r)
-		}
-		if highlightBand != nil {
-			band := highlightBand(r)
-			p.Stroke(band, pal.Editor().JumpRing.Alpha(s.jumpAlpha), theme.RadiusSM, theme.JumpHighlightBorderW)
-			bui.RecordBounds("outline-target-highlight", band)
-		}
-		if b.Kind == model.BlockCode && len(s.collabPeersSnapshot()) > 0 && s.isMindMapBlock(idx) {
-			left := s.leftContentGutter()
-			s.paintCollabObject(p, ui.Rect{X: r.X + left, Y: r.Y + topGap, W: r.W - left - rightPad, H: r.H - topGap}, idx, theme.RadiusSM, *pal)
-		}
-		if blockPeers := s.collabBlockPeers(idx); len(blockPeers) > 0 {
-			paintCollabGutterRail(p, r, s.leftContentGutter(), topGap, blockPeers, *pal, time.Now())
-		}
-		if dragTarget {
-			s.paintBlockDropMarker(p, r, b, *pal)
-		}
-	})
+			if b.Kind == model.BlockCode && len(s.collabPeersSnapshot()) > 0 && s.isMindMapBlock(idx) {
+				left := s.leftContentGutter()
+				s.paintCollabObject(p, ui.Rect{X: r.X + left, Y: r.Y + topGap, W: r.W - left - rightPad, H: r.H - topGap}, idx, theme.RadiusSM, *pal)
+			}
+			if blockPeers := s.collabBlockPeers(idx); len(blockPeers) > 0 {
+				paintCollabGutterRail(p, r, s.leftContentGutter(), topGap, blockPeers, *pal, time.Now())
+			}
+			if dragTarget {
+				s.paintBlockDropMarker(p, r, b, *pal)
+			}
+		})
+	}
 	if s.dragActive && s.dragBlockID == id {
 		row.Opacity(theme.DraggingOpacity)
 	}
@@ -1137,7 +1153,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 		if showSelfStem {
 			selfStemTop = topGap + listStemTopOffset(b.Kind, len(listCtx.Ancestors), listFontSz, lineH, s.zoom())
 		}
-		drawListGuides(c, id, listCtx, s.leftContentGutter(), s.zoom(), selfStemTop, showSelfStem)
+		s.drawListGuides(c, b, listCtx, selfStemTop, showSelfStem)
 		line := ui.Row(c.Key("row-inner")).FillWidth().AlignItems(ui.Start)
 		line.Children(func() {
 			if !s.minimal {
@@ -1146,25 +1162,94 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 				showFold := !readOnly && b.Kind.IsHeading() && !overlayBlocking && (!isDraggingBlock || s.dragBlockID == id) && (showHandles || isFolded)
 				hasGutterControls := showDeleteArm || (blankPara && showBlankAdd) || (!blankPara && showHandles) || showFold
 
+				renderFold := func() {
+					btn24 := s.gutterScale(24)
+					icGutter := s.gutterScale(theme.IconChrome)
+
+					tip := theme.Tr("折叠章节", "Collapse section")
+					childCount := s.headingSectionChildCount(idx)
+					var detail string
+					if childCount > 0 {
+						detail = fmt.Sprintf(theme.Tr("收起 %d 项", "Hide %d"), childCount)
+					}
+					if isFolded {
+						tip = theme.Tr("展开章节", "Expand section")
+						if childCount > 0 {
+							detail = fmt.Sprintf(theme.Tr("展开 %d 项", "Show %d"), childCount)
+						}
+					}
+					foldSpec := bui.TooltipSpec{
+						Rows: []bui.TooltipRow{{
+							Trigger:     tip,
+							Detail:      detail,
+							SplitDetail: detail != "",
+						}},
+					}
+					foldID := fmt.Sprintf("block-fold-%d", id)
+					foldBtn := ui.ButtonBase(c.Key(foldID)).Size(btn24, btn24).Center().
+						Radius(theme.RadiusMD).Cursor(ui.CursorPointer).KeepFocus().
+						Label(tip)
+					bui.RichTooltip(c, foldBtn, foldSpec)
+					foldHover := foldBtn.Hovered()
+					foldPress := foldBtn.Pressed()
+					foldBG := ui.Transparent
+					if foldPress {
+						foldBG = pal.Selected
+					} else if foldHover {
+						foldBG = pal.Hover
+					}
+					bui.AnimateSurfaceColors(foldBtn, foldBG, ui.Transparent, false)
+					bui.TactileButton(foldBtn, foldHover, foldPress, false)
+					targetDeg := float32(90)
+					if isFolded {
+						targetDeg = 0
+					}
+					turnDeg := foldBtn.AnimateTo("foldTurn", targetDeg, bui.SpringTactile)
+					foldBtn.Children(func() {
+						rotWrap := ui.Box(c).Size(icGutter, icGutter).Shrink(0).Center()
+						if turnDeg != 0 {
+							rotWrap.Rotate(turnDeg)
+						}
+						rotWrap.Children(func() {
+							ic := pal.HoverIconColors(foldHover || foldPress)
+							icons.DrawAnimated(c, icons.ChevronRight, icGutter, ic, foldHover || foldPress)
+						})
+					})
+					bui.Probe(foldBtn, foldID)
+					if foldBtn.Clicked() {
+						s.pressJustBegan = false
+						s.toggleFold(id)
+						// Never leave the caret in a section we just hid.
+						if !isFolded && s.focusedBlock > idx && s.focusedBlock < s.foldSectionEnd(idx) {
+							s.FocusBlock(idx)
+							s.focusPreventScroll = true
+						}
+					}
+
+				}
+				if showFold && s.compactGutter {
+					// Use the opposite margin so neither control can cover the heading.
+					ui.Box(c.Key("fold-end")).Absolute().Right(-rightPad).Top(s.blockHandleTopScaled(idx, b)).Children(renderFold)
+				}
 				gutter := ui.Box(c.Key("gutter")).Width(s.handleWidth()).Height(0).Shrink(0).
 					Margin(0, s.rowGap(), 0, 0)
 				bui.DisableContextMenu(gutter)
 				if hasGutterControls {
 					gutter.Children(func() {
-						btn24 := s.scale(24)
+						btn24 := s.gutterScale(24)
 						handleTop := s.blockHandleTopScaled(idx, b)
 						if isCollapsedDrag {
 							handleTop = (s.scale(theme.HeightCompact) - btn24) * 0.5
 						}
-						icGutter := s.scale(theme.IconChrome)
+						icGutter := s.gutterScale(theme.IconChrome)
 						strip := ui.Row(c.Key("handle-strip")).Absolute().Left(0).Right(0).Top(handleTop).Height(btn24).
-							Justify(ui.End).AlignItems(ui.Center).Gap(s.scale(2)).PassThrough().
+							Justify(ui.End).AlignItems(ui.Center).Gap(s.gutterScale(2)).PassThrough().
 							Transition(bui.GutterHandleTransition())
 						strip.Children(func() {
 							if showDeleteArm {
 								delBtn := ui.ButtonBase(c.Key("first-line-delete-badge")).Size(btn24, btn24).Center().
 									Radius(theme.RadiusSM).
-									KeepFocus().Cursor(ui.CursorPointer).Label(theme.Tr("删除空行", "Delete empty line"))
+									KeepFocus().Cursor(ui.CursorPointer).Label(theme.Tr("删除空行", "Delete blank line"))
 								delHovered := delBtn.Hovered()
 								delPressed := delBtn.Pressed()
 								delBG := pal.DangerSurface
@@ -1183,7 +1268,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 									true,
 								)
 								delBtn.Children(func() {
-									icons.DrawAnimated(c, icons.KeyBackspace, s.scale(theme.IconAction), pal.TintedIconColors(pal.Danger), delHovered || delPressed)
+									icons.DrawAnimated(c, icons.KeyBackspace, s.gutterScale(theme.IconAction), pal.TintedIconColors(pal.Danger), delHovered || delPressed)
 								})
 								bui.Probe(delBtn, "first-line-delete-badge")
 								if delBtn.Clicked() {
@@ -1209,7 +1294,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 											{
 												Trigger:     optClick,
 												TriggerTone: bui.TooltipToneAccent,
-												Detail:      theme.Tr("在上方插入空行", "to insert blank line above"),
+												Detail:      theme.Tr("上方插入空行", "to insert a blank line above"),
 											},
 										},
 									}
@@ -1264,7 +1349,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 								if !gripActive && !gripPressed && s.blockMenu == nil && !tableWholeActive {
 									clickDetail := theme.Tr("打开块菜单", "to open menu")
 									if b.Kind == model.BlockTable {
-										clickDetail = theme.Tr("选中整表边框", "to select table")
+										clickDetail = theme.Tr("选中整表", "to select table")
 									} else if !(idx == 0 && isFrontmatterBlock(0, b)) &&
 										(!b.PlainTextEquals("") || b.Code != "" || b.Kind == model.BlockImage || b.Kind == model.BlockDivider) {
 										clickDetail = theme.Tr("转换块", "to turn into")
@@ -1274,7 +1359,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 											{
 												Trigger:     theme.Tr("拖动", "Drag"),
 												TriggerTone: bui.TooltipToneAccent,
-												Detail:      theme.Tr("调整块顺序", "to move"),
+												Detail:      theme.Tr("调整顺序", "to move"),
 											},
 											{
 												Trigger:     theme.Tr("点击", "Click"),
@@ -1312,61 +1397,8 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 								s.recordOverlayBtn(gripID, grip)
 								s.handleBlockGripGesture(c, grip, idx, id)
 							}
-							if showFold {
-								tip := theme.Tr("折叠章节", "Collapse section")
-								childCount := s.headingSectionChildCount(idx)
-								var detail string
-								if childCount > 0 {
-									detail = fmt.Sprintf(theme.Tr("收起 %d 项", "Hide %d"), childCount)
-								}
-								if isFolded {
-									tip = theme.Tr("展开章节", "Expand section")
-									if childCount > 0 {
-										detail = fmt.Sprintf(theme.Tr("展开 %d 项", "Show %d"), childCount)
-									}
-								}
-								foldSpec := bui.TooltipSpec{
-									Rows: []bui.TooltipRow{{
-										Trigger:     tip,
-										Detail:      detail,
-										SplitDetail: detail != "",
-									}},
-								}
-								foldID := fmt.Sprintf("block-fold-%d", id)
-								foldBtn := ui.ButtonBase(c.Key(foldID)).Size(btn24, btn24).Center().
-									Radius(theme.RadiusMD).Cursor(ui.CursorPointer).KeepFocus().
-									Label(theme.Tr("折叠章节", "Toggle fold"))
-								bui.RichTooltip(c, foldBtn, foldSpec)
-								foldHover := foldBtn.Hovered()
-								foldPress := foldBtn.Pressed()
-								foldBG := ui.Transparent
-								if foldPress {
-									foldBG = pal.Selected
-								} else if foldHover {
-									foldBG = pal.Hover
-								}
-								bui.AnimateSurfaceColors(foldBtn, foldBG, ui.Transparent, false)
-								bui.TactileButton(foldBtn, foldHover, foldPress, false)
-								targetDeg := float32(90)
-								if isFolded {
-									targetDeg = 0
-								}
-								turnDeg := foldBtn.AnimateTo("foldTurn", targetDeg, bui.SpringTactile)
-								foldBtn.Children(func() {
-									rotWrap := ui.Box(c).Size(icGutter, icGutter).Shrink(0).Center()
-									if turnDeg != 0 {
-										rotWrap.Rotate(turnDeg)
-									}
-									rotWrap.Children(func() {
-										ic := pal.HoverIconColors(foldHover || foldPress)
-										icons.DrawAnimated(c, icons.ChevronRight, icGutter, ic, foldHover || foldPress)
-									})
-								})
-								bui.Probe(foldBtn, foldID)
-								if foldBtn.Clicked() {
-									s.pressJustBegan = false
-									s.toggleFold(id)
-								}
+							if showFold && !s.compactGutter {
+								renderFold()
 							}
 						})
 					})
@@ -1413,7 +1445,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 					s.renderDividerBlock(c, idx, isFocused, bodyMaxW)
 					return
 				}
-				if !isFocused && s.renderPlainBlock(c, idx, b, bodyMaxW, pal) {
+				if !isFocused && !hasPeers && s.renderPlainBlock(c, idx, b, bodyMaxW, pal) {
 					return
 				}
 			}
@@ -1453,7 +1485,7 @@ func (s *Session) renderPlainBlock(c *ui.Context, idx int, b *model.Block, width
 	}
 	text := b.Spans[0].Text
 	if text == "" || len(text) >= readParagraphThreshold || b.Spans[0] != (model.Span{Text: text}) ||
-		len(s.annotations) != 0 || s.findOpen || len(s.collabPeersSnapshot()) != 0 {
+		len(s.annotations) != 0 || s.findOpen {
 		return false
 	}
 	if _, _, _, selected := s.blockSelectionSpanRange(idx); selected {
@@ -2021,7 +2053,7 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 							expandClicked = true
 						}
 					} else if docExpandable {
-						if bui.DrawMediaExpandBadge(c, fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("全屏查看", "Fullscreen"), hovered) {
+						if bui.DrawMediaExpandBadge(c, fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("全屏", "Fullscreen"), hovered) {
 							expandClicked = true
 						}
 					}
@@ -2058,7 +2090,7 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 							lbl = it.src
 						}
 						if it.loading && lbl == "" {
-							lbl = theme.Tr("正在加载图片…", "Loading image…")
+							lbl = theme.Tr("加载图片…", "Loading image…")
 						}
 						if phActive {
 							bui.SemanticTag(c.Key("inline-img-ph-retry"), bui.TagOptions{
@@ -2836,9 +2868,9 @@ func (s *Session) attachLinkTooltip(c *ui.Context, el ui.Element, link string) {
 	} else if !theme.IsMacOS() {
 		linkTrigger = theme.Tr("Ctrl + 点击", "Ctrl + Click")
 	}
-	rows := []bui.TooltipRow{{Trigger: linkTrigger, TriggerTone: bui.TooltipToneAccent, Detail: theme.Tr("访问链接", "Open link")}}
+	rows := []bui.TooltipRow{{Trigger: linkTrigger, TriggerTone: bui.TooltipToneAccent, Detail: theme.Tr("打开链接", "Open link")}}
 	if s.canEmbedWeb(link) {
-		rows = append(rows, bui.TooltipRow{Trigger: theme.Tr("右键", "Right-click"), TriggerTone: bui.TooltipToneAccent, Detail: theme.Tr("嵌入或收起网页", "Embed or collapse web page")})
+		rows = append(rows, bui.TooltipRow{Trigger: theme.Tr("右键", "Right-click"), TriggerTone: bui.TooltipToneAccent, Detail: theme.Tr("嵌入或收起网页", "Embed or collapse page")})
 	}
 	bui.RichTooltip(c, el, bui.TooltipSpec{Pill: len(rows) == 1, Placement: bui.TooltipAbove, Rows: rows})
 }
@@ -3179,7 +3211,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 								commentBtn := bui.IconButton(c, icons.TbComment, bui.IconButtonOptions{
 									ID:         fmt.Sprintf("code-comment-%d", id),
 									Active:     s.toolbarPop == "comment",
-									Label:      theme.Tr("添加批注", "Add annotation"),
+									Label:      theme.Tr("加批注", "Annotate"),
 									Size:       buttonH,
 									IconSize:   theme.IconInline,
 									Radius:     iconButtonRadius,
@@ -3293,7 +3325,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 			codeSelMinH := s.scale(19)
 			codePlaceholder := theme.Tr("// 输入代码…", "// Write code…")
 			if nativeTitle != "" {
-				codePlaceholder = theme.Tr("输入内容…", "Enter content…")
+				codePlaceholder = theme.Tr("输入内容…", "Type here…")
 			}
 			peerBands := s.collabHighlightBands(idx, b, pal)
 			codeText := b.Code
@@ -3331,7 +3363,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					if canAI && m.Item(theme.Tr("AI 改写", "AI rewrite")).Chosen() {
 						s.OpenInlineAIOnSelection()
 					}
-					if canComment && m.Item(theme.Tr("添加批注", "Add annotation")).Chosen() {
+					if canComment && m.Item(theme.Tr("加批注", "Annotate")).Chosen() {
 						s.toggleToolbarPop("comment")
 					}
 				})
@@ -3653,9 +3685,9 @@ func (s *Session) renderFoldedCollabPeersBar(c *ui.Context, headingID model.Bloc
 		for _, peer := range peers[:maxShow] {
 			col := theme.CollabColor(peer.ColorHex, pal)
 			editing := peer.IsActivelyEditing(now)
-			status := theme.Tr("在折叠章节中", "in folded section")
+			status := theme.Tr("在折叠章节内", "in folded section")
 			if editing {
-				status = theme.Tr("正在折叠章节中编写", "editing inside")
+				status = theme.Tr("在折叠章节内编辑", "editing inside")
 			}
 			btn := ui.ButtonBase(c.Key(fmt.Sprintf("fold-peer-%d-%s", headingID, peer.ClientID))).
 				Height(theme.HeightMicro).
@@ -3763,7 +3795,7 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 			bui.DisableContextMenu(wrap)
 			wrap.Children(func() {
 				renderCSVTable()
-				ui.Text(c, fmt.Sprintf(theme.Tr("已省略其余行（仅展示前 %d 行）", "Remaining rows omitted (showing first %d rows)"), maxPreviewCSVDataRows)).
+				ui.Text(c, fmt.Sprintf(theme.Tr("仅显示前 %d 行", "Showing first %d rows only"), maxPreviewCSVDataRows)).
 					FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 			})
 			return
@@ -3795,7 +3827,7 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 	box.Children(func() {
 		switch canon {
 		case "csv":
-			ui.Text(c, theme.Tr("CSV 内容为空", "Empty CSV")).FontSize(f14).TextColor(pal.TextSecondary)
+			ui.Text(c, theme.Tr("CSV 为空", "Empty CSV")).FontSize(f14).TextColor(pal.TextSecondary)
 		case "latex":
 			formatted, errMsg := prev.mathText, prev.mathErr
 			if formatted != "" {
@@ -3959,8 +3991,9 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				var colX []float32
 				var measured []tableCellWidth
 				if needHScroll && availGrid > 0 && (!bui.IsProbeEnabled() || forceVirtInTests) {
-					colX, firstCol, endCol = tableColumnWindow(colWidths, s.tableHScroll(id).X, availGrid)
-					if m := s.tableColCache[id].measured; len(m) == cols*len(tbl.Rows) {
+					cache := s.tableColCache[id]
+					colX, firstCol, endCol = cache.columnWindow(colWidths, s.tableHScroll(id).X, availGrid)
+					if m := cache.measured; len(m) == cols*len(tbl.Rows) {
 						measured = m
 					}
 				}
@@ -4244,7 +4277,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 		}
 	})
 	box.Cursor(ui.CursorText)
-	bg := s.resolveTableCellFill(blockID, tbl, rIdx, cIdx, *pal, frame.colors, isCellFocused, cellSelected)
+	bg := s.resolveTableCellFill(blockID, tbl, rIdx, cIdx, pal, &frame.colors, cellSelected)
 	if jumpTarget {
 		bg = pal.EditorSelectionBG().Alpha(s.jumpAlpha).Over(bg)
 	}
@@ -4510,8 +4543,11 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 		} else {
 			var t ui.Element
 			var cellPathCursor bool
-			if txt == "" {
-				t = ui.Text(c.Key("cell-txt"), "").PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
+			// Plain cells need no per-element span cache until a selection,
+			// search hit or jump needs the decoration layout.
+			if txt == "" || (!hasBlockSel && !jumpTarget && !s.findOpen &&
+				len(cell.Spans) == 1 && cell.Spans[0] == (model.Span{Text: txt})) {
+				t = ui.Text(c.Key("cell-txt"), txt).PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
 					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth().Opacity(1)
 			} else {
 				runs := cachedDisplaySpans(box, &cellBlock, tFontSz, weight, edFont, pal)
@@ -5081,7 +5117,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						animH := s.videoPlaceholderHeight(b, 0, aw, ah)
 						ui.Column(c).FillWidth().Height(animH).Center().Gap(theme.Space8).Background(pal.CodeBlockBG).Children(func() {
 							icons.Duo(c, icons.Image, theme.IconChrome, true)
-							ui.Text(c, theme.Tr("正在放大视图中查看", "Viewing in expanded viewer")).
+							ui.Text(c, theme.Tr("放大查看中", "Viewing enlarged")).
 								FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 								TextColor(pal.TextSecondary).SingleLine()
 						})
@@ -5116,7 +5152,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						canRetry := isRemoteImg && !imgLoading && phActive && !readOnly && lbl != ""
 						if lbl == "" {
 							if imgLoading {
-								lbl = theme.Tr("正在加载图片…", "Loading image…")
+								lbl = theme.Tr("加载图片…", "Loading image…")
 							} else if !readOnly {
 								lbl = theme.Tr("上传图片", "Upload image")
 							} else {
@@ -5139,7 +5175,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						previewBadgeClicked = true
 					}
 				} else if docExpandable {
-					if bui.DrawMediaExpandBadge(c, fmt.Sprintf("img-expand-%d", id), theme.Tr("全屏查看", "Fullscreen"), picHovered) {
+					if bui.DrawMediaExpandBadge(c, fmt.Sprintf("img-expand-%d", id), theme.Tr("全屏", "Fullscreen"), picHovered) {
 						docBadgeClicked = true
 					}
 				}
@@ -5412,7 +5448,7 @@ func (s *Session) renderImageToolbarOverlay(c *ui.Context) {
 
 		bar.Children(func() {
 			if !s.minimal && !s.annotationsDisabled {
-				commentLbl := theme.Tr("添加批注", "Add annotation")
+				commentLbl := theme.Tr("加批注", "Annotate")
 				commentBtn := bui.IconButton(c, icons.TbComment, bui.IconButtonOptions{
 					ID: "img-tb-comment", Label: commentLbl, Tooltip: commentLbl,
 					TooltipPill: true, TooltipAbove: true,
@@ -5423,7 +5459,7 @@ func (s *Session) renderImageToolbarOverlay(c *ui.Context) {
 					s.toggleToolbarPop("comment")
 				}
 
-				reactLbl := theme.Tr("添加表情回应", "Add reaction")
+				reactLbl := theme.Tr("表情回应", "React")
 				reactBtn := bui.IconButton(c, icons.TbReaction, bui.IconButtonOptions{
 					ID: "img-tb-reaction", Label: reactLbl, Tooltip: reactLbl,
 					TooltipPill: true, TooltipAbove: true,
@@ -5447,7 +5483,7 @@ func (s *Session) renderImageToolbarOverlay(c *ui.Context) {
 				label string
 			}{
 				{"img-align-left", icons.AlignLeft, model.ImageAlignLeft, theme.Tr("左对齐", "Align left")},
-				{"img-align-center", icons.AlignCenter, model.ImageAlignCenter, theme.Tr("居中对齐", "Align center")},
+				{"img-align-center", icons.AlignCenter, model.ImageAlignCenter, theme.Tr("居中", "Center")},
 				{"img-align-right", icons.AlignRight, model.ImageAlignRight, theme.Tr("右对齐", "Align right")},
 			} {
 				btn := bui.IconButton(c, item.glyph, bui.IconButtonOptions{

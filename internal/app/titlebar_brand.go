@@ -145,7 +145,7 @@ func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32, owner b
 			TriggerTone: bui.TooltipToneAccent,
 		})
 	case p.UpdateChecking:
-		checking := theme.Tr("正在检查更新…", "Checking for updates…")
+		checking := theme.Tr("检查更新中…", "Checking for updates…")
 		a11yLabel = versionLabel + ", " + checking
 		rows = append(rows, bui.TooltipRow{
 			Detail: checking,
@@ -267,7 +267,7 @@ func buildBrandMenuItems(c *ui.Context, p TitlebarProps) []bui.MenuItemSpec {
 		case p.HasUpdate:
 			updateLabel = nonEmptyOr(p.UpdateTooltip, theme.Tr("有可用更新", "Update available"))
 		case p.UpdateChecking:
-			updateLabel = theme.Tr("正在检查更新…", "Checking for updates…")
+			updateLabel = theme.Tr("检查更新中…", "Checking for updates…")
 		default:
 			updateLabel = theme.Tr("检查更新…", "Check for updates…")
 		}

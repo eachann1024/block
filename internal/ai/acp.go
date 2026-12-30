@@ -88,8 +88,7 @@ func acpLaunch(kind model.BackendKind, executable string, customArgs []string, n
 		return args, env, nil
 	}
 	if !agent.canIsolate {
-		return nil, nil, fmt.Errorf(theme.Tr("%s 无法在受限模式下运行，请切换 Agent。",
-			"%s cannot run in restricted mode; switch agents."), kind.DisplayName())
+		return nil, nil, fmt.Errorf(theme.Tr("%s 不支持受限模式，请换 Agent。", "%s can’t run in restricted mode. Switch agents."), kind.DisplayName())
 	}
 	tools := blockMCPToolNames(webSearch, pluginMode)
 	withPrefix := func(prefix string) string {
@@ -124,10 +123,10 @@ func acpLaunch(kind model.BackendKind, executable string, customArgs []string, n
 
 func acpSignInMessage(kind model.BackendKind) string {
 	if isCustomACP(kind) {
-		return theme.Tr("请先在终端登录此 Agent。", "Sign in to this agent in a terminal first.")
+		return theme.Tr("请在终端登录 Agent。", "Sign in via terminal.")
 	}
 	_, login := AgentDriverGuide(kind)
-	return fmt.Sprintf(theme.Tr("请先在终端运行 %s 完成登录", "Run %s in a terminal to sign in first"), login)
+	return fmt.Sprintf(theme.Tr("在终端运行 %s 登录", "Run %s in a terminal to sign in"), login)
 }
 
 // acpConn is one JSON-RPC conversation with an ACP agent.
@@ -198,7 +197,7 @@ func (a *acpConn) call(method string, params map[string]any) (map[string]any, er
 	if err := a.scanner.Err(); err != nil {
 		return nil, err
 	}
-	return nil, fmt.Errorf("%s %s", a.kind.DisplayName(), theme.Tr("进程意外退出", "process exited unexpectedly"))
+	return nil, fmt.Errorf("%s %s", a.kind.DisplayName(), theme.Tr("进程异常退出", "process exited unexpectedly"))
 }
 
 // open initializes the agent and starts a session.
@@ -227,7 +226,7 @@ func (a *acpConn) open(dir string, mcpServers []map[string]any) (init, session m
 	}
 	sessionID, _ = session["sessionId"].(string)
 	if sessionID == "" {
-		return nil, nil, "", fmt.Errorf("%s %s", a.kind.DisplayName(), theme.Tr("未返回会话 ID", "did not return a session ID"))
+		return nil, nil, "", fmt.Errorf("%s %s", a.kind.DisplayName(), theme.Tr("缺少会话 ID", "No session ID returned"))
 	}
 	return init, session, sessionID, nil
 }
@@ -503,7 +502,7 @@ func (c *Controller) streamACP(turn *assistantTurn, kind model.BackendKind, scan
 func probeACPAgent(ctx context.Context, kind model.BackendKind) BackendStatus {
 	out, err := cliCommand(ctx, string(kind), "--version").Output()
 	if err != nil {
-		return BackendStatus{State: BackendStateError, Message: fmt.Sprintf(theme.Tr("无法检测 %s 版本", "Failed to detect %s version"), kind.DisplayName())}
+		return BackendStatus{State: BackendStateError, Message: fmt.Sprintf(theme.Tr("无法识别 %s 版本", "Unknown %s version"), kind.DisplayName())}
 	}
 	ver, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
 	if kind == model.BackendCopilot {

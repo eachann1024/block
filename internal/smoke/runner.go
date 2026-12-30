@@ -1,6 +1,7 @@
 package smoke
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -89,7 +90,7 @@ func waitUntil(timeout time.Duration, fn func() bool) error {
 	return fmt.Errorf("timed out after %v", timeout)
 }
 
-// RunAll executes all 14 end-to-end Workspace click acceptance steps plus Quick Note
+// RunAll executes all 26 end-to-end Workspace click acceptance steps plus Quick Note
 // & 6-format Export verification inside a sandboxed DataDir and NotebookDir.
 func RunAll(parentDir string) (*Report, error) {
 	startAll := time.Now()
@@ -669,7 +670,7 @@ func RunAll(parentDir string) (*Report, error) {
 		if !ws.Modals().IsFeedbackOpen() {
 			return "", fmt.Errorf("expected feedback panel open")
 		}
-		if _, ok := bui.TargetBounds("feedback-side-panel"); !ok {
+		if _, err := waitForProbe(tt, "feedback-side-panel", time.Second); err != nil {
 			return "", fmt.Errorf("expected feedback panel docked on the right")
 		}
 		if err := clickTarget(tt, "feedback-message"); err != nil {
@@ -1068,7 +1069,7 @@ func RunAll(parentDir string) (*Report, error) {
 		tt.SetSize(680, 720)
 		tt.Frame()
 		tt.Advance(popupSettle)
-		if _, sideDocked := bui.TargetBounds("sidebar"); sideDocked {
+		if err := waitForProbeGone(tt, "sidebar", time.Second); err != nil {
 			return "", fmt.Errorf("expected left sidebar yielded at 680px when AI chat is docked")
 		}
 		if err := clickTarget(tt, "tb-more"); err != nil {
@@ -1093,7 +1094,7 @@ func RunAll(parentDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Advance(popupSettle)
-		if _, stillOpen := bui.TargetBounds("sidebar-drawer-scrim"); stillOpen {
+		if err := waitForProbeGone(tt, "sidebar-drawer-scrim", time.Second); err != nil {
 			return "", fmt.Errorf("expected sidebar drawer auto-closed after opening file")
 		}
 
@@ -1142,7 +1143,7 @@ func RunAll(parentDir string) (*Report, error) {
 			return "", fmt.Errorf("expected Callout WARNING, got %q", sess.Doc().Blocks[0].Callout)
 		}
 
-		// Starred Inline AI on empty block -> toggle star -> generate native block preview -> Enter accept
+		// Starred Inline AI on empty block -> toggle star -> generate native block preview -> automatic replacement
 		sess.FocusBlock(len(sess.Doc().Blocks) - 1)
 		tt.Frame()
 		tt.Type("/ai")
@@ -1156,18 +1157,38 @@ func RunAll(parentDir string) (*Report, error) {
 		if _, err := os.Stat(filepath.Join(dataDir, "ai-inline-prompts.json")); err != nil {
 			return "", fmt.Errorf("expected ai-inline-prompts.json saved: %w", err)
 		}
-		// Click the first remaining starred preset ("列大纲") and then click ai-accept!
+		// The chat mock deliberately has no live inline provider. Use an offline stream here.
+		release := make(chan struct{}, 1)
+		defer close(release)
+		sess.SetInlineAIStreamResponder(func(ctx context.Context, _, _, _, instruction string, delta func(string)) (string, error) {
+			if !strings.Contains(instruction, "大纲") {
+				return "", fmt.Errorf("unexpected instruction %q", instruction)
+			}
+			const result = "## 核心脉络\n\n- 重点"
+			delta(result)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+			return result, nil
+		})
+		// Click the first remaining starred preset ("列大纲") and wait for the streamed edit.
 		if err := clickTarget(tt, "ai-saved-prompt-0"); err != nil {
 			return "", err
 		}
 		tt.Frame()
-		if _, ok := bui.TargetBounds("inline-ai-preview"); !ok {
+		if _, err := waitForProbe(tt, "inline-ai-preview", time.Second); err != nil {
 			return "", fmt.Errorf("expected inline-ai-preview on paper")
 		}
-		if err := clickTarget(tt, "ai-accept"); err != nil {
-			return "", err
+		release <- struct{}{}
+		if err := waitUntil(4*time.Second, func() bool {
+			tt.Frame()
+			tt.Advance(80 * time.Millisecond)
+			return !sess.IsInlineAIOpen()
+		}); err != nil {
+			return "", fmt.Errorf("inline edit did not finish: %w", err)
 		}
-		tt.Frame()
 		if !strings.Contains(sess.Markdown(), "核心脉络") {
 			return "", fmt.Errorf("expected accepted inline AI outline in note, got %q", sess.Markdown())
 		}
@@ -1236,7 +1257,7 @@ func RunAll(parentDir string) (*Report, error) {
 		if _, ok := bui.TargetBounds("html-preview-stage"); !ok {
 			return "", fmt.Errorf("expected html-preview-stage for .html")
 		}
-		if _, ok := bui.TargetBounds("html-browser"); !ok {
+		if _, err := waitForProbe(tt, "html-browser", time.Second); err != nil {
 			return "", fmt.Errorf("expected html-browser button in titlebar for .html")
 		}
 		if err := clickTarget(tt, "html-mode-source"); err != nil {
@@ -1388,8 +1409,8 @@ func RunAll(parentDir string) (*Report, error) {
 		return rep, err
 	}
 
-	// Step 20: Full-window 12-theme `A-Export` stage (`export-view`, light/dark 6+6 themes, toggles, save & back).
-	if err := runStep(20, "Full-window 12-theme A-Export stage & preferences persistence", func() (string, error) {
+	// Step 20: Full-window export stage (`export-view`, light/dark themes, toggles, save & back).
+	if err := runStep(20, "Full-window export stage & preferences persistence", func() (string, error) {
 		_ = ws.OpenNote(firstNotePath, 0)
 		if err := ws.WriteNote(firstNotePath, "# Ocean Export Stage\n\nParagraph for 12-theme preview.\n"); err != nil {
 			return "", err
@@ -1418,8 +1439,8 @@ func RunAll(parentDir string) (*Report, error) {
 			}
 		}
 
-		// Switch to Dark 6 -> Neon, then Light 7 -> Journal, scroll options to toggle watermark, click export-save -> export-back
-		if err := tt.Click("深色 6"); err != nil {
+		// Switch to Dark -> Neon, then Light -> Journal, scroll options to toggle watermark, click export-save -> export-back
+		if err := clickTarget(tt, "export-appearance-dark"); err != nil {
 			return "", fmt.Errorf("click dark theme tab: %w", err)
 		}
 		if err := clickTarget(tt, "export-style-neon"); err != nil {
@@ -1428,7 +1449,7 @@ func RunAll(parentDir string) (*Report, error) {
 		if ws.Export().ActiveStyle() != model.ExportThemeNeon {
 			return "", fmt.Errorf("expected Neon export theme, got %q", ws.Export().ActiveStyle())
 		}
-		if err := tt.Click("浅色 7"); err != nil {
+		if err := clickTarget(tt, "export-appearance-light"); err != nil {
 			return "", fmt.Errorf("click light theme tab: %w", err)
 		}
 		if err := clickTarget(tt, "export-style-journal"); err != nil {
@@ -1449,7 +1470,11 @@ func RunAll(parentDir string) (*Report, error) {
 		if err := clickTarget(tt, "export-save"); err != nil {
 			return "", err
 		}
-		if info, err := os.Stat(savedOut); err != nil || info.Size() == 0 {
+		if err := waitUntil(3*time.Second, func() bool {
+			tt.Frame()
+			info, err := os.Stat(savedOut)
+			return err == nil && info.Size() > 0 && ws.Export().SavedPath() == savedOut
+		}); err != nil {
 			return "", fmt.Errorf("expected non-empty saved export PNG at %s: %v", savedOut, err)
 		}
 		if _, err := os.Stat(filepath.Join(dataDir, "export-preferences.json")); err != nil {
@@ -1461,7 +1486,7 @@ func RunAll(parentDir string) (*Report, error) {
 		if ws.Export().IsOpen() {
 			return "", fmt.Errorf("expected export stage closed after export-back")
 		}
-		return "12-theme A-Export stage + save + prefs verified", nil
+		return "full export stage + save + prefs verified", nil
 	}); err != nil {
 		rep.TotalTime = time.Since(startAll)
 		return rep, err
@@ -1725,7 +1750,7 @@ func RunAll(parentDir string) (*Report, error) {
 			return "", fmt.Errorf("live HTTP SSE chat direct write timeout: %w", err)
 		}
 
-		// 22b. Live Inline AI (`tb-ai` -> type prompt -> Enter -> wait for live HTTP SSE -> `ai-accept`)
+		// 22b. Live Inline AI (`tb-ai` -> type prompt -> Enter -> wait for live HTTP SSE -> automatic replacement)
 		tt.Frame()
 		sess := ws.ActiveSession()
 		sess.SelectRange(1, 0, 1, len([]rune(sess.Doc().Blocks[1].PlainText())))
@@ -1736,17 +1761,13 @@ func RunAll(parentDir string) (*Report, error) {
 		tt.Frame()
 		tt.Type("润色表达")
 		tt.Key(0, ui.KeyEnter)
-		if err := waitUntil(2*time.Second, func() bool {
+		if err := waitUntil(4*time.Second, func() bool {
 			tt.Frame()
-			_, ok := bui.TargetBounds("ai-accept")
-			return ok
+			tt.Advance(80 * time.Millisecond)
+			return !sess.IsInlineAIOpen()
 		}); err != nil {
 			return "", fmt.Errorf("live Inline AI SSE timeout: %w", err)
 		}
-		if err := clickTarget(tt, "ai-accept"); err != nil {
-			return "", err
-		}
-		tt.Frame()
 		if !strings.Contains(sess.Markdown(), "Live SSE Inline Polished Sentence.") {
 			return "", fmt.Errorf("expected live Inline AI output in note, got %q", sess.Markdown())
 		}
@@ -1788,7 +1809,7 @@ func RunAll(parentDir string) (*Report, error) {
 		if !strings.Contains(sess.Markdown(), "Live SSE Annotation Rewritten Span.") {
 			return "", fmt.Errorf("expected applied annotation rewrite in note, got %q", sess.Markdown())
 		}
-		return "Live OpenAI SSE chat + Inline AI + 批注列表 annotation rewrite verified", nil
+		return "Local OpenAI-compatible SSE chat + Inline AI + 批注列表 annotation rewrite verified", nil
 	}); err != nil {
 		rep.TotalTime = time.Since(startAll)
 		return rep, err
@@ -1898,7 +1919,7 @@ func RunAll(parentDir string) (*Report, error) {
 			return "", fmt.Errorf("expected settings-shortcut-conflict-notice on duplicate chord")
 		}
 
-		// Exit Settings -> trigger Alt+Shift+Q live in Workspace (opens Search modal via global_summon fallback)!
+		// Exit Settings -> trigger Alt+Shift+Q live in Workspace (opens standalone search)!
 		if err := clickTarget(tt, "settings-sidebar-back"); err != nil {
 			if err := clickTarget(tt, "settings-back"); err != nil {
 				return "", err
@@ -1906,10 +1927,10 @@ func RunAll(parentDir string) (*Report, error) {
 		}
 		tt.Key(ui.Alt|ui.Shift, ui.KeyQ)
 		tt.Frame()
-		if !ws.Modals().IsSearchOpen() {
-			return "", fmt.Errorf("expected custom Alt+Shift+Q global_summon to open Search modal in Workspace")
+		if !ws.SearchWindow().IsVisible() {
+			return "", fmt.Errorf("expected custom Alt+Shift+Q global_summon to open standalone search in Workspace")
 		}
-		ws.Modals().CloseSearch()
+		ws.SearchWindow().Hide()
 		tt.Frame()
 
 		// Reset all shortcuts back to defaults

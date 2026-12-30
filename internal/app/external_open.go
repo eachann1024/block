@@ -212,7 +212,7 @@ func (w *Workspace) OpenDeepLinkedFile(rawPath string) error {
 			return w.OpenExternalFile(resolved)
 		}
 	}
-	err = errors.New(theme.Tr("外部链接只能打开已添加笔记本中的文件", "External links can only open files in added notebooks"))
+	err = errors.New(theme.Tr("外链仅可打开已添加笔记本内的文件", "External links can open files only in added notebooks."))
 	w.setNotice(err.Error())
 	return err
 }
@@ -322,7 +322,7 @@ func (w *Workspace) OpenExternalFilesAtTabIndex(paths []string, insertIdx int) i
 	}
 	if len(validFiles) == 0 {
 		if hasDir {
-			w.setNotice(theme.Tr("请拖拽文件夹到侧栏以添加笔记本", "Drop a folder onto the sidebar to add a notebook"))
+			w.setNotice(theme.Tr("拖文件夹到侧栏添加笔记本", "Drop a folder on the sidebar to add a notebook"))
 		}
 		return 0
 	}
@@ -459,7 +459,7 @@ func (w *Workspace) handleSidebarFileDrop(paths []string) {
 			_ = w.RegisterNotebook(dirs[i])
 		}
 		if err := w.SetNotebook(dirs[0]); err != nil {
-			w.notify(theme.Tr("添加文件夹失败", "Failed to add folder"), "error")
+			w.notify(theme.Tr("添加文件夹失败", "Can’t add folder"), "error")
 		}
 		return
 	}
@@ -475,7 +475,7 @@ func (w *Workspace) handleSidebarFileDrop(paths []string) {
 		}
 	}
 	if !opened && len(fallbackFiles) > 0 {
-		w.setNotice(theme.Tr("请拖拽文件夹到侧栏以添加笔记本", "Drop a folder onto the sidebar to add a notebook"))
+		w.setNotice(theme.Tr("拖文件夹到侧栏添加笔记本", "Drop a folder on the sidebar to add a notebook"))
 	}
 }
 

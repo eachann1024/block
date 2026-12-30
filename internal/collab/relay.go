@@ -164,7 +164,7 @@ func NewRelayServer(cfg RelayConfig) (*RelayServer, error) {
 func (rs *RelayServer) Start() error {
 	ln, err := net.Listen("tcp", rs.cfg.ListenAddr)
 	if err != nil {
-		return fmt.Errorf(theme.Tr("监听端口失败（%s）：%w", "Couldn’t listen on %s: %w"), rs.cfg.ListenAddr, err)
+		return fmt.Errorf(theme.Tr("监听失败（%s）：%w", "Can’t listen on %s: %w"), rs.cfg.ListenAddr, err)
 	}
 	mux := http.NewServeMux()
 	rs.registerWebClient(mux)

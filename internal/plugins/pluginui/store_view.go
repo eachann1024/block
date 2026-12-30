@@ -58,13 +58,30 @@ func (m storeHeaderMetrics) buttonRadius() float32 {
 // one search field with an inline filter button; source and sort live together
 // in the button's menu so the header stays light.
 func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
-	pal := theme.Ocean()
 	hm := newStoreHeaderMetrics(inTitlebar)
+	if !storeBodySearch(c) {
+		renderStoreBatchUpdate(c, ctrl, hm)
+		renderStoreSearch(c, ctrl, hm)
+	}
+	renderStoreCreatePluginButton(c, ctrl, hm)
+	renderStoreDevEntry(c, ctrl, hm)
+	if ctrl.storeFilterOpen || ctrl.storeDevMenuOpen {
+		bui.ReserveMenuNavKeys(c)
+	}
+}
+
+func storeBodySearch(c *ui.Context) bool {
+	w, _ := c.Size()
+	return w > 0 && w < 600
+}
+func renderStoreBatchUpdate(c *ui.Context, ctrl *Controller, hm storeHeaderMetrics) {
+
+	inTitlebar := hm.inTitlebar
 	refreshing, _, _, _ := ctrl.sup.StoreStatus()
 	updatable := updatableStoreEntries(ctrl)
 	batchUpdating, batchDone, batchProg, batchCompleted, batchTotal, batchStarted := ctrl.storeBatchUpdateState(c, len(updatable))
 	if !refreshing && (batchUpdating || batchDone || len(updatable) > 0) {
-		label := theme.Tr(fmt.Sprintf("一键更新 (%d)", len(updatable)), fmt.Sprintf("Update All (%d)", len(updatable)))
+		label := theme.Tr(fmt.Sprintf("全部更新 (%d)", len(updatable)), fmt.Sprintf("Update All (%d)", len(updatable)))
 		busyLabel := theme.Tr("更新中", "Updating")
 		if batchUpdating && batchTotal > 1 {
 			step := min(batchCompleted+1, batchTotal)
@@ -101,18 +118,22 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 			ctrl.RequestUpdateAll(updatable, ctrl.clearPluginState)
 		}
 	}
+}
+func renderStoreSearch(c *ui.Context, ctrl *Controller, hm storeHeaderMetrics) {
+	pal := theme.Ocean()
+	inTitlebar := hm.inTitlebar
 	query := ctrl.storeQuery
 	bg, _ := pal.InputSurfaceColors(ctrl.storeSearchFocused, false)
 	glassShell := theme.GlassShellEnabled()
 	field := ui.Row(c.Key("app-store-search-field")).Height(hm.height).
 		Padding(0, theme.Space4, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space4)
 	if inTitlebar {
-		// 顶栏右侧整体不收缩，按窗口宽度给搜索框定宽。
+		// Allow the field to yield to fixed window controls.
 		fieldW := float32(220)
 		if vpW, _ := c.Size(); vpW > 0 && vpW < 980 {
 			fieldW = 160
 		}
-		field.Width(fieldW).Shrink(0)
+		field.Width(fieldW).Shrink(1).MinWidth(0)
 	} else {
 		field.Basis(240).Grow(1).Shrink(1).MinWidth(120).MaxWidth(theme.StoreSearchFieldWidth)
 	}
@@ -137,7 +158,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 		}
 		input := bui.InlineInput(c, &query, bui.TextInputOptions{
 			ID: "app-store-search", Height: hm.height,
-			Placeholder: theme.Tr("搜索插件或作者", "Search plugins or authors"),
+			Placeholder: theme.Tr("插件或作者", "Plugin or author"),
 		})
 		ctrl.storeSearchFocused = input.Focused()
 		if input.Changed() {
@@ -177,11 +198,6 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 		bui.VDivider(c, 14).Margin(0, theme.Space2)
 	}
 	renderStoreFilterMenu(c, ctrl, filterBtn, hm)
-	renderStoreCreatePluginButton(c, ctrl, hm)
-	renderStoreDevEntry(c, ctrl, hm)
-	if ctrl.storeFilterOpen || ctrl.storeDevMenuOpen {
-		bui.ReserveMenuNavKeys(c)
-	}
 }
 
 // focusStoreMenu moves the focus into a store menu as it opens. Left on the
@@ -272,6 +288,11 @@ func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab s
 	fileDragOver := body.FileDragOver()
 
 	body.Children(func() {
+		if storeBodySearch(c) {
+			hm := newStoreHeaderMetrics(false)
+			ui.Row(c.Key("app-store-search-row")).FillWidth().MinWidth(0).Children(func() { renderStoreSearch(c, ctrl, hm) })
+			renderStoreBatchUpdate(c, ctrl, hm)
+		}
 		if storeErr != "" {
 			errCopied := !ctrl.storeErrorCopiedAt.IsZero() && !testing.Testing() &&
 				c.Now().Sub(ctrl.storeErrorCopiedAt) < storeErrCopiedHold
@@ -285,7 +306,7 @@ func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab s
 				ui.Text(c, storeErr).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Danger).Grow(1).MinWidth(0)
 
 				zeroShrink := float32(0)
-				copyLbl := theme.Tr("复制报错给 AI", "Copy error for AI")
+				copyLbl := theme.Tr("复制错误给 AI", "Copy error for AI")
 				copyIc := icons.Sparkles
 				copyStyle := bui.ButtonSecondary
 				if errCopied {
@@ -304,7 +325,7 @@ func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab s
 					Shrink:      &zeroShrink,
 				})
 				if copyBtn.Clicked() {
-					if ctrl.copyErrorReportForAI(c, "", "", theme.Tr("应用商店安装/加载错误", "App Store install error"), storeErr, ctrl.recentFrontendErrorsForAI(installingID)) {
+					if ctrl.copyErrorReportForAI(c, "", "", theme.Tr("商店安装或加载失败", "Store installation or loading failed"), storeErr, ctrl.recentFrontendErrorsForAI(installingID)) {
 						if !testing.Testing() {
 							ctrl.storeErrorCopiedAt = c.Now()
 							c.After(storeErrCopiedHold)
@@ -421,8 +442,35 @@ func renderStoreCategoryTabs(
 					opts[i].Badge = strconv.Itoa(n)
 				}
 			}
-			if bui.SegmentedControl(c, "app-store-cat-seg", &active, opts) && active >= 0 {
-				ctrl.setStoreCategory(tabs[active].cat)
+			// Keep every category reachable when the single-line track cannot fit.
+			required := 2 * theme.Space2
+			for _, opt := range opts {
+				w, _ := c.MeasureText(0, ui.Span{Text: opt.Label, Size: theme.FontBody, Weight: theme.WeightControl})
+				required += w + 2*theme.Space12
+				if opt.Badge != "" {
+					bw, _ := c.MeasureText(0, ui.Span{Text: opt.Badge, Size: theme.FontSmall})
+					required += bw + theme.Space16
+				}
+			}
+			if bar.Bounds().W < required {
+				choices := make([]bui.SelectOption, len(tabs))
+				for i, t := range tabs {
+					label := t.label
+					if opts[i].Badge != "" {
+						label += " (" + opts[i].Badge + ")"
+					}
+					choices[i] = bui.SelectOption{Value: string(t.cat), Label: label}
+				}
+				value := string(selected)
+				ctrl.storeCategorySelect.Compact = true
+				if bui.DropdownSelect(c, "app-store-category", &value, choices, &ctrl.storeCategorySelect, "") {
+					ctrl.setStoreCategory(plugins.Category(value))
+				}
+			} else {
+				ctrl.storeCategorySelect.Open = false
+				if bui.SegmentedControl(c, "app-store-cat-seg", &active, opts) && active >= 0 {
+					ctrl.setStoreCategory(tabs[active].cat)
+				}
 			}
 			ui.Box(c).Grow(1)
 			ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {

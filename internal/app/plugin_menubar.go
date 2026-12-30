@@ -415,8 +415,8 @@ func (m *pluginMenubar) hide(pluginID string) {
 	sup.SetMenubarHidden(pluginID, true)
 	m.h.MenubarFeedback(plugins.ToastRequest{
 		PluginID: pluginID,
-		Message:  theme.Tr("已隐藏菜单栏图标", "Hidden from the menu bar"),
-		Body:     theme.Tr("可在该插件设置页右上角「更多」菜单中重新显示", "Show it again from the More menu on the plugin's settings page"),
+		Message:  theme.Tr("已隐藏菜单栏图标", "Menu bar icon hidden"),
+		Body:     theme.Tr("可在插件设置右上角「更多」中恢复", "Restore via More in plugin settings"),
 		Tone:     "info",
 	}, "")
 }
@@ -462,12 +462,12 @@ func (h *pluginHostUI) MenubarFeedback(req plugins.ToastRequest, copyText string
 				}
 			}
 			if !allowed {
-				req.Message = theme.Tr("插件未获得写入剪贴板权限", "Plugin lacks clipboard write permission")
+				req.Message = theme.Tr("插件无剪贴板写入权限", "Plugin lacks clipboard write access")
 				req.Body = ""
 				req.Tone = "error"
 				req.Action = nil
 			} else if err := mygo.Clipboard.Write(transfer.TextData(copyText)); err != nil {
-				req.Message = theme.Tr("无法写入剪贴板", "Could not write to the clipboard")
+				req.Message = theme.Tr("无法写入剪贴板", "Can’t write to clipboard")
 				req.Body = ""
 				req.Tone = "error"
 				req.Action = nil

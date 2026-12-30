@@ -180,7 +180,7 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 				})
 				if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:            "about-open-privacy-settings",
-					Label:         theme.Tr("前往设置管理匿名使用统计 →", "Manage usage stats in settings →"),
+					Label:         theme.Tr("管理匿名统计 →", "Manage analytics →"),
 					Style:         bui.ButtonGhost,
 					Height:        theme.HeightCompact,
 					PaddingX:      theme.Space8,
@@ -501,7 +501,7 @@ func (m *Manager) restoreSelectedHistory() {
 func (m *Manager) renderHistoryModal(c *ui.Context) {
 	pal := theme.Ocean()
 	open := true
-	title := theme.Tr("历史版本对比", "Version history")
+	title := theme.Tr("版本对比", "Compare versions")
 
 	glassShell := theme.GlassShellEnabled()
 	const headerHeight = 48
@@ -548,8 +548,8 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 					modeIdx = 1
 				}
 				if bui.SegmentedControl(c, "history-mode-seg", &modeIdx, []bui.SegmentOption{
-					{ID: "history-mode-diff", Label: theme.Tr("差异对比", "Diff")},
-					{ID: "history-mode-clean", Label: theme.Tr("快照全文", "Snapshot")},
+					{ID: "history-mode-diff", Label: theme.Tr("对比", "Diff")},
+					{ID: "history-mode-clean", Label: theme.Tr("全文", "Full text")},
 				}) {
 					if modeIdx == 0 {
 						m.historyMode = "diff"
@@ -559,7 +559,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 				}
 
 				histIc := icons.History
-				restoreBtn := bui.ActionButton(c, "history-restore", theme.Tr("恢复此版本", "Restore"), &histIc, bui.ButtonPrimary, m.historySelectedID == "")
+				restoreBtn := bui.ActionButton(c, "history-restore", theme.Tr("恢复此版", "Restore version"), &histIc, bui.ButtonPrimary, m.historySelectedID == "")
 				if restoreBtn.Clicked() {
 					m.historyConfirmRestore = true
 				}
@@ -586,7 +586,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 				bar.FillWidth().Background(pal.WarningSurface).BorderWidth(0, 0, 1, 0).BorderColor(pal.Warning)
 			}
 			bar.Children(func() {
-				prompt := ui.Text(c, theme.Tr("确认用选中的历史快照覆盖当前笔记内容？", "Replace current note with this historical snapshot?")).
+				prompt := ui.Text(c, theme.Tr("用所选快照覆盖当前笔记？", "Overwrite this note with the selected snapshot?")).
 					FontSize(theme.FontBody).TextColor(pal.Text)
 				buttons := ui.Row(c).Gap(theme.Space8)
 				if glassShell {
@@ -623,7 +623,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 			}
 			listCol.Children(func() {
 				if len(m.historySnapshots) == 0 {
-					bui.EmptyList(c, theme.Tr("暂无历史快照", "No history snapshots"), 0)
+					bui.EmptyList(c, theme.Tr("暂无快照", "No snapshots"), 0)
 					return
 				}
 				for i, snap := range m.historySnapshots {
@@ -698,12 +698,12 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 						return
 					}
 					if histSelID == "" {
-						ui.Text(c, theme.Tr("请选择左侧历史版本查看对比", "Select a snapshot on the left")).
+						ui.Text(c, theme.Tr("选左侧版本对比", "Select a version on the left")).
 							FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 						return
 					}
 					if histLoading && len(m.historyDiffLines) == 0 && len(m.historyCleanLines) == 0 {
-						ui.Text(c, theme.Tr("正在加载版本…", "Loading snapshot…")).
+						ui.Text(c, theme.Tr("加载版本…", "Loading version…")).
 							FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 						return
 					}
@@ -1014,11 +1014,11 @@ func replaceExportExt(path string, format model.ExportFormat) string {
 func (m *Manager) runExport() {
 	outPath := strings.TrimSpace(m.exportOutPath)
 	if outPath == "" {
-		m.exportErr = theme.Tr("请输入导出路径", "Please enter an output path")
+		m.exportErr = theme.Tr("输入导出路径", "Enter export path")
 		return
 	}
 	if m.ExportFn == nil {
-		m.exportErr = theme.Tr("当前未接入导出处理器", "Export handler is not configured")
+		m.exportErr = theme.Tr("导出未配置", "Export not configured")
 		return
 	}
 	m.exportBusy = true
@@ -1082,7 +1082,7 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 				bui.GroupCardSurface(formatGroup).MinWidth(0).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
 			}
 			formatGroup.Children(func() {
-				ui.Text(c, theme.Tr("导出格式", "Format")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
+				ui.Text(c, theme.Tr("格式", "Format")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
 				ui.Row(c).FillWidth().Wrap().Gap(theme.Space8).Children(func() {
 					for _, item := range formats {
 						style := bui.ButtonSecondary
@@ -1114,26 +1114,26 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 				case "dark":
 					themeIdx = 2
 				}
-				dialogRow(c, theme.Tr("导出主题", "Theme"), func() {
+				dialogRow(c, theme.Tr("主题", "Theme"), func() {
 					if bui.SegmentedControl(c, "export-theme-seg", &themeIdx, []bui.SegmentOption{
-						{Label: theme.Tr("跟随当前", "Current")},
+						{Label: theme.Tr("当前", "Current")},
 						{Label: theme.Tr("浅色", "Light")},
 						{Label: theme.Tr("深色", "Dark")},
 					}) {
 						m.exportTheme = []string{"current", "light", "dark"}[themeIdx]
 					}
 				})
-				dialogRow(c, theme.Tr("包含前置元数据", "Include Frontmatter"), func() {
-					bui.TogglePill(c, "export-include-meta", theme.Tr("包含元数据", "Include Frontmatter"), &m.exportIncludeMeta, false)
+				dialogRow(c, theme.Tr("含前置元数据", "Include front matter"), func() {
+					bui.TogglePill(c, "export-include-meta", theme.Tr("含元数据", "Include frontmatter"), &m.exportIncludeMeta, false)
 				})
 
 				// Output path.
 				ui.Column(c).FillWidth().Gap(theme.Space6).Children(func() {
-					ui.Text(c, theme.Tr("输出路径", "Output path")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
+					ui.Text(c, theme.Tr("保存到", "Save to")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
 					frame, in := bui.TextInput(c, &m.exportOutPath, bui.TextInputOptions{
 						ID:          "export-out-path",
 						Placeholder: "note.md",
-						Label:       theme.Tr("输出路径", "Output path"),
+						Label:       theme.Tr("保存到", "Save to"),
 						Height:      theme.HeightControl,
 					})
 					frame.FillWidth()

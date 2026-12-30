@@ -283,7 +283,7 @@ func (c *Controller) renderUserMessageAttachments(cUI *ui.Context, pal theme.Pal
 					bui.Probe(pill, "ai-user-message")
 				}
 				bui.Probe(pill, "ai-user-attachment")
-				c.attachFileTooltip(cUI, pill, fa.att, 0, 0, false, theme.Tr("点击查看详情", "Click to preview"))
+				c.attachFileTooltip(cUI, pill, fa.att, 0, 0, false, theme.Tr("预览", "Preview"))
 				pill.Children(func() {
 					icons.DrawAnimated(cUI, icons.Note, theme.IconAction, pal.DuoIconColors(pal.Accent), hovered)
 					ui.Text(cUI, fa.att.Name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
@@ -326,7 +326,7 @@ func (c *Controller) renderMessageImageTile(
 		bui.Probe(tile, "ai-user-message")
 	}
 	bui.Probe(tile, "ai-user-attachment")
-	c.attachFileTooltip(cUI, tile, att, iw, ih, failed, theme.Tr("点击放大查看", "Click to zoom"))
+	c.attachFileTooltip(cUI, tile, att, iw, ih, failed, theme.Tr("放大", "Zoom in"))
 
 	tile.Children(func() {
 		switch {
@@ -397,7 +397,7 @@ func (c *Controller) renderComposerFileChip(cUI *ui.Context, pal theme.Palette, 
 	chip.Children(func() {
 		openBtn := ui.ButtonBase(cUI.Key(id + "-open")).FillHeight().Shrink(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).
 			Cursor(ui.CursorPointer).Label(theme.Tr("查看 ", "Preview ") + att.Name)
-		c.attachFileTooltip(cUI, openBtn, att, 0, 0, false, theme.Tr("点击查看详情", "Click to preview"))
+		c.attachFileTooltip(cUI, openBtn, att, 0, 0, false, theme.Tr("预览", "Preview"))
 		openBtn.Children(func() {
 			icons.DrawAnimated(cUI, icons.Note, theme.IconAction, pal.DuoIconColors(pal.Accent), hovered)
 			ui.Text(cUI, att.Name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
@@ -437,7 +437,7 @@ func (c *Controller) attachFileTooltip(cUI *ui.Context, el ui.Element, att model
 	}
 	if failed {
 		rows = append(rows, bui.TooltipRow{
-			Detail:      theme.Tr("图片缓存不可用", "Cached image unavailable"),
+			Detail:      theme.Tr("缓存图片不可用", "Image cache unavailable"),
 			TriggerTone: bui.TooltipToneDanger,
 		})
 	} else if actionHint != "" {

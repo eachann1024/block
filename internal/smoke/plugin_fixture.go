@@ -193,7 +193,7 @@ function triggerToast() {
   clickCount++;
   callHost('host.titlebar.set_button', { id: 'quick_toast', badge: String(clickCount) });
   callHost('host.status.set', { id: 'counter', text: '烟测已触发 ' + clickCount, tooltip: '烟测状态更新' });
-  callHost('host.ui.toast', { message: '烟测提示 #' + clickCount, tone: 'success' });
+  callHost('host.ui.toast', { message: '烟测提示 #' + clickCount, body: '已更新状态和按钮角标', tone: 'success' });
 }
 
 function handleAction({ action_id, surface }) {

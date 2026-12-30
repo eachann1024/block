@@ -223,7 +223,7 @@ func renderVideoContextMenu(c *ui.Context, id string, player *ui.VideoPlayer, st
 	}
 	items = append(items, MenuItemSpec{
 		ID:       id + "-loop",
-		Label:    theme.Tr("循环播放", "Loop"),
+		Label:    theme.Tr("循环", "Loop"),
 		Shortcut: "R",
 		Icon:     &loopIcon,
 		Checked:  player.Loop(),
@@ -236,7 +236,7 @@ func renderVideoContextMenu(c *ui.Context, id string, player *ui.VideoPlayer, st
 		fillIcon := icons.Image
 		items = append(items, MenuItemSpec{
 			ID:      id + "-fill",
-			Label:   theme.Tr("铺满画面", "Fill frame"),
+			Label:   theme.Tr("铺满", "Fill"),
 			Icon:    &fillIcon,
 			Checked: opts.FillMode,
 			OnClick: func() {

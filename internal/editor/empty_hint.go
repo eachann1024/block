@@ -32,7 +32,7 @@ func (s *Session) emptyHintFor(b *model.Block, deleteArmed bool) *emptyHintSpec 
 	case model.BlockParagraph:
 		if deleteArmed {
 			return &emptyHintSpec{
-				Text:  theme.Tr("再次按删除键删除此行", "Press Backspace again to delete this line"),
+				Text:  theme.Tr("再按删除键删除此行", "Press Backspace again to delete this line"),
 				Armed: true,
 			}
 		}
@@ -44,11 +44,11 @@ func (s *Session) emptyHintFor(b *model.Block, deleteArmed bool) *emptyHintSpec 
 		}
 		if s.minimal {
 			return &emptyHintSpec{
-				Text: theme.Tr("记下想法，输入 / 插入块…", "Jot an idea, type / for blocks…"),
+				Text: theme.Tr("记下想法，按 / 插入块…", "Write or press / for blocks…"),
 			}
 		}
 		return &emptyHintSpec{
-			Text:     theme.Tr("开始输入…", "Start typing…"),
+			Text:     theme.Tr("开始输入…", "Type here…"),
 			MenuKeys: true,
 		}
 	case model.BlockHeading1:
@@ -77,7 +77,7 @@ func (s *Session) paintWritingBand(line ui.Element, b *model.Block, empty bool, 
 	alpha = line.AnimateTo("writing-band", alpha, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.CubicBezier(0.2, 0.8, 0.25, 1)})
 	fill := pal.HintBand.Alpha(alpha)
 	bleed := s.bandBleed() + s.scale(2)
-	left := s.handleWidth() - s.scale(24+5)
+	left := s.handleWidth() - s.gutterScale(24+5)
 	// On indented rows, keep the band clear of ancestor guides.
 	if b.Indent > 0 || b.Kind.IsHeading() {
 		left = s.leftContentGutter() + float32(min(max(b.Indent, 0), 12))*s.indentStep() - bleed

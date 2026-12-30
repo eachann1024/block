@@ -40,9 +40,9 @@ func (s *Session) outlineCodeKind(lang string) string {
 	case "mermaid":
 		return theme.Tr("图表", "Diagram")
 	case "mindmap":
-		return theme.Tr("思维导图", "Mind map")
+		return theme.Tr("导图", "Mind map")
 	case "latex":
-		return theme.Tr("数学公式", "Formula")
+		return theme.Tr("公式", "Formula")
 	default:
 		if _, ok := s.blockViews.renderers[tag]; ok {
 			return theme.Tr("插件块", "Plugin block")

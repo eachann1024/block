@@ -343,7 +343,7 @@ func (b pluginFileViewerPageBinding) expectedFingerprint(f *os.File, info os.Fil
 		}
 		defer file.Close()
 		if !os.SameFile(info, disk) || info.Size() != disk.Size() || !info.ModTime().Equal(disk.ModTime()) {
-			return 0, errors.New(theme.Tr("磁盘上的文件已修改，未覆盖", "The file changed on disk and was not overwritten"))
+			return 0, errors.New(theme.Tr("磁盘文件已变，未覆盖", "File changed on disk. Not overwritten."))
 		}
 		f = file
 	}
@@ -366,7 +366,7 @@ func (b pluginFileViewerPageBinding) expectedFingerprint(f *os.File, info os.Fil
 		return 0, err
 	}
 	if n != info.Size() || n != after.Size() || !info.ModTime().Equal(after.ModTime()) {
-		return 0, errors.New(theme.Tr("读取时文件已变化，请重新打开", "File changed while reading. Reopen it."))
+		return 0, errors.New(theme.Tr("读取时文件已变，请重开", "File changed while reading. Reopen it."))
 	}
 	v.fp, v.known = int64(h.Sum64()), true
 	return v.fp, nil
@@ -875,7 +875,7 @@ func (c *pluginFileViewerController) oldestCleanLocked() *pluginFileViewerEntry 
 }
 
 func viewerCacheFullMessage() string {
-	return theme.Tr("所有查看器都有未保存的修改，请先保存其中一个文件。", "All viewers have unsaved changes. Save a file to open another viewer.")
+	return theme.Tr("各查看器均有未保存修改。请先保存一个文件。", "All viewers have unsaved edits. Save one file first.")
 }
 
 func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Palette, surf *TabSurface) (*pluginFileViewerEntry, string, bool) {
@@ -911,7 +911,7 @@ func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Pal
 		delete(c.failedErr, cleanPath)
 		c.mu.Unlock()
 		previous.destroy()
-		return nil, theme.Tr("负责打开此文件格式的插件已停用或卸载。", "The plugin viewer for this file format is disabled or uninstalled."), false
+		return nil, theme.Tr("所需插件已停用或卸载。", "Required plugin disabled or removed."), false
 	}
 	if existing := previous; existing != nil {
 		dirty := existing.dirty()
@@ -935,7 +935,7 @@ func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Pal
 		}
 		if dirty {
 			c.mu.Unlock()
-			return nil, theme.Tr("原查看器有未保存的修改，请恢复原查看器后保存。", "Restore the original viewer to save your changes."), false
+			return nil, theme.Tr("原查看器有未保存修改，请恢复后保存。", "Restore the original viewer to save pending edits."), false
 		}
 	} else if len(c.entries) >= pluginFileViewerMaxCached && c.oldestCleanLocked() == nil {
 		c.mu.Unlock()

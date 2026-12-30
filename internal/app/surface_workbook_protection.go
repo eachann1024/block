@@ -116,7 +116,7 @@ func (part *workbookSheet) canSelectCells(rows, cols []int) bool {
 }
 
 func protectedEditError() error {
-	return errors.New(theme.Tr("单元格已锁定，请在可填写的单元格中编辑。", "This cell is locked. Choose an unlocked cell to edit."))
+	return errors.New(theme.Tr("此格锁定，请选可编辑格", "Cell locked. Choose an editable cell."))
 }
 
 // MyGo updates its table selection directly for pointer and range gestures.

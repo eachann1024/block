@@ -30,7 +30,7 @@ func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope
 	}
 	rawOps, _ := args["operations"].([]any)
 	if len(rawOps) == 0 {
-		return fail(theme.Tr("每份计划至少需要 1 个操作", "Each plan needs at least 1 operation"))
+		return fail(theme.Tr("计划至少需一步操作", "Plan needs an action"))
 	}
 
 	workspaceRoot := scope.root
@@ -44,11 +44,11 @@ func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope
 	byPage := make(map[string]int)
 	for _, raw := range rawOps {
 		if ctx.Err() != nil {
-			return fail(theme.Tr("本轮已结束", "This turn has ended"))
+			return fail(theme.Tr("本轮已结束", "Turn ended"))
 		}
 		item, ok := raw.(map[string]any)
 		if !ok {
-			return fail(theme.Tr("无效的计划操作", "Invalid plan operation"))
+			return fail(theme.Tr("计划操作无效", "Invalid plan action"))
 		}
 		kind, _ := item["type"].(string)
 		page, _ := item["pageId"].(string)
@@ -81,12 +81,12 @@ func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope
 			}
 			if host != nil {
 				if err := host.FlushNoteForExternalWrite(absPath); err != nil {
-					return fail(fmt.Sprintf("%s: %s", page, theme.Tr("编辑器中的修改未能保存，计划已中止", "Could not save pending edits. Plan stopped.")))
+					return fail(fmt.Sprintf("%s: %s", page, theme.Tr("编辑未保存，计划已中止", "Unsaved edits. Plan stopped.")))
 				}
 			}
 			before, exists, err := snapshotNotebookNote(ctx, root, name)
 			if err != nil || exists == (kind == "create") {
-				return fail(theme.Tr("笔记无法用于该操作，请核对原文及目标是否存在", "This note cannot be used. Check the original text and that the target exists."))
+				return fail(theme.Tr("笔记不可用，请核对原文和目标是否存在", "Note unavailable. Check original and target existence."))
 			}
 			idx = len(ops)
 			byPage[name] = idx
@@ -99,35 +99,35 @@ func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope
 				after:    before,
 			})
 		} else if kind == "create" {
-			return fail(theme.Tr("同一笔记只能创建一次", "Each note can only be created once"))
+			return fail(theme.Tr("笔记不可重复创建", "Cannot create a note twice"))
 		}
 
 		op := &ops[idx]
 		expected, _ := item["expectedRevision"].(string)
 		if (expected != "" || kind == "edit" && !op.isCreate) && expected != fmt.Sprintf("%x", sha256.Sum256([]byte(op.before))) {
-			return fail(theme.Tr("请重读并传入最新 expectedRevision，局部修改请用 search_replace", "Read again and pass expectedRevision or use search_replace for local edits"))
+			return fail(theme.Tr("重读并传最新 expectedRevision，局部用 search_replace", "Reread for latest expectedRevision. Use search_replace for local edits"))
 		}
 		switch kind {
 		case "create", "edit":
 			md, ok := item["markdown"].(string)
 			if !ok {
-				return fail(theme.Tr("缺少 Markdown 内容", "Missing Markdown content"))
+				return fail(theme.Tr("缺少 Markdown", "Missing Markdown"))
 			}
 			op.after = md
 		case "search_replace":
 			oldText, _ := item["oldString"].(string)
 			newText, ok := item["newString"].(string)
 			if !ok || oldText == "" {
-				return fail(theme.Tr("操作无法按顺序应用，请核对原文", "Operations cannot be applied in order. Check the original text."))
+				return fail(theme.Tr("操作无法依序执行，请核对原文", "Cannot apply in order. Check original."))
 			}
 			matches := strings.Count(op.after, oldText)
 			if matches == 0 {
-				return fail(theme.Tr("操作无法按顺序应用，请核对原文", "Operations cannot be applied in order. Check the original text."))
+				return fail(theme.Tr("操作无法依序执行，请核对原文", "Cannot apply in order. Check original."))
 			}
 			all, _ := item["replaceAll"].(bool)
 			if !all && matches > 1 {
 				return fail(fmt.Sprintf(
-					theme.Tr("oldString 在原文中匹配到 %d 处，无法唯一定位；请补充更多上下文，或明确设置 replaceAll: true", "oldString matched %d occurrences; provide more surrounding context or set replaceAll: true"),
+					theme.Tr("oldString 匹配 %d 处，请补上下文或设 replaceAll: true", "%d matches for oldString. Add context or set replaceAll: true"),
 					matches,
 				))
 			}
@@ -137,7 +137,7 @@ func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope
 			}
 			op.after = strings.Replace(op.after, oldText, newText, count)
 		default:
-			return fail(theme.Tr("暂不支持该计划操作", "This plan operation is not supported"))
+			return fail(theme.Tr("不支持此计划操作", "Unsupported plan action"))
 		}
 	}
 
@@ -159,17 +159,17 @@ func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope
 		for i := len(written) - 1; i >= 0; i-- {
 			op := written[i]
 			if err := op.pending.Rollback(); err != nil {
-				message += fmt.Sprintf("\n%s: %s (%v)", op.page, theme.Tr("未能完整回滚，请检查文件", "Rollback incomplete. Check this file"), err)
+				message += fmt.Sprintf("\n%s: %s (%v)", op.page, theme.Tr("回滚不全，请检查文件", "Partial rollback. Check file"), err)
 			}
 		}
 		return fail(message)
 	}
 
-	conflict := errors.New(theme.Tr("笔记已变化，请重新读取", "Note changed; read again"))
+	conflict := errors.New(theme.Tr("笔记已变，请重读", "Note changed. Reread"))
 	for i := range ops {
 		op := &ops[i]
 		if ctx.Err() != nil {
-			return abort(theme.Tr("本轮已结束", "This turn has ended"))
+			return abort(theme.Tr("本轮已结束", "Turn ended"))
 		}
 		expected := ""
 		if !op.isCreate {
@@ -187,10 +187,10 @@ func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope
 		}
 		saved, err := readNotebookNote(ctx, root, op.name)
 		if ctx.Err() != nil {
-			return abort(theme.Tr("本轮已结束", "This turn has ended"))
+			return abort(theme.Tr("本轮已结束", "Turn ended"))
 		}
 		if err != nil || saved != op.after {
-			return abort(fmt.Sprintf("%s: %s", op.page, theme.Tr("写后核对失败，请重新读取", "Readback failed. Read the note again.")))
+			return abort(fmt.Sprintf("%s: %s", op.page, theme.Tr("写后核对失败，请重读", "Readback failed. Reread.")))
 		}
 		if pending != nil {
 			if info, err := inspectNote(root, op.name); err != nil || !pending.Matches(info) {
@@ -200,7 +200,7 @@ func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope
 	}
 
 	if ctx.Err() != nil {
-		return abort(theme.Tr("本轮已结束", "This turn has ended"))
+		return abort(theme.Tr("本轮已结束", "Turn ended"))
 	}
 	writtenFiles := make([]string, 0, len(written))
 	sources := make([]model.SourceNote, 0, len(written))

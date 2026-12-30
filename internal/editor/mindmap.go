@@ -515,11 +515,11 @@ func (s *Session) mindMapCallbacks(c *ui.Context, blockID model.BlockID, readOnl
 			}
 			go func() {
 				paths, err := files.OpenDialog(nil, mygo.OpenDialogOptions{
-					Title:       theme.Tr("导入思维导图", "Import mind map"),
+					Title:       theme.Tr("导入导图", "Import mind map"),
 					DefaultPath: defaultDir,
 					Filters: []mygo.FileFilter{
 						{
-							Name:       theme.Tr("思维导图文件", "Mind map files"),
+							Name:       theme.Tr("导图文件", "Mind map files"),
 							Extensions: []string{"xmind", "mm", "opml", "md", "markdown"},
 						},
 					},
@@ -538,7 +538,7 @@ func (s *Session) mindMapCallbacks(c *ui.Context, blockID model.BlockID, readOnl
 				mygo.RunOnMain(func() {
 					if readErr != nil {
 						if s.onNotify != nil {
-							s.onNotify(theme.Tr("读取文件失败：", "Failed to read file: ")+readErr.Error(), "danger")
+							s.onNotify(theme.Tr("读取失败：", "File read failed: ")+readErr.Error(), "danger")
 						}
 						if s.host != nil {
 							s.host.RequestRedraw()
@@ -557,27 +557,27 @@ func (s *Session) mindMapCallbacks(c *ui.Context, blockID model.BlockID, readOnl
 					// Verify session, active note, block identity/kind, and document version before applying.
 					if s.doc == nil || s.notePath != expectedNote || (s.host != nil && expectedNote != "" && s.host.ActiveNotePath() != expectedNote) {
 						if s.onNotify != nil {
-							s.onNotify(theme.Tr("原笔记已切换或关闭，已取消导入", "Original note was switched or closed; import cancelled"), "warning")
+							s.onNotify(theme.Tr("笔记已切换或关闭，导入取消", "Note switched or closed. Import cancelled."), "warning")
 						}
 						return
 					}
 					curIdx := s.blockIndexByID(blockID)
 					if curIdx < 0 || curIdx >= len(s.doc.Blocks) {
 						if s.onNotify != nil {
-							s.onNotify(theme.Tr("目标思维导图块已删除，已取消导入", "Target mind map block was deleted; import cancelled"), "warning")
+							s.onNotify(theme.Tr("导图块已删除，导入取消", "Map block deleted. Import cancelled."), "warning")
 						}
 						return
 					}
 					curBlock := &s.doc.Blocks[curIdx]
 					if curBlock.Kind != model.BlockCode || codepreview.CanonicalLanguage(curBlock.Language) != "mindmap" {
 						if s.onNotify != nil {
-							s.onNotify(theme.Tr("目标块类型已变更，已取消导入", "Target block kind changed; import cancelled"), "warning")
+							s.onNotify(theme.Tr("块类型已变，导入取消", "Block type changed. Import cancelled."), "warning")
 						}
 						return
 					}
 					if s.docRev != expectedRev || curBlock.Code != expectedCode {
 						if s.onNotify != nil {
-							s.onNotify(theme.Tr("导入期间导图内容已被修改，请重新导入以避免覆盖", "Mind map changed during import; retry to avoid overwriting newer edits"), "warning")
+							s.onNotify(theme.Tr("导图已变，请重新导入以免覆盖", "Map changed. Reimport to avoid overwriting."), "warning")
 						}
 						return
 					}

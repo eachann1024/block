@@ -87,7 +87,7 @@ func worksheetBounds(start, end string) (worksheetRange, error) {
 // clear over a covered cell must never change the visible value by accident.
 func (part *workbookSheet) canEditCell(p csvPoint) error {
 	if part.readOnly {
-		return errors.New(theme.Tr("工作表受保护，只能查看。", "This worksheet is protected."))
+		return errors.New(theme.Tr("工作表受保护，只读", "Protected sheet. Read-only."))
 	}
 	if p.col < 0 || p.col >= csvMaxColumns || p.row < 0 || p.row >= csvMaxRows {
 		return worksheetLimit()
@@ -96,12 +96,12 @@ func (part *workbookSheet) canEditCell(p csvPoint) error {
 		return protectedEditError()
 	}
 	if part.hiddenRows[p.row] || part.hiddenCols[p.col] {
-		return errors.New(theme.Tr("不能修改隐藏行或隐藏列。", "Cannot edit a hidden row or column."))
+		return errors.New(theme.Tr("隐藏行列不可修改", "Can’t edit hidden rows or columns"))
 	}
 
 	for _, m := range part.merges {
 		if p != m.first && m.contains(p) {
-			return errors.New(theme.Tr("请在合并区域的左上角编辑。", "Edit the top-left cell of the merged range."))
+			return errors.New(theme.Tr("请编辑合并区左上格", "Edit the top-left merged cell"))
 		}
 	}
 	// Undo can put the original input back into a cell that only became
@@ -114,7 +114,7 @@ func (part *workbookSheet) canEditCell(p csvPoint) error {
 	}
 	for _, span := range part.grouped {
 		if span.contains(p) {
-			return errors.New(theme.Tr("请在 Excel 里编辑共享公式或数组公式区域。", "Edit shared and array formula ranges in Excel."))
+			return errors.New(theme.Tr("共享或数组公式请用 Excel 编辑。", "Edit shared or array formulas in Excel."))
 		}
 	}
 	return nil
@@ -126,7 +126,7 @@ func (part *workbookSheet) checkEdit(p csvPoint, value string) (any, error) {
 	}
 	plain := strings.TrimPrefix(value, "'")
 	if len(plain) > 32767 && len(utf16.Encode([]rune(plain))) > 32767 {
-		return nil, errors.New(theme.Tr("单元格内容超过 Excel 的长度限制。", "The value exceeds Excel’s cell length limit."))
+		return nil, errors.New(theme.Tr("超出 Excel 单元格字数上限", "Excel cell text limit exceeded"))
 	}
 	return part.input(p).parse(value)
 }
@@ -179,7 +179,7 @@ func (s *TabSurface) loadWorkbook() error {
 		}
 	}
 	if len(b.names) == 0 {
-		return errors.New(theme.Tr("没有可显示的工作表。", "No visible worksheets."))
+		return errors.New(theme.Tr("无可显示工作表", "No visible sheets"))
 	}
 	// Saving a workbook would invalidate the package signature, even if
 	// the change were confined to a single cell.
@@ -203,7 +203,7 @@ func (s *TabSurface) loadWorkbook() error {
 }
 
 func worksheetLimit() error {
-	return errors.New(theme.Tr("工作表超过可编辑范围，请用默认应用打开。", "Worksheet exceeds the editing limits. Open it in the default app."))
+	return errors.New(theme.Tr("工作表过大，请用默认应用打开。", "Sheet too large. Open in the default app."))
 }
 
 const (
@@ -649,7 +649,7 @@ func (s *TabSurface) renderWorksheetTabs(c *ui.Context, width float32) {
 	b := s.book
 	if b.deleting {
 		ui.Text(c, fmt.Sprintf(theme.Tr("删除工作表“%s”？", "Delete worksheet “%s”?"), b.active)).FontSize(theme.FontBody).SingleLine().Ellipsis("…").MinWidth(0).Grow(1)
-		confirmed, cancelled := bui.InlineConfirm(c, bui.InlineConfirmOptions{ID: "worksheet-remove", ConfirmLabel: theme.Tr("确认删除", "Delete"), Danger: true})
+		confirmed, cancelled := bui.InlineConfirm(c, bui.InlineConfirmOptions{ID: "worksheet-remove", ConfirmLabel: theme.Tr("删除", "Delete"), Danger: true})
 		if confirmed {
 			b.next = b.active
 		}
@@ -679,9 +679,9 @@ func (s *TabSurface) renderWorksheetTabs(c *ui.Context, width float32) {
 			return false
 		}))
 		name := strings.TrimSpace(b.newName)
-		label := theme.Tr("创建工作表", "Create worksheet")
+		label := theme.Tr("新建工作表", "New worksheet")
 		if b.renaming {
-			label = theme.Tr("确认重命名", "Confirm rename")
+			label = theme.Tr("重命名", "Rename")
 		}
 		if bui.IconButton(c, icons.Check, bui.IconButtonOptions{ID: "worksheet-create", Tooltip: label, Disabled: name == ""}).Clicked() || in.Submitted() {
 			b.next = name

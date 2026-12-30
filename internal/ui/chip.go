@@ -201,7 +201,7 @@ func CommunityBadge(c *ui.Context, compact bool) {
 			TextColor(pal.TextSecondary).
 			SingleLine()
 	})
-	Tooltip(c, badge, theme.Tr("由第三方开发者独立开发与维护，非 Block 出品", "Built and maintained by an independent developer, not by Block"))
+	Tooltip(c, badge, theme.Tr("第三方开发维护，非 Block 出品", "Third-party plugin, independent of Block"))
 }
 
 // FileExtBadge renders a subtle Ocean Paper extension pill (e.g. JSON, PNG, MDX)

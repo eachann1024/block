@@ -119,9 +119,9 @@ func (st *BlockState) ExportSelectionSnapshot() (SelectionSnapshot, bool) {
 		firstLine := compactNodeTitle(selected)
 		chip := firstLine
 		if chip == "" {
-			chip = theme.Tr("思维导图源码片段", "Mind map source")
+			chip = theme.Tr("导图源码片段", "Mind map excerpt")
 		}
-		tooltip := theme.Tr("思维导图源码", "Mind map source")
+		tooltip := theme.Tr("导图源码", "Mind map source")
 		if sheetLabel != "" {
 			tooltip += theme.Tr("：", ": ") + sheetLabel
 		}
@@ -183,7 +183,7 @@ func (st *BlockState) ExportSelectionSnapshot() (SelectionSnapshot, bool) {
 		chipLabel = firstTitle
 	} else {
 		shortFirst := truncateRunes(firstTitle, 12)
-		chipLabel = fmt.Sprintf(theme.Tr("%s 等 %d 节点", "%s +%d nodes"), shortFirst, len(nodes))
+		chipLabel = fmt.Sprintf(theme.Tr("%s 等 %d 个节点", "%s (%d nodes)"), shortFirst, len(nodes))
 	}
 
 	var tipParts []string
@@ -194,7 +194,7 @@ func (st *BlockState) ExportSelectionSnapshot() (SelectionSnapshot, bool) {
 	tipParts = append(tipParts, tipHeader)
 	if len(nodes) == 1 {
 		if totalDesc > 0 {
-			tipParts = append(tipParts, fmt.Sprintf(theme.Tr("%s（含 %d 个子节点）", "%s (%d descendants)"), truncateRunes(firstTitle, 36), totalDesc))
+			tipParts = append(tipParts, fmt.Sprintf(theme.Tr("%s（后代节点 %d 个）", "%s (descendants: %d)"), truncateRunes(firstTitle, 36), totalDesc))
 		} else {
 			tipParts = append(tipParts, truncateRunes(firstTitle, 40))
 		}
@@ -210,12 +210,12 @@ func (st *BlockState) ExportSelectionSnapshot() (SelectionSnapshot, bool) {
 			}
 			names = append(names, truncateRunes(t, 16))
 		}
-		joined := strings.Join(names, "、")
+		joined := strings.Join(names, theme.Tr("、", ", "))
 		if len(nodes) > 3 {
 			joined += "…"
 		}
 		if totalDesc > 0 {
-			tipParts = append(tipParts, fmt.Sprintf(theme.Tr("已选 %d 个节点（含 %d 个子节点）：%s", "%d nodes selected (%d descendants): %s"), len(nodes), totalDesc, joined))
+			tipParts = append(tipParts, fmt.Sprintf(theme.Tr("已选 %d 个节点（后代节点 %d 个）：%s", "%d nodes selected (descendants: %d): %s"), len(nodes), totalDesc, joined))
 		} else {
 			tipParts = append(tipParts, fmt.Sprintf(theme.Tr("已选 %d 个节点：%s", "%d nodes selected: %s"), len(nodes), joined))
 		}

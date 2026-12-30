@@ -226,7 +226,7 @@ func (w *slideDeck) addObject(s *TabSurface, title string, rect ui.Rect, edit bo
 	}
 	s.queueOfficeLayout(func(e *office.Editor) {
 		if nextID > math.MaxUint32 {
-			e.Fail(errors.New(theme.Tr("当前幻灯片无法添加更多对象。", "Cannot add another object to this slide.")))
+			e.Fail(errors.New(theme.Tr("本页对象已达上限", "Slide object limit reached")))
 			return
 		}
 		build(e, tree, id, title+" "+id, rect)
@@ -291,7 +291,7 @@ func (w *slideDeck) deleteObject(s *TabSurface, o *slideObject) {
 					if slideInside(ref, o.node) {
 						continue
 					}
-					e.Fail(errors.New(theme.Tr("请先在动画窗格移除对象动画，或解除连接线关联。", "Remove the effects in the animation pane or disconnect the attached lines first.")))
+					e.Fail(errors.New(theme.Tr("先在动画窗格移除动画或断开连接线。", "Remove animations in the pane or detach connectors first.")))
 					return
 				}
 			}
@@ -306,7 +306,7 @@ func (w *slideDeck) movePage(s *TabSurface, from, to int) {
 	}
 	s.queueOfficeLayout(func(e *office.Editor) {
 		if e.MoveSlide(from, to) != nil {
-			e.Fail(errors.New(theme.Tr("分节信息与幻灯片不匹配，无法安全换序。", "Slide order conflicts with the section list.")))
+			e.Fail(errors.New(theme.Tr("分节与幻灯片不符，无法换序", "Section mismatch. Can’t reorder slides.")))
 		}
 	}, nil)
 }
@@ -343,7 +343,7 @@ func (o *slideObject) followConnections(e *office.Editor, box ui.Rect, turn bool
 		xf := line.Child("spPr").Child("xfrm")
 		off, ext := xf.Child("off"), xf.Child("ext")
 		if off == nil || ext == nil || line.Parent() != tree || slideOn(props.Child("cxnSpLocks").Attr("noMove")) || slideOn(props.Child("cxnSpLocks").Attr("noResize")) {
-			e.Fail(errors.New(theme.Tr("连接线已锁定或位于另一个组合内，无法安全移动。", "A connector is locked or inside a separate group.")))
+			e.Fail(errors.New(theme.Tr("连接线锁定或跨组，无法移动", "Locked or cross-group connector. Can’t move.")))
 			return
 		}
 		ww, hh := slidePoints(ext, "cx", 0), slidePoints(ext, "cy", 0)

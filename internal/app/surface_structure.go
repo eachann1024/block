@@ -191,12 +191,12 @@ func (s *TabSurface) renderStructure(c *ui.Context) {
 		return
 	}
 	if len(t.roots) == 0 {
-		msg := theme.Tr("文件内容为空", "The file is empty.")
+		msg := theme.Tr("空文件", "Empty file")
 		if strings.TrimSpace(strings.TrimPrefix(t.text, "\ufeff")) != "" {
-			msg = theme.Tr("文件中没有可显示的结构。", "No structured values to show.")
+			msg = theme.Tr("无可显示结构", "No structure to show")
 		}
 		if t.tooLarge {
-			msg = theme.Tr("文件大小或嵌套结构超出预览范围。", "The document exceeds the structure preview limits.")
+			msg = theme.Tr("文件过大或嵌套过深，无法预览", "Too large or deeply nested to preview")
 		}
 		if t.badLine > 0 {
 			msg = fmt.Sprintf(theme.Tr("%s 第 %d 行附近格式有误。", "Invalid %s near line %d."), format, t.badLine)
@@ -271,7 +271,7 @@ func (s *TabSurface) renderStructure(c *ui.Context) {
 			if bui.IconButton(c, icons.Copy, bui.IconButtonOptions{ID: "structure-copy", Tooltip: theme.Tr("复制完整片段", "Copy fragment"), Disabled: n == nil}).KeepFocus().Clicked() && n != nil {
 				svc.WriteClipboard(t.text[n.start:n.end])
 			}
-			if bui.IconButton(c, icons.Source, bui.IconButtonOptions{ID: "structure-reveal", Tooltip: theme.Tr("在原文中定位", "Reveal in source"), Disabled: n == nil}).Clicked() && n != nil {
+			if bui.IconButton(c, icons.Source, bui.IconButtonOptions{ID: "structure-reveal", Tooltip: theme.Tr("定位原文", "Locate in source"), Disabled: n == nil}).Clicked() && n != nil {
 				s.revealStructure(c, n)
 			}
 		})

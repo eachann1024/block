@@ -241,7 +241,7 @@ func RenderStorageTreemap(
 				})
 				ui.Row(c).Gap(theme.Space10).Shrink(0).AlignItems(ui.Center).Children(func() {
 					if active.FileCount > 0 {
-						ui.Text(c.Key("tm-hdr-count"), fmt.Sprintf(theme.Tr("%d 项", "%d files"), active.FileCount)).
+						ui.Text(c.Key("tm-hdr-count"), fmt.Sprintf(theme.Tr("%d 项", "Files: %d"), active.FileCount)).
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 					}
@@ -262,7 +262,7 @@ func RenderStorageTreemap(
 
 			if len(active.Entries) == 0 {
 				ui.Column(c.Key(detailKey + "-entries")).FillWidth().MinWidth(0).Height(listH).Shrink(0).Children(func() {
-					ui.Text(c, theme.Tr("暂无文件占用", "No files in this category")).
+					ui.Text(c, theme.Tr("暂无文件", "No files here")).
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 				})
 				return
@@ -315,7 +315,7 @@ func RenderStorageTreemap(
 						WrappedTooltip(c, nameEl, tip)
 						ui.Row(c).Gap(theme.Space10).Shrink(0).AlignItems(ui.Center).Children(func() {
 							if e.Count > 1 {
-								ui.Text(c.Key("tm-row-count"), fmt.Sprintf(theme.Tr("%d 项", "%d files"), e.Count)).
+								ui.Text(c.Key("tm-row-count"), fmt.Sprintf(theme.Tr("%d 项", "Files: %d"), e.Count)).
 									FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 							}
@@ -524,7 +524,7 @@ func renderBentoTile(
 						TextColor(tc.SubText).SingleLine()
 				})
 				if item.FileCount > 0 {
-					ui.Text(c, fmt.Sprintf(theme.Tr("%d 个文件", "%d files"), item.FileCount)).
+					ui.Text(c, fmt.Sprintf(theme.Tr("%d 个文件", "Files: %d"), item.FileCount)).
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(tc.SubText).SingleLine()
 				}
@@ -541,7 +541,7 @@ func renderBentoTile(
 						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 						TextColor(tc.SubText).SingleLine()
 					if item.FileCount > 0 {
-						ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "%d items"), item.FileCount)).
+						ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "Items: %d"), item.FileCount)).
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(tc.SubText).SingleLine()
 					}
@@ -558,7 +558,7 @@ func renderBentoTile(
 							FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 							TextColor(tc.SubText).Shrink(0).SingleLine()
 						if item.FileCount > 0 {
-							ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "%d items"), item.FileCount)).
+							ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "Items: %d"), item.FileCount)).
 								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								TextColor(tc.SubText).Shrink(0).SingleLine()
 						}

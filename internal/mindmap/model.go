@@ -427,7 +427,7 @@ func checkSourceSyntax(src string, includeTips bool) []SourceIssue {
 			}
 			issues = append(issues, SourceIssue{
 				Line:    lineNo,
-				Message: theme.Tr("画布元数据注释 <!-- @sheet ... --> 已损坏或被截断", "Malformed or truncated <!-- @sheet ... --> comment"),
+				Message: theme.Tr("画布注释 <!-- @sheet ... --> 损坏或截断", "Invalid or truncated <!-- @sheet ... --> comment"),
 			})
 			continue
 		}
@@ -438,7 +438,7 @@ func checkSourceSyntax(src string, includeTips bool) []SourceIssue {
 			if stripped == lineClean {
 				issues = append(issues, SourceIssue{
 					Line:    lineNo,
-					Message: theme.Tr("节点元数据注释 <!-- @map ... --> 已损坏或被截断", "Malformed or truncated <!-- @map ... --> comment"),
+					Message: theme.Tr("节点注释 <!-- @map ... --> 损坏或截断", "Invalid or truncated <!-- @map ... --> comment"),
 				})
 				if i := strings.LastIndex(lineClean, "<!-- @map"); i >= 0 {
 					lineClean = strings.TrimRight(lineClean[:i], " \t")
@@ -454,7 +454,7 @@ func checkSourceSyntax(src string, includeTips bool) []SourceIssue {
 			if !ok {
 				issues = append(issues, SourceIssue{
 					Line:    lineNo,
-					Message: theme.Tr("主题坐标注释 <!-- @pos ... --> 已损坏或被截断", "Malformed or truncated <!-- @pos ... --> comment"),
+					Message: theme.Tr("坐标注释 <!-- @pos ... --> 损坏或截断", "Invalid or truncated <!-- @pos ... --> comment"),
 				})
 				if i := strings.LastIndex(trimmedClean, "<!-- @pos"); i >= 0 {
 					trimmedClean = strings.TrimSpace(trimmedClean[:i])
@@ -475,7 +475,7 @@ func checkSourceSyntax(src string, includeTips bool) []SourceIssue {
 					emptyRootReported = true
 					issues = append(issues, SourceIssue{
 						Line:    lineNo,
-						Message: theme.Tr("中心主题标题为空，请在 # 后输入主题文字", "Central topic title is empty; add text after '#'"),
+						Message: theme.Tr("请在 # 后填写中心主题", "Add a central topic after '#'"),
 					})
 				}
 			}
@@ -492,14 +492,14 @@ func checkSourceSyntax(src string, includeTips bool) []SourceIssue {
 			if strings.HasPrefix(content, "[]") && (len(content) == 2 || content[2] == ' ' || content[2] == '\t') {
 				issues = append(issues, SourceIssue{
 					Line:    lineNo,
-					Message: theme.Tr("任务语法缺少空格，应写为 [ ]", "Task checkbox needs a space: use [ ]"),
+					Message: theme.Tr("任务框缺空格，应写为 [ ]", "Use a space in [ ]"),
 				})
 			} else if len(content) >= 4 && content[0] == '[' && content[2] == ']' && (content[3] == ' ' || content[3] == '\t') {
 				ch := content[1]
 				if ch != ' ' && ch != 'x' && ch != 'X' {
 					issues = append(issues, SourceIssue{
 						Line:    lineNo,
-						Message: theme.Tr("无效任务标记，仅支持 [ ] 或 [x]", "Invalid task marker; use [ ] or [x]"),
+						Message: theme.Tr("任务标记须为 [ ] 或 [x]", "Use [ ] or [x] for tasks"),
 					})
 				}
 			}
@@ -515,18 +515,18 @@ func checkSourceSyntax(src string, includeTips bool) []SourceIssue {
 				if !strings.HasSuffix(cTrim, ")") {
 					issues = append(issues, SourceIssue{
 						Line:    lineNo,
-						Message: theme.Tr("链接缺少闭合括号 )", "Unclosed link parenthesis ')'"),
+						Message: theme.Tr("链接缺少右括号 )", "Missing ')' in link"),
 					})
 				} else if strings.TrimSpace(cTrim[sep+2:len(cTrim)-1]) == "" {
 					issues = append(issues, SourceIssue{
 						Line:    lineNo,
-						Message: theme.Tr("链接目标为空", "Link target is empty"),
+						Message: theme.Tr("缺少链接目标", "Missing link target"),
 					})
 				}
 			} else if !strings.Contains(cTrim, "]") {
 				issues = append(issues, SourceIssue{
 					Line:    lineNo,
-					Message: theme.Tr("方括号 [ 未闭合", "Unclosed bracket '['"),
+					Message: theme.Tr("[ 未闭合", "Unclosed '['"),
 				})
 			}
 		}
@@ -535,12 +535,12 @@ func checkSourceSyntax(src string, includeTips bool) []SourceIssue {
 	if !hasContent {
 		issues = append(issues, SourceIssue{
 			Line:    1,
-			Message: theme.Tr("内容为空，缺少中心主题（如 # 中心主题）", "Source is empty; add a root topic like # Central topic"),
+			Message: theme.Tr("内容为空，请补上 # 中心主题", "Empty source. Add # Central topic"),
 		})
 	} else if includeTips && !hasRootHeading && !emptyRootReported {
 		issues = append(issues, SourceIssue{
 			Line:    1,
-			Message: theme.Tr("建议第一行使用 # 标题 作为中心主题", "Tip: start with '# Topic' as the central root"),
+			Message: theme.Tr("建议首行写 # 中心主题", "Try # Central topic on line 1"),
 		})
 	}
 	return issues

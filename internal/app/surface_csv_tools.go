@@ -24,11 +24,11 @@ type csvTool struct {
 
 func csvTools() []csvTool {
 	return []csvTool{
-		{csvAbove, icons.RowInsertAbove, theme.Tr("在上方插入行", "Insert row above")},
-		{csvBelow, icons.RowInsertBelow, theme.Tr("在下方插入行", "Insert row below")},
+		{csvAbove, icons.RowInsertAbove, theme.Tr("上方插入行", "Insert row above")},
+		{csvBelow, icons.RowInsertBelow, theme.Tr("下方插入行", "Insert row below")},
 		{csvDeleteRows, icons.RowDelete, theme.Tr("删除选中行", "Delete selected rows")},
-		{csvLeft, icons.ColInsertLeft, theme.Tr("在左侧插入列", "Insert column left")},
-		{csvRight, icons.ColInsertRight, theme.Tr("在右侧插入列", "Insert column right")},
+		{csvLeft, icons.ColInsertLeft, theme.Tr("左侧插入列", "Insert column left")},
+		{csvRight, icons.ColInsertRight, theme.Tr("右侧插入列", "Insert column right")},
 		{csvDeleteCols, icons.ColDelete, theme.Tr("删除选中列", "Delete selected columns")},
 		{csvClear, icons.Eraser, theme.Tr("清空选区", "Clear contents")},
 	}
@@ -114,7 +114,7 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 		for _, tool := range csvTools()[3:6] {
 			selected := tool.action == csvDeleteCols && g.selected.Len() > 0 && slices.Contains(g.selectedCols(), p.col)
 			if tool.action == csvDeleteCols && !selected {
-				tool.label = theme.Tr("删除此列", "Delete this column")
+				tool.label = theme.Tr("删除列", "Delete column")
 			}
 			if s.book.axisToolAllowed(tool.action, p) && bui.TableMenuItem(m, tool.label).Chosen() {
 				s.sheetAction(g, tool.action, p, selected, svc)
@@ -483,7 +483,7 @@ func (s *TabSurface) sheetAction(g *csvSheet, action csvAction, p csvPoint, sele
 		return
 	}
 	if selection && (action == csvDeleteRows && len(g.selectedRows()) > 1 || action == csvDeleteCols && len(g.selectedCols()) > 1) {
-		s.setSourceSaveStatus(theme.Tr("请每次删除一行或一列。", "Select one row or column to delete."))
+		s.setSourceSaveStatus(theme.Tr("一次只能删除一行或一列", "Delete one row or column at a time"))
 		return
 	}
 	switch action {

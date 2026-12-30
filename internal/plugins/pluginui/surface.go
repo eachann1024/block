@@ -105,7 +105,7 @@ func (c *Controller) renderSurface(ctx *ui.Context, pluginID string, surface plu
 
 		if vs.Loading && vs.Page == nil {
 			ctx.Key("plugin-loading-" + scope)
-			msg := theme.Tr("正在加载插件页面…", "Loading plugin page…")
+			msg := theme.Tr("加载插件页…", "Loading plugin page…")
 			bui.SettingsRowFrame(ui.Row(ctx)).Gap(theme.Space8).Children(func() {
 				ui.Spinner(ctx).FontSize(theme.IconAction).TextColor(pal.Accent).Label(msg)
 				ui.Text(ctx, msg).
@@ -184,7 +184,7 @@ func (c *Controller) RenderSettingsSections(ctx *ui.Context, tab string, onSelec
 				trail = func() {
 					jump := bui.IconButton(ctx, icons.TbChevronRight, bui.IconButtonOptions{
 						ID:       "plugin-sec-jump-" + s.PluginID + "-" + s.ID,
-						Tooltip:  theme.Tr("前往插件设置", "Open plugin settings"),
+						Tooltip:  theme.Tr("插件设置", "Plugin settings"),
 						Size:     theme.HeightMicro,
 						IconSize: theme.IconMicro,
 						Radius:   theme.RadiusSM,

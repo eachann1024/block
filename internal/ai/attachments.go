@@ -56,7 +56,7 @@ func (c *Controller) handleComposerPaste(svc ui.Services) bool {
 
 func (c *Controller) showAttachmentPasteError() {
 	c.mu.Lock()
-	c.setTurnErrorLocked(c.currentID, theme.Tr("部分附件无法添加，请检查文件是否可读。", "Some attachments could not be added. Check that the files are readable."), false)
+	c.setTurnErrorLocked(c.currentID, theme.Tr("部分附件未添加，请检查读取权限。", "Some attachments failed. Check read access."), false)
 	c.mu.Unlock()
 	c.requestRedraw()
 }
@@ -277,7 +277,7 @@ func (c *Controller) prepareAttachments(atts []model.Attachment, builtin, native
 			}
 		}
 		if !nativeTools {
-			return "", nil, fmt.Errorf("%q: %s", a.Name, theme.Tr("当前 AI 无法读取此附件，请移除附件或切换 Agent。", "This AI cannot read this attachment. Remove it or switch agents."))
+			return "", nil, fmt.Errorf("%q: %s", a.Name, theme.Tr("附件不可读，请移除或换 Agent。", "Unreadable file. Remove or switch agents."))
 		}
 		fmt.Fprintf(&b, theme.Tr("\n\n# 用户附件：%q\n\n本地路径：%q（%s，%d 字节）", "\n\n# User attachment: %q\n\nLocal path: %q (%s, %d bytes)"), a.Name, a.Path, a.Mime, a.Size)
 	}
@@ -285,7 +285,7 @@ func (c *Controller) prepareAttachments(atts []model.Attachment, builtin, native
 }
 
 func attachmentUnreadable() error {
-	return errors.New(theme.Tr("附件无法读取，请移除后重新粘贴。", "The attachment could not be read. Remove and paste it again."))
+	return errors.New(theme.Tr("附件不可读，请移除后重贴。", "Unreadable file. Remove and paste again."))
 }
 
 func readCachedAttachment(root *os.Root, name string) ([]byte, error) {

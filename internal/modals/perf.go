@@ -926,7 +926,7 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 			ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 				ref := bui.IconButton(c, icons.Refresh, bui.IconButtonOptions{
 					ID:      "perf-refresh",
-					Label:   theme.Tr("刷新磁盘统计", "Refresh disk usage"),
+					Label:   theme.Tr("刷新磁盘占用", "Refresh storage"),
 					Tooltip: theme.Tr("刷新", "Refresh"),
 				})
 				if ref.Clicked() {
@@ -954,13 +954,13 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 			})
 			ts := ui.Text(c, lastScan).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				TextColor(pal.TextSecondary).Shrink(0).SingleLine()
-			bui.WrappedTooltip(c, ts, theme.Tr("上次统计时间", "Last scanned"))
+			bui.WrappedTooltip(c, ts, theme.Tr("上次统计", "Last scan"))
 		})
 
 		// Body: borderless Bento storage map + synchronized breakdown list.
 		ui.Column(c).FillWidth().Padding(0, theme.Space20, theme.Space20, theme.Space20).Gap(theme.Space12).Children(func() {
 			if scanErr != "" {
-				ui.Text(c, theme.Tr("部分文件未能读取：", "Some files could not be read: ")+scanErr).
+				ui.Text(c, theme.Tr("部分文件读取失败：", "Some files unreadable: ")+scanErr).
 					FontSize(theme.FontBody).TextColor(pal.Warning)
 			}
 

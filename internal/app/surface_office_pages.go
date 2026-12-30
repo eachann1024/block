@@ -26,8 +26,8 @@ func (w *slideDeck) pageTools(c *ui.Context, s *TabSurface, width float32) {
 	}
 	if preview.confirm {
 		ok, _ := bui.ConfirmDialog(c, &preview.confirm, bui.ConfirmDialogOptions{
-			ID: "office-remove-page", Title: theme.Tr("删除这张幻灯片？", "Delete this slide?"),
-			Description:  theme.Tr("本页的对象和备注也会移除。", "Objects and notes on this slide will be removed."),
+			ID: "office-remove-page", Title: theme.Tr("删除此幻灯片？", "Delete this slide?"),
+			Description:  theme.Tr("同时移除本页对象和备注。", "Also removes slide objects and notes."),
 			ConfirmLabel: theme.Tr("删除", "Delete"), Danger: true})
 		if ok {
 			w.editPage(s, true)
@@ -52,13 +52,13 @@ func (w *slideDeck) pageTools(c *ui.Context, s *TabSurface, width float32) {
 		page := w.pages[w.current].root
 		ids, editable := v.pkg.FadeSequence(page)
 		o := w.selectedObject()
-		label := theme.Tr("为对象添加淡入", "Fade in object")
+		label := theme.Tr("添加淡入", "Add fade-in")
 		if !editable {
-			label = theme.Tr("在动画窗格调整原时序", "Adjust timing in the animation pane")
+			label = theme.Tr("在动画窗格调时序", "Adjust timing in Animations")
 		} else if o != nil && slices.Contains(ids, o.id) {
-			label = theme.Tr("移除此对象的淡入", "Remove object fade")
+			label = theme.Tr("移除淡入", "Remove fade-in")
 		} else if o == nil {
-			label = theme.Tr("选中对象后添加淡入", "Select an object to fade in")
+			label = theme.Tr("选中对象再添加淡入", "Select an object to fade in")
 		}
 		add("ppt-object-fade", label, !editable || o == nil, func() {
 			s.queueOfficeLayout(func(e *office.Editor) { e.ToggleFade(page, o.id) }, nil)
@@ -82,7 +82,7 @@ func (w *slideDeck) editPage(s *TabSurface, remove bool) {
 	current := w.current
 	s.queueOfficeLayout(func(e *office.Editor) {
 		if err := e.ChangeSlide(current, remove); err != nil {
-			e.Fail(errors.New(theme.Tr("无法安全修改此页。请检查引用、分节或自定义放映。", "Cannot safely change this slide. Check links, sections or custom shows.")))
+			e.Fail(errors.New(theme.Tr("无法安全修改。请检查引用、分节或自定义放映。", "Unsafe edit. Check references, sections or custom shows.")))
 		}
 	}, func(content officeContent) {
 		d := content.(*slideDeck)

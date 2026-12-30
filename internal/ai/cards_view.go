@@ -42,7 +42,7 @@ func (c *Controller) renderPluginCard(cUI *ui.Context, pal theme.Palette, m chat
 		displayName = pluginID
 	}
 
-	statusLabel := theme.Tr("已准备", "Ready")
+	statusLabel := theme.Tr("就绪", "Ready")
 	statusCol := pal.TextSecondary
 	if installed {
 		statusLabel = theme.Tr("已安装", "Installed")
@@ -128,7 +128,7 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, m ch
 
 	if qcard.Submitted {
 		done := ui.Row(cUI.Key("ai-q-done-" + qKey)).FillWidth().Children(func() {
-			ui.Text(cUI, theme.Tr("已提交选择", "Response submitted")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
+			ui.Text(cUI, theme.Tr("已提交", "Submitted")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 		})
 		bui.Probe(done, "ai-question-card-done")
 		return
@@ -136,7 +136,7 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, m ch
 
 	if dismissed {
 		qIc := icons.HelpCircle
-		reopen := bui.ActionButton(cUI, "ai-question-reopen", theme.Tr("展开待确认问题", "Open question"), &qIc, bui.ButtonSecondary, false)
+		reopen := bui.ActionButton(cUI, "ai-question-reopen", theme.Tr("展开问题", "Show question"), &qIc, bui.ButtonSecondary, false)
 		if reopen.Clicked() {
 			c.mu.Lock()
 			st.dismissed = false
@@ -163,7 +163,7 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, m ch
 			ui.Text(cUI, q.Prompt).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
 			closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 				ID:       "ai-question-dismiss",
-				Label:    theme.Tr("收起问题", "Dismiss question"),
+				Label:    theme.Tr("收起问题", "Hide question"),
 				Size:     theme.IconButtonBox,
 				IconSize: theme.IconButtonGlyph,
 			})
@@ -211,7 +211,7 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, m ch
 			custom := customVal
 			frame, in := bui.TextInput(cUI, &custom, bui.TextInputOptions{
 				ID:          fmt.Sprintf("ai-q-custom-%s-%d", qKey, qi),
-				Placeholder: theme.Tr("其他补充…", "Something else…"),
+				Placeholder: theme.Tr("补充…", "Other…"),
 				Height:      theme.HeightControl,
 			})
 			frame.FillWidth().Radius(theme.RadiusMD)
@@ -234,7 +234,7 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, m ch
 				ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
 					prevBtn := bui.IconButton(cUI, icons.ChevronUp, bui.IconButtonOptions{
 						ID:       "ai-question-prev",
-						Label:    theme.Tr("上一题", "Previous question"),
+						Label:    theme.Tr("上一题", "Previous"),
 						Size:     theme.IconButtonBox,
 						IconSize: theme.IconButtonGlyph,
 						Disabled: qi == 0,
@@ -247,7 +247,7 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, m ch
 					ui.Textf(cUI, "%d / %d", qi+1, total).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 					nextBtn := bui.IconButton(cUI, icons.ChevronDown, bui.IconButtonOptions{
 						ID:       "ai-question-next",
-						Label:    theme.Tr("下一题", "Next question"),
+						Label:    theme.Tr("下一题", "Next"),
 						Size:     theme.IconButtonBox,
 						IconSize: theme.IconButtonGlyph,
 						Disabled: last,
@@ -417,10 +417,10 @@ func (c *Controller) renderTurnError(cUI *ui.Context, pal theme.Palette, fullscr
 		ui.Column(cUI).Grow(1).MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space6).Radius(errRadius).
 			Background(pal.DangerSurface).Border(1, pal.Danger.Alpha(0.35)).Children(func() {
 			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Text(cUI, theme.Tr("本轮失败原因", "Request failed")).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Danger).Grow(1).MinWidth(0)
+				ui.Text(cUI, errText).FontSize(theme.FontBody).TextColor(pal.Danger).Grow(1).MinWidth(0)
 				closeErr := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 					ID:       "ai-chat-error-close",
-					Label:    theme.Tr("关闭错误提示", "Dismiss error"),
+					Label:    theme.Tr("关闭错误", "Dismiss error"),
 					Size:     theme.IconButtonBox,
 					IconSize: theme.IconButtonGlyph,
 				})
@@ -430,10 +430,9 @@ func (c *Controller) renderTurnError(cUI *ui.Context, pal theme.Palette, fullscr
 					c.mu.Unlock()
 				}
 			})
-			ui.Text(cUI, errText).FontSize(theme.FontBody).TextColor(pal.Text).FillWidth().MinWidth(0)
 			if needSettings && c.host != nil {
 				slIc := icons.Sliders
-				btn := bui.ActionButton(cUI, "ai-chat-settings", theme.Tr("打开 AI Agent 设置", "Open AI Agent settings"), &slIc, bui.ButtonSecondary, false)
+				btn := bui.ActionButton(cUI, "ai-chat-settings", theme.Tr("AI 设置", "AI settings"), &slIc, bui.ButtonSecondary, false)
 				if btn.Clicked() {
 					c.host.OpenSettings("ai")
 				}
@@ -463,12 +462,10 @@ func (c *Controller) renderDeferredDraftBanner(cUI *ui.Context, pal theme.Palett
 		row.MaxWidth(theme.AIChatColumnMax).Margin(0, ui.Auto)
 	}
 	renderContents := func() {
-		ui.Text(cUI, theme.Tr("上一条未完成的草稿可恢复。", "An unfinished draft can be restored.")).
-			FontSize(theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 		histIc := icons.History
 		btn := bui.ActionButton(cUI, "ai-restore-draft", theme.Tr("恢复草稿", "Restore draft"), &histIc, bui.ButtonSecondary, !canRestore)
 		if !canRestore {
-			bui.Tooltip(cUI, btn, theme.Tr("回复结束且输入框清空后可恢复。", "Restore when the response ends and the composer is empty."))
+			bui.Tooltip(cUI, btn, theme.Tr("等回复结束并清空输入框。", "Wait for the reply and clear the input."))
 		}
 		if btn.Clicked() {
 			c.restoreDeferredDraft()

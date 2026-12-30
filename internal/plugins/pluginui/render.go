@@ -2036,7 +2036,7 @@ func renderLogEntries(
 						bui.TooltipCard(c, infoEl, bui.TooltipCardSpec{
 							Placement: bui.TooltipAbove,
 							Body:      tip,
-							Note:      theme.Tr("点击复制链接", "Click to copy link"),
+							Note:      theme.Tr("复制链接", "Copy link"),
 						})
 					} else {
 						bui.WrappedTooltip(c, infoEl, tip)
@@ -2050,7 +2050,7 @@ func renderLogEntries(
 					bui.TooltipCard(c, row, bui.TooltipCardSpec{
 						Placement: bui.TooltipAbove,
 						Body:      tip,
-						Note:      theme.Tr("点击复制链接", "Click to copy link"),
+						Note:      theme.Tr("复制链接", "Copy link"),
 					})
 				} else {
 					bui.WrappedTooltip(c, row, tip)
@@ -2327,7 +2327,7 @@ func resolveBusyActionHint(btn *plugins.UIButton, ap plugins.ActionProgress) str
 			return lbl
 		}
 	}
-	return theme.Tr("正在处理…", "Processing…")
+	return theme.Tr("处理中…", "Processing…")
 }
 
 func resolveBuiltInButtonIcon(icon *plugins.UIIcon) *icons.Icon {
@@ -2711,7 +2711,7 @@ func renderChecklistFolderRows(
 	if len(rows) == 0 {
 		empty := strings.TrimSpace(item.EmptyText)
 		if empty == "" {
-			empty = theme.Tr("点击右上角 + 添加文件夹", "Click + to add a folder")
+			empty = theme.Tr("点右上角 + 添加文件夹", "Use + at top right to add folders")
 		}
 		if inGlassCard {
 			ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).AlignItems(ui.Center).Children(func() {
@@ -2819,7 +2819,7 @@ func renderChecklistItem(
 		if len(item.Options) == 0 {
 			empty := strings.TrimSpace(item.EmptyText)
 			if empty == "" {
-				empty = theme.Tr("暂无可选项", "No options available")
+				empty = theme.Tr("暂无选项", "No options")
 			}
 			if inGlassCard {
 				ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).AlignItems(ui.Center).Children(func() {

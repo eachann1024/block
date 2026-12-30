@@ -210,7 +210,7 @@ func (w *wordDocument) drawObject(c *ui.Context, s *TabSurface, page *wordPage, 
 		if !noSize {
 			size := theme.Space16
 			grip := ui.Box(c).Absolute().Right(-size/2).Bottom(-size/2).Size(size, size).Center().ZIndex(3).
-				Cursor(ui.CursorResizeNWSE).KeepFocus().Label(theme.Tr("拖动调整大小", "Drag to resize"))
+				Cursor(ui.CursorResizeNWSE).KeepFocus().Label(theme.Tr("拖动缩放", "Drag to resize"))
 			dx, dy, commit := w.drag.update(c, grip, w.pointer)
 			if dx != 0 || dy != 0 {
 				factor := 1 + (dx*r.W+dy*r.H)/(r.W*r.W+r.H*r.H)

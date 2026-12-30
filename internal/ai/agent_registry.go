@@ -155,13 +155,13 @@ func (c *Controller) loadAgentIndex(force bool) {
 
 func agentIndexStatus(r agentIndex) string {
 	if r.loading {
-		return theme.Tr("正在获取 ACP 目录…", "Loading ACP Registry…")
+		return theme.Tr("加载 ACP 目录…", "Loading ACP registry…")
 	}
 	if r.failed && len(r.entries) > 0 {
-		return theme.Tr("刷新失败，显示上次获取的目录。", "Refresh failed. Showing the last available list.")
+		return theme.Tr("刷新失败，显示缓存。", "Refresh failed. Showing cached list.")
 	}
 	if r.failed {
-		return theme.Tr("无法连接 ACP 目录。请重试，或手动添加。", "Could not load the directory. Retry or add manually.")
+		return theme.Tr("目录离线，请重试或手动添加。", "Registry offline. Retry or add manually.")
 	}
 	return ""
 }

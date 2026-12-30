@@ -45,15 +45,15 @@ func (v *officeView) selectedChart() *office.Node {
 func chartEditError(err error) string {
 	switch {
 	case errors.Is(err, office.ErrChartRecalc):
-		return theme.Tr("无法重新计算内嵌工作簿中的公式，未保存修改。请在原应用中编辑。", "The embedded formulas could not be recalculated. No changes were saved. Edit in the original application.")
+		return theme.Tr("内嵌公式无法重算，修改未保存。请用原应用编辑。", "Can’t recalculate embedded formulas. Changes unsaved. Edit in the original app.")
 	case errors.Is(err, office.ErrChartNegative):
-		return theme.Tr("饼图和圆环图只能填写零或正数。", "Enter zero or a positive number for pie and doughnut charts.")
+		return theme.Tr("饼图和圆环图不接受负数", "Pie and doughnut values can’t be negative")
 	case errors.Is(err, office.ErrChartValue):
-		return theme.Tr("请填写绝对值不超过 10¹⁰⁰ 的数字，缺失的数值可留空。", "Enter numbers between −10¹⁰⁰ and 10¹⁰⁰ or leave the cell blank.")
+		return theme.Tr("绝对值须 ≤ 10¹⁰⁰，缺失值可留空。", "Magnitude ≤ 10¹⁰⁰. Leave missing values blank.")
 	case errors.Is(err, office.ErrChartFormula):
-		return theme.Tr("此数据由公式计算，请在源工作簿中修改。", "This value is calculated. Edit the formula in its source workbook.")
+		return theme.Tr("计算值，请改源工作簿", "Calculated. Edit source workbook.")
 	case errors.Is(err, office.ErrChartSource):
-		return theme.Tr("此图表的数据源受保护、链接到外部或引用过于复杂，请在原应用中编辑。", "This chart has a protected, external or complex source. Edit it in the original application.")
+		return theme.Tr("数据源受保护、外链或引用复杂。请用原应用编辑。", "Protected, external or complex data source. Edit in the original app.")
 	}
 	return sourceSaveErrorText(err)
 }
@@ -115,7 +115,7 @@ func (s *TabSurface) renderChartEditor(c *ui.Context) {
 						c.Invalidate()
 					}
 				} else {
-					ui.Text(c, fmt.Sprintf(theme.Tr("%d 行，%d 列", "%d rows, %d columns"), t.Rows, len(t.Columns))).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+					ui.Text(c, fmt.Sprintf(theme.Tr("%d 行，%d 列", "Rows: %d, columns: %d"), t.Rows, len(t.Columns))).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 				}
 			})
 			if t != nil {
@@ -153,7 +153,7 @@ func (s *TabSurface) renderChartEditor(c *ui.Context) {
 	if !edit.open {
 		if changed && !discard {
 			edit.open = true
-			edit.message = theme.Tr("有未保存的修改。请保存数据，或点「取消」放弃修改。", "Unsaved changes. Save data or choose Cancel to discard them.")
+			edit.message = theme.Tr("请保存修改，或点「取消」放弃。", "Save changes or choose Cancel to discard.")
 		} else {
 			s.office.chartEdit = nil
 			s.office.dirty.Store(false)

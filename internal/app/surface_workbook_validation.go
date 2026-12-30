@@ -191,7 +191,7 @@ func (b *workbookView) validateChanges(next *csvSheet) (err error) {
 				return fmt.Errorf("%s: %w", addr, unresolvedValidation())
 			}
 			if !ok {
-				msg := theme.Tr("输入不符合单元格的数据验证规则。", "The value violates the cell’s data validation rule.")
+				msg := theme.Tr("输入不符合此格验证规则", "Input violates cell validation rules")
 				if v.rule.Error != nil && *v.rule.Error != "" {
 					msg = *v.rule.Error
 				}
@@ -203,7 +203,7 @@ func (b *workbookView) validateChanges(next *csvSheet) (err error) {
 }
 
 func unresolvedValidation() error {
-	return errors.New(theme.Tr("无法核对该单元格的数据验证规则，请在 Excel 中编辑。", "Edit this cell in Excel to validate its rule."))
+	return errors.New(theme.Tr("无法核验此格规则。请在 Excel 中编辑。", "Can’t verify cell rules. Edit in Excel."))
 }
 
 func (c *worksheetCalculation) raw(ref worksheetRef) (string, bool) {
@@ -450,7 +450,7 @@ func (s *TabSurface) renderWorksheetList(c *ui.Context, g *csvSheet, p csvPoint)
 			}
 			list.items = b.listItems(v, p)
 			if len(list.items) == 0 {
-				s.setSourceSaveStatus(theme.Tr("无法显示该列表，请直接输入。", "Cannot show this list. Enter a value directly."))
+				s.setSourceSaveStatus(theme.Tr("列表不可用，请直接输入", "List unavailable. Type directly."))
 				return
 			}
 			list.menu = bui.DropdownSelectState{Open: true, PreferAbove: true, Cursor: -1}

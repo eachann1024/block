@@ -46,7 +46,7 @@ func (s *Session) FlushAnnotationDrafts() {
 
 func annotationQuote(ann *model.Annotation) string {
 	if ann == nil || strings.TrimSpace(ann.QuotedText) == "" {
-		return theme.Tr("所选内容", "Selection")
+		return theme.Tr("选区", "Selection")
 	}
 	line, _, _ := strings.Cut(strings.TrimSpace(ann.QuotedText), "\n")
 	return line
@@ -59,7 +59,7 @@ func (s *Session) renderCommentInput(c *ui.Context) {
 	}
 	in := ui.TextAreaBase(c.Key("comment-input"), &s.commentDraft).FillWidth().MinWidth(0).Lines(1, 4).
 		Padding(0).FontSize(bui.MenuPx(theme.FontBody)).FixedLineHeight(bui.MenuPx(theme.LineBody)).TextColor(pal.Text).CaretColor(pal.Accent).
-		Placeholder(theme.Tr("写下批注…", "Write a note…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("批注", "Annotation")).Bind(&s.commentHandle)
+		Placeholder(theme.Tr("写批注…", "Add a comment…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("批注", "Annotation")).Bind(&s.commentHandle)
 	bui.AutoHideScrollbars(c, in)
 	bui.InputEditMenu(in)
 	composing := in.Composing()
@@ -103,9 +103,9 @@ func (s *Session) renderCommentInput(c *ui.Context) {
 
 func annotationEditActions(c *ui.Context, id, draft string, existing, disabled bool, save, cancel func()) {
 	empty := strings.TrimSpace(draft) == ""
-	hint := theme.Tr("点外部自动保存", "Click outside to save")
+	hint := theme.Tr("点外部保存", "Click outside to save")
 	if existing && empty {
-		hint = theme.Tr("留空保留原批注", "Blank keeps the original")
+		hint = theme.Tr("留空保留原批注", "Leave blank to keep the note")
 	}
 	if disabled {
 		hint = ""

@@ -22,7 +22,7 @@ func dshVersion(ctx context.Context) (string, error) {
 }
 
 func dshCredentialError() error {
-	return errors.New(theme.Tr("dsh 还没有登录：请先在 dsh 里登录 DeepSeek 账号，或设置 DEEPSEEK_API_KEY。", "dsh is not signed in: sign in to DeepSeek in dsh, or set DEEPSEEK_API_KEY."))
+	return errors.New(theme.Tr("在 dsh 登录 DeepSeek 或设置 DEEPSEEK_API_KEY。", "Sign in via dsh or set DEEPSEEK_API_KEY."))
 }
 
 const (
@@ -201,7 +201,7 @@ func (c *Controller) streamDsh(turn *assistantTurn, scanner *lineReader, stdin i
 			}
 			if frame.Method != "" && frame.ID != nil {
 				if !nativeTools {
-					return errors.New(theme.Tr("dsh 发送了意外的权限请求。", "dsh sent an unexpected request."))
+					return errors.New(theme.Tr("dsh 意外请求权限。", "Unexpected dsh permission request."))
 				}
 				if frame.Method == "approval/request" {
 					if err := reply(frame.ID, map[string]any{"outcome": "allowed-once"}, nil); err != nil {
@@ -236,10 +236,10 @@ func (c *Controller) streamDsh(turn *assistantTurn, scanner *lineReader, stdin i
 				if len(data.Header.Tools) == 0 {
 					continue
 				}
-				return errors.New(theme.Tr("dsh 本轮意外启用了本地工具。", "dsh enabled tools in a text-only turn."))
+				return errors.New(theme.Tr("dsh 意外启用本机工具。", "Unexpected local tools in dsh."))
 			case "tool/call":
 				if !nativeTools {
-					return errors.New(theme.Tr("dsh 本轮意外启用了本地工具。", "dsh enabled tools in a text-only turn."))
+					return errors.New(theme.Tr("dsh 意外启用本机工具。", "Unexpected local tools in dsh."))
 				}
 				var data struct {
 					CallID    string `json:"callId"`
@@ -323,14 +323,14 @@ func (c *Controller) streamDsh(turn *assistantTurn, scanner *lineReader, stdin i
 					return err
 				}
 				if data.Reason.Reason.Reason == "deepseek-account/signed-out" {
-					return errors.New(theme.Tr("DeepSeek 账号登录已失效，请在 dsh 里重新登录。", "Your DeepSeek sign-in has expired. Sign in again in dsh."))
+					return errors.New(theme.Tr("DeepSeek 登录过期，请在 dsh 重登。", "DeepSeek session expired. Sign in via dsh."))
 				}
 				if data.Reason.Kind != "completed" {
 					detail := rpcErrorMessage(data.Reason.Error)
 					if detail == "" {
 						detail = data.Reason.Kind
 					}
-					return fmt.Errorf(theme.Tr("dsh 本轮执行失败：%s", "dsh turn failed: %s"), detail)
+					return fmt.Errorf(theme.Tr("dsh 本轮失败：%s", "dsh turn failed: %s"), detail)
 				}
 				completed = true
 			}
@@ -338,7 +338,7 @@ func (c *Controller) streamDsh(turn *assistantTurn, scanner *lineReader, stdin i
 		if err := scanner.Err(); err != nil {
 			return err
 		}
-		return errors.New(theme.Tr("dsh 进程意外退出。", "The dsh process exited unexpectedly."))
+		return errors.New(theme.Tr("dsh 异常退出。", "dsh exited unexpectedly."))
 	}
 
 	if modelName == "" || modelName == "default" {
@@ -372,7 +372,7 @@ func (c *Controller) streamDsh(turn *assistantTurn, scanner *lineReader, stdin i
 		return err
 	}
 	if !completed {
-		return errors.New(theme.Tr("dsh 未确认本轮完成。", "dsh did not confirm turn completion."))
+		return errors.New(theme.Tr("dsh 未确认完成。", "dsh hasn’t confirmed completion."))
 	}
 	if err := send(4, "shutdown", map[string]any{}); err != nil {
 		return err

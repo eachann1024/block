@@ -26,6 +26,7 @@ func showTitlebarUpdate(status updater.Status) bool {
 
 type titlebarUpdateSlot struct {
 	shown, target, numberW, gap float32
+	compact                     bool
 }
 
 func titlebarUpdateLabel(snap updater.Indicator) string {
@@ -33,9 +34,9 @@ func titlebarUpdateLabel(snap updater.Indicator) string {
 	case updater.StatusDownloading:
 		return fmt.Sprintf("%d%%", snap.Percent)
 	case updater.StatusReady:
-		return theme.Tr("重启更新", "Restart to update")
+		return theme.Tr("重启并更新", "Restart to update")
 	case updater.StatusInstalling:
-		return theme.Tr("正在重启…", "Restarting…")
+		return theme.Tr("重启中…", "Restarting…")
 	}
 	return ""
 }
@@ -69,6 +70,11 @@ func planTitlebarUpdate(c *ui.Context, bar ui.Element, p TitlebarProps) titlebar
 			slot.numberW = w
 		}
 		slot.target = 2*theme.Space8 + icon + theme.Space6 + w + slot.gap
+		if vpW, _ := c.Size(); vpW > 0 && vpW < theme.SettingsContentFloor && p.Update.Status == updater.StatusReady {
+			// Keep the restart instruction explicit even in the narrowest titlebar.
+			slot.compact = true
+			slot.target = 2*theme.Space4 + w + slot.gap
+		}
 	}
 	slot.shown = bui.SpringPanelTo(bar, "update-width", slot.target)
 	return slot
@@ -136,10 +142,10 @@ func renderTitlebarUpdateButton(c *ui.Context, p TitlebarProps, settled bool) {
 	switch snap.Status {
 	case updater.StatusDownloading:
 		row1 := bui.TooltipRow{
-			Trigger: theme.Tr("正在下载更新", "Downloading update"),
+			Trigger: theme.Tr("下载更新中…", "Downloading update…"),
 		}
 		if snap.LatestVersion != "" {
-			row1.Trigger = theme.Tr("正在下载", "Downloading")
+			row1.Trigger = theme.Tr("下载中…", "Downloading…")
 			row1.Badge = "v" + snap.LatestVersion
 			row1.BadgeTone = bui.TooltipToneAccent
 			row1.BadgeMono = true
@@ -153,14 +159,18 @@ func renderTitlebarUpdateButton(c *ui.Context, p TitlebarProps, settled bool) {
 				Detail:    remaining,
 			})
 		}
-		opts.AccessibilityLabel = theme.Tr("查看更新下载进度", "View update download progress") + " " + opts.Label
+		opts.AccessibilityLabel = theme.Tr("查看下载进度", "View download progress") + " " + opts.Label
 		opts.LeadingCustom = func(size float32, _ theme.IconColors, _ bool) {
 			bui.UpdateProgressRing(c, size, snap.Percent)
 		}
 		action = p.OnOpenUpdater
 	case updater.StatusReady:
 		refresh := icons.Refresh
-		opts.Leading = &refresh
+		if p.updateSlot.compact {
+			opts.PaddingX = theme.Space4
+		} else {
+			opts.Leading = &refresh
+		}
 		opts.Style = bui.ButtonPrimary
 		action = p.OnInstallUpdate
 	case updater.StatusInstalling:

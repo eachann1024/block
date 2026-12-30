@@ -209,7 +209,7 @@ func (s *TabSurface) applyCSVEdit() error {
 	e := v.edit
 	if !e.cancel && e.value != e.original {
 		if s.Source.ReadOnly || s.code == nil || s.code.Buffer != v.buffer || v.buffer.Version() != e.version {
-			return errors.New(theme.Tr("原文已变化，无法提交单元格。请先复制修改内容。", "Source changed. Copy your cell edit before continuing."))
+			return errors.New(theme.Tr("原文已变，提交失败。先复制修改。", "Source changed. Copy edits before retrying."))
 		}
 		edit := v.sheet.replacement(v.buffer.Snapshot(), e)
 		if s.book != nil {

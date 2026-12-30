@@ -263,7 +263,7 @@ func (st *BlockState) appearanceGrid(c *ui.Context, id string, choose func(appea
 			{"both", theme.Tr("左右导图", "Mind map"), appearance{LayoutBoth, current.look}},
 			{"logic", theme.Tr("逻辑图", "Logic"), appearance{st.logicDir, current.look}},
 			{"timeline", theme.Tr("时间轴", "Timeline"), appearance{LayoutTimeline, current.look}},
-			{"org", theme.Tr("组织结构图", "Org chart"), appearance{LayoutOrg, current.look}},
+			{"org", theme.Tr("组织图", "Org chart"), appearance{LayoutOrg, current.look}},
 		}
 	} else {
 		height = bui.MenuPx(104)

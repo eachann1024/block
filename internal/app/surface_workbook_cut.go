@@ -135,7 +135,7 @@ func (s *TabSurface) copyCSV(g *csvSheet, svc ui.Services) {
 }
 
 func worksheetClipboardTextError() string {
-	return theme.Tr("无法确认剪贴板中的文本类型，请在目标格重新输入；纯文本请以单引号开头。", "Cannot identify the clipboard’s text type. Enter it again in the destination cell, using a leading apostrophe for literal text.")
+	return theme.Tr("文本类型不明，请在目标格重输。纯文本以单引号开头。", "Unknown text type. Retype in the cell. Prefix plain text with an apostrophe.")
 }
 
 // An opaque Block marker may survive process restart or loss of the source
@@ -207,7 +207,7 @@ func (s *TabSurface) cutFormula(g *csvSheet, svc ui.Services) bool {
 		return false
 	}
 	if len(rows) != 1 || len(cols) != 1 {
-		s.setSourceSaveStatus(theme.Tr("请每次剪切一个公式单元格，原选区已保留。", "Cut one formula cell at a time. The selection is unchanged."))
+		s.setSourceSaveStatus(theme.Tr("请逐格剪切公式。原选区未变。", "Cut one formula cell at a time. Selection intact."))
 		return true
 	}
 	p := csvPoint{rows[0], cols[0]}
@@ -216,11 +216,11 @@ func (s *TabSurface) cutFormula(g *csvSheet, svc ui.Services) bool {
 		return true
 	}
 	if !s.markFormula(svc, &worksheetClipboard{sheet: s.book.active, version: s.csv.version, src: p}, g.displayValue(p.row, p.col)) {
-		s.setSourceSaveStatus(theme.Tr("剪贴板无法保留公式，请直接复制表达式。", "This clipboard cannot move a formula. Copy the expression directly."))
+		s.setSourceSaveStatus(theme.Tr("剪贴板不保留公式，请复制表达式。", "Clipboard can’t keep formulas. Copy the expression."))
 		return true
 	}
 	if s.OnNotify != nil {
-		s.OnNotify(theme.Tr("在本表中粘贴后将移动公式。", "Paste on this sheet to move the formula."), "info")
+		s.OnNotify(theme.Tr("粘贴到本表将移动公式", "Paste here to move formulas"), "info")
 	}
 	return true
 }
@@ -273,12 +273,12 @@ func (s *TabSurface) pasteFormula(g *csvSheet, svc ui.Services) bool {
 	}
 
 	if !g.singleCell() {
-		s.setSourceSaveStatus(theme.Tr("请选择一个目标单元格。", "Select one destination cell."))
+		s.setSourceSaveStatus(theme.Tr("选择一个目标格", "Choose a target cell"))
 		return true
 	}
 	src, dst := clip.src, g.point()
 	if clip.sheet != s.book.active || clip.version != s.csv.version {
-		s.setSourceSaveStatus(theme.Tr("请在原工作表中重新剪切。", "Cut again on the original sheet."))
+		s.setSourceSaveStatus(theme.Tr("请在原表重新剪切", "Cut again on the source sheet"))
 		return true
 	}
 	if dst == src {
@@ -292,7 +292,7 @@ func (s *TabSurface) pasteFormula(g *csvSheet, svc ui.Services) bool {
 		return true
 	}
 	if _, ok := typed.(worksheetFormula); !ok || !formulaMoveSafe(s.book.data, src, dst) {
-		s.setSourceSaveStatus(theme.Tr("工作簿含关联或复杂引用，请在 Excel 中移动公式。原单元格已保留。", "Move linked or complex formulas in Excel. The original cell is unchanged."))
+		s.setSourceSaveStatus(theme.Tr("引用复杂，请在 Excel 中移动公式。原单元格已保留。", "Complex references. Move the formula in Excel. Source cell intact."))
 		return true
 	}
 	// Both edits go through the same validation, conditional save and undo.
@@ -331,7 +331,7 @@ func (s *TabSurface) pasteWorksheetCells(g *csvSheet, cells [][]worksheetClipboa
 			if cell.formula {
 				value = copyWorksheetFormula(value, csvPoint{r - cell.source.row, p.col + j - cell.source.col})
 				if value == "" {
-					s.setSourceSaveStatus(theme.Tr("无法安全调整公式引用，目标区域已保留。", "Cannot adjust formula references safely. The destination is unchanged."))
+					s.setSourceSaveStatus(theme.Tr("公式引用无法安全调整，目标未变。", "Unsafe formula adjustment. Target unchanged."))
 					return
 				}
 			} else if strings.HasPrefix(value, "=") {
