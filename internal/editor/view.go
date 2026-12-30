@@ -575,12 +575,31 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						vi.debtRoom = 0
 						if vi.gapped && cursor >= 0 && cursor < len(s.doc.Blocks) {
 							vi.debtRoom = gapH - vi.debt
-							drawGap(cursor, vi.debtRoom)
-							cursor = visStart
+							// Anchor overscan to the first visible row. A newly mounted
+							// row or decoded image can change height during layout,
+							// before recordVirtMeasuredHeight can adjust the next gap.
+							anchor := vi.findIndexAtY(s.bodyScroll.Y + vi.debt - vi.flowTop)
+							// Keep pinned rows (especially the focused input) under
+							// their usual parent so their widget identity stays stable.
+							if p < len(pinned) {
+								anchor = min(anchor, pinned[p])
+							}
+							if !s.embedded && anchor > visStart && anchor <= visEnd {
+								h := vi.debtRoom + vi.rangeHeight(visStart, anchor)
+								ui.Column(c.Key("editor-overscan")).FillWidth().Height(h).Justify(ui.End).Children(func() {
+									for i := visStart; i < anchor; i++ {
+										renderIdx(i)
+									}
+								})
+								cursor = anchor
+							} else {
+								drawGap(cursor, vi.debtRoom)
+								cursor = visStart
+							}
 						} else if visStart > cursor {
 							cursor = visStart
 						}
-						for i := visStart; i <= visEnd; i++ {
+						for i := cursor; i <= visEnd; i++ {
 							renderIdx(i)
 						}
 						s.prefetchScrollMedia(visStart, visEnd, oldFirst, oldLast, scrolling)
