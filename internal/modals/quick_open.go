@@ -15,7 +15,7 @@ import (
 
 const (
 	quickOpenWidth        float32 = 560
-	quickOpenHeaderHeight float32 = 60
+	quickOpenHeaderHeight         = theme.HeightControl + 2*theme.Space4
 	quickOpenRowHeight    float32 = 48
 	quickOpenVisibleRows          = 6
 )
