@@ -112,7 +112,7 @@ func (s *Session) renderEmptyHintRow(c *ui.Context, hint *emptyHintSpec, fontSiz
 		stdW := s.standardWidth()
 		availBody := stdW
 		if s.viewportWidth > 0 {
-			availBody = max(s.viewportWidth-s.leftContentGutter()-s.rightContentInset(), 0)
+			availBody = max(s.column.width-s.leftContentGutter()-s.rightContentInset(), 0)
 		}
 		if hint.MenuKeys && min(availBody, stdW) >= s.scale(220) {
 			keys := ui.Row(c.Key("empty-hint-menu-keys")).AlignItems(ui.Center).Gap(theme.Space6)

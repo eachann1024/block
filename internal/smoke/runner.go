@@ -554,14 +554,13 @@ func RunAll(parentDir string) (*Report, error) {
 		return rep, err
 	}
 
-	// Step 10: 4-level Outline rail -> click jump & highlight -> narrow viewport <960px auto-hide.
-	if err := runStep(10, "4-level Outline rail jump highlight & <960px auto-hide", func() (string, error) {
+	// Step 10: 4-level Outline rail -> click jump & highlight -> compact rail.
+	if err := runStep(10, "4-level Outline rail jump highlight & compact layout", func() (string, error) {
 		md4 := "# Level 1\n\nIntro\n\n## Level 2\n\nBody\n\n### Level 3\n\nDetails\n\n#### Level 4\n\nDeep\n"
 		if err := ws.WriteNote(firstNotePath, md4); err != nil {
 			return "", err
 		}
-		// Step 9 left an annotation on this note, so the wide annotation rail
-		// takes 232px of the margin; 1400px keeps the left margin >= 36px.
+		// Start with enough space for the annotation and outline on opposite sides.
 		tt.SetSize(1400, 780)
 		tt.Frame()
 		sess := ws.ActiveSession()
@@ -582,15 +581,25 @@ func RunAll(parentDir string) (*Report, error) {
 		if sess.HighlightedBlockID() == 0 {
 			return "", fmt.Errorf("expected HighlightedBlockID set after outline jump")
 		}
-		// Shrink below 960px -> outline rail must auto-hide!
-		tt.SetSize(820, 780)
-		tt.Advance(popupSettle)
-		if _, stillVisible := bui.TargetBounds("outline-rail"); stillVisible {
-			return "", fmt.Errorf("expected outline-rail hidden below 960px")
+		for _, size := range [][2]int{{961, 780}, {960, 780}, {959, 780}, {820, 780}, {690, 664}, {320, 260}} {
+			tt.SetSize(size[0], size[1])
+			tt.Advance(popupSettle)
+			tt.Frame()
+			rail, ok := bui.TargetBounds("outline-rail")
+			editor, found := bui.TargetBounds("editor")
+			if !ok || !found || rail.X < editor.X+theme.EdgeHotZoneWidth+theme.Space4 || rail.W < theme.Space20 || rail.X+rail.W > editor.X+editor.W-theme.ScrollGutter || rail.Y < editor.Y || rail.Y+rail.H > editor.Y+editor.H {
+				return "", fmt.Errorf("invalid outline at %v: rail=%v editor=%v", size, rail, editor)
+			}
+		}
+		if err := clickTarget(tt, "outline-bar-1"); err != nil {
+			return "", err
+		}
+		if sess.HighlightedBlockID() != sess.Outline()[1].BlockID {
+			return "", fmt.Errorf("compact outline did not jump to Level 2")
 		}
 		tt.SetSize(1200, 780)
 		tt.Frame()
-		return "4 levels jumped & <960px hidden", nil
+		return "4 levels jumped, compact rail visible and clickable", nil
 	}); err != nil {
 		rep.TotalTime = time.Since(startAll)
 		return rep, err

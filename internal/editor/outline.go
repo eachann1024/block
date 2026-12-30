@@ -26,7 +26,7 @@ var outlineFadeAnim = ui.Animation{
 }
 
 // sampleOutlineTicks returns sorted original indices into items, capped at maxTicks.
-// When downsampling, first, last, activeIdx, and hoverIdx are always preserved.
+// When downsampling, pin the current section, endpoints and hover when space allows.
 func sampleOutlineTicks(items []model.OutlineItem, activeIdx, hoverIdx, maxTicks int) []int {
 	n := len(items)
 	if n == 0 || maxTicks <= 0 {
@@ -38,6 +38,9 @@ func sampleOutlineTicks(items []model.OutlineItem, activeIdx, hoverIdx, maxTicks
 			out[i] = i
 		}
 		return out
+	}
+	if maxTicks == 2 && activeIdx > 0 && activeIdx < n-1 {
+		return []int{0, activeIdx}
 	}
 	if maxTicks == 1 {
 		if activeIdx >= 0 && activeIdx < n {
@@ -81,38 +84,54 @@ func sampleOutlineTicks(items []model.OutlineItem, activeIdx, hoverIdx, maxTicks
 	return grid
 }
 
-func (s *Session) outlineLeftMargin() float32 {
-	if s == nil || s.outlineForceNarrow {
-		return 0
-	}
-	editorW := s.viewportWidth
-	if editorW <= 0 {
-		editorW = s.editorRect.W
-	}
-	return max((editorW-theme.ScrollGutter-s.outerFlowWidth())*0.5, 0)
+type editorColumn struct {
+	left, width       float32
+	padLeft, padRight float32
+	rail              ui.Rect
+	ticks             int
 }
 
-// The rail, its pointer targets and the backdrop cutout share the same bounds.
-// Use the spare margin outside the block handles, never resize the text column.
-func (s *Session) outlineRailBounds(vp ui.Rect) (ui.Rect, int) {
-	if s == nil || s.minimal || s.embedded || vp.H <= 0 || vp.W <= 0 {
-		return ui.Rect{}, 0
+func (s *Session) outlineTickCount(vp ui.Rect) int {
+	if s.minimal || s.embedded || s.notePreview || s.outlineForceNarrow || vp.H <= 0 {
+		return 0
 	}
-	// The last text handle can retain its focus after a save. Let the open
-	// composer, editor or reaction picker own the pointer only while visible.
-	if s.annotReview != nil || s.annotDeleteID != "" || s.toolbarPop == "comment" || s.toolbarPop == "reactions" || s.editingAnnotID != "" || s.reactionPickerAnnotID != "" {
-		return ui.Rect{}, 0
+	const margin = theme.OutlineRailMinLeftMargin
+	available := s.viewportWidth - margin - theme.ScrollGutter
+	if available < s.leftContentGutter()+s.rightContentInset()+s.markerWidth()+s.scale(20) {
+		return 0
 	}
-	margin := s.outlineLeftMargin()
-	if margin < theme.OutlineRailMinLeftMargin {
-		return ui.Rect{}, 0
-	}
+
 	limit := max(1, int(vp.H*theme.OutlinePanelViewportRatio/theme.OutlineTickHitHeight))
-	count := min(len(s.Outline()), theme.OutlineMaxTicks, limit)
-	inset := max(theme.EdgeHotZoneWidth+theme.Space4, min(theme.OutlineRailLeftOffset, margin-theme.OutlineRailWidth))
-	w := min(theme.OutlineRailWidth, margin-inset)
-	h := float32(count) * theme.OutlineTickHitHeight
-	return ui.Rect{X: vp.X + inset, Y: vp.Y + (vp.H-h)/2, W: w, H: h}, count
+	return min(len(s.Outline()), theme.OutlineMaxTicks, limit)
+}
+
+// Spend the spare right margin before narrowing the flow, keeping one
+// scrollbar gutter at its right edge.
+func (s *Session) layoutColumn(vp ui.Rect, ticks int) editorColumn {
+	canvas := s.viewportWidth
+	width := min(canvas, s.outerFlowWidth())
+	col := editorColumn{left: (canvas - width) / 2, width: width, ticks: ticks}
+	if ticks == 0 {
+		return col
+	}
+	const margin = theme.OutlineRailMinLeftMargin
+	if col.left < margin {
+		col.left = margin
+		col.width = min(width, canvas-margin-theme.ScrollGutter)
+		col.padLeft, col.padRight = margin, canvas-margin-col.width
+	}
+	inset := max(theme.EdgeHotZoneWidth+theme.Space4, min(theme.OutlineRailLeftOffset, col.left-theme.Space4-theme.OutlineRailWidth))
+	w := min(theme.OutlineRailWidth, col.left-inset-theme.Space4)
+	h := float32(col.ticks) * theme.OutlineTickHitHeight
+	col.rail = ui.Rect{X: vp.X + inset, Y: vp.Y + (vp.H-h)/2, W: w, H: h}
+	return col
+}
+
+func (s *Session) outlineRailBounds() (ui.Rect, int) {
+	if s.outlineObscured || s.sidebarDrawerOpen || s.annotReview != nil || s.annotDeleteID != "" || s.toolbarPop == "comment" || s.toolbarPop == "reactions" || s.editingAnnotID != "" || s.reactionPickerAnnotID != "" {
+		return ui.Rect{}, 0
+	}
+	return s.column.rail, s.column.ticks
 }
 
 // Inline annotations sit below the paragraph in full-width and narrower
@@ -800,17 +819,29 @@ func (s *Session) outlineOpacity(c *ui.Context, el ui.Element, now time.Time) fl
 	return el.AnimateTo("outlineRailOpacity", target, outlineFadeAnim)
 }
 
-func (s *Session) renderOutlineRail(c *ui.Context) {
+// A hidden filter must release its navigation keys. Temporary chrome owns
+// focus while it covers the rail, so only restore the editor on a resize.
+func (s *Session) hideOutlinePreview(c *ui.Context, restore bool) {
+	if restore && !s.externalFocus && s.HasOutlineInputFocused(c) {
+		s.restoreEditorFocusAfterOutline()
+		c.Invalidate()
+	}
+	s.resetOutlineState(false)
+}
+
+func (s *Session) renderOutlineRail(c *ui.Context, scrollDragging bool) {
 	vp, _, winH := s.overlayViewport(c)
-	bounds, tickCount := s.outlineRailBounds(vp)
-	if tickCount == 0 {
-		s.closeOutline(0)
-		s.outlineRailHovered = false
+	bounds, tickCount := s.outlineRailBounds()
+	var items []model.OutlineItem
+	if tickCount > 0 {
+		items = s.Outline()
+	}
+	if len(items) == 0 {
+		s.hideOutlinePreview(c, s.column.ticks == 0)
 		s.outlineWasAwake = false
 		s.outlineIdleFadeAt = time.Time{}
 		return
 	}
-	items := s.Outline()
 	now := c.Now()
 	s.syncOutlineTracking(c, now)
 
@@ -848,16 +879,31 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 	bottomEdge := max(winH-(vp.Y+vp.H), 0)
 	railRight := bounds.X + bounds.W
 	popupLeft := railRight + bui.MenuPx(theme.OutlineBridgeWidth)
-	availPopupW := max(vp.X+vp.W-panelMargin-popupLeft, 0)
+	availPopupW := max(vp.X+min(vp.W, s.viewportWidth)-theme.ScrollGutter-panelMargin-popupLeft, 0)
 	// Fit in the margin whenever it leaves enough room for readable text.
-	textLeft := vp.X + s.outlineLeftMargin() + theme.ScrollGutter/2 + s.leftContentGutter()
+	textLeft := vp.X + s.column.left + s.leftContentGutter()
 	cardW := clampFloat32(textLeft-popupLeft-panelMargin, bui.MenuPx(theme.OutlineHoverCardMinWidth), bui.MenuPx(theme.OutlineHoverCardWidth))
 	hoverCardW := min(cardW, availPopupW)
 	panelW := min(bui.MenuPx(theme.OutlinePanelWidth), availPopupW)
 
+	busy := s.isMouseDragging() || s.dragBlockID != 0 || s.isTableExtending() || s.imgResizeBlock != 0 || s.tableDragBlock != 0 || s.tableResizeBlock != 0 || scrollDragging
+	previewFits := !busy && availPopupW >= bui.MenuPx(theme.OutlineHoverCardMinWidth)
+	if preferList {
+		previewFits = previewFits && panelMaxH >= panelMinH
+	} else if previewFits {
+		_, previewFits = s.outlinePreviewY(vp, popupLeft+hoverCardW, bounds.Y)
+	}
+	if !previewFits {
+		s.hideOutlinePreview(c, !busy)
+	}
 	ui.Overlay(c, func() {
 		rail, railHovered, hoveredTickID = s.renderOutlineTicks(c, pal, items, ticks, activeIdx, hoverIdx, bounds)
-		rail.Opacity(s.outlineOpacity(c, rail, now))
+		if bounds.W >= theme.OutlineRailWidth {
+			rail.Opacity(s.outlineOpacity(c, rail, now))
+		}
+		if !previewFits {
+			return
+		}
 
 		if s.outlineMode != outlineModeClosed {
 			bridgeH := max(bounds.H, bui.MenuPx(96))
@@ -925,6 +971,9 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 		})
 	})
 
+	if !previewFits {
+		return
+	}
 	if switchRequested {
 		s.switchOutlineView(c, switchTarget, now)
 		return
@@ -1358,7 +1407,12 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 		}
 	}
 	var hoveredBlockID model.BlockID
-	tickPeers := s.collabOutlinePeersByItem(items)
+	compact := bounds.W < theme.OutlineRailWidth
+	inkWidth := bounds.W - 2*theme.OutlineTickHitPadX
+	var tickPeers map[int][]CollabPeerOverlay
+	if inkWidth >= theme.Space12+2*theme.Space4 {
+		tickPeers = s.collabOutlinePeersByItem(items)
+	}
 	tickNow := time.Now()
 	tickPulse := collabPulseFactor(tickNow)
 	// Retargeting the spring on every scroll step leaves the active tick
@@ -1392,20 +1446,28 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 				barW = max(barW, theme.OutlineTickWidthLit)
 				barCol = pal.OutlineBarLit
 			}
-			barCol = barCol.Mix(pal.Text, max(0, 1-distance))
+			if !compact {
+				barCol = barCol.Mix(pal.Text, max(0, 1-distance))
+			}
 			tickBtn.Children(func() {
 				barBox := ui.Box(c.Key(tracking)).Height(theme.OutlineTickHeight).Radius(theme.RadiusPill)
-				ink := bounds.W - 2*theme.OutlineTickHitPadX
+				ink := inkWidth
 				if len(secPeers) > 0 {
 					ink -= 2 * theme.Space4
 				}
-				idle := min(theme.OutlineTickWidthIdle, ink/2)
+				idle := theme.OutlineTickWidthIdle
+				if compact {
+					idle = theme.Space8
+				}
 				width := idle + (ink-idle)*(barW-theme.OutlineTickWidthIdle)/(theme.OutlineTickWidthHover-theme.OutlineTickWidthIdle)
+				if compact && isActive {
+					width = max(theme.Space12, width)
+				}
 				if !tracking {
 					width = barBox.AnimateTo("w", width, outlineFollowAnim)
 					barCol = barBox.AnimateColor("ink", barCol, bui.FadeColor)
 				}
-				barBox.Width(width).Background(barCol)
+				barBox.Width(min(width, ink)).Background(barCol)
 				if len(secPeers) > 0 {
 					p0 := secPeers[0]
 					pCol := theme.CollabColor(p0.ColorHex, pal)
@@ -1438,16 +1500,6 @@ func (s *Session) updateOutlineHoverState(
 	listHoveredID model.BlockID,
 	inputFocused bool,
 ) {
-	busy := s.isMouseDragging() || s.dragBlockID != 0 || s.isTableExtending() || s.imgResizeBlock != 0 || s.tableDragBlock != 0 || s.tableResizeBlock != 0
-
-	if busy {
-		s.outlineRailHovered = false
-		if s.outlineMode != outlineModeClosed || s.outlineHoverBlockID != 0 || s.outlineCardBlockID != 0 || !s.outlineLeaveAt.IsZero() {
-			s.clearOutlineOverlay(0)
-			c.Invalidate()
-		}
-		return
-	}
 	if !inHotZone && popupPendingLayout {
 		c.Invalidate()
 		return

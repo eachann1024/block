@@ -56,7 +56,7 @@ func (s *Session) blockRect(id model.BlockID) (ui.Rect, bool) {
 			if h > 0 {
 				w := s.virtIndex.flowW
 				if w <= 0 {
-					w = min(s.viewportWidth, s.outerFlowWidth())
+					w = s.column.width
 				}
 				docR := ui.Rect{
 					X: s.virtIndex.flowX,

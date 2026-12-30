@@ -456,7 +456,7 @@ func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32
 			padTop = min(max(tr.Y-(r.Y+topGap), 0), r.H)
 		}
 	} else {
-		flowW := min(s.viewportWidth, s.outerFlowWidth())
+		flowW := s.column.width
 		indentW := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
 		textW = max(flowW-s.leftContentGutter()-s.rightContentInset()-indentW, 80)
 	}

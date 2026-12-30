@@ -77,7 +77,7 @@ func (s *Session) indentStep() float32 {
 	step := editorIndentStep * s.zoom()
 	if s.compactGutter && s.viewportWidth > 0 {
 		// Leave room for the marker and at least one full glyph at depth 12.
-		room := s.viewportWidth - s.leftContentGutter() - s.rightContentInset() - s.markerWidth() - s.scale(20)
+		room := s.column.width - s.leftContentGutter() - s.rightContentInset() - s.markerWidth() - s.scale(20)
 		step = min(step, max(room/12, 0))
 	}
 	return step

@@ -164,16 +164,27 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	defer func() { s.frameRoot = ui.Element{} }()
 
 	animEdgeL, animEdgeR := s.animatedEdgeInsets(c, root, ptrX, ptrY, ptrOver)
-	canvasWidth := max(viewportWidth-animEdgeL-animEdgeR, 0)
+	canvasWidth := max(viewportWidth-animEdgeR, 0)
 	editorBounds := s.editorRect
 	// Measure in layout units before the onboarding window scales the painted editor.
 	if layoutW := root.LayoutBounds().W; layoutW > 0 {
-		canvasWidth = min(canvasWidth, max(layoutW-animEdgeL-animEdgeR, 0))
+		canvasWidth = min(canvasWidth, max(layoutW-animEdgeR, 0))
 	}
 	// The host passes a docking panel's target width at once; the full-width
 	// body follows the pane it actually has so its right edge is never clipped.
 	s.viewportWidth = max(canvasWidth, 1)
+	vp, _, _ := s.overlayViewport(c)
+	ticks := s.outlineTickCount(vp)
+	// The rail already clears the left edge sensor. Charging its inset
+	// again would rewrap the note after opening the sidebar drawer.
+	if ticks > 0 {
+		animEdgeL = 0
+	} else {
+		canvasWidth = max(canvasWidth-animEdgeL, 0)
+		s.viewportWidth = max(canvasWidth, 1)
+	}
 	s.updateFullBodyWidth()
+	s.column = s.layoutColumn(vp, ticks)
 	commentAtLayout := s.commentAnchor
 	wasInMargin := s.frameAnnotations.railWidth >= annotationCardMinWidth
 	s.frameAnnotations = s.placeAnnotations(c, editorBounds.X+animEdgeL, canvasWidth)
@@ -233,7 +244,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			if !readOnly {
 				colBottomPad = 0
 			}
-			padL, padR := animEdgeL, animEdgeR
+			padL, padR := animEdgeL+s.column.padLeft, animEdgeR+s.column.padRight
 			if s.notePreview {
 				padL, padR = s.previewPadLeft, s.previewPadRight
 			}
@@ -358,7 +369,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 				flow.Children(func() {
 					s.inBlockFlow = true
 					defer func() { s.inBlockFlow = false }()
-					virtSig := viewportWidth*1000 + s.zoom()
+					virtSig := s.column.width*1000 + s.zoom()
 					if s.fullBodyW > 0 {
 						virtSig = -virtSig // full-width rows wrap differently at the same pane width
 					}
@@ -432,7 +443,8 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 								vi.flowTop = fb.Y - s.canvasLayoutOrigin.Y
 							}
 						} else if vi.flowW <= 0 {
-							vi.flowW = min(s.viewportWidth, outerMaxW)
+							vi.flowW = s.column.width
+							vi.flowX = animEdgeL + s.column.left
 						}
 
 						// Pre-seed scroll Y on the very first frame of a notePreview jump so
@@ -626,6 +638,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			})
 		}
 
+		scrollDragging := false
 		if s.embedded {
 			col := ui.Box(c.Key("embedded-input-obs")).Fill().ObserveInput(s.onScrollObserveInput)
 			col.Children(renderCanvas)
@@ -657,6 +670,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					c.Invalidate()
 				}
 			})
+			scrollDragging = bui.IsScrollingForHover(c, scroll) && bui.PrimaryPointerDown(c)
 			scroll.Children(renderCanvas)
 			s.applyPendingScrollRestore(c)
 		}
@@ -717,7 +731,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			}
 		}
 		// The outline floats above the document and annotation rail, below window popups.
-		s.renderOutlineRail(c)
+		s.renderOutlineRail(c, scrollDragging)
 		s.renderAnnotationReactionPicker(c)
 		s.renderAnnotationReview(c)
 		if s.frameAnnotations.hovered != s.hoveredAnnotID {
@@ -2139,7 +2153,7 @@ func (s *Session) initialTextWidth(b *model.Block, decorated bool) float32 {
 	}
 	if !decorated && !s.embedded && !s.notePreview && !s.minimal &&
 		(b.Kind == model.BlockParagraph || b.Kind.IsHeading()) && b.Indent == 0 && b.QuoteDepth == 0 {
-		return min(s.standardWidth(), s.viewportWidth-s.leftContentGutter()-s.rightContentInset())
+		return min(s.standardWidth(), s.column.width-s.leftContentGutter()-s.rightContentInset())
 	}
 	return 0
 }
@@ -3934,7 +3948,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 			indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
 			availGrid := max(s.standardWidth()-indentPx, s.scale(240))
 			if s.viewportWidth > 0 {
-				availGrid = min(availGrid, max(s.viewportWidth-s.leftContentGutter()-s.rightContentInset()-indentPx, 0))
+				availGrid = min(availGrid, max(s.column.width-s.leftContentGutter()-s.rightContentInset()-indentPx, 0))
 			}
 			colWidths, needHScroll := s.resolveTableColWidths(id, tbl, availGrid)
 			var totalHScrollW float32
@@ -4763,7 +4777,7 @@ func (s *Session) mediaBlockWidth(b *model.Block, widthPct float32) float32 {
 	}
 	indentPx := float32(indent) * s.indentStep()
 	stdW := max(s.standardWidth()-indentPx, s.scale(240))
-	availW := min(max(s.editorRect.W-s.leftContentGutter()-s.rightContentInset()-indentPx, 200), stdW)
+	availW := min(max(s.column.width-s.leftContentGutter()-s.rightContentInset()-indentPx, 200), stdW)
 	if availW <= 0 {
 		availW = stdW
 	}
@@ -5203,7 +5217,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				}
 				indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
 				stdW := max(s.standardWidth()-indentPx, s.scale(240))
-				availW := min(max(s.editorRect.W-s.leftContentGutter()-s.rightContentInset()-indentPx, 200), stdW)
+				availW := min(max(s.column.width-s.leftContentGutter()-s.rightContentInset()-indentPx, 200), stdW)
 				if availW <= 0 {
 					availW = stdW
 				}

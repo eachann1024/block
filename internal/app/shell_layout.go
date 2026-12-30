@@ -19,7 +19,6 @@ const (
 	ChatMaxW     float32 = theme.AIPanelMaxWidth
 
 	TitlebarHeight float32 = theme.TitleBarHeight
-	OutlineShowMin float32 = 960
 )
 
 // ShellInput describes the current window geometry and user-requested panel state.
@@ -158,7 +157,7 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 			availAfterSidebar -= sidebarSlot
 		}
 		out.MainWidth = max(availAfterSidebar, 0)
-		out.ShowOutline = !in.InSettings && winW >= OutlineShowMin && out.MainWidth >= 620
+		out.ShowOutline = !in.InSettings
 		return out
 	}
 
@@ -196,7 +195,7 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 		mainW = 0
 	}
 	out.MainWidth = mainW
-	out.ShowOutline = !in.InSettings && winW >= OutlineShowMin && mainW >= 620
+	out.ShowOutline = !in.InSettings
 	return out
 }
 

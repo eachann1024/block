@@ -2541,10 +2541,9 @@ func (s *Session) placeAnnotations(c *ui.Context, canvasLeft, canvasWidth float3
 	if s.minimal || len(s.annotations) == 0 && frame.draft == nil {
 		return frame
 	}
-	// Match the centered document flow. Leave room for the widest block's
+	// Match the document flow. Leave room for the widest block's
 	// bleed, the gap next to it, and the scrollbar at the right edge.
-	flowWidth := min(canvasWidth, s.outerFlowWidth())
-	bodyRight := canvasLeft + (canvasWidth+flowWidth)*0.5 - s.rightContentInset()
+	bodyRight := canvasLeft + s.column.left + s.column.width - s.rightContentInset()
 	frame.railLeft = bodyRight + s.bandBleed() + theme.Space8
 	frame.railWidth = max(canvasLeft+canvasWidth-theme.ScrollGutter-frame.railLeft, 0)
 

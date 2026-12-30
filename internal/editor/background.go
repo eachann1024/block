@@ -409,8 +409,8 @@ func drawBackdropGlyph(p *ui.Painter, fillSVG, strokeSVG, accentSVG *ui.SVG, rec
 	draw()
 }
 
-func (s *Session) outlineBackdropExcludeRect(r ui.Rect) ui.Rect {
-	rail, count := s.outlineRailBounds(r)
+func (s *Session) outlineBackdropExcludeRect() ui.Rect {
+	rail, count := s.outlineRailBounds()
 	if count == 0 {
 		return ui.Rect{}
 	}
@@ -420,7 +420,7 @@ func (s *Session) outlineBackdropExcludeRect(r ui.Rect) ui.Rect {
 
 func (s *Session) paintVectorBackdrop(p *ui.Painter, r ui.Rect, pal theme.Palette, edgeL, edgeR float32, bd *BackdropSpec) {
 	if bd.Scope == "window" {
-		visible := subtractBackdropRects(r, s.outlineBackdropExcludeRect(r))
+		visible := subtractBackdropRects(r, s.outlineBackdropExcludeRect())
 		for _, sub := range visible {
 			paintVectorBackdropRect(p, sub, r, pal, 0, bd, false, true)
 		}
@@ -567,7 +567,7 @@ func (s *Session) paintGridOrDotsBackground(p *ui.Painter, r ui.Rect, pal theme.
 		// no dot or line lands on the border, while carving out the outline rail.
 		z := s.zoom()
 		step := paperBackdropStep(z)
-		outlineEx := s.outlineBackdropExcludeRect(r)
+		outlineEx := s.outlineBackdropExcludeRect()
 		if mode == "dots" {
 			paintBorderAlignedPaperTiles(p, r, r, pal, step, z, mode, high, false, outlineEx)
 			return
@@ -592,8 +592,8 @@ func (s *Session) paintGridOrDotsBackground(p *ui.Painter, r ui.Rect, pal theme.
 	if canvasWidth <= 0 {
 		return
 	}
-	flowWidth := min(canvasWidth, s.outerFlowWidth())
-	flowLeft := canvasLeft + (canvasWidth-flowWidth)*0.5
+	flowWidth := s.column.width
+	flowLeft := canvasLeft + s.column.left
 	textLeft := flowLeft + s.leftContentGutter()
 	textRight := flowLeft + flowWidth - s.rightContentInset()
 	textW := textRight - textLeft

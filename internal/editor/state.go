@@ -400,6 +400,8 @@ type Session struct {
 	jump                   editorJump
 	jumpAlpha              float32
 	outlineForceNarrow     bool
+	outlineObscured        bool
+	column                 editorColumn
 
 	// Edge-float safe insets & scroll suppression
 	edgeInsetLeft      float32
@@ -1306,6 +1308,11 @@ func (s *Session) Annotations() []*model.Annotation {
 	out := make([]*model.Annotation, len(s.annotations))
 	copy(out, s.annotations)
 	return out
+}
+
+// SetOutlineObscured hides the rail behind temporary chrome without reflowing text.
+func (s *Session) SetOutlineObscured(hidden bool) {
+	s.outlineObscured = hidden
 }
 
 func (s *Session) SetOutlineForceNarrow(narrow bool) {
