@@ -6869,7 +6869,7 @@ func (m inlineEditMetrics) caretAt(text string, pt ui.Point) int {
 	if line == "" {
 		return offset
 	}
-	layout := ui.ShapeText(line, ui.Font{Family: theme.DefaultUIFontStack(), Size: m.fontSize, Weight: m.fontWeight}, 0)
+	layout := ui.ShapeText(line, ui.Font{Family: theme.ResolvedUIFont(), Size: m.fontSize, Weight: m.fontWeight}, 0)
 	w, h := layout.Size()
 	x := pt.X - m.x
 	if m.align == ui.Center {

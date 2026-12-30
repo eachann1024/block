@@ -1506,10 +1506,10 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 
 		bui.SettingsGroup(c, theme.Tr("排版", "Typography"), nil, func() {
 			appearanceTypeSample(c, st, lh, preview)
-			bui.SettingsRow(c, theme.Tr("正文", "Body font"), func() {
+			bui.SettingsRow(c, theme.Tr("字体", "Font"), func() {
 				m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay, false)
 			})
-			bui.SettingsRow(c, theme.Tr("代码", "Code font"), func() {
+			bui.SettingsRow(c, theme.Tr("代码字体", "Code font"), func() {
 				m.fontPickerTrigger(c, "settings-code-font-trigger", "code", cdDisplay, false)
 			})
 
@@ -2342,6 +2342,9 @@ func (m *Manager) selectFont(role, name string) {
 		theme.SetTypography(edFont, cdFont, lh)
 		m.mutateState(func(s *model.AppState) {
 			s.EditorFont = name
+			if name == "" {
+				s.FontFamily = model.FontSans // Prevent the legacy serif fallback on restart.
+			}
 		})
 	} else {
 		cdFont = name

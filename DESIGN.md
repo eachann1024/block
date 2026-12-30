@@ -44,12 +44,12 @@ All Go MyGo components (`internal/theme/theme.go`) must use these semantic token
 
 | Role | Font Stack | Size / Line Height | Weight |
 | --- | --- | --- | --- |
-| UI & controls | Platform system-first: macOS `system-ui` (SF Pro with OpenType `ss06`, `ss07`) + `PingFang SC`; Windows `Segoe UI` + `Microsoft YaHei UI`; Linux `Cantarell` / `Ubuntu` / `Noto Sans CJK SC`; bundled `JetBrains Mono` as tail symbol patch | `13px / 20px` baseline (`FontBody` / `LineBody`); scale: `FontMicro` `10px`, `FontMeta` `11px / 14px`, `FontSmall` `12px / 16px`, `FontTitle` `15px / 20px`, `FontHeading` `16px / 24px`, `FontPage` `24px / 32px`, `FontDisplay` `32px / 42px` | Regular `400` (body/lists/nav), Control `500` (buttons/emphasis), Title `600` (headings/titles) |
+| UI & controls | **Font** in Appearance & fonts applies to the interface and editor body. **Default** uses platform fonts for controls. On macOS use `system-ui` (SF Pro with OpenType `ss06`, `ss07`) + `PingFang SC`; Windows `Segoe UI` + `Microsoft YaHei UI`; Linux `Cantarell` / `Ubuntu` / `Noto Sans CJK SC`; bundled `JetBrains Mono` as tail symbol patch | `13px / 20px` baseline (`FontBody` / `LineBody`); scale: `FontMicro` `10px`, `FontMeta` `11px / 14px`, `FontSmall` `12px / 16px`, `FontTitle` `15px / 20px`, `FontHeading` `16px / 24px`, `FontPage` `24px / 32px`, `FontDisplay` `32px / 42px` | Regular `400` (body/lists/nav), Control `500` (buttons/emphasis), Title `600` (headings/titles) |
 | Settings page title | Same as UI stack | `20px / 28px` (`FontSettingsTitle` / `LineSettingsTitle`) | `600` (`WeightTitle`) |
 | Settings card title | Same as UI stack | `15px / 20px` (`FontTitle` / `LineTitle`) | `600` (`WeightTitle`) |
-| Editor body | Platform system sans (`system-ui` / `Segoe UI` / `Cantarell`); CJK `PingFang SC` / `Microsoft YaHei`; Serif `LXGW WenKai` / `Songti SC` (never inherits UI `ss06`/`ss07`) | `15px / 24px` (`FontEditor` / `LineEditor`; standard reading measure `600px`, about 40 Chinese characters; inline code `13px`) | `400` |
+| Editor body | Uses the selected **Font**. With **Default**, a theme may supply a reading face. Fallbacks include platform system sans (`system-ui` / `Segoe UI` / `Cantarell`); CJK `PingFang SC` / `Microsoft YaHei`; Serif `LXGW WenKai` / `Songti SC` (never inherits UI `ss06`/`ss07`) | `15px / 24px` (`FontEditor` / `LineEditor`; standard reading measure `600px`, about 40 Chinese characters; inline code `13px`) | `400` |
 | AI panel reading | Same as UI stack | Sidebar `14px / 22px` (`AIChatFont` / `AIChatLine`), fullscreen `16px / 26px` (`AIChatFontFull` / `AIChatLineFull`), independent of the `13px` UI baseline | `400` |
-| Monospace code & keycaps | `JetBrains Mono, Menlo, ui-monospace, monospace` | Code `13px–14px`; keycaps `11px / 14px` (`FontMeta` / `LineMeta`) | `400` / `500` (`WeightMono`) |
+| Monospace code & keycaps | **Code font** stays independent of **Font**. `JetBrains Mono, Menlo, ui-monospace, monospace` | Code `13px–14px`; keycaps `11px / 14px` (`FontMeta` / `LineMeta`) | `400` / `500` (`WeightMono`) |
 
 ### Layout & Control Baselines
 

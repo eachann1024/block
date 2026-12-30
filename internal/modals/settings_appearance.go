@@ -36,7 +36,7 @@ func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
 }
 
 func appearanceTypeSample(c *ui.Context, st model.AppState, lh model.LineHeightMode, pal theme.Palette) {
-	ui.Column(c.Key("type-sample")).FillWidth().MinWidth(0).Padding(theme.Space12, 0, theme.Space12, 0).Gap(theme.Space6).Children(func() {
+	ui.Column(c.Key("type-sample")).FontFeatures().FillWidth().MinWidth(0).Padding(theme.Space12, 0, theme.Space12, 0).Gap(theme.Space6).Children(func() {
 		if st.ShowNoteTitleOn() {
 			ui.Text(c.Key("type-sample-title"), theme.Tr("山间手记", "Mountain notes")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 		}

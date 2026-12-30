@@ -712,7 +712,7 @@ func (p Palette) ToUITheme(fontFamily string) ui.Theme {
 	base.Radius = RadiusSM
 	base.FontSize = FontBody
 	if strings.TrimSpace(fontFamily) == "" {
-		base.Font = DefaultUIFontStack()
+		base.Font = ResolvedUIFont()
 	} else {
 		base.Font = fontFamily
 	}
@@ -747,16 +747,7 @@ func DefaultUIFontStack() string {
 // mode. It uses platform system sans-serif and CJK faces, with bundled
 // JetBrains Mono at the tail for box-drawing and arrow symbol coverage.
 func DefaultEditorFontStack() string {
-	switch runtime.GOOS {
-	case "darwin":
-		return "system-ui, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName
-	case "js":
-		return "system-ui, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
-	case "windows":
-		return "Segoe UI, " + windowsCJKFonts + ", Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
-	default:
-		return "Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
-	}
+	return DefaultUIFontStack()
 }
 
 // DefaultCodeFontStack is the default monospace stack, led by bundled
@@ -821,17 +812,27 @@ func resolveCodeFontStack(cdFont string) string {
 	return strings.Join(out, ", ")
 }
 
-// ResolvedEditorFont resolves the configured editor body font into a complete CSS/CoreText family list.
+// ResolvedUIFont shares the user's font with the editor. Skin-specific
+// reading faces stay out of controls when the user chooses Default.
+func ResolvedUIFont() string {
+	modeMu.RLock()
+	defer modeMu.RUnlock()
+	return editorFontStack
+}
+
+// A chosen font takes precedence over a skin's suggested reading face.
 func ResolvedEditorFont() string {
+	stack := ResolvedUIFont()
+	if stack != DefaultEditorFontStack() {
+		return stack
+	}
 	if sf := ActiveSerifFont(); sf != "" {
 		return sf
 	}
 	if df := ActiveDisplayFont(); df != "" {
 		return df
 	}
-	modeMu.RLock()
-	defer modeMu.RUnlock()
-	return editorFontStack
+	return stack
 }
 
 func resolveEditorFontStack(edFont string) string {
@@ -842,7 +843,7 @@ func resolveEditorFontStack(edFont string) string {
 	case "system-serif":
 		return "LXGW WenKai, LXGW WenKai Screen, Kaiti SC, Songti SC, Source Han Serif SC, Noto Serif CJK SC, SimSun, " + DefaultCodeFontName + ", serif"
 	default:
-		return f + ", PingFang SC, Songti SC, Noto Sans SC, Microsoft YaHei, " + DefaultCodeFontName
+		return f + ", " + DefaultUIFontStack()
 	}
 }
 
@@ -953,8 +954,7 @@ var (
 	zoomLevel       = float32(1.0)
 )
 
-// BumpFontEpoch increments the global font-registration generation so cached layouts
-// and font pickers refresh as soon as runtime CDN fonts finish registering.
+// BumpFontEpoch invalidates cached text measurements after a font changes or loads.
 func BumpFontEpoch() uint64 {
 	return fontEpochAtomic.Add(1)
 }
@@ -1209,6 +1209,7 @@ func SetTypography(edFont, cdFont string, lh model.LineHeightMode) {
 	if ed != editorFont {
 		editorFont = ed
 		editorFontStack = resolveEditorFontStack(ed)
+		BumpFontEpoch()
 	}
 	if cd != "" && cd != codeFont {
 		codeFont = cd

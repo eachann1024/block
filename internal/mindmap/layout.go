@@ -1060,8 +1060,9 @@ func nodeFoldBadgeBase(n *Node, scale float32, exportMode bool) (edgeX, ay, sign
 }
 
 type foldLabelKey struct {
-	label string
-	size  float32
+	family string
+	label  string
+	size   float32
 }
 
 type foldLabelShape struct {
@@ -1078,7 +1079,7 @@ var foldLabelCache struct {
 // shapeFoldLabel caches shaped capsule digits per (label, font size) so painting
 // and hit-testing don't reshape text every frame.
 func shapeFoldLabel(label string, size float32) foldLabelShape {
-	key := foldLabelKey{label: label, size: size}
+	key := foldLabelKey{family: theme.ResolvedUIFont(), label: label, size: size}
 	foldLabelCache.Lock()
 	defer foldLabelCache.Unlock()
 	if s, ok := foldLabelCache.m[key]; ok {
@@ -1088,7 +1089,7 @@ func shapeFoldLabel(label string, size float32) foldLabelShape {
 		foldLabelCache.m = make(map[foldLabelKey]foldLabelShape)
 	}
 	fnt := ui.Font{
-		Family: theme.DefaultUIFontStack(),
+		Family: key.family,
 		Size:   size,
 		Weight: theme.WeightControl,
 	}
