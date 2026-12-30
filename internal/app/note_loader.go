@@ -38,6 +38,7 @@ const (
 )
 
 type cachedNoteEntry struct {
+	readers         *sync.WaitGroup // Registered under cache.mu before cloning outside the lock.
 	path            string
 	doc             *model.Doc
 	fingerprint     int64
@@ -89,12 +90,47 @@ func estimateDocCacheBytes(doc *model.Doc, rawSize int64) int64 {
 	return est
 }
 
+// Copy small span lists in bounded batches. Cap each slice at its own end
+// so appending to one paragraph cannot overwrite the next. A surviving undo
+// record then retains at most one batch of unrelated spans per saved block.
+func cloneCachedDoc(src *model.Doc) *model.Doc {
+	dst := *src
+	if src.References != nil {
+		refs := *src.References
+		refs.Lines = slices.Clone(refs.Lines)
+		dst.References = &refs
+	}
+	dst.Blocks = slices.Clone(src.Blocks)
+	for blocks := dst.Blocks; len(blocks) > 0; {
+		const batchSpans = 100 // about 16 KiB on 64-bit platforms
+		n, count := 1, len(blocks[0].Spans)
+		for n < len(blocks) && len(blocks[n].Spans) <= batchSpans-count {
+			count += len(blocks[n].Spans)
+			n++
+		}
+		spans := make([]model.Span, count)
+		for i := range blocks[:n] {
+			b := &blocks[i]
+			if len(b.Spans) == 0 {
+				b.Spans = slices.Clone(b.Spans)
+			} else {
+				size := copy(spans, b.Spans)
+				b.Spans = spans[:size:size]
+				spans = spans[size:]
+			}
+			b.Table = b.Table.Clone()
+		}
+		blocks = blocks[n:]
+	}
+	return &dst
+}
+
 func (c *noteDocCache) Put(entry cachedNoteEntry) {
 	if c == nil || entry.path == "" || entry.doc == nil || entry.fileInfo == nil {
 		return
 	}
 	// Store an isolated clone so cached AST slices are never shared with live sessions.
-	entry.doc = entry.doc.Clone()
+	entry.doc = cloneCachedDoc(entry.doc)
 	c.PutOwned(entry)
 }
 
@@ -105,6 +141,7 @@ func (c *noteDocCache) PutOwned(entry cachedNoteEntry) {
 	}
 	clean := filepath.Clean(entry.path)
 	entry.path = clean
+	entry.readers = new(sync.WaitGroup)
 	if entry.approxBytes <= 0 {
 		entry.approxBytes = estimateDocCacheBytes(entry.doc, entry.rawSize)
 	}
@@ -118,14 +155,13 @@ func (c *noteDocCache) PutOwned(entry cachedNoteEntry) {
 	if elem, ok := c.items[clean]; ok {
 		old := elem.Value.(*cachedNoteEntry)
 		c.curBytes -= old.approxBytes
-		*old = entry
+		elem.Value = &entry
 		c.curBytes += entry.approxBytes
 		c.ll.MoveToFront(elem)
 	} else {
-		cp := entry
-		elem := c.ll.PushFront(&cp)
+		elem := c.ll.PushFront(&entry)
 		c.items[clean] = elem
-		c.curBytes += cp.approxBytes
+		c.curBytes += entry.approxBytes
 	}
 	for c.curBytes > c.maxBytes && c.ll.Len() > 0 {
 		back := c.ll.Back()
@@ -252,26 +288,33 @@ func (c *noteDocCache) GetVerified(clean string, binding model.VerifiedFileTarge
 		c.mu.Unlock()
 		return cachedNoteEntry{}, false
 	}
-	snap := *elem.Value.(*cachedNoteEntry)
+	entry := elem.Value.(*cachedNoteEntry)
+	snap := *entry
 	c.mu.Unlock()
 
 	curInfo, valid := verifyCachedDiskFile(
 		clean, snap.fileInfo, snap.rawSize, snap.modTimeUnixNano,
 		snap.confineRoot, snap.confineRel, binding, hasBind,
 	)
-	if !valid {
-		c.Invalidate(clean)
+	c.mu.Lock()
+	// Verification runs without the lock. Never revive or evict a replacement.
+	if c.items[clean] != elem || elem.Value != entry {
+		c.mu.Unlock()
 		return cachedNoteEntry{}, false
 	}
-
-	c.mu.Lock()
-	if curElem, still := c.items[clean]; still {
-		c.ll.MoveToFront(curElem)
+	if !valid {
+		delete(c.items, clean)
+		c.curBytes -= snap.approxBytes
+		c.ll.Remove(elem)
+		c.mu.Unlock()
+		return cachedNoteEntry{}, false
 	}
+	c.ll.MoveToFront(elem)
+	snap.readers.Add(1)
 	c.mu.Unlock()
 
-	// Return a fresh clone so the caller's session owns its own mutable slices.
-	snap.doc = snap.doc.Clone()
+	snap.doc = cloneCachedDoc(snap.doc)
+	snap.readers.Done()
 	snap.fileInfo = curInfo
 	return snap, true
 }
@@ -302,6 +345,8 @@ func (c *noteDocCache) TakeVerified(clean string, binding model.VerifiedFileTarg
 	if !valid {
 		return cachedNoteEntry{}, false
 	}
+	// Removal excludes new readers. Finish any in-flight copies before editing.
+	snap.readers.Wait()
 	snap.fileInfo = curInfo
 	return snap, true
 }
