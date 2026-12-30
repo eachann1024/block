@@ -1,6 +1,7 @@
 package bpatch
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/binary"
 	"errors"
@@ -36,10 +37,12 @@ func newDecompressor(codec uint8, sr *io.SectionReader) (io.Reader, error) {
 		if _, err := sr.Seek(0, io.SeekStart); err != nil {
 			return nil, err
 		}
+		// LZMA reads individual bytes. Buffer within this section so each byte
+		// does not require a separate file read during patch application.
 		return xz.ReaderConfig{
 			DictCap:      lzma.MinDictCap,
 			SingleStream: true,
-		}.NewReader(sr)
+		}.NewReader(bufio.NewReaderSize(sr, 64<<10))
 	default:
 		return nil, fmt.Errorf("bpatch: unsupported codec %d", codec)
 	}

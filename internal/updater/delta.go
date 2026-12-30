@@ -761,7 +761,7 @@ func downloadAndApplyDelta(
 	}
 }
 
-func validateDeltaReadyFromOfficialSourceForChannel(dataDir string, rec *VerifiedRecord, relCh ReleaseChannel) error {
+func validateDeltaReadyFromOfficialSourceForChannel(parent context.Context, dataDir string, rec *VerifiedRecord, relCh ReleaseChannel) error {
 	switch rec.ApplyMode {
 	case ApplyModeDeltaBundle:
 		if runtime.GOOS != "darwin" {
@@ -843,7 +843,7 @@ func validateDeltaReadyFromOfficialSourceForChannel(dataDir string, rec *Verifie
 
 	// Corroborate delta metadata against official GitHub feed (ToSHA256 + DeltaSHA256)
 	// and official GitHub Release API (DeltaAssetName official digest == DeltaSHA256).
-	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 18*time.Second)
 	defer cancel()
 	var feedRes FeedFetchResult
 	var fetchErr error
@@ -923,7 +923,7 @@ func validateDeltaReadyFromOfficialSourceForChannel(dataDir string, rec *Verifie
 	apiVerified := false
 	var apiTransientErr error
 	for _, tag := range lookupTags {
-		tagCtx, tagCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		tagCtx, tagCancel := context.WithTimeout(parent, 15*time.Second)
 		rel, rawAssets, tagErr := fetchOfficialReleaseRawByTagForChannel(tagCtx, tag, relCh)
 		tagCancel()
 		if tagErr != nil {

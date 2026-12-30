@@ -701,7 +701,7 @@ func (s *Service) SetReleaseChannel(ch ReleaseChannel) {
 	resumeAuto := s.downloadRunning && s.autoDownload
 	var dlCancel context.CancelFunc
 	if s.downloadRunning {
-		dlCancel, _ = s.cancelDownloadLocked()
+		dlCancel = s.cancelDownloadLocked()
 	}
 	if s.readyRecord != nil && !s.readyAllowedForChannelLocked(s.readyRecord) {
 		s.dropReadyLocked()
@@ -988,7 +988,7 @@ func (s *Service) startProbeChannelsAsync(channels []string, retestGen uint64) {
 	}()
 }
 
-func (s *Service) cancelDownloadLocked() (context.CancelFunc, <-chan struct{}) {
+func (s *Service) cancelDownloadLocked() context.CancelFunc {
 	cancel := s.downloadCancel
 	s.downloadCancel = nil
 	s.downloadGen++
@@ -998,7 +998,7 @@ func (s *Service) cancelDownloadLocked() (context.CancelFunc, <-chan struct{}) {
 	s.percent = 0
 	s.downloadedBytes = 0
 	s.totalBytes = 0
-	return cancel, s.downloadDone
+	return cancel
 }
 
 // CancelDownload cancels an in-progress download and returns to StatusAvailable.
@@ -1008,7 +1008,7 @@ func (s *Service) CancelDownload() {
 		s.mu.Unlock()
 		return
 	}
-	cancel, done := s.cancelDownloadLocked()
+	cancel := s.cancelDownloadLocked()
 	if s.latestEntry != nil {
 		s.status = StatusAvailable
 	} else {
@@ -1018,9 +1018,7 @@ func (s *Service) CancelDownload() {
 	if cancel != nil {
 		cancel()
 	}
-	if done != nil {
-		<-done
-	}
+	// StartDownload waits for previous cleanup off the UI thread.
 	s.notify()
 }
 
@@ -1470,7 +1468,8 @@ func (s *Service) StartDownload() bool {
 			}
 			s.speedMBps = speed
 			if prep {
-				s.percent = 100
+				// The last byte still needs verification and possibly patch application.
+				s.percent = 99
 				s.preparing = true
 				s.lastPhase = "prepare"
 			} else {
@@ -1506,7 +1505,7 @@ func (s *Service) StartDownload() bool {
 		if err == nil && inPlace && rec != nil {
 			// A checksum from an unsigned mirror alone cannot authorize an exit watcher.
 			if err = ctx.Err(); err == nil && !rec.deltaVerified {
-				err = validateReadyFromOfficialSource(dataDir, CurrentVersion(), rec)
+				err = validateReadyFromOfficialSourceForChannel(ctx, dataDir, CurrentVersion(), rec, rec.EffectiveReleaseChannel())
 				if err != nil {
 					logWarn("prepare.verification_failed", "version", rec.Version, "err", err)
 				}

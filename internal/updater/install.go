@@ -1225,7 +1225,7 @@ func RestoreReadyForChannel(dataDir, runningVersion string, ch ReleaseChannel) (
 		return nil, false
 	}
 	relCh := NormalizeReleaseChannel(string(ch))
-	if err := validateReadyFromOfficialSourceForChannel(dataDir, runningVersion, &rec, relCh); err != nil {
+	if err := validateReadyFromOfficialSourceForChannel(context.Background(), dataDir, runningVersion, &rec, relCh); err != nil {
 		logWarn("restore.untrusted_update", "err", err)
 		if errors.Is(err, errStagedIntegrity) {
 			_ = os.Remove(readyRecordPath(dataDir))
@@ -1266,10 +1266,10 @@ var errStagedIntegrity = errors.New("staged update integrity failed")
 
 // A ready record is a hint about a local download. GitHub remains authoritative.
 func validateReadyFromOfficialSource(dataDir, runningVersion string, rec *VerifiedRecord) error {
-	return validateReadyFromOfficialSourceForChannel(dataDir, runningVersion, rec, rec.EffectiveReleaseChannel())
+	return validateReadyFromOfficialSourceForChannel(context.Background(), dataDir, runningVersion, rec, rec.EffectiveReleaseChannel())
 }
 
-func validateReadyFromOfficialSourceForChannel(dataDir, runningVersion string, rec *VerifiedRecord, relCh ReleaseChannel) error {
+func validateReadyFromOfficialSourceForChannel(parent context.Context, dataDir, runningVersion string, rec *VerifiedRecord, relCh ReleaseChannel) error {
 	relCh = NormalizeReleaseChannel(string(relCh))
 	version, _, _, valid := ParseReleaseTag(rec.Version)
 	if !valid || version != rec.Version || CompareVersion(rec.Version, runningVersion) <= 0 {
@@ -1280,7 +1280,7 @@ func validateReadyFromOfficialSourceForChannel(dataDir, runningVersion string, r
 		return fmt.Errorf("%w: staged update metadata is invalid", errStagedIntegrity)
 	}
 	if rec.ApplyMode != ApplyModeFull {
-		return validateDeltaReadyFromOfficialSourceForChannel(dataDir, rec, relCh)
+		return validateDeltaReadyFromOfficialSourceForChannel(parent, dataDir, rec, relCh)
 	}
 	expected := filepath.Join(updatesRoot(dataDir), rec.Version, rec.AssetName)
 	if filepath.Clean(rec.ArchivePath) != expected {
@@ -1301,7 +1301,7 @@ func validateReadyFromOfficialSourceForChannel(dataDir, runningVersion string, r
 	if !info.Mode().IsRegular() || info.Size() > maxUpdateBytes {
 		return fmt.Errorf("%w: staged update file type or size is invalid", errStagedIntegrity)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 18*time.Second)
 	defer cancel()
 	if rec.Channel == ChannelMirror {
 		if release := signedMirrorRelease(ctx, relCh, rec.Tag); release != nil {
@@ -1341,7 +1341,7 @@ func validateReadyFromOfficialSourceForChannel(dataDir, runningVersion string, r
 		}
 		var transientErr error
 		for _, tag := range lookupTags {
-			tagCtx, tagCancel := context.WithTimeout(context.Background(), 15*time.Second)
+			tagCtx, tagCancel := context.WithTimeout(parent, 15*time.Second)
 			rel, tagErr := FetchReleaseByTagForChannel(tagCtx, tag, relCh)
 			tagCancel()
 			if tagErr != nil {
