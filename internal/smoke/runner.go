@@ -45,6 +45,17 @@ type Report struct {
 // popupSettle covers the shared popup enter motion (theme.MotionMs).
 const popupSettle = 200 * time.Millisecond
 
+// Desktop content fades in from zero opacity. DrawOver probes have no
+// bounds on that first frame. Allow one enter animation for new controls.
+func targetPainted(tt *ui.Tester, id string) bool {
+	if _, ok := bui.TargetBounds(id); ok {
+		return true
+	}
+	tt.Advance(popupSettle)
+	_, ok := bui.TargetBounds(id)
+	return ok
+}
+
 func clickTarget(tt *ui.Tester, id string) error {
 	tt.Frame()
 	tt.Advance(popupSettle)
@@ -451,7 +462,7 @@ func RunAll(parentDir string) (*Report, error) {
 		if !sess.FirstLineDeleteArmed() {
 			return "", fmt.Errorf("expected FirstLineDeleteArmed on first Backspace")
 		}
-		if _, ok := bui.TargetBounds("first-line-delete-badge"); !ok {
+		if !targetPainted(tt, "first-line-delete-badge") {
 			return "", fmt.Errorf("expected first-line-delete-badge probe")
 		}
 		tt.Key(0, ui.KeyBackspace)
@@ -645,7 +656,7 @@ func RunAll(parentDir string) (*Report, error) {
 		if err := clickTarget(tt, "sidebar-toggle"); err != nil {
 			return "", err
 		}
-		if _, ok := bui.TargetBounds("sidebar-drawer-scrim"); !ok {
+		if !targetPainted(tt, "sidebar-drawer-scrim") {
 			return "", fmt.Errorf("expected sidebar-drawer-scrim in narrow drawer mode")
 		}
 		if err := clickTarget(tt, "sidebar-drawer-scrim"); err != nil {
@@ -878,7 +889,7 @@ func RunAll(parentDir string) (*Report, error) {
 		if err := clickTarget(tt, "ai-process-toggle"); err != nil {
 			return "", err
 		}
-		if _, ok := bui.TargetBounds("ai-process-steps"); !ok {
+		if !targetPainted(tt, "ai-process-steps") {
 			return "", fmt.Errorf("expected ai-process-steps expanded")
 		}
 
@@ -1119,7 +1130,7 @@ func RunAll(parentDir string) (*Report, error) {
 		tt.Frame()
 
 		// Empty-block caret hint keycaps (`/` `、`)
-		if _, ok := bui.TargetBounds("empty-hint-menu-keys"); !ok {
+		if !targetPainted(tt, "empty-hint-menu-keys") {
 			return "", fmt.Errorf("expected empty-hint-menu-keys on focused empty paragraph")
 		}
 
@@ -1217,7 +1228,7 @@ func RunAll(parentDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Frame()
-		if _, ok := bui.TargetBounds("image-preview-stage"); !ok {
+		if !targetPainted(tt, "image-preview-stage") {
 			return "", fmt.Errorf("expected image-preview-stage for .png")
 		}
 		for _, id := range []string{"tb-img-zoom-pct", "page-zoom-in", "tb-img-zoom-pct", "page-zoom-fit"} {
@@ -1235,13 +1246,13 @@ func RunAll(parentDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Frame()
-		if _, ok := bui.TargetBounds("svg-preview-stage"); !ok {
+		if !targetPainted(tt, "svg-preview-stage") {
 			return "", fmt.Errorf("expected svg-preview-stage for .svg")
 		}
 		if err := clickTarget(tt, "svg-mode-source"); err != nil {
 			return "", err
 		}
-		if _, ok := bui.TargetBounds("source-editor"); !ok {
+		if !targetPainted(tt, "source-editor") {
 			return "", fmt.Errorf("expected source-editor after switching SVG to Source mode")
 		}
 
@@ -1254,7 +1265,7 @@ func RunAll(parentDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Frame()
-		if _, ok := bui.TargetBounds("html-preview-stage"); !ok {
+		if !targetPainted(tt, "html-preview-stage") {
 			return "", fmt.Errorf("expected html-preview-stage for .html")
 		}
 		if _, err := waitForProbe(tt, "html-browser", time.Second); err != nil {
@@ -1263,7 +1274,7 @@ func RunAll(parentDir string) (*Report, error) {
 		if err := clickTarget(tt, "html-mode-source"); err != nil {
 			return "", err
 		}
-		if _, ok := bui.TargetBounds("source-editor"); !ok {
+		if !targetPainted(tt, "source-editor") {
 			return "", fmt.Errorf("expected source-editor after switching HTML to Source mode")
 		}
 
@@ -1293,7 +1304,7 @@ func RunAll(parentDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Frame()
-		if _, ok := bui.TargetBounds("blocked-file-view"); !ok {
+		if !targetPainted(tt, "blocked-file-view") {
 			return "", fmt.Errorf("expected blocked-file-view for binary file")
 		}
 
@@ -1361,7 +1372,7 @@ func RunAll(parentDir string) (*Report, error) {
 			return "", fmt.Errorf("expected restored Version One, got %q", got)
 		}
 		// Post-restore toast undo (`history-toast-undo`) restores Version Two!
-		if _, ok := bui.TargetBounds("history-toast-undo"); !ok {
+		if !targetPainted(tt, "history-toast-undo") {
 			return "", fmt.Errorf("expected history-toast-undo card in corner dock")
 		}
 		if err := clickTarget(tt, "history-toast-undo"); err != nil {
@@ -1863,7 +1874,7 @@ func RunAll(parentDir string) (*Report, error) {
 		// 1) AI tab: verify AI 与本机 Agent split rail + 普通功能 -> 标注功能 trigger.
 		ws.OpenSettings("ai")
 		tt.Frame()
-		if _, ok := bui.TargetBounds("annotation-model-trigger"); !ok {
+		if !targetPainted(tt, "annotation-model-trigger") {
 			return "", fmt.Errorf("missing annotation-model-trigger in AI settings")
 		}
 
@@ -1915,7 +1926,7 @@ func RunAll(parentDir string) (*Report, error) {
 		}
 		tt.Key(ui.Alt|ui.Shift, ui.KeyQ)
 		tt.Frame()
-		if _, ok := bui.TargetBounds("settings-shortcut-conflict-notice"); !ok {
+		if !targetPainted(tt, "settings-shortcut-conflict-notice") {
 			return "", fmt.Errorf("expected settings-shortcut-conflict-notice on duplicate chord")
 		}
 
@@ -1971,7 +1982,7 @@ func RunAll(parentDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Frame()
-		if _, ok := bui.TargetBounds("history-error-action"); !ok {
+		if !targetPainted(tt, "history-error-action") {
 			return "", fmt.Errorf("expected history-error-action (重新对比) when note changes externally on disk")
 		}
 		if err := clickTarget(tt, "history-error-action"); err != nil {
