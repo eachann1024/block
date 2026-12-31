@@ -806,6 +806,18 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 				}
 				s.inputHandle.Focus()
 			},
+			onSelectHit: func(idx int) {
+				s.inputHandle.Focus()
+				if !s.st.isResultFresh(s.query) {
+					s.ensureFreshHits()
+					return
+				}
+				if s.st.selectionLost {
+					return
+				}
+				s.selected = idx
+				s.Invalidate()
+			},
 			onOpenHit: func(idx int) {
 				if !s.st.isResultFresh(s.query) {
 					s.ensureFreshHits()

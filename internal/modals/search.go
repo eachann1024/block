@@ -1418,6 +1418,18 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 					},
 					allowEmptyFoldersSearch: m.SearchFn != nil,
 					onSearchAll:             m.widenSearchScope,
+					onSelectHit: func(idx int) {
+						m.searchInputHandle.Focus()
+						if !st.isResultFresh(m.searchQuery) {
+							m.ensureFreshSearchHits()
+							return
+						}
+						if st.selectionLost {
+							return
+						}
+						m.searchSelected = idx
+						m.requestRedraw()
+					},
 					onOpenHit: func(idx int) {
 						if !st.isResultFresh(m.searchQuery) {
 							m.ensureFreshSearchHits()
@@ -1855,6 +1867,7 @@ type searchBodyOptions struct {
 	// dragWindow 让独立搜索小窗按住边缘和空白处就能拖动（小窗没有标题栏）。
 	dragWindow         bool
 	onSearchAll        func()
+	onSelectHit        func(idx int)
 	onOpenHit          func(idx int)
 	onPersistListWidth func(float32)
 	onPreviewReady     func()
@@ -1953,6 +1966,10 @@ func renderSearchResults(
 		return
 	}
 
+	onSelectHit := opts.onSelectHit
+	if !showPreview {
+		onSelectHit = nil
+	}
 	list := ui.Column(c.Key("search-results-wrap")).FillWidth().Grow(1).MinHeight(0).Clip()
 	list.Children(func() {
 		scroll := bui.Scroll(c.Key("search-results"), &st.resultsScroll).
@@ -1960,7 +1977,7 @@ func renderSearchResults(
 		scroll.Children(func() {
 			// 结果已按「标题命中在前、正文命中在后」排好，直接往下画。
 			for ix := range hits {
-				renderSearchHitRowView(c, pal, st, ix, hits[ix], hitMetaAt(st, ix, hits[ix], query), ix == selected, opts.onOpenHit)
+				renderSearchHitRowView(c, pal, st, ix, hits[ix], hitMetaAt(st, ix, hits[ix], query), ix == selected, onSelectHit, opts.onOpenHit)
 			}
 		})
 		renderGlassScrollEdges(c, "search-results-edge", &st.resultsScroll, edgeBG)
@@ -2076,7 +2093,8 @@ func searchSnippetAround(text string, marks [][2]int) (string, [][2]int) {
 }
 
 // renderSearchHitRowView 画列表里的一条：第一行标题；第二行正文命中给片段，标题命中给所在文件夹。
-// 选中的那条在右边带一个回车图标。
+// 单击选中并在右侧预览，双击或点选中行右边的回车图标才打开；
+// onSelectHit 为 nil（窗口太窄、没有预览）时单击直接打开。
 func renderSearchHitRowView(
 	c *ui.Context,
 	pal theme.Palette,
@@ -2085,6 +2103,7 @@ func renderSearchHitRowView(
 	hit model.SearchHit,
 	meta searchHitMeta,
 	selected bool,
+	onSelectHit func(idx int),
 	onOpenHit func(idx int),
 ) {
 	rowID := fmt.Sprintf("search-hit-%d", idx)
@@ -2114,6 +2133,7 @@ func renderSearchHitRowView(
 		// 正文命中的副行给了片段，所在文件夹放进悬停气泡，重名笔记也分得清。
 		bui.Tooltip(c, row, meta.folder)
 	}
+	open := false
 	row.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			bui.HighlightedFadeText(c, label, meta.titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).FixedLineHeight(theme.LineBody)
@@ -2122,12 +2142,34 @@ func renderSearchHitRowView(
 			}
 		})
 		if selected {
-			icons.Draw(c, icons.KeyReturn, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
+			tip := theme.Tr("打开笔记", "Open note")
+			if onSelectHit != nil {
+				tip = theme.Tr("双击或回车打开", "Double-click or press Enter to open")
+			}
+			btn := bui.IconButton(c, icons.KeyReturn, bui.IconButtonOptions{
+				ID:       "search-hit-open",
+				Label:    theme.Tr("打开笔记", "Open note"),
+				Tooltip:  tip,
+				Variant:  bui.IconPlain,
+				Size:     theme.LineBody, // 不高过标题行，没有副行的结果选中时不会被撑高
+				IconSize: theme.IconInline,
+			}).TabStop(false)
+			open = btn.Clicked()
 		}
 	})
 
 	bui.Probe(row, rowID)
-	if row.Clicked() && onOpenHit != nil {
+	switch {
+	case row.DoubleClicked():
+		open = true
+	case row.Clicked():
+		if onSelectHit != nil {
+			onSelectHit(idx)
+		} else {
+			open = true
+		}
+	}
+	if open && onOpenHit != nil {
 		onOpenHit(idx)
 	}
 }
