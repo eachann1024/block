@@ -2065,8 +2065,18 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 			}
 			hovered := box.Hovered()
 			expandClicked := false
+			failed := !it.hasImage && !it.loading && !it.deferred && (s.previewMedia != nil || s.imageLoadFailed(it.src))
+			if failed {
+				bui.WrappedTooltip(c, box, imageFailedTip(it.src))
+			}
 			box.Children(func() {
-				if it.hasImage {
+				if failed {
+					action := ""
+					if it.isRemote && !readOnly {
+						action = theme.Tr("重试", "Retry")
+					}
+					renderImageFailed(c, it.alt, it.src, action, s.scale(48), hovered && action != "")
+				} else if it.hasImage {
 					ui.Image(c, themedImageSource(it.imgSrc, pal.Dark)).FillWidth()
 					if previewExpandable {
 						if bui.DrawMediaExpandBadge(c, fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("点击放大", "Click to zoom"), hovered) {
@@ -2107,18 +2117,10 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 						}
 						lbl := it.alt
 						if lbl == "" {
-							lbl = it.src
+							lbl = imageSourceLabel(it.src)
 						}
 						if it.loading && lbl == "" {
 							lbl = theme.Tr("加载图片…", "Loading image…")
-						}
-						if phActive {
-							bui.SemanticTag(c.Key("inline-img-ph-retry"), bui.TagOptions{
-								Label:   theme.Tr("点击重试", "Click to retry"),
-								Tone:    bui.TagAccent,
-								Pill:    true,
-								Compact: true,
-							})
 						}
 						txtCol := pal.TextSecondary
 						if phActive {
@@ -5054,6 +5056,8 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 			}
 		}
 	}
+	imgFailed := !isVideo && !hasImage && !imgLoading && b.ImageSrc != "" &&
+		(s.previewMedia != nil || s.imageLoadFailed(b.ImageSrc))
 	previewExpandable := s.previewMedia != nil && !isVideo && hasImage && s.onPreviewMediaOpen != nil
 	docExpandable := s.previewMedia == nil && !isVideo && hasImage
 	picCursor := ui.CursorDefault
@@ -5119,6 +5123,9 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				}
 			}
 			s.recordImageLayoutBounds(id, picBox)
+			if imgFailed {
+				bui.WrappedTooltip(c, picBox, imageFailedTip(b.ImageSrc))
+			}
 			picBox.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				bui.RecordBounds(fmt.Sprintf("image-%d", id), r)
 				if s.recordImageWinRect(id, r) && isFocused {
@@ -5154,6 +5161,15 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					}
 				} else if hasImage {
 					ui.Image(c, themedImageSource(imgSrc, pal.Dark)).FillWidth()
+				} else if imgFailed {
+					action := ""
+					if !readOnly {
+						action = theme.Tr("重新选择", "Choose again")
+						if isRemoteImg {
+							action = theme.Tr("重试", "Retry")
+						}
+					}
+					renderImageFailed(c, b.ImageAlt, b.ImageSrc, action, s.imagePlaceholderHeight(b, widthPct), picHovered && !dragging)
 				} else {
 					phActive := picHovered && !dragging && !imgLoading
 					phBG := pal.CodeBlockBG
@@ -5175,9 +5191,8 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						}
 						lbl := b.ImageAlt
 						if lbl == "" && s.blockViews.remote == nil {
-							lbl = b.ImageSrc
+							lbl = imageSourceLabel(b.ImageSrc)
 						}
-						canRetry := isRemoteImg && !imgLoading && phActive && !readOnly && lbl != ""
 						if lbl == "" {
 							if imgLoading {
 								lbl = theme.Tr("加载图片…", "Loading image…")
@@ -5187,15 +5202,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 								lbl = theme.Tr("图片", "Image")
 							}
 						}
-						if canRetry {
-							bui.SemanticTag(c.Key("img-ph-retry"), bui.TagOptions{
-								Label:   theme.Tr("点击重试", "Click to retry"),
-								Tone:    bui.TagAccent,
-								Pill:    true,
-								Compact: true,
-							})
-						}
-						ui.Text(c.Key("img-ph-label"), lbl).FontSize(theme.FontBody).TextColor(txtCol).MinWidth(0).Shrink(1)
+						bui.FadeText(c.Key("img-ph-label"), lbl).FontSize(theme.FontBody).TextColor(txtCol)
 					})
 				}
 				if previewExpandable {
