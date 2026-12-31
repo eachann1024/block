@@ -3,6 +3,7 @@ package files
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -48,6 +49,7 @@ type indexedFile struct {
 	hasData              bool
 	compressed           bool
 	tooLargeOrBinary     bool
+	readFailed           bool
 	hasASCIIFoldNonASCII bool
 	hasCaseFoldNonASCII  bool
 	hanInitialMask       uint32
@@ -72,6 +74,7 @@ type indexedRoot struct {
 }
 
 type rootRefresh struct {
+	followup    *rootRefresh
 	done        chan struct{}
 	invalidated bool
 	files       []*indexedFile
@@ -291,12 +294,12 @@ func (f *indexedFile) setData(raw []byte, owned, compact bool) {
 // allocating a full uncompressed copy of every note during a cold scan.
 // A size change or short read falls back to a normal complete read.
 func (b *searchBuffer) read(path string, size int64) ([]byte, error) {
-	if cap(b.data) < int(size)+1 {
-		b.data = make([]byte, size+1)
-	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
+	}
+	if cap(b.data) < int(size)+1 {
+		b.data = make([]byte, size+1)
 	}
 	n, err := file.Read(b.data[:size+1])
 	_ = file.Close()
@@ -304,6 +307,20 @@ func (b *searchBuffer) read(path string, size int64) ([]byte, error) {
 		return b.data[:n], nil
 	}
 	return os.ReadFile(path)
+}
+
+// A cache miss is not proof that a failed read has recovered. Verify the
+// body once without retaining it, then leave valid text for on-demand reads.
+func (f *indexedFile) retryUncached() {
+	file, err := os.Open(f.path)
+	if err != nil {
+		f.readFailed = true
+		return
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, maxSearchFileBytes+1))
+	f.readFailed = err != nil
+	f.tooLargeOrBinary = err == nil && (len(raw) > maxSearchFileBytes || !utf8.Valid(raw))
 }
 
 func buildIndexedFile(d discoveredSearchFile, allowBody bool, scratch *searchBuffer) *indexedFile {
@@ -327,7 +344,7 @@ func buildIndexedFile(d discoveredSearchFile, allowBody bool, scratch *searchBuf
 		raw, err = os.ReadFile(f.path)
 	}
 	if err != nil {
-		f.tooLargeOrBinary = true
+		f.readFailed = true
 		return f
 	}
 	f.setData(raw, !borrow, borrow)
@@ -498,6 +515,12 @@ func scanIndexedRoot(ctx context.Context, cleanRoot, optsKey string, opts ScanOp
 		if old := byPath[d.fullPath]; old != nil &&
 			old.stem == d.stem && old.relStem == d.relStem && old.notebook == d.notebook &&
 			old.modTimeNano == d.modified && old.size == d.size {
+			// A failed read says nothing about the body. Retry on the next
+			// walk even when the file's metadata has not changed.
+			if old.readFailed {
+				toRead = append(toRead, i)
+				continue
+			}
 			files[i] = old
 			cachedBytes.Add(int64(len(old.data)))
 			continue
@@ -535,6 +558,8 @@ func scanIndexedRoot(ctx context.Context, cleanRoot, optsKey string, opts ScanOp
 						cachedBytes.Add(-used)
 						f.data, f.hasData, f.compressed, f.filter = nil, false, false, nil
 					}
+				} else if old := byPath[d.fullPath]; !f.tooLargeOrBinary && old != nil && old.readFailed {
+					f.retryUncached()
 				}
 				files[i] = f
 			}
@@ -548,6 +573,15 @@ func scanIndexedRoot(ctx context.Context, cleanRoot, optsKey string, opts ScanOp
 		wg.Wait()
 		if err := ctx.Err(); err != nil {
 			return nil, false, err
+		}
+		if !changed {
+			// Only retries were queued. Repeated failures are unchanged.
+			for _, i := range toRead {
+				if !files[i].readFailed {
+					changed = true
+					break
+				}
+			}
 		}
 	}
 
@@ -642,6 +676,15 @@ func (idx *searchIndex) loadRoot(ctx context.Context, root string, opts ScanOpti
 		if pending == nil {
 			break
 		}
+		var earlier *rootRefresh
+		if refresh && !skipRecent {
+			// A watcher may have observed a write after this walk passed the
+			// file. Share one subsequent walk without delaying the first search.
+			if pending.followup == nil {
+				pending.followup = &rootRefresh{done: make(chan struct{})}
+			}
+			earlier, pending = pending, pending.followup
+		}
 		idx.mu.Unlock()
 		select {
 		case <-ctx.Done():
@@ -652,11 +695,18 @@ func (idx *searchIndex) loadRoot(ctx context.Context, root string, opts ScanOpti
 				idx.mu.Lock()
 				continue
 			}
-			return pending.files, pending.changed, pending.err
+			return pending.files, pending.changed || (earlier != nil && earlier.changed), pending.err
 		}
 	}
 	job := &rootRefresh{done: make(chan struct{})}
 	idx.refreshing[key] = job
+	idx.mu.Unlock()
+	return idx.buildRoot(ctx, key, opts, job)
+}
+
+func (idx *searchIndex) buildRoot(ctx context.Context, key searchIndexRootKey, opts ScanOptions, job *rootRefresh) ([]*indexedFile, bool, error) {
+	root := key.root
+	idx.mu.Lock()
 	for {
 		job.invalidated = false
 		var previous []*indexedFile
@@ -689,7 +739,14 @@ func (idx *searchIndex) loadRoot(ctx context.Context, root string, opts ScanOpti
 			}
 		}
 		job.err, job.changed = err, changed
-		delete(idx.refreshing, key)
+		if job.followup != nil {
+			// Forced refreshes run in the background, independent of the
+			// initiating search's cancellation or failure.
+			idx.refreshing[key] = job.followup
+			go idx.buildRoot(context.Background(), key, opts, job.followup)
+		} else {
+			delete(idx.refreshing, key)
+		}
 		close(job.done)
 		idx.mu.Unlock()
 		return job.files, job.changed, job.err
@@ -1229,13 +1286,17 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 	return out, nil
 }
 
+func (f *indexedFile) skipBody() bool {
+	return f.readFailed || f.tooLargeOrBinary
+}
+
 // A multi-token hit needs every token, unless the whole phrase can
 // match phonetically. Avoid decompressing bodies that cannot supply both.
 func (f *indexedFile) mayMatchSlow(spec searchQuerySpec) bool {
 	if f.mayMatchPinyin(spec) {
 		return true
 	}
-	if f.tooLargeOrBinary || len(spec.foldedTokens) < 2 {
+	if f.skipBody() || len(spec.foldedTokens) < 2 {
 		return false
 	}
 	for i, token := range spec.foldedTokens {
@@ -1253,7 +1314,7 @@ func (f *indexedFile) mayMatchPinyin(spec searchQuerySpec) bool {
 }
 
 func (f *indexedFile) mayMatchReading(raw, q string, m *fuzzy.BodyPinyinMatcher) bool {
-	if m == nil || f.tooLargeOrBinary {
+	if m == nil || f.skipBody() {
 		return false
 	}
 	if !f.hasData {
@@ -1284,7 +1345,7 @@ func indexedFileData(f *indexedFile, buf *searchBuffer) ([]byte, bool, bool, uin
 			return data, f.hasASCIIFoldNonASCII, f.hasCaseFoldNonASCII, f.hanInitialMask
 		}
 	}
-	if f.tooLargeOrBinary {
+	if f.skipBody() {
 		return nil, false, false, 0
 	}
 	raw, err := os.ReadFile(f.path)

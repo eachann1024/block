@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"block/internal/files"
+	"block/internal/fuzzy"
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
@@ -99,6 +100,7 @@ type searchPaletteState struct {
 	prefetchCancel    context.CancelFunc
 	indexRefreshDirty atomic.Bool
 	revealSelected    bool
+	selectionLost     bool // Ignore confirmation until the replacement selection has been drawn.
 	hitMeta           []searchHitMeta
 	listWidth         float32
 	listResizing      bool
@@ -115,6 +117,7 @@ type searchPaletteState struct {
 	asyncMu         sync.Mutex
 	asyncPending    bool
 	asyncGen        uint64
+	asyncIndexVer   uint64
 	asyncQuery      string
 	asyncHits       []model.SearchHit
 	asyncMeta       []searchHitMeta
@@ -167,12 +170,15 @@ func (st *searchPaletteState) scheduleAsyncSearch(
 		if ctx.Err() != nil || st.searchGen.Load() != gen {
 			return
 		}
+		// A refresh can publish while this query runs or waits for the UI.
+		// Only reuse hits against the revision observed before reading the index.
+		indexVer := files.SearchIndexVersion()
 		hits, meta, errMsg := runFn(ctx)
 		if ctx.Err() != nil {
 			return
 		}
 		st.searchInFlight.Store(false)
-		if st.storeAsyncResult(gen, normQ, hits, meta, errMsg) && onDone != nil {
+		if st.storeAsyncResult(gen, indexVer, normQ, hits, meta, errMsg) && onDone != nil {
 			onDone()
 		}
 	}
@@ -202,7 +208,7 @@ func (st *searchPaletteState) clearAsync() {
 	st.asyncMu.Unlock()
 }
 
-func (st *searchPaletteState) storeAsyncResult(gen uint64, query string, hits []model.SearchHit, meta []searchHitMeta, errMsg string) bool {
+func (st *searchPaletteState) storeAsyncResult(gen, indexVer uint64, query string, hits []model.SearchHit, meta []searchHitMeta, errMsg string) bool {
 	if st.searchGen.Load() != gen {
 		return false
 	}
@@ -213,6 +219,7 @@ func (st *searchPaletteState) storeAsyncResult(gen uint64, query string, hits []
 	}
 	st.asyncPending = true
 	st.asyncGen = gen
+	st.asyncIndexVer = indexVer
 	st.asyncQuery = query
 	st.asyncHits = hits
 	st.asyncMeta = meta
@@ -227,6 +234,7 @@ func (st *searchPaletteState) consumeAsyncResult(hits *[]model.SearchHit, select
 		return
 	}
 	resGen := st.asyncGen
+	indexVer := st.asyncIndexVer
 	resQuery := st.asyncQuery
 	resHits := st.asyncHits
 	resMeta := st.asyncMeta
@@ -238,7 +246,7 @@ func (st *searchPaletteState) consumeAsyncResult(hits *[]model.SearchHit, select
 	st.asyncErr = ""
 	st.asyncMu.Unlock()
 
-	st.applySearchHits(resGen, resQuery, resHits, resMeta, resErr, hits, selected, errMsg)
+	st.applySearchHits(resGen, resQuery, indexVer, resHits, resMeta, resErr, hits, selected, errMsg, false)
 }
 
 func (st *searchPaletteState) markClosed(now time.Time) {
@@ -261,26 +269,94 @@ func searchHitsSame(a, b []model.SearchHit) bool {
 	return true
 }
 
+// Confirmation can see an edit before the new results have been drawn.
+// Literal matching folds more than the pinyin matcher, which lowercases
+// the original query and each token (e.g. ſhanghai and shanghai).
+func (st *searchPaletteState) equivalentSearchQuery(a, b string, before, after []model.SearchHit) bool {
+	if strings.ToLower(a) == strings.ToLower(b) {
+		return true
+	}
+	if fuzzy.FoldString(a) != fuzzy.FoldString(b) {
+		return false
+	}
+	left, right := fuzzy.Tokens(a), fuzzy.Tokens(b)
+	if len(left) != len(right) {
+		return false
+	}
+	// compileSearchQuery keeps the first spelling of each folded token.
+	// The body token pass runs only with at least two distinct tokens.
+	if len(left) > 1 {
+		seen := make(map[string]bool, len(left))
+		changed := false
+		for i, token := range left {
+			key := fuzzy.FoldString(token)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			if token != right[i] && (fuzzy.CanMatchBodyPinyin(token) || fuzzy.CanMatchBodyPinyin(right[i])) {
+				changed = true
+			}
+		}
+		return !changed || len(seen) < 2
+	}
+	if fuzzy.CanMatchBodyPinyin(a) || fuzzy.CanMatchBodyPinyin(b) {
+		return false
+	}
+	// A relative path can also match by pinyin initials alone (ſh vs sh).
+	if strings.Contains(a, "/") {
+		return true
+	}
+	return !pathPinyinChanged(a, b, before, st.rootsForScope(st.appliedScope)) &&
+		!pathPinyinChanged(a, b, after, st.effectiveRoots())
+}
+
+func pathPinyinChanged(a, b string, hits []model.SearchHit, roots []string) bool {
+	for _, hit := range hits {
+		if !hit.TitleMatch {
+			continue
+		}
+		if _, ok := fuzzy.Score(a, []string{hit.Title}, nil, false); ok {
+			continue
+		}
+		for _, root := range roots {
+			rel, err := filepath.Rel(root, hit.Path)
+			if err != nil || !filepath.IsLocal(rel) || filepath.Dir(rel) == "." {
+				continue
+			}
+			stem := filepath.ToSlash(filepath.Join(filepath.Dir(rel), hit.Title))
+			if len(fuzzy.FindFoldRanges(stem, a)) == 0 && (len(fuzzy.FindPinyinRanges(stem, a)) > 0) != (len(fuzzy.FindPinyinRanges(stem, b)) > 0) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (st *searchPaletteState) applySearchHits(
 	gen uint64,
 	normQuery string,
+	indexVer uint64,
 	resHits []model.SearchHit,
 	resMeta []searchHitMeta,
 	resErr string,
 	hits *[]model.SearchHit,
 	selected *int,
 	errMsg *string,
+	confirming bool,
 ) {
 	prevQuery := st.appliedQuery
 	sameHits := prevQuery == normQuery && searchHitsSame(*hits, resHits)
+	// Switching scope can reorder or remove the selected path before the next draw.
+	keepSelection := prevQuery == normQuery || confirming && st.equivalentSearchQuery(prevQuery, normQuery, *hits, resHits)
 	prevPath := ""
-	if prevQuery != "" && prevQuery == normQuery && *selected >= 0 && *selected < len(*hits) {
+	if prevQuery != "" && keepSelection && *selected >= 0 && *selected < len(*hits) {
 		prevPath = (*hits)[*selected].Path
 	}
 	st.appliedGen = gen
 	st.appliedQuery = normQuery
 	st.appliedScope = st.scopeFolder
-	st.appliedIndexVer = files.SearchIndexVersion()
+	st.appliedIndexVer = indexVer
 	if !sameHits {
 		st.rowRenderGen++
 	}
@@ -292,9 +368,15 @@ func (st *searchPaletteState) applySearchHits(
 		for i, h := range resHits {
 			if cleanPathEqual(h.Path, prevPath) {
 				nextSel = i
+				prevPath = ""
 				break
 			}
 		}
+	}
+	if !keepSelection {
+		st.selectionLost = false
+	} else if prevPath != "" {
+		st.selectionLost = true
 	}
 	*selected = nextSel
 	if nextSel == 0 && !sameHits {
@@ -822,10 +904,14 @@ func (st *searchPaletteState) currentNotebookScope(active string) string {
 }
 
 func (st *searchPaletteState) effectiveRoots() []string {
-	if st.scopeFolder == "" {
+	return st.rootsForScope(st.scopeFolder)
+}
+
+func (st *searchPaletteState) rootsForScope(scope string) []string {
+	if scope == "" {
 		return st.folders
 	}
-	return []string{st.scopeFolder}
+	return []string{scope}
 }
 
 func (st *searchPaletteState) toggleScopeMenu() {
@@ -1118,7 +1204,7 @@ func (m *Manager) runSearchWithDelay(delay time.Duration) {
 	}
 
 	if testing.Testing() || bui.IsProbeEnabled() || m.SearchFn != nil {
-		m.runSearchSync(gen, folders)
+		m.runSearchSync(gen, folders, false)
 		return
 	}
 
@@ -1145,8 +1231,9 @@ func (m *Manager) runSearchWithDelay(delay time.Duration) {
 	}, m.requestRedraw)
 }
 
-func (m *Manager) runSearchSync(gen uint64, folders []string) {
+func (m *Manager) runSearchSync(gen uint64, folders []string, confirming bool) {
 	st := m.searchState()
+	indexVer := files.SearchIndexVersion()
 	hits, meta, errMsg := executeSearchQuery(
 		st,
 		m.searchQuery,
@@ -1157,7 +1244,7 @@ func (m *Manager) runSearchSync(gen uint64, folders []string) {
 		m.host,
 	)
 	m.searchAllNB = st.scopeFolder == ""
-	st.applySearchHits(gen, strings.TrimSpace(m.searchQuery), hits, meta, errMsg, &m.searchHits, &m.searchSelected, &m.searchErr)
+	st.applySearchHits(gen, strings.TrimSpace(m.searchQuery), indexVer, hits, meta, errMsg, &m.searchHits, &m.searchSelected, &m.searchErr, confirming)
 }
 
 func (m *Manager) ensureFreshSearchHits() {
@@ -1183,7 +1270,7 @@ func (m *Manager) ensureFreshSearchHits() {
 		st.resultsScroll.Y = 0
 		return
 	}
-	m.runSearchSync(gen, folders)
+	m.runSearchSync(gen, folders, true)
 }
 
 func stepHitSelection(selected *int, total int, st *searchPaletteState, delta int) {
@@ -1217,9 +1304,13 @@ func (m *Manager) widenSearchScope() {
 
 // openSelectedOrWiden：有结果就打开选中项；当前范围没结果时，回车等于「去全部笔记本搜」。
 func (m *Manager) openSelectedOrWiden() {
+	m.ensureFreshSearchHits()
 	st := m.searchState()
 	if len(m.searchHits) == 0 && strings.TrimSpace(m.searchQuery) != "" && st.scopeFolder != "" && m.searchErr == "" {
 		m.widenSearchScope()
+		return
+	}
+	if st.selectionLost {
 		return
 	}
 	m.openSearchHit(m.searchSelected)
@@ -1243,6 +1334,7 @@ func (m *Manager) openSearchHit(idx int) {
 func (m *Manager) renderSearchModal(c *ui.Context) {
 	pal := theme.Ocean()
 	st := m.searchState()
+	defer func() { st.selectionLost = false }()
 	st.consumeAsyncResult(&m.searchHits, &m.searchSelected, &m.searchErr)
 	if st.indexRefreshDirty.Swap(false) && strings.TrimSpace(m.searchQuery) != "" {
 		m.runSearch()
@@ -1308,10 +1400,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 										m.runSearch()
 									}
 								},
-								onOpenSelected: func() {
-									m.ensureFreshSearchHits()
-									m.openSelectedOrWiden()
-								},
+								onOpenSelected: m.openSelectedOrWiden,
 								onToggleScope: func() {
 									if m.toggleScope() {
 										m.runSearch()
@@ -1332,6 +1421,9 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 					onOpenHit: func(idx int) {
 						if !st.isResultFresh(m.searchQuery) {
 							m.ensureFreshSearchHits()
+							return
+						}
+						if st.selectionLost {
 							return
 						}
 						m.searchSelected = idx
@@ -1368,7 +1460,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 				m.moveSearchSelection(-1)
 			}
 		}
-		if backdrop.OverlayShortcut(0, ui.KeyEnter) {
+		if backdrop.OverlayShortcut(0, ui.KeyEnter) && !c.ShortcutRepeated() {
 			if st.scopeMenuOpen {
 				if m.acceptScopeCursor() {
 					m.runSearch()
@@ -1477,6 +1569,13 @@ func renderSearchHeaderView(
 			}
 		})
 
+		// ObserveInput runs just before OnTextKey, which omits the repeat flag.
+		var enterRepeated bool
+		in.ObserveInput(func(ev ui.InputEvent) {
+			if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEnter {
+				enterRepeated = ev.Repeat
+			}
+		})
 		in.OnTextKey(func(k ui.TextKey) bool {
 			switch k.Key {
 			case ui.KeyDown:
@@ -1490,6 +1589,11 @@ func renderSearchHeaderView(
 				}
 				return true
 			case ui.KeyEnter:
+				if enterRepeated {
+					return true
+				}
+				// Earlier input in this frame is not yet in the bound query.
+				*query = k.Text()
 				if st.scopeMenuOpen {
 					if cb.onAcceptScope != nil {
 						cb.onAcceptScope()

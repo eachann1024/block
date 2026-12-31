@@ -549,7 +549,7 @@ func (s *SearchWindowController) runSearchWithDelay(delay time.Duration) {
 	}
 
 	if testing.Testing() || bui.IsProbeEnabled() || s.SearchFn != nil {
-		s.runSearchSync(gen, folders)
+		s.runSearchSync(gen, folders, false)
 		return
 	}
 
@@ -576,7 +576,8 @@ func (s *SearchWindowController) runSearchWithDelay(delay time.Duration) {
 	}, s.Invalidate)
 }
 
-func (s *SearchWindowController) runSearchSync(gen uint64, folders []string) {
+func (s *SearchWindowController) runSearchSync(gen uint64, folders []string, confirming bool) {
+	indexVer := files.SearchIndexVersion()
 	hits, meta, errMsg := executeSearchQuery(
 		&s.st,
 		s.query,
@@ -586,7 +587,7 @@ func (s *SearchWindowController) runSearchSync(gen uint64, folders []string) {
 		s.SearchFn,
 		s.host,
 	)
-	s.st.applySearchHits(gen, strings.TrimSpace(s.query), hits, meta, errMsg, &s.hits, &s.selected, &s.errMsg)
+	s.st.applySearchHits(gen, strings.TrimSpace(s.query), indexVer, hits, meta, errMsg, &s.hits, &s.selected, &s.errMsg, confirming)
 }
 
 func (s *SearchWindowController) ensureFreshHits() {
@@ -611,7 +612,22 @@ func (s *SearchWindowController) ensureFreshHits() {
 		s.st.resultsScroll.Y = 0
 		return
 	}
-	s.runSearchSync(gen, folders)
+	s.runSearchSync(gen, folders, true)
+}
+
+func (s *SearchWindowController) openSelectedOrWiden() {
+	s.ensureFreshHits()
+	if len(s.hits) == 0 && s.st.scopeFolder != "" && strings.TrimSpace(s.query) != "" {
+		if s.st.resetScopeAll() {
+			s.runSearch()
+		}
+		s.inputHandle.Focus()
+		return
+	}
+	if s.st.selectionLost {
+		return
+	}
+	s.openHit(s.selected)
 }
 
 func (s *SearchWindowController) openHit(idx int) {
@@ -704,6 +720,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 	c.SetTheme(&uiTheme)
 	c.SetMenuPresentation(ui.PopoverMenus)
 
+	defer func() { s.st.selectionLost = false }()
 	s.st.consumeAsyncResult(&s.hits, &s.selected, &s.errMsg)
 	if s.st.indexRefreshDirty.Swap(false) && strings.TrimSpace(s.query) != "" {
 		s.runSearch()
@@ -765,17 +782,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 							}
 							s.inputHandle.Focus()
 						},
-						onOpenSelected: func() {
-							s.ensureFreshHits()
-							if len(s.hits) == 0 && s.st.scopeFolder != "" && strings.TrimSpace(s.query) != "" {
-								if s.st.resetScopeAll() {
-									s.runSearch()
-								}
-								s.inputHandle.Focus()
-								return
-							}
-							s.openHit(s.selected)
-						},
+						onOpenSelected: s.openSelectedOrWiden,
 						onToggleScope: func() {
 							if s.st.toggleScope(activeNotebook) {
 								s.runSearch()
@@ -802,6 +809,9 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 			onOpenHit: func(idx int) {
 				if !s.st.isResultFresh(s.query) {
 					s.ensureFreshHits()
+					return
+				}
+				if s.st.selectionLost {
 					return
 				}
 				s.selected = idx
@@ -832,22 +842,14 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 			stepHitSelection(&s.selected, len(s.hits), &s.st, -1)
 		}
 	}
-	if c.Shortcut(0, ui.KeyEnter) {
+	if c.Shortcut(0, ui.KeyEnter) && !c.ShortcutRepeated() {
 		if s.st.scopeMenuOpen {
 			if s.st.acceptScopeCursor() {
 				s.runSearch()
 			}
 			s.inputHandle.Focus()
 		} else {
-			s.ensureFreshHits()
-			if len(s.hits) == 0 && s.st.scopeFolder != "" && strings.TrimSpace(s.query) != "" {
-				if s.st.resetScopeAll() {
-					s.runSearch()
-				}
-				s.inputHandle.Focus()
-			} else {
-				s.openHit(s.selected)
-			}
+			s.openSelectedOrWiden()
 		}
 	}
 	if c.Shortcut(0, ui.KeyTab) {
