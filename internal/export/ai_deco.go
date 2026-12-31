@@ -394,8 +394,12 @@ func aiDecoErrReason(err error) string {
 	}
 	low := strings.ToLower(err.Error())
 	switch {
+	case strings.Contains(low, "usage limit") || strings.Contains(low, "usage_limit"):
+		return theme.Tr("已达用量上限，请切换模型或稍后重试", "usage limit reached; switch models or retry later")
 	case strings.Contains(low, "402") || strings.Contains(low, "balance") || strings.Contains(low, "quota"):
 		return theme.Tr("AI 余额不足", "Insufficient AI credit")
+	case strings.Contains(low, "429") || strings.Contains(low, "rate limit") || strings.Contains(low, "rate_limit") || strings.Contains(low, "too many requests"):
+		return theme.Tr("请求过于频繁，请稍后重试", "rate limit reached; retry later")
 	case strings.Contains(low, "401") || strings.Contains(low, "403") || strings.Contains(low, "api key") || strings.Contains(low, "密钥"):
 		return theme.Tr("密钥无效", "invalid API key")
 	case strings.Contains(low, "deadline") || strings.Contains(low, "timeout") || strings.Contains(low, "timed out"):
@@ -404,6 +408,31 @@ func aiDecoErrReason(err error) string {
 		strings.Contains(low, "no usable") || strings.Contains(low, "empty response") || strings.Contains(low, "cannot unmarshal"):
 		return theme.Tr("AI 回复格式有误", "invalid AI response format")
 	default:
-		return truncateRunes(err.Error(), 40)
+		return truncateErrReason(err.Error(), 120)
 	}
+}
+
+// truncateErrReason shortens raw error messages without cutting inside an ASCII word.
+func truncateErrReason(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	runes := []rune(s)
+	if max <= 0 || len(runes) <= max {
+		return s
+	}
+	cut := max - 1
+	if cut < 1 {
+		return "…"
+	}
+	isASCIIWord := func(r rune) bool {
+		return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_'
+	}
+	if cut < len(runes) && isASCIIWord(runes[cut-1]) && isASCIIWord(runes[cut]) {
+		for i := cut - 1; i > cut/2; i-- {
+			if runes[i] == ' ' {
+				cut = i
+				break
+			}
+		}
+	}
+	return strings.TrimRight(string(runes[:cut]), " ,:;.-") + "…"
 }
