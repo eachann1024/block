@@ -74,7 +74,11 @@ func openBodyFontPicker(ws *app.Workspace, tt *ui.Tester) error {
 	ws.OpenSettings("appearance")
 	tt.Frame()
 	tt.Advance(popupSettle)
-	if err := clickTarget(tt, "settings-body-font-trigger"); err != nil {
+	const trigger = "settings-body-font-trigger"
+	if _, err := scrollSettingsUntilVisible(tt, trigger); err != nil {
+		return err
+	}
+	if err := clickTarget(tt, trigger); err != nil {
 		return err
 	}
 	tt.Frame()

@@ -17,18 +17,6 @@ func OpenNotificationSettings() error {
 	return openWindowsSettingsURI("ms-settings:notifications")
 }
 
-// OpenDefaultAppsSettings opens the Windows Default Apps settings page
-// without flashing a console window. On Windows 11 it registers Block's
-// capabilities and deep-links straight to Block's Default Apps page first.
-func OpenDefaultAppsSettings() error {
-	if isWindows11() {
-		_ = ensureWindowsMarkdownRegistration()
-		_, err := openDefaultAppsWindows11()
-		return err
-	}
-	return openWindowsSettingsURI("ms-settings:defaultapps")
-}
-
 func shellExecuteURI(uri string) error {
 	verbPtr, err := windows.UTF16PtrFromString("open")
 	if err != nil {

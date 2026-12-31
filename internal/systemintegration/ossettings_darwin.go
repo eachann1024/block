@@ -20,16 +20,6 @@ func OpenNotificationSettings() error {
 	)
 }
 
-// OpenDefaultAppsSettings opens macOS System Settings so the user can review
-// system defaults. macOS does not expose a dedicated default text editor pane.
-func OpenDefaultAppsSettings() error {
-	return openFirstDarwin(
-		[]string{"-b", "com.apple.systempreferences"},
-		[]string{"/System/Applications/System Settings.app"},
-		[]string{"/System/Applications/System Preferences.app"},
-	)
-}
-
 func openFirstDarwin(candidates ...[]string) error {
 	var lastErr error
 	for _, args := range candidates {

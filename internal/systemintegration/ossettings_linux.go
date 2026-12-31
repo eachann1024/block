@@ -18,17 +18,6 @@ func OpenNotificationSettings() error {
 	)
 }
 
-// OpenDefaultAppsSettings launches the desktop environment's default
-// applications settings panel if a supported settings manager is installed.
-func OpenDefaultAppsSettings() error {
-	return launchFirstLinuxSettings(
-		[]string{"gnome-control-center", "default-apps"},
-		[]string{"systemsettings", "kcm_componentchooser"},
-		[]string{"systemsettings5", "kcm_componentchooser"},
-		[]string{"xfce4-mime-settings"},
-	)
-}
-
 func launchFirstLinuxSettings(candidates ...[]string) error {
 	for _, args := range candidates {
 		path, err := exec.LookPath(args[0])

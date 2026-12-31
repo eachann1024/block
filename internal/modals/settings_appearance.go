@@ -8,18 +8,212 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
 func (m *Manager) resetAppearanceControls() {
 	m.fontPickerOpen = ""
 	m.themeErrorTarget = ""
-
+	m.appearanceMenu = appearanceMenu{}
 	m.settingsScroll.ScrollTo(0, 0, ui.Animation{})
 }
 
-func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
+func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
+	st := m.currentState()
+
+	body := ui.Column(c.Key("settings-appearance-body")).FillWidth().MinWidth(0).Gap(settingsGroupGap())
+	width := body.Bounds().W
+	if theme.GlassShellEnabled() && width > 0 {
+		width = max(1, width-2*theme.GlassGroupPadX)
+	}
+	body.Children(func() {
+		var preview theme.Palette
+		bui.SettingsGroup(c, "", nil, func() {
+			languages := []model.LanguageMode{model.LangZh, model.LangEn}
+			lang := max(0, slices.Index(languages, theme.Language()))
+			if m.appearanceChoice(c, width, theme.Tr("语言", "Language"), "settings-lang", &lang, []bui.SegmentOption{
+				{ID: "settings-lang-zh", Label: "简体中文"},
+				{ID: "settings-lang-en", Label: "English"},
+			}) {
+				picked := languages[lang]
+				theme.SetLanguage(picked)
+				m.mutateState(func(s *model.AppState) { s.Language = picked })
+			}
+			curTheme := st.Theme
+			if curTheme == "" {
+				curTheme = theme.CurrentThemeMode()
+			}
+			if picked, changed := m.appearanceModePicker(c, width, curTheme); changed {
+				sysDark := c.Theme().Dark
+				if mygo.App.IsReady() {
+					sysDark = mygo.Theme.IsDark()
+				}
+				theme.SetThemeMode(picked, sysDark)
+				if mygo.App.IsReady() {
+					switch picked {
+					case model.ThemeDark:
+						mygo.Theme.SetSource(mygo.ThemeDark)
+					case model.ThemeLight:
+						mygo.Theme.SetSource(mygo.ThemeLight)
+					default:
+						mygo.Theme.SetSource(mygo.ThemeSystem)
+					}
+				}
+				if m.PluginHost != nil {
+					m.PluginHost.SyncTheme()
+				}
+				m.mutateState(func(s *model.AppState) {
+					s.Theme = picked
+				})
+			}
+
+			preview = m.appearanceThemes(c, width)
+			m.appearanceAccent(c, width, st)
+			m.appearanceEffects(c, width, st)
+		})
+
+		m.appearanceTypography(c, width, st, preview)
+		if m.PluginHost != nil {
+			m.PluginHost.RenderSettingsSections(c, "appearance", m.selectSettingsTab)
+		}
+	})
+}
+
+func (m *Manager) appearanceTypography(c *ui.Context, width float32, st model.AppState, preview theme.Palette) {
+	edFont, cdFont, lh := theme.Typography()
+	if strings.TrimSpace(st.EditorFont) != "" {
+		edFont = st.EditorFont
+	}
+	if strings.TrimSpace(st.CodeFont) != "" {
+		cdFont = st.CodeFont
+	}
+	if st.LineHeight != "" {
+		lh = st.LineHeight
+	}
+	curEpoch := theme.FontEpoch()
+	if m.fontFamilies == nil || m.fontFamiliesEpoch != curEpoch {
+		m.fontFamilies = filterEditorFontFamilies(ui.FontFamilies(), edFont, cdFont)
+		m.fontFamiliesEpoch = curEpoch
+		m.codeFontFallback = resolvedCodeFontName(m.fontFamilies)
+	}
+	edDisplay := strings.TrimSpace(edFont)
+	if edDisplay == "" {
+		edDisplay = theme.Tr("默认", "Default")
+	}
+	cdDisplay := strings.TrimSpace(cdFont)
+	if cdDisplay == "" {
+		cdDisplay = m.codeFontFallback
+	}
+
+	bui.SettingsGroup(c, theme.Tr("排版", "Typography"), nil, func() {
+		appearanceTypeSample(c, st, lh, preview)
+		appearanceRow(c, width, theme.Tr("字体", "Font"), func() {
+			m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay)
+		})
+		appearanceRow(c, width, theme.Tr("代码字体", "Code font"), func() {
+			m.fontPickerTrigger(c, "settings-code-font-trigger", "code", cdDisplay)
+		})
+
+		modes := []model.LineHeightMode{model.LineHeightTight, model.LineHeightNormal, model.LineHeightLoose}
+		lhIdx := slices.Index(modes, lh)
+		if lhIdx < 0 {
+			lhIdx = 1
+		}
+		if m.appearanceChoice(c, width, theme.Tr("行高", "Line height"), "settings-lh-seg", &lhIdx, []bui.SegmentOption{
+			{ID: "settings-lh-tight", Label: theme.Tr("紧凑", "Compact")},
+			{ID: "settings-lh-normal", Label: theme.Tr("标准", "Standard")},
+			{ID: "settings-lh-loose", Label: theme.Tr("宽松", "Relaxed")},
+		}) {
+			picked := modes[lhIdx]
+			theme.SetTypography(edFont, cdFont, picked)
+			m.mutateState(func(s *model.AppState) {
+				s.LineHeight = picked
+			})
+		}
+
+		fullWidth := st.FullWidth
+		fullWidthLabel := theme.Tr("全宽正文", "Full width")
+		bui.SettingsRow(c, fullWidthLabel, func() {
+			if bui.Switch(c, "settings-full-width", fullWidthLabel, &fullWidth) {
+				on := fullWidth
+				theme.SetFullWidth(on)
+				m.mutateState(func(s *model.AppState) {
+					s.FullWidth = on
+				})
+			}
+		})
+
+		showTitle := st.ShowNoteTitleOn()
+		showTitleLabel := theme.Tr("显示标题", "Show title")
+		bui.SettingsRow(c, showTitleLabel, func() {
+			if bui.Switch(c, "settings-show-note-title", showTitleLabel, &showTitle) {
+				on := showTitle
+				m.mutateState(func(s *model.AppState) {
+					s.ShowNoteTitle = &on
+				})
+			}
+		})
+	})
+}
+
+// Keep the platform rows in the same order, including an explanation on
+// platforms whose window backend cannot draw a transparent material.
+func (m *Manager) appearanceEffects(c *ui.Context, width float32, st model.AppState) {
+	density := st.BrandDeco.EffectiveDensity()
+	const (
+		off = iota
+		minimal
+		calm
+	)
+	motion := calm
+	if st.BrandDeco.Mode == model.BrandDecoOff {
+		motion = off
+	} else if density == model.BrandDecoDensityMinimal {
+		motion = minimal
+	}
+	if m.appearanceChoice(c, width, theme.Tr("侧栏动画", "Sidebar motion"), "settings-brand-deco", &motion, []bui.SegmentOption{
+		{ID: "settings-brand-deco-off", Label: theme.Tr("关闭", "Off")},
+		{ID: "settings-brand-deco-minimal", Label: theme.Tr("简约", "Minimal")},
+		{ID: "settings-brand-deco-calm", Label: theme.Tr("舒缓", "Calm")},
+	}) {
+		m.mutateState(func(s *model.AppState) {
+			if motion == off {
+				s.BrandDeco.Mode = model.BrandDecoOff
+				return
+			}
+			if s.BrandDeco.Mode == model.BrandDecoOff {
+				s.BrandDeco.Mode = model.BrandDecoByTime
+			}
+			s.BrandDeco.Motion = model.BrandDecoMotionRich
+			s.BrandDeco.Density = model.BrandDecoDensityCalm
+			if motion == minimal {
+				s.BrandDeco.Density = model.BrandDecoDensityMinimal
+			}
+		})
+	}
+
+	label := theme.Tr("窗口透明", "Translucency")
+	appearanceRow(c, width, label, func() {
+		if !theme.WindowGlassSupported() {
+			ui.Text(c, theme.Tr("暂不支持", "Unavailable")).FontSize(theme.FontSmall).TextColor(theme.Ocean().TextSecondary)
+			return
+		}
+		on := st.WindowGlassOn()
+		if theme.WindowGlassNeedsRestart(on) {
+			ui.Text(c, theme.Tr("重启生效", "Restart to apply")).FontSize(theme.FontSmall).TextColor(theme.Ocean().TextSecondary)
+		}
+		if bui.Switch(c, "settings-window-glass", label, &on) {
+			m.mutateState(func(s *model.AppState) { s.WindowGlass = &on })
+		}
+	})
+}
+
+func (m *Manager) appearanceAccent(c *ui.Context, width float32, st model.AppState) {
 	if theme.SkinControlsColors() && !theme.SkinUsesAppAccent() {
+		if m.appearanceMenu.id == "settings-accent" {
+			m.appearanceMenu.Open = false
+		}
 		return
 	}
 	colors := []model.AccentColor{model.AccentBlue, model.AccentGreen, model.AccentClay}
@@ -34,7 +228,7 @@ func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
 		swatch := theme.AccentSwatch(color, dark)
 		options[i].DotColor = &swatch
 	}
-	if appearanceChoice(c, theme.Tr("强调色", "Accent"), "settings-accent", &active, options) {
+	if m.appearanceChoice(c, width, theme.Tr("强调色", "Accent"), "settings-accent", &active, options) {
 		m.mutateState(func(s *model.AppState) { s.AccentColor = colors[active] })
 	}
 }
@@ -42,10 +236,10 @@ func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
 func appearanceTypeSample(c *ui.Context, st model.AppState, lh model.LineHeightMode, pal theme.Palette) {
 	ui.Column(c.Key("type-sample")).FontFeatures().FillWidth().MinWidth(0).Padding(theme.Space12, 0, theme.Space12, 0).Gap(theme.Space6).Children(func() {
 		if st.ShowNoteTitleOn() {
-			ui.Text(c.Key("type-sample-title"), theme.Tr("山间手记", "Mountain notes")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+			ui.Text(c.Key("type-sample-title"), theme.Tr("山间手记", "Field notes")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 		}
-		ui.Text(c.Key("type-sample-body"), theme.Tr("晨雾未散，阳光洒在山脚的屋顶上。", "The first light touches the rooftops in the misty valley.")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontEditor).FixedLineHeight(theme.FontEditor * lh.Factor()).TextColor(pal.Text)
-		ui.Text(c.Key("type-sample-code"), theme.Tr("06:12  日出    18:36  日落", "06:12  Sunrise    18:36  Sunset")).Font(theme.ResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+		ui.Text(c.Key("type-sample-body"), theme.Tr("晨光穿过薄雾。", "Sunlight breaks through mist.")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontEditor).FixedLineHeight(theme.FontEditor * lh.Factor()).TextColor(pal.Text)
+		ui.Text(c.Key("type-sample-code"), theme.Tr("06:12  日出", "06:12  Sunrise")).Font(theme.ResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 	})
 }
 
@@ -58,18 +252,101 @@ func (m *Manager) appearanceChoices() ([]theme.SkinChoice, [2]string) {
 	return []theme.SkinChoice{{Label: theme.DefaultThemeLabel()}}, [2]string{}
 }
 
-func appearanceChoice(c *ui.Context, label, id string, active *int, options []bui.SegmentOption) bool {
+const appearanceStackWidth = 220
+
+// When even the current value no longer fits beside an English label,
+// give the control its own line. Keep the standard group divider and spacing.
+func appearanceRow(c *ui.Context, width float32, label string, control func()) {
+	if width <= 0 || width >= appearanceStackWidth {
+		bui.SettingsRow(c, label, control)
+		return
+	}
+	bui.SettingsRowFrame(ui.Column(c)).AlignItems(ui.Stretch).Gap(theme.Space4).PaddingY(theme.Space6).Children(func() {
+		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(theme.Ocean().Text)
+		ui.Row(c).MinWidth(0).AlignItems(ui.Center).Justify(ui.End).Gap(theme.Space8).Children(control)
+	})
+}
+
+// Only the open choice needs a menu. Both layouts read the same selection
+// from AppState and use the same option IDs.
+type appearanceMenu struct {
+	id string
+	bui.DropdownSelectState
+}
+
+func (m *Manager) choiceFits(c *ui.Context, width float32, label string, options []bui.SegmentOption) bool {
+	if width > 0 && width < appearanceStackWidth {
+		return false
+	}
+	// The five rows have fixed localized choices. Measure once per label
+	// and font generation, then compare against the live pane width.
+	epoch := theme.FontEpoch()
+	if m.appearanceWidths == nil || epoch != m.appearanceFontEpoch {
+		m.appearanceWidths = make(map[string]float32, 5)
+		m.appearanceFontEpoch = epoch
+	}
+	if need, ok := m.appearanceWidths[label]; ok {
+		return width <= 0 || need <= width
+	}
+	measure := func(text string) float32 {
+		w, _ := c.MeasureText(0, ui.Span{Text: text, Size: theme.FontBody, Weight: theme.WeightTitle})
+		return w
+	}
+	need := measure(label) + theme.Space16 + 2*theme.Space2 + 2*theme.GlassAccessibleBorderWidth
+	for _, opt := range options {
+		w := measure(opt.Label) + 2*theme.Space12
+		if opt.DotColor != nil {
+			w += theme.StoreStatusDotSize + theme.Space6
+		}
+		need += max(w, 2*theme.HeightCompact)
+	}
+	m.appearanceWidths[label] = need
+	return width <= 0 || need <= width
+}
+
+func (m *Manager) appearanceChoice(c *ui.Context, width float32, label, id string, active *int, options []bui.SegmentOption) bool {
 	changed := false
-	bui.SettingsRow(c, label, func() {
-		changed = bui.SegmentedControlWithOptions(c, id, active, options, bui.SegmentedControlOptions{AccessibilityLabel: label})
+	menu := &m.appearanceMenu
+	appearanceRow(c, width, label, func() {
+		open := menu.Open && menu.id == id
+		if m.choiceFits(c, width, label, options) {
+			if open {
+				menu.Open = false
+			}
+			changed = bui.SegmentedControlWithOptions(c, id, active, options, bui.SegmentedControlOptions{AccessibilityLabel: label})
+			return
+		}
+		current := options[*active]
+		opts := bui.DropdownTriggerOptions{ID: id, Label: current.Label, Borderless: true, Open: open}
+		if current.DotColor != nil {
+			opts.Swatch = *current.DotColor
+		}
+		btn := bui.DropdownTrigger(c, opts).Shrink(1).MinWidth(0).Label(label + theme.Tr("：", ": ") + current.Label)
+		if btn.Clicked() {
+			*menu = appearanceMenu{id: id, DropdownSelectState: bui.DropdownSelectState{Open: !open, Cursor: -1}}
+		}
+		if menu.id != id || !menu.Open {
+			return
+		}
+		menu.TriggerRect = btn.Bounds()
+		values := make([]bui.SelectOption, len(options))
+		for i, o := range options {
+			values[i] = bui.SelectOption{ID: o.ID, Value: o.ID, Label: o.Label}
+			if o.DotColor != nil {
+				values[i].Swatch = *o.DotColor
+			}
+		}
+		if i := bui.SelectMenu(c, id, values, &menu.DropdownSelectState, current.ID); i >= 0 && i != *active {
+			*active, changed = i, true
+		}
 	})
 	return changed
 }
 
-func appearanceModePicker(c *ui.Context, current model.ThemeMode) (model.ThemeMode, bool) {
+func (m *Manager) appearanceModePicker(c *ui.Context, width float32, current model.ThemeMode) (model.ThemeMode, bool) {
 	modes := []model.ThemeMode{model.ThemeSystem, model.ThemeLight, model.ThemeDark}
 	active := max(0, slices.Index(modes, current))
-	changed := appearanceChoice(c, theme.Tr("配色", "Color mode"), "settings-mode", &active, []bui.SegmentOption{
+	changed := m.appearanceChoice(c, width, theme.Tr("配色", "Color mode"), "settings-mode", &active, []bui.SegmentOption{
 		{ID: "settings-theme-system", Label: theme.Tr("系统", "System")},
 		{ID: "settings-theme-light", Label: theme.Tr("浅色", "Light")},
 		{ID: "settings-theme-dark", Label: theme.Tr("深色", "Dark")},
@@ -77,13 +354,14 @@ func appearanceModePicker(c *ui.Context, current model.ThemeMode) (model.ThemeMo
 	return modes[active], changed
 }
 
-func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme.SkinChoice, keys [2]string) theme.Palette {
+func (m *Manager) appearanceThemes(c *ui.Context, width float32) theme.Palette {
 	pal := theme.Ocean()
 	preview := pal
 	host := m.PluginHost
 	if host == nil {
 		return pal
 	}
+	choices, keys := m.appearanceChoices()
 	split := host.ThemesSplit()
 	apply := func(id string, err error) {
 		m.themeErrorTarget = ""
@@ -96,29 +374,28 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 		ui.Text(c, theme.Tr("主题应用失败，请重试", "Theme failed. Retry.")).FontSize(theme.FontSmall).TextColor(pal.Danger)
 	}
 	label := theme.Tr("分设深浅主题", "Separate light and dark")
-	bui.SettingsRow(c, theme.Tr("主题", "Theme"), func() {
-		bui.FadeText(c, label).MinWidth(0).Shrink(1).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
-		next := split
-		if bui.Switch(c, "settings-theme-split", label, &next) {
-			if next {
-				apply("split", host.SplitThemes())
-			} else {
-				key := keys[0]
-				if pal.Dark {
-					key = keys[1]
+	appearanceRow(c, width, theme.Tr("主题", "Theme"), func() {
+		ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+			ui.Text(c, label).MinWidth(0).Shrink(1).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			next := split
+			if bui.Switch(c, "settings-theme-split", label, &next) {
+				if next {
+					apply("split", host.SplitThemes())
+				} else {
+					key := keys[0]
+					if pal.Dark {
+						key = keys[1]
+					}
+					apply("split", host.SelectSharedTheme(key))
 				}
-				apply("split", host.SelectSharedTheme(key))
 			}
-		}
+		})
 	})
 	if m.themeErrorTarget == "split" {
 		showError()
 	}
 	// Use one column count for every row so a partial last row stays aligned.
 	available := width
-	if theme.GlassShellEnabled() {
-		available -= 2 * theme.GlassGroupPadX
-	}
 	if width <= 0 {
 		available = 6*(86+theme.Space8) - theme.Space8
 	}
@@ -162,14 +439,15 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 						btn := ui.ButtonBase(c.Key(id)).Grow(1).Basis(0).MinWidth(0).Height(previewHeight + 34).Radius(theme.RadiusMenuG).Cursor(ui.CursorPointer).Label(choice.Label)
 						bui.Probe(btn, id)
 						bui.ChoiceRowSurface(btn, active, btn.Hovered(), btn.Pressed(), false)
-						sample := theme.PreviewSkin(dark, choice.Skin)
 						if btn.Hovered() {
-							preview = sample
+							preview = theme.PreviewSkin(dark, choice.Skin)
 						}
+						// Resolve colors at paint time so offscreen tiles skip the work
+						// and draw closures do not retain an entire palette per tile.
 						btn.Children(func() {
 							ui.Column(c).Fill().Center().Gap(theme.Space4).Children(func() {
 								ui.Box(c).Size(previewWidth, previewHeight).Draw(func(p *ui.Painter, r ui.Rect) {
-									paintThemeWindow(p, r, sample, choice.Skin == nil || choice.Skin.ShellStyle != "solid")
+									paintThemeWindow(p, r, theme.PreviewSkin(dark, choice.Skin), choice.Skin == nil || choice.Skin.ShellStyle != "solid")
 								})
 								fg := pal.Text
 								if active {
