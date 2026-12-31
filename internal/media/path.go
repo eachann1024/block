@@ -3,6 +3,7 @@ package media
 import (
 	"errors"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -39,13 +40,23 @@ func WebLink(raw string) string {
 }
 
 // ReaderHost validates a link before showing an action or loading a web page.
-// HTTP and mail links keep their usual external handlers.
+// Public pages must use HTTPS. Loopback HTTP is allowed for local previews.
+// Mail links keep their usual external handlers.
 func ReaderHost(raw string) string {
 	if raw == "" || WebLink(raw) != raw {
 		return ""
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || strings.Contains(u.Host, "%") {
+	if err != nil || u.Hostname() == "" || strings.Contains(u.Host, "%") {
+		return ""
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if !isLoopbackHostname(u.Hostname()) {
+			return ""
+		}
+	default:
 		return ""
 	}
 	// Match the browser's ASCII host, including internationalized names.
@@ -59,10 +70,56 @@ func ReaderHost(raw string) string {
 			return ""
 		}
 	}
-	if port := u.Port(); port != "" && port != "443" {
+	defaultPort := "443"
+	if u.Scheme == "http" {
+		defaultPort = "80"
+	}
+	if port := u.Port(); port != "" && port != defaultPort {
 		host += ":" + port
 	}
 	return host
+}
+
+// SameReaderOrigin reports whether two embeddable URLs share scheme and host.
+// Loopback names such as localhost, 127.0.0.1 and ::1 count as the same host.
+func SameReaderOrigin(a, b string) bool {
+	ha, hb := ReaderHost(a), ReaderHost(b)
+	if ha == "" || hb == "" {
+		return false
+	}
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil || ua.Scheme != ub.Scheme {
+		return false
+	}
+	return canonicalReaderHost(ha) == canonicalReaderHost(hb)
+}
+
+func isLoopbackHostname(host string) bool {
+	h := strings.ToLower(strings.Trim(host, "[]"))
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+func canonicalReaderHost(host string) string {
+	name, port, err := net.SplitHostPort(host)
+	if err != nil {
+		name, port = host, ""
+	}
+	name = strings.Trim(name, "[]")
+	if isLoopbackHostname(name) {
+		name = "localhost"
+	}
+	if port != "" {
+		return net.JoinHostPort(name, port)
+	}
+	if strings.Contains(name, ":") {
+		return "[" + name + "]"
+	}
+	return name
 }
 
 func validReference(s string) bool {

@@ -33,6 +33,7 @@ type readerPage struct {
 	hidden                         bool
 	web                            *mygo.WebView
 	handle                         ui.Handle
+	raw                            string
 	started                        time.Time
 	ready, failed, blocked, closed atomic.Bool
 	muted                          bool
@@ -46,7 +47,7 @@ func (p *readerPage) Focused(c *ui.Context) bool {
 func (w *Workspace) NewWebPreview(raw string) editor.WebPreview {
 	win := w.Window()
 	host := media.ReaderHost(raw)
-	p := &readerPage{started: time.Now(), notify: func() {
+	p := &readerPage{raw: raw, started: time.Now(), notify: func() {
 		w.notify(theme.Tr("已阻止跨站跳转。可用浏览器打开原链接", "Cross-site redirect blocked. Open original link in browser."), "info")
 	}}
 	if host == "" || win == nil || win.IsDestroyed() || !mygo.App.IsReady() {
@@ -80,21 +81,21 @@ func (w *Workspace) NewWebPreview(raw string) editor.WebPreview {
 	}
 	fail := func() { p.failed.Store(true); invalidate() }
 	// Installing a navigation handler replaces MyGo's default origin check.
-	// Only HTTPS on the original host and port may replace the main frame.
+	// Only the original scheme, host and port may replace the main frame.
 	page.OnWillNavigate(func(e *mygo.NavigateEvent) {
-		if media.ReaderHost(e.URL) != host {
+		if !media.SameReaderOrigin(e.URL, raw) {
 			e.PreventDefault()
 			p.blocked.Store(true)
 			invalidate()
 		}
 	})
 	page.OnDidNavigate(func(dest string) {
-		if dest != "about:blank" && media.ReaderHost(dest) != host {
+		if dest != "about:blank" && !media.SameReaderOrigin(dest, raw) {
 			fail()
 		}
 	})
 	page.OnDidFinishLoad(func() {
-		if media.ReaderHost(page.URL()) == host {
+		if media.SameReaderOrigin(page.URL(), p.raw) {
 			p.ready.Store(true)
 			invalidate()
 		}

@@ -4,10 +4,13 @@ import (
 	"block/internal/feedback"
 	"block/internal/files"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image/png"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +18,7 @@ import (
 	"time"
 
 	"block/internal/app"
+	"block/internal/editor"
 	"block/internal/markdown"
 	"block/internal/modals"
 	"block/internal/model"
@@ -261,6 +265,35 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			"",
 		}, "\n")
 	}
+	var webEmbedLink string
+	if scene == "web-embed" {
+		ln, err := net.Listen("tcp", "localhost:0")
+		if err != nil {
+			return SceneShotResult{}, fmt.Errorf("listen localhost preview: %w", err)
+		}
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte("<!doctype html><html><body style=\"font-family:sans-serif;padding:28px;background:#f6f1e7;color:#243044\"><h1>本地服务预览</h1><p>localhost 页面已在笔记中展开。</p></body></html>"))
+		})}
+		go func() { _ = srv.Serve(ln) }()
+		defer srv.Close()
+		webEmbedLink = fmt.Sprintf("http://localhost:%d/", ln.Addr().(*net.TCPAddr).Port)
+		htmlPath := filepath.Join(nbDir, "demo.html")
+		htmlDoc := "<!doctype html><html><body style=\"font-family:sans-serif;padding:28px;background:#eef4ea;color:#243044\"><h1>本地 HTML 预览</h1><p>拖进笔记的 HTML 文件已展开。</p></body></html>"
+		if err := os.WriteFile(htmlPath, []byte(htmlDoc), 0o644); err != nil {
+			return SceneShotResult{}, err
+		}
+		sampleContent = strings.Join([]string{
+			"# 展开预览",
+			"",
+			"下面分别是本机地址和拖入的 HTML 文件。",
+			"",
+			"[本地服务](" + webEmbedLink + ")",
+			"",
+			"[示例页](./demo.html)",
+			"",
+		}, "\n")
+	}
 	if scene == "md-code-default" || scene == "md-code-menu" || scene == "md-code-rendered" {
 		sampleContent = strings.Join([]string{
 			"````markdown",
@@ -364,6 +397,14 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		if err := ws.SetNotebook(nbDir); err != nil {
 			return SceneShotResult{}, fmt.Errorf("SetNotebook: %w", err)
 		}
+		if scene == "web-embed" {
+			files.UpdateNoteViewState(sampleNotePath, func(nv *files.NoteViewState) {
+				nv.Embeds = map[string]files.EmbedViewState{
+					fmt.Sprintf("web:%x:%d", sha256.Sum256([]byte(webEmbedLink)), 0): {Open: true, Height: 280},
+					editor.EmbedStateKey("./demo.html", 0):                           {Open: true, Height: 280},
+				}
+			})
+		}
 		if err := ws.OpenNote(sampleNotePath, 0); err != nil {
 			return SceneShotResult{}, fmt.Errorf("OpenNote: %w", err)
 		}
@@ -377,7 +418,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 	tt.Frame()
 
 	switch scene {
-	case "workspace", "mindmap":
+	case "workspace", "mindmap", "web-embed":
 		// Already in active workspace with sample note open.
 	case "onboarding", "onboarding-solid", "onboarding-complete":
 		var clicks []string
@@ -896,7 +937,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			}
 		}
 	default:
-		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-font, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, toast, toast-tones, search, search-open, search-table, ai, ai-models, ai-stream, md-code-default, md-code-menu, md-code-rendered, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
+		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, web-embed, settings, settings-font, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, toast, toast-tones, search, search-open, search-table, ai, ai-models, ai-stream, md-code-default, md-code-menu, md-code-rendered, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
 	}
 
 	tt.Frame()
