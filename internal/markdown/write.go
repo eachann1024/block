@@ -124,14 +124,14 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 
 	// Only trust a source that resolves to the current block with the
 	// definitions that will actually be written to this document.
-	var rewriteCleanValid []int8
-	if len(defs) > 0 {
-		rewriteCleanValid = make([]int8, len(doc.Blocks))
-	} else {
-		rewriteCleanValid = cleanValid
-	}
 	survivingDefs, capacity := planMarkdownWrite(blocks)
 	references := planReferenceWrite(doc)
+	rewriteCleanValid := references.valid
+	// Preserve existing clean-source decisions when CleanRaw has no
+	// active definitions, even if a pasted source supplies some later.
+	if len(defs) == 0 && cleanValid != nil {
+		rewriteCleanValid = cleanValid
+	}
 	if len(references.defs) != 0 {
 		if survivingDefs == nil {
 			survivingDefs = references.defs
@@ -362,6 +362,10 @@ func canUseCleanSourceCached(b *model.Block, isFirst bool, listNum int, defs map
 }
 
 func canUseCleanSource(b *model.Block, isFirst bool, listNum int, defs map[string]refDef) bool {
+	return canUseCleanSourceWithUsage(b, isFirst, listNum, defs, nil)
+}
+
+func canUseCleanSourceWithUsage(b *model.Block, isFirst bool, listNum int, defs map[string]refDef, used map[string]bool) bool {
 	if b.Dirty || b.CleanSource == "" {
 		return false
 	}
@@ -375,7 +379,7 @@ func canUseCleanSource(b *model.Block, isFirst bool, listNum int, defs map[strin
 			}
 		}
 	}
-	return blockMatchesCleanSource(b, defs)
+	return blockMatchesCleanSource(b, defs, used)
 }
 
 func expandRefLinksInBlockCleanSource(b *model.Block, defs map[string]refDef, isFirst bool, listNum int) (string, bool) {
@@ -437,6 +441,7 @@ func expandRefLinksInBlockCleanSource(b *model.Block, defs map[string]refDef, is
 }
 
 type referenceWritePlan struct {
+	valid  []int8 // Clean blocks checked against the final definition set.
 	defs   map[string]refDef
 	before map[int]string // original separators around references
 	edited map[int]string // verified inline text edits beside unchanged links
@@ -503,7 +508,7 @@ func planReferenceWrite(doc *model.Doc) referenceWritePlan {
 	}
 
 	used := make(map[string]bool)
-	plan := referenceWritePlan{defs: defs, before: make(map[int]string)}
+	plan := referenceWritePlan{defs: defs, before: make(map[int]string), valid: make([]int8, len(doc.Blocks))}
 	var num listNumbering
 	afterBlank := false
 	for i := range doc.Blocks {
@@ -525,10 +530,25 @@ func planReferenceWrite(doc *model.Doc) referenceWritePlan {
 				plan.edited = make(map[int]string)
 			}
 			plan.edited[i] = src
-		} else if !strings.ContainsRune(src, '[') || !canUseCleanSource(b, i == 0, n, defs) {
+			parseBlocksWithDefsAndUsedAt(src, defs, nil, used, 1, 0)
+		} else if !strings.ContainsRune(src, '[') {
 			continue
+		} else if b.Indent >= 4 {
+			// Validation can strip indentation, usage must see the original.
+			if !canUseCleanSource(b, i == 0, n, defs) {
+				continue
+			}
+			parseBlocksWithDefsAndUsedAt(src, defs, nil, used, 1, 0)
+		} else {
+			// Only merge usage after validation. Keep the scratch map local
+			// so one dense block cannot inflate work for later blocks.
+			blockUsed := make(map[string]bool)
+			if !canUseCleanSourceWithUsage(b, i == 0, n, defs, blockUsed) {
+				continue
+			}
+			maps.Copy(used, blockUsed)
+			plan.valid[i] = 1
 		}
-		parseBlocksWithDefsAndUsedAt(src, defs, nil, used, 1, 0)
 		// Consecutive lines of references may deliberately form one
 		// paragraph. Don't introduce blank lines between those lines.
 		if i > 0 && isPlainTextBlock(b) && isPlainTextBlock(&doc.Blocks[i-1]) &&
@@ -569,7 +589,11 @@ func planReferenceWrite(doc *model.Doc) referenceWritePlan {
 	}
 	// After a structural edit the original gaps may no longer be safe.
 	// Keep only definitions still referenced by surviving source blocks.
+	originalCount := len(defs)
 	maps.DeleteFunc(defs, func(label string, _ refDef) bool { return !used[label] })
+	if len(defs) != originalCount {
+		plan.valid = nil
+	}
 	var tail strings.Builder
 	if len(doc.Blocks) > 0 && !isBlankBlock(&doc.Blocks[len(doc.Blocks)-1]) {
 		tail.WriteByte('\n')
@@ -638,7 +662,7 @@ func editedReferenceParagraph(b *model.Block, lines []string, defs map[string]re
 	edited.WriteString(src[cursor:])
 	candidate := *b
 	candidate.CleanSource, candidate.Dirty = edited.String(), false
-	if !blockMatchesCleanSource(&candidate, defs) {
+	if !blockMatchesCleanSource(&candidate, defs, nil) {
 		return ""
 	}
 	return candidate.CleanSource
@@ -804,7 +828,7 @@ func isSimplePlainCleanParagraph(b *model.Block, clean string) bool {
 	return !strings.ContainsAny(line, "#>-*_~`[]<&\\!$|:.)\t+=")
 }
 
-func blockMatchesCleanSource(b *model.Block, defs map[string]refDef) bool {
+func blockMatchesCleanSource(b *model.Block, defs map[string]refDef, used map[string]bool) bool {
 	clean := b.CleanSource
 	expectedIndent := b.Indent
 	if b.Indent >= 4 && b.Kind != model.BlockCode && b.Kind != model.BlockRawHTML && !strings.HasPrefix(strings.TrimSpace(clean), "<p ") {
@@ -840,7 +864,7 @@ func blockMatchesCleanSource(b *model.Block, defs map[string]refDef) bool {
 		}
 		p = &entry.block
 	} else {
-		parsed := parseBlocksWithDefs(clean, defs, nil)
+		parsed := parseBlocksWithDefsAndUsedAt(clean, defs, nil, used, 1, 0)
 		if len(parsed) != 1 {
 			// Multi-block clean source is only valid if it was a single list item or raw block.
 			return false
