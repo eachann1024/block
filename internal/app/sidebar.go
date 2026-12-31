@@ -1875,9 +1875,6 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			btn.Background(rowBG).Border(bdW, rowBD)
 		}
 	} else {
-		if theme.VellumEnabled() && highlighted && !useSelectionTint && !dragOverHere {
-			rowBG = pal.Accent.Alpha(.08)
-		}
 		bui.AnimateSurfaceColors(btn, rowBG, rowBD, true)
 	}
 

@@ -1248,8 +1248,8 @@ func (st *BlockState) renderOutlineBullet(c *ui.Context, id string, node *Node, 
 	}
 	btn.Children(func() {
 		dot := ui.Box(c).Size(dotSz, dotSz).Radius(theme.RadiusPill)
-		color := pal.ListBullet
-		if depth == 0 || focused || foldedHalo {
+		color := pal.ListMarkerColor(depth, false)
+		if focused || foldedHalo {
 			color = pal.Accent
 		}
 		if depth >= 2 && !foldedHalo {

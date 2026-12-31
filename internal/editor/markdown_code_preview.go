@@ -590,20 +590,14 @@ func (s *Session) renderMarkdownPreviewListItem(
 				AlignItems(ui.Center).Shrink(0)
 			cell.Children(func() {
 				dot := ui.Box(c.Key("md-dot")).Size(d, d).Radius(theme.RadiusPill)
-				switch indent {
-				case 0:
-					dot.Background(pal.Accent)
-				case 1:
-					dot.Background(pal.ListBullet)
-				default:
+				if indent < 2 {
+					dot.Background(pal.ListMarkerColor(indent, false))
+				} else {
 					dot.Border(1, pal.ListBullet)
 				}
 			})
 		case model.BlockNumbered:
-			col := pal.TextSecondary
-			if indent == 0 {
-				col = pal.Accent
-			}
+			col := pal.ListMarkerColor(indent, true)
 			numSz := fontSize * 0.86
 			cell := ui.Row(c.Key("md-num-cell")).Height(lineH).
 				Padding(0, s.scale(theme.Space8), 0, 0).

@@ -6944,20 +6944,23 @@ func (st *BlockState) inlineEditMetrics(n *Node, pal theme.Palette, activeText s
 	}
 
 	look := sheetLook(st.Root)
-	branchCol := look.color(n, pal)
-	textCol := pal.Text
-	caretCol := branchCol
-	selCol := branchCol.Alpha(0.24)
-	if pal.Dark {
-		selCol = branchCol.Alpha(0.34)
-	}
+	textCol, caretCol := pal.Text, pal.Accent
+	selCol := pal.EditorSelectionBG()
 	if look.dark(n) {
-		textCol = pal.Paper
-		caretCol = pal.Paper
-		if pal.Dark {
+		textCol, caretCol = pal.Paper, pal.Paper
+		if !theme.SkinControlsColors() {
+			// Solid nodes use inverse ink, so pair it with the opposite selection.
+			selCol = theme.PreviewSkin(!pal.Dark, nil).EditorSelectionBG()
+		} else if pal.Dark {
 			selCol = pal.Accent.Alpha(0.36)
 		} else {
 			selCol = pal.Accent.Alpha(0.48)
+		}
+	} else if theme.SkinControlsColors() {
+		caretCol = look.color(n, pal)
+		selCol = caretCol.Alpha(0.24)
+		if pal.Dark {
+			selCol = caretCol.Alpha(0.34)
 		}
 	}
 

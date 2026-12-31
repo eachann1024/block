@@ -7,14 +7,19 @@ import (
 )
 
 func CodeEditorTheme(pal theme.Palette, background ui.Color) *codeed.Theme {
+	selection := pal.DocumentSelectionBG()
+	inactive := selection
+	if theme.SkinControlsColors() {
+		inactive = selection.Alpha(0.55)
+	}
 	ct := &codeed.Theme{
 		Background:        background,
 		Text:              pal.Text,
 		LineNumber:        pal.GutterText,
 		ActiveLineNumber:  pal.Text,
 		ActiveLine:        pal.CodeLine,
-		Selection:         pal.SelectionBG,
-		InactiveSelection: pal.SelectionBG.Alpha(0.55),
+		Selection:         selection,
+		InactiveSelection: inactive,
 		Cursor:            pal.Accent,
 		Match:             pal.FindMatch,
 		CurrentMatch:      pal.FindActive,

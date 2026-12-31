@@ -9,8 +9,8 @@ import (
 
 // Keep stock palettes immutable. Theme plugins can use the same accent on a different paper.
 type appearancePair struct {
-	accent              model.AccentColor
-	light, dark, vellum Palette
+	accent      model.AccentColor
+	light, dark Palette
 }
 
 var builtInAppearance atomic.Pointer[appearancePair]
@@ -23,37 +23,39 @@ func SetAppearance(accent model.AccentColor) {
 	pair := &appearancePair{accent: accent, light: OceanLight, dark: OceanDark}
 	pair.light.applyAccent(accent)
 	pair.dark.applyAccent(accent)
-	pair.vellum = vellumNight(pair.dark)
 	builtInAppearance.Store(pair)
 }
 
-// AccentSwatch is the vivid pigment shown in the picker. Text and small
-// strokes use darker shades on paper and lighter shades against graphite.
 func AccentSwatch(accent model.AccentColor, dark bool) ui.Color {
+	c, _, _ := accentColors(accent, dark)
+	return c
+}
+
+func accentColors(accent model.AccentColor, dark bool) (ink, link, selection ui.Color) {
 	switch accent {
 	case model.AccentGreen:
 		if dark {
-			return ui.Hex("#83d987")
+			return ui.Hex("#8ccbb0"), ui.Hex("#9ad6bd"), ui.Hex("#2d5a4a")
 		}
-		return ui.Hex("#62c55f")
+		return ui.Hex("#2c7a5e"), ui.Hex("#226b51"), ui.Hex("#bfe4d3")
 	case model.AccentClay:
 		if dark {
-			return ui.Hex("#f1a17d")
+			return ui.Hex("#f1a17d"), ui.Hex("#ffc2a4"), ui.Hex("#733f2c")
 		}
-		return ui.Hex("#d5794f")
+		return ui.Hex("#ad5530"), ui.Hex("#8f4021"), ui.Hex("#ffd3be")
 	default:
+		p := OceanLight
 		if dark {
-			return ui.Hex("#8ab4ff")
+			p = OceanDark
 		}
-		return OceanLight.Accent
+		return p.Accent, p.Link, p.textSelection
 	}
 }
 
 func (p *Palette) applyAccent(accent model.AccentColor) {
-	swatch := AccentSwatch(accent, p.Dark)
-	p.Accent = swatch
+	p.Accent, p.Link, p.textSelection = accentColors(accent, p.Dark)
+	swatch := p.Accent
 	if p.Dark {
-		p.Link = swatch.Mix(p.Text, 0.14)
 		p.AccentHover = swatch.Mix(p.Text, 0.18)
 		p.AccentPressed = swatch.Mix(p.Paper, 0.15)
 		p.SelectionBG = p.Paper.Mix(swatch, 0.29)
@@ -61,12 +63,6 @@ func (p *Palette) applyAccent(accent model.AccentColor) {
 		p.IconLitFill = p.Sidebar.Mix(swatch, 0.28)
 		p.IconLitShade = p.Sidebar.Mix(swatch, 0.48)
 	} else {
-		switch accent {
-		case model.AccentGreen:
-			p.Accent, p.Link = ui.Hex("#398844"), ui.Hex("#30743a")
-		case model.AccentClay:
-			p.Accent, p.Link = ui.Hex("#bd633c"), ui.Hex("#a04a28")
-		}
 		p.AccentHover = p.Accent.Mix(p.Text, 0.12)
 		p.AccentPressed = p.Accent.Mix(p.Text, 0.25)
 		p.SelectionBG = p.Paper.Mix(swatch, 0.26)

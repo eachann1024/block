@@ -177,15 +177,14 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 
 func (p Palette) glassColors(vibrancy bool) GlassColors {
 	if p.Dark {
-		shellBG := ui.Hex("#13151a")
-		slabBG := ui.RGBA(0x18, 0x1a, 0x20, 0.88)
+		shellBG := p.Shell
+		slabBG := p.Sidebar.Alpha(0.88)
 		if p.SkinRepaintsShell() {
-			shellBG = p.Shell
 			slabBG = p.Sidebar.Alpha(0.86)
 		}
 		if vibrancy {
-			shellBG = ui.RGBA(0x18, 0x19, 0x1c, 0.34)
-			slabBG = ui.RGBA(0x13, 0x13, 0x13, 0.55)
+			shellBG = p.Shell.Alpha(0.34)
+			slabBG = p.Sidebar.Alpha(0.55)
 			if p.SkinRepaintsShell() {
 				shellBG = p.Shell.Alpha(0.42)
 				slabBG = p.Sidebar.Alpha(0.60)
@@ -260,35 +259,35 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 			SlabTopHighlight:       ui.RGBA(0xff, 0xff, 0xff, 0.16),
 			SlabShadows:            darkGlassSlabShadows,
 			PaperBorder:            ui.RGBA(0xff, 0xff, 0xff, 0.06),
-			CapsuleBG:              ui.RGBA(0x36, 0x38, 0x3e, 0.62),
-			CapsuleTint:            ui.RGBA(0x36, 0x38, 0x3e, 0.62),
+			CapsuleBG:              ui.RGBA(0x38, 0x38, 0x38, 0.62),
+			CapsuleTint:            ui.RGBA(0x38, 0x38, 0x38, 0.62),
 			CapsuleHoverLift:       ui.RGBA(0xff, 0xff, 0xff, 0.055),
 			CapsuleHoverRim:        ui.RGBA(0xff, 0xff, 0xff, 0.23),
 			CapsuleBorder:          ui.RGBA(0xff, 0xff, 0xff, 0.12),
 			CapsuleTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.18),
 			CapsuleShadows:         darkGlassCapsuleShadows,
-			CapsuleActiveBG:        ui.RGBA(0xeb, 0xeb, 0xf5, 0.22),
+			CapsuleActiveBG:        ui.RGBA(0xeb, 0xeb, 0xeb, 0.22),
 			CapsuleActiveHighlight: ui.RGBA(0xff, 0xff, 0xff, 0.14),
 			CapsuleActiveBorder:    ui.Transparent,
 			CapsuleActiveFG:        ui.Hex("#ffffff"),
 			CapsuleHoverBG:         ui.RGBA(0xff, 0xff, 0xff, 0.12),
 			ControlBG:              ui.RGBA(0x6e, 0x6e, 0x6e, 0.32),
-			ControlHoverBG:         ui.RGBA(0x82, 0x82, 0x88, 0.42),
+			ControlHoverBG:         ui.RGBA(0x82, 0x82, 0x82, 0.42),
 			ControlBorder:          ui.RGBA(0xff, 0xff, 0xff, 0.10),
 			ControlTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.16),
-			AIInputBG:              ui.RGBA(0x2c, 0x2e, 0x34, 0.66),
+			AIInputBG:              ui.RGBA(0x2e, 0x2e, 0x2e, 0.66),
 			AIInputBorder:          ui.RGBA(0xff, 0xff, 0xff, 0.14),
 			AIInputFocusBorder:     ui.RGBA(0xff, 0xff, 0xff, 0.26),
 			AIInputTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.18),
-			AIUserBubbleBG:         ui.RGBA(0xeb, 0xeb, 0xf5, 0.16),
+			AIUserBubbleBG:         ui.RGBA(0xeb, 0xeb, 0xeb, 0.16),
 			AIUserBubbleHighlight:  ui.RGBA(0xff, 0xff, 0xff, 0.10),
-			ModalBG:                ui.RGBA(0x20, 0x21, 0x25, 0.90),
-			ModalTint:              ui.RGBA(0x20, 0x21, 0x25, 0.90),
+			ModalBG:                ui.RGBA(0x21, 0x21, 0x21, 0.90),
+			ModalTint:              ui.RGBA(0x21, 0x21, 0x21, 0.90),
 			ModalBorder:            ui.RGBA(0xff, 0xff, 0xff, 0.13),
 			ModalTopHighlight:      ui.RGBA(0xff, 0xff, 0xff, 0.18),
 			ModalShadows:           darkGlassModalShadows,
-			MenuBG:                 ui.RGBA(0x22, 0x23, 0x27, 0.96),
-			MenuTint:               ui.RGBA(0x22, 0x23, 0x27, 0.72),
+			MenuBG:                 p.Menu.Alpha(0.96),
+			MenuTint:               p.Menu.Alpha(0.72),
 			MenuBorder:             ui.RGBA(0xff, 0xff, 0xff, 0.13),
 			MenuTopHighlight:       ui.RGBA(0xff, 0xff, 0xff, 0.18),
 			MenuHoverBG:            ui.RGBA(0xff, 0xff, 0xff, 0.12),
@@ -296,7 +295,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 			ListSelectedBG:         ui.RGBA(0xff, 0xff, 0xff, 0.12),
 			ListSelectedBorder:     ui.RGBA(0xff, 0xff, 0xff, 0.12),
 			SegmentTrackBG:         ui.RGBA(0x6e, 0x6e, 0x6e, 0.28),
-			SegmentActiveBG:        ui.RGBA(0xeb, 0xeb, 0xf5, 0.22),
+			SegmentActiveBG:        ui.RGBA(0xeb, 0xeb, 0xeb, 0.22),
 			SegmentActiveHighlight: ui.RGBA(0xff, 0xff, 0xff, 0.14),
 			SettingsCanvasBG:       p.Paper,
 			SettingsCardBG:         darkSettingsCardBG(p),
@@ -312,18 +311,13 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 	}
 
 	// Light mode Scheme C (calibrated against OceanLight for >= 4.68:1 contrast).
-	shellBG := ui.Hex("#efefef")
-	slabBG := ui.RGBA(0xfa, 0xfa, 0xfa, 0.90)
-	if p.SkinRepaintsShell() {
-		shellBG = p.Shell
-		slabBG = p.Sidebar.Alpha(0.90)
-	}
+	shellBG := p.Shell
+	slabBG := p.Sidebar.Alpha(0.90)
 	if vibrancy {
-		shellBG = ui.RGBA(0xf1, 0xf1, 0xf1, 0.46)
-		slabBG = ui.RGBA(0xfa, 0xfa, 0xfa, 0.80)
+		shellBG = p.Shell.Alpha(0.46)
+		slabBG = p.Sidebar.Alpha(0.80)
 		if p.SkinRepaintsShell() {
 			shellBG = p.Shell.Alpha(0.50)
-			slabBG = p.Sidebar.Alpha(0.80)
 		}
 	}
 	// Settings canvas matches the reading paper so switching workspace ↔ settings

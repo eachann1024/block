@@ -429,6 +429,7 @@ func (w *wordDocument) drawPiece(c *ui.Context, s *TabSurface, sheet ui.Element,
 			}
 			w.scrollTarget = nil
 		}
+		matchCount := len(marks)
 		if !s.office.pkg.Editable(p) {
 			label := s.office.text(p)
 			if t.fieldText != "" {
@@ -455,10 +456,14 @@ func (w *wordDocument) drawPiece(c *ui.Context, s *TabSurface, sheet ui.Element,
 		el.Height(h).Draw(func(painter *ui.Painter, b ui.Rect) {
 			painter.Clip(b, 0, func() {
 				ox, oy := b.X+t.format.left, b.Y+t.format.before-offset
-				for _, mark := range marks {
+				for i, mark := range marks {
 					mark.X += ox
 					mark.Y += oy
-					painter.Fill(mark, pal.SelectionBG, theme.RadiusXS)
+					fill := pal.DocumentSelectionBG()
+					if i < matchCount {
+						fill = pal.SelectionBG
+					}
+					painter.Fill(mark, fill, theme.RadiusXS)
 				}
 				painter.TextLayout(t.layout, ox, oy, t.format.span.Color)
 			})

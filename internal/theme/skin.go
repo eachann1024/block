@@ -414,7 +414,10 @@ func SkinControlsColors() bool {
 	}
 	skinMu.RLock()
 	defer skinMu.RUnlock()
-	s := activeSkin
+	return activeSkin.controlsColors()
+}
+
+func (s *ThemeSkinSpec) controlsColors() bool {
 	return s != nil && (s.ChromeDark || len(s.Light)+len(s.Dark)+len(s.Surfaces) > 0)
 }
 
@@ -542,20 +545,13 @@ func (c SkinChoice) Swatch(dark bool) SkinSwatch {
 	if c.Skin != nil && c.Skin.ShellStyle != "" {
 		glass = c.Skin.ShellStyle == "glass"
 	}
-	// Shell-only skins share the built-in colors. Sample the neutral paper and
-	// chrome directly for a solid shell; the default finish uses glass tones.
-	if c.Skin == nil || (!c.Skin.ChromeDark && len(c.Skin.Light)+len(c.Skin.Dark)+len(c.Skin.Surfaces) == 0) {
-		if c.Skin != nil && c.Skin.ShellStyle == "solid" {
-			s := PreviewSkin(dark, c.Skin)
-			if dark {
-				return SkinSwatch{s.Shell.Mix(s.Text, .14), s.Sidebar, s.Paper, s.Shell, glass}
-			}
-			return SkinSwatch{s.Paper, s.Sidebar, s.Shell.Mix(s.Text, .06), s.Shell, glass}
-		}
+	// The swatch renderer adds the glass reflection over the same neutral base.
+	if !c.Skin.controlsColors() {
+		s := PreviewSkin(dark, c.Skin)
 		if dark {
-			return SkinSwatch{ui.Hex("#768092"), ui.Hex("#343844"), ui.Hex("#101117"), ui.Hex("#a6afc8"), glass}
+			return SkinSwatch{s.Shell.Mix(s.Text, .14), s.Card, s.Shell, s.Paper, glass}
 		}
-		return SkinSwatch{ui.Hex("#ffffff"), ui.Hex("#e5e8f1"), ui.Hex("#a2aac1"), ui.Hex("#f5e8fc"), glass}
+		return SkinSwatch{s.Paper, s.Sidebar, s.Shell.Mix(s.Text, .06), s.Shell, glass}
 	}
 	s := PreviewSkin(dark, c.Skin)
 	base := s.Shell.Mix(s.Sidebar, .5)
@@ -586,9 +582,6 @@ func (c SkinChoice) Swatch(dark bool) SkinSwatch {
 
 // PreviewSkin resolves a settings thumbnail without changing the active window.
 func PreviewSkin(dark bool, skin *ThemeSkinSpec) Palette {
-	if dark && isVellum(skin) {
-		return vellumPalette()
-	}
 	base := OceanLight
 	if dark {
 		base = OceanDark
@@ -596,14 +589,14 @@ func PreviewSkin(dark bool, skin *ThemeSkinSpec) Palette {
 	var accent model.AccentColor
 	if pair := builtInAppearance.Load(); pair != nil {
 		accent = pair.accent
-		if skin == nil || (!skin.ChromeDark && len(skin.Light)+len(skin.Dark)+len(skin.Surfaces) == 0) {
+		if !skin.controlsColors() {
 			if dark {
 				return pair.dark
 			}
 			return pair.light
 		}
 	}
-	if skin == nil {
+	if !skin.controlsColors() {
 		return base
 	}
 	paper := resolveSkinPalette(base, "paper", skin, accent)
@@ -641,6 +634,9 @@ func resolveSkinPalette(base Palette, normSurface string, skin *ThemeSkinSpec, a
 		if surfColors, ok := skin.Surfaces[normSurface]; ok {
 			applyColorMap(&out, surfColors, applied)
 		}
+	}
+	if applied["SelectionBG"] || (skin.controlsColors() && !skin.usesAppAccent()) {
+		out.textSelection = ui.Transparent
 	}
 	if applied["Paper"] || applied["Shell"] {
 		if !applied["Card"] {

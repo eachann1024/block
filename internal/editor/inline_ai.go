@@ -1640,10 +1640,7 @@ func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Bloc
 			} else {
 				marker.Justify(ui.End).AlignItems(ui.Center).Children(func() {
 					if b.Kind == model.BlockNumbered {
-						col := pal.TextSecondary
-						if depth == 0 {
-							col = pal.Accent
-						}
+						col := pal.ListMarkerColor(depth, true)
 						ui.Text(c, fmt.Sprintf("%d", max(listNum, 1))).Font(resolvedCodeFont()).
 							FontSize(fontSize*0.84).FontWeight(theme.WeightMono).TextColor(col).Padding(0, theme.Space8, 0, 0).SingleLine()
 					} else {
@@ -1653,12 +1650,9 @@ func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Bloc
 						}
 						ui.Row(c).Height(lineH).AlignItems(ui.Center).Padding(0, 11-d/2, 0, 0).Children(func() {
 							dot := ui.Box(c).Size(d, d).Radius(d / 2)
-							switch depth {
-							case 0:
-								dot.Background(pal.Accent)
-							case 1:
-								dot.Background(pal.ListBullet)
-							default:
+							if depth < 2 {
+								dot.Background(pal.ListMarkerColor(depth, false))
+							} else {
 								dot.Border(1.25, pal.ListBullet)
 							}
 						})

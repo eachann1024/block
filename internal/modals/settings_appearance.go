@@ -68,7 +68,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 				})
 			}
 
-			preview = m.appearanceThemes(c, width)
+			preview = m.appearanceThemes(c, width, st.BrandDeco)
 			m.appearanceAccent(c, width, st)
 			m.appearanceEffects(c, width, st)
 		})
@@ -354,7 +354,7 @@ func (m *Manager) appearanceModePicker(c *ui.Context, width float32, current mod
 	return modes[active], changed
 }
 
-func (m *Manager) appearanceThemes(c *ui.Context, width float32) theme.Palette {
+func (m *Manager) appearanceThemes(c *ui.Context, width float32, deco model.BrandDeco) theme.Palette {
 	pal := theme.Ocean()
 	preview := pal
 	host := m.PluginHost
@@ -395,14 +395,20 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32) theme.Palette {
 		showError()
 	}
 	// Use one column count for every row so a partial last row stays aligned.
+	const minCellWidth = 152
 	available := width
 	if width <= 0 {
-		available = 6*(86+theme.Space8) - theme.Space8
+		available = theme.SettingsContentMaxWidth
 	}
-	cols := max(1, min(len(choices), int((available+theme.Space8)/(86+theme.Space8))))
+	cols := max(1, min(len(choices), int((available+theme.Space8)/(minCellWidth+theme.Space8))))
 	cellWidth := (available+theme.Space8)/float32(cols) - theme.Space8
-	previewWidth := min(float32(112), max(1, cellWidth-14))
-	previewHeight := min(float32(64), previewWidth*44/72)
+	// Leave the corner check outside the miniature, even on a full row.
+	previewWidth := min(float32(176), max(1, cellWidth-2*theme.Space24))
+	if _, height := c.Size(); split && height > 0 {
+		// Fit both built-in rows in short windows.
+		previewWidth = min(previewWidth, height/4)
+	}
+	previewHeight := previewWidth * themeWindowH / themeWindowW
 	for side, key := range keys {
 		if side == 1 && !split {
 			break
@@ -416,7 +422,9 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32) theme.Palette {
 			prefix = "settings-theme-dark-"
 			bui.SettingsRow(c, theme.Tr("深色主题", "Dark theme"), func() {})
 		}
-		ui.Column(c.Key(prefix+"grid")).FillWidth().Gap(theme.Space8).Padding(0, 0, theme.Space8, 0).Children(func() {
+		grid := ui.Column(c.Key(prefix+"grid")).FillWidth().Gap(theme.Space8).Padding(0, 0, theme.Space8, 0)
+		note := themeNoteFor(grid)
+		grid.Children(func() {
 			for start := 0; start < len(choices); start += cols {
 				rowFailed := false
 				ui.Row(c).FillWidth().Gap(theme.Space8).Children(func() {
@@ -436,7 +444,8 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32) theme.Palette {
 						if choice.ID == "" {
 							id = prefix + "default"
 						}
-						btn := ui.ButtonBase(c.Key(id)).Grow(1).Basis(0).MinWidth(0).Height(previewHeight + 34).Radius(theme.RadiusMenuG).Cursor(ui.CursorPointer).Label(choice.Label)
+						btn := ui.ButtonBase(c.Key(id)).Grow(1).Basis(0).MinWidth(0).Height(previewHeight + 34).
+							Radius(theme.RadiusMenuG).Cursor(ui.CursorPointer).Label(choice.Label).AccessSelected(active)
 						bui.Probe(btn, id)
 						bui.ChoiceRowSurface(btn, active, btn.Hovered(), btn.Pressed(), false)
 						if btn.Hovered() {
@@ -447,7 +456,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32) theme.Palette {
 						btn.Children(func() {
 							ui.Column(c).Fill().Center().Gap(theme.Space4).Children(func() {
 								ui.Box(c).Size(previewWidth, previewHeight).Draw(func(p *ui.Painter, r ui.Rect) {
-									paintThemeWindow(p, r, theme.PreviewSkin(dark, choice.Skin), choice.Skin == nil || choice.Skin.ShellStyle != "solid")
+									note.paintWindow(p, r, choice, dark, deco)
 								})
 								fg := pal.Text
 								if active {
@@ -457,7 +466,10 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32) theme.Palette {
 								bui.FadeText(c, label).MaxWidth(max(1, cellWidth-theme.Space8)).FontSize(theme.FontSmall).TextColor(fg)
 							})
 						})
-						bui.Tooltip(c, btn, choice.Label)
+						// Only abbreviated plugin presets have more context to show.
+						if label != choice.Label {
+							bui.Tooltip(c, btn, choice.Label)
+						}
 						if btn.Clicked() && !active {
 							if split {
 								apply(id, host.SelectTheme(dark, choice.ID))

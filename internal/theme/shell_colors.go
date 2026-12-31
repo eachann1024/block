@@ -45,13 +45,9 @@ func (p Palette) ShellChrome() ShellChromeColors {
 		}
 	}
 	if p.Dark {
-		badgeFG := ui.Hex("#b9cdf5")
-		if skinActive() {
-			badgeFG = p.Accent
-		}
 		return ShellChromeColors{
-			Ground:           ui.Hex("#222222"),
-			Card:             ui.Hex("#181818"),
+			Ground:           p.Shell,
+			Card:             p.Paper,
 			CardBorder:       p.Hairline,
 			PathBarBorder:    ui.RGBA(0xff, 0xff, 0xff, 0.09),
 			TabBorder:        ui.RGBA(0xff, 0xff, 0xff, 0.10),
@@ -60,21 +56,21 @@ func (p Palette) ShellChrome() ShellChromeColors {
 			FieldBorder:      ui.Hex("#3f3f3f"),
 			FieldBorderHover: ui.Hex("#545454"),
 			KbdBG:            ui.Hex("#303030"),
-			BadgeFG:          badgeFG,
+			BadgeFG:          p.TextSecondary,
 		}
 	}
 	return ShellChromeColors{
-		Ground:           ui.Hex("#f1f1f1"),
-		Card:             ui.Hex("#ffffff"),
+		Ground:           p.Shell,
+		Card:             p.Paper,
 		CardBorder:       p.Hairline,
 		PathBarBorder:    ui.RGBA(0, 0, 0, 0.05),
 		TabBorder:        ui.RGBA(0, 0, 0, 0.06),
 		Hover:            p.Hover,
-		FieldBG:          ui.Hex("#ffffff"),
-		FieldBorder:      ui.Hex("#e1e4e9"),
+		FieldBG:          p.Paper,
+		FieldBorder:      p.Hairline,
 		FieldBorderHover: ui.Hex("#d0d0d0"),
-		KbdBG:            ui.Hex("#f3f4f6"),
-		BadgeFG:          ui.Hex("#2f4f8f"),
+		KbdBG:            p.Shell,
+		BadgeFG:          p.TextSecondary,
 	}
 }
 

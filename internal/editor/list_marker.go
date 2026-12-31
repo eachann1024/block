@@ -483,22 +483,16 @@ func (s *Session) renderListMarker(c *ui.Context, idx int, b *model.Block, ctx l
 		z := s.zoom()
 		d := listBulletSize(depth, z)
 		dot := ui.Box(c.Key(b.ID)).Size(d, d).Radius(d / 2)
-		switch depth {
-		case 0:
-			dot.Background(pal.Accent)
-		case 1:
-			dot.Background(pal.ListBullet)
-		default:
+		if depth < 2 {
+			dot.Background(pal.ListMarkerColor(depth, false))
+		} else {
 			dot.Border(max(1, 1.25*z), pal.ListBullet)
 		}
 		if bui.IsProbeEnabled() {
 			bui.Probe(dot, fmt.Sprintf("list-bullet-%d", b.ID))
 		}
 	case model.BlockNumbered:
-		col := pal.TextSecondary
-		if depth == 0 {
-			col = pal.Accent
-		}
+		col := pal.ListMarkerColor(depth, true)
 		number := numberMarker(ctx.Number, fontSize)
 		txt := ui.Text(c, number.Text).Font(number.Font).
 			FontSize(number.Size).FontWeight(number.Weight).TextColor(col).SingleLine()

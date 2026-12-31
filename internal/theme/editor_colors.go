@@ -2,6 +2,18 @@ package theme
 
 import "github.com/egoist/mygo/ui"
 
+// Top-level markers follow the built-in list palette. Color skins have always
+// used their accent at the top level and ListBullet for nested bullets.
+func (p Palette) ListMarkerColor(depth int, numbered bool) ui.Color {
+	if depth > 0 && numbered {
+		return p.TextSecondary
+	}
+	if depth == 0 && SkinControlsColors() {
+		return p.Accent
+	}
+	return p.ListBullet
+}
+
 // SyntaxColors holds syntax highlighting colours for code blocks.
 type SyntaxColors struct {
 	Keyword ui.Color
@@ -18,22 +30,22 @@ func (p Palette) Syntax() SyntaxColors {
 	var syn SyntaxColors
 	if p.Dark {
 		syn = SyntaxColors{
-			Keyword: ui.Hex("#ff7b72"),
+			Keyword: ui.Hex("#f5b5b0"),
 			String:  ui.Hex("#a5d6ff"),
-			Comment: ui.Hex("#8b949e"),
-			Number:  ui.Hex("#79c0ff"),
-			Type:    ui.Hex("#ffa657"),
-			Func:    ui.Hex("#d2a8ff"),
+			Comment: ui.Hex("#c1c5c9"),
+			Number:  ui.Hex("#94cafa"),
+			Type:    ui.Hex("#fab77a"),
+			Func:    ui.Hex("#d8b8fa"),
 			Default: p.Text,
 		}
 	} else {
 		syn = SyntaxColors{
-			Keyword: ui.Hex("#cf222e"),
+			Keyword: ui.Hex("#b0212a"),
 			String:  ui.Hex("#0a3069"),
-			Comment: ui.Hex("#6e7781"),
+			Comment: ui.Hex("#565c63"),
 			Number:  ui.Hex("#0550ae"),
 			Type:    ui.Hex("#953800"),
-			Func:    ui.Hex("#8250df"),
+			Func:    ui.Hex("#6b44b3"),
 			Default: p.Text,
 		}
 	}
@@ -105,11 +117,9 @@ func (tc TableColors) CellTint(name string) (ui.Color, bool) {
 // Table returns the table border, header, handle, selection and tint colours.
 func (p Palette) Table() TableColors {
 	if p.Dark {
-		selectedTint := ui.Hex("#1f2b40")
-		handleActiveFG := ui.Hex("#141820")
-		if skinActive() {
+		selectedTint := p.SelectionBG
+		if SkinControlsColors() {
 			selectedTint = p.SelectionBG.Alpha(0.55).Over(p.Paper)
-			handleActiveFG = p.AccentText
 		}
 		return TableColors{
 			Border:          p.MenuBorder,
@@ -121,7 +131,7 @@ func (p Palette) Table() TableColors {
 			HandleBorder:    p.BtnBorder,
 			HandleFG:        p.TextSecondary,
 			HandleActiveBG:  p.Accent,
-			HandleActiveFG:  handleActiveFG,
+			HandleActiveFG:  p.AccentText,
 			TintSlate:       ui.Hex("#2a2d32"),
 			TintOcean:       ui.Hex("#1f2d46"),
 			TintEmerald:     ui.Hex("#1c3329"),
@@ -134,7 +144,7 @@ func (p Palette) Table() TableColors {
 			SwatchRose:      ui.Hex("#663438"),
 		}
 	}
-	if skinActive() && !p.Dark {
+	if SkinControlsColors() && !p.Dark {
 		return TableColors{
 			Border:          p.Hairline,
 			HeaderBG:        p.CodeBlockBG,
@@ -161,7 +171,7 @@ func (p Palette) Table() TableColors {
 	return TableColors{
 		Border:          p.Hairline,
 		HeaderBG:        ui.Hex("#fafaf9"),
-		SelectedTint:    p.Hover,
+		SelectedTint:    p.SelectionBG,
 		OuterSelectRing: p.Accent.Alpha(0.20),
 		HandleBG:        p.Paper,
 		HandleHoverBG:   p.Hover.Over(p.Paper),
@@ -216,7 +226,7 @@ func (p Palette) CodeBlock() CodeBlockColors {
 		}
 	}
 	return CodeBlockColors{
-		TextFG:      ui.Hex("#393a34"),
+		TextFG:      p.Text,
 		PillFG:      p.MenuMuted,
 		PillHoverFG: p.Text,
 		PillBG:      ui.Hex("#fcfcfb"),

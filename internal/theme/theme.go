@@ -83,6 +83,7 @@ type Palette struct {
 	BtnBorder      ui.Color
 	CodeBG         ui.Color
 	QuoteBar       ui.Color
+	textSelection  ui.Color // Solid text highlight, separate from tinted controls and badges.
 	SelectionBG    ui.Color
 	SelectionFG    ui.Color
 	Danger         ui.Color
@@ -165,33 +166,34 @@ type Palette struct {
 
 var OceanLight = Palette{
 	Dark:           false,
-	Shell:          ui.Hex("#f1f1f1"),
-	Sidebar:        ui.Hex("#fafafa"),
-	SettingsBG:     ui.Hex("#f8f8f8"),
+	Shell:          ui.Hex("#f1f1f0"),
+	Sidebar:        ui.Hex("#f1f1f0"),
+	SettingsBG:     ui.Hex("#ffffff"),
 	Paper:          ui.Hex("#ffffff"),
 	Card:           ui.Hex("#ffffff"),
 	Menu:           ui.Hex("#ffffff"),
-	Text:           ui.Hex("#111110"),
-	TextSecondary:  ui.Hex("#5c5b58"),
+	Text:           ui.Hex("#1a1a19"),
+	TextSecondary:  ui.Hex("#62625f"),
 	Placeholder:    ui.Hex("#93918c"),
-	Accent:         ui.Hex("#547dd0"),
-	AccentHover:    ui.Hex("#456ec2"),
-	AccentPressed:  ui.Hex("#395fb0"),
+	Accent:         ui.Hex("#2f62d9"),
+	AccentHover:    ui.Hex("#2959c5"),
+	AccentPressed:  ui.Hex("#244fae"),
 	AccentText:     ui.Hex("#ffffff"),
 	IconFill:       ui.Hex("#dcdcd9"),
 	IconShade:      ui.Hex("#c1c1bd"),
-	IconDetail:     ui.Hex("#8a909a"),
-	IconLitFill:    ui.Hex("#c9d8f3"),
-	IconLitShade:   ui.Hex("#a3bcea"),
-	IconLitDetail:  ui.Hex("#5372ac"),
-	Hover:          ui.RGBA(17, 17, 16, 0.05),
-	Selected:       ui.RGBA(17, 17, 16, 0.08),
-	SelectedBorder: ui.RGBA(0, 0, 0, 0.10),
-	Hairline:       ui.RGBA(17, 17, 16, 0.10),
+	IconDetail:     ui.Hex("#73736f"),
+	IconLitFill:    ui.Hex("#b8caf2"),
+	IconLitShade:   ui.Hex("#8da9ea"),
+	IconLitDetail:  ui.Hex("#2450b4"),
+	Hover:          ui.RGBA(0, 0, 0, 0.04),
+	Selected:       ui.RGBA(0, 0, 0, 0.085),
+	SelectedBorder: ui.RGBA(0, 0, 0, 0.14),
+	Hairline:       ui.RGBA(0, 0, 0, 0.08),
 	SidebarBorder:  ui.RGBA(17, 17, 16, 0.08),
 	BtnBorder:      ui.RGBA(17, 17, 16, 0.15),
 	CodeBG:         ui.Hex("#f8f8f6"),
 	QuoteBar:       ui.Hex("#dbd9d4"),
+	textSelection:  ui.Hex("#bfd4ff"),
 	SelectionBG:    ui.Hex("#cde2fb"),
 	SelectionFG:    ui.Hex("#184f95"),
 	Danger:         ui.Hex("#d64545"),
@@ -206,8 +208,8 @@ var OceanLight = Palette{
 	DiffDelFG:      ui.Hex("#9e2a2b"),
 
 	MenuBorder:          ui.Hex("#e4e4e4"),
-	MenuIcon:            ui.Hex("#3d3c39"),
-	MenuMuted:           ui.Hex("#898781"),
+	MenuIcon:            ui.Hex("#62625f"),
+	MenuMuted:           ui.Hex("#62625f"),
 	MenuHover:           ui.RGBA(0x0b, 0x0b, 0x0b, 0x0d/255.0),
 	MenuSeparator:       ui.RGBA(0x0b, 0x0b, 0x0b, 0x1a/255.0),
 	MenuDangerFG:        ui.Hex("#8e2626"),
@@ -224,7 +226,7 @@ var OceanLight = Palette{
 	TooltipBorder:       ui.Hex("#dedede"),
 	TooltipDivider:      ui.Hex("#edf0f5"),
 	TooltipMuted:        ui.Hex("#586272"),
-	TooltipAccent:       ui.Hex("#2f57a6"),
+	TooltipAccent:       ui.Hex("#2450b4"),
 	TooltipDanger:       ui.Hex("#b82e2e"),
 	TooltipDangerBorder: ui.Hex("#f1c6c6"),
 	TooltipPillBG:       ui.Hex("#f2f4f8"),
@@ -232,72 +234,73 @@ var OceanLight = Palette{
 	TooltipPillFG:       ui.Hex("#3e4c63"),
 	ScrollThumb:         ui.RGBA(0x0b, 0x0b, 0x0b, 0.26),
 	ScrollThumbHover:    ui.RGBA(0x0b, 0x0b, 0x0b, 0.45),
-	Link:                ui.Hex("#256abf"),
-	InlineCodeFG:        ui.Hex("#eb5757"),
-	InlineCodeBG:        ui.RGBA(135, 131, 120, 0.10),
+	Link:                ui.Hex("#2450b4"),
+	InlineCodeFG:        ui.Hex("#1a1a19"),
+	InlineCodeBG:        ui.RGBA(0, 0, 0, 0.06),
 	InlineCodeHoverBG:   ui.RGBA(135, 131, 120, 0.17),
 	InlineCodeEditBG:    ui.RGBA(135, 131, 120, 0.24),
 	CodeBlockBG:         ui.Hex("#f8f8f6"),
 	HintBand:            ui.Hex("#f8f8f6"),
 	ListGuide:           ui.Hex("#e6e4df"),
-	ListBullet:          ui.Hex("#6f6e69"),
+	ListBullet:          ui.Hex("#73736f"),
 	TodoBG:              ui.Hex("#f8f8f6"),
-	TodoRing:            ui.Hex("#dedcd6"),
-	TodoRingHover:       ui.Hex("#c4c2bb"),
+	TodoRing:            ui.Hex("#b9b9b5"),
+	TodoRingHover:       ui.Hex("#2f62d9"),
 	AnnotationBG:        ui.Hex("#fef0d1"),
 	AnnotationActive:    ui.Hex("#fdda8c"),
 	AnnotationDone:      ui.Hex("#e5edfc"),
 	AnnotSendFG:         ui.Hex("#184f95"),
 	AnnotSendDot:        ui.Hex("#f5c84c"),
-	FindMatch:           ui.Hex("#fbe7a6"),
+	FindMatch:           ui.Hex("#ffe48a"),
 	FindActive:          ui.Hex("#f4c84f"),
 	FindRing:            ui.Hex("#c9971c"),
-	SearchHighlight:     ui.Hex("#fbe7a6"),
+	SearchHighlight:     ui.Hex("#ffe48a"),
 	OutlineBarLit:       ui.Hex("#1f1e1d"),
 	OutlineBarDim:       ui.Hex("#cfd5de"),
 
 	CodeLine:       ui.Hex("#f8f8f6"),
-	GutterText:     ui.Hex("#93918c"),
-	SyntaxKeyword:  ui.Hex("#395fb0"),
-	SyntaxString:   ui.Hex("#1e6b3f"),
-	SyntaxComment:  ui.Hex("#8a8884"),
-	SyntaxNumber:   ui.Hex("#a5641a"),
+	GutterText:     ui.Hex("#73736f"),
+	SyntaxKeyword:  ui.Hex("#3659a2"),
+	SyntaxString:   ui.Hex("#1e683d"),
+	SyntaxComment:  ui.Hex("#5c5b58"),
+	SyntaxNumber:   ui.Hex("#7f501a"),
 	SyntaxFunction: ui.Hex("#7a4a12"),
-	SyntaxType:     ui.Hex("#2b6f86"),
-	SyntaxKey:      ui.Hex("#395fb0"),
+	SyntaxType:     ui.Hex("#286276"),
+	SyntaxKey:      ui.Hex("#3659a2"),
 	SyntaxTag:      ui.Hex("#9e2a2b"),
-	SyntaxLiteral:  ui.Hex("#8a3fb0"),
+	SyntaxLiteral:  ui.Hex("#803ca2"),
 }
 
 var OceanDark = Palette{
 	Dark:           true,
-	Shell:          ui.Hex("#262626"),
-	Sidebar:        ui.Hex("#222222"),
-	SettingsBG:     ui.Hex("#181818"),
-	Paper:          ui.Hex("#181818"),
+	Shell:          ui.Hex("#101010"),
+	Sidebar:        ui.Hex("#101010"),
+	SettingsBG:     ui.Hex("#191919"),
+	Paper:          ui.Hex("#191919"),
 	Card:           ui.Hex("#222222"),
 	Menu:           ui.Hex("#222222"),
-	Text:           ui.Hex("#d9d9d6"),
-	TextSecondary:  ui.Hex("#a8a8a5"),
+	Text:           ui.Hex("#ebebea"),
+	TextSecondary:  ui.Hex("#a0a09d"),
 	Placeholder:    ui.Hex("#7e7e7a"),
-	Accent:         ui.Hex("#779de8"),
-	AccentHover:    ui.Hex("#88aae9"),
-	AccentPressed:  ui.Hex("#638ad8"),
-	AccentText:     ui.Hex("#111622"),
+	Accent:         ui.Hex("#7aa2ff"),
+	AccentHover:    ui.Hex("#8eaffb"),
+	AccentPressed:  ui.Hex("#6b8ddd"),
+	AccentText:     ui.Hex("#0e1320"),
 	IconFill:       ui.Hex("#474747"),
 	IconShade:      ui.Hex("#5e5e5e"),
-	IconDetail:     ui.Hex("#8a8a8a"),
-	IconLitFill:    ui.Hex("#31456a"),
-	IconLitShade:   ui.Hex("#47629c"),
-	IconLitDetail:  ui.Hex("#8ea6d4"),
-	Hover:          ui.RGBA(0xff, 0xff, 0xff, 0.06),
-	Selected:       ui.RGBA(0xff, 0xff, 0xff, 0.10),
-	SelectedBorder: ui.RGBA(0xff, 0xff, 0xff, 0.14),
-	Hairline:       ui.RGBA(0xff, 0xff, 0xff, 0.10),
+	IconDetail:     ui.Hex("#8c8c89"),
+	IconLitFill:    ui.Hex("#2e3953"),
+	IconLitShade:   ui.Hex("#435681"),
+	IconLitDetail:  ui.Hex("#a6c1ff"),
+	Hover:          ui.RGBA(255, 255, 255, 0.05),
+	Selected:       ui.RGBA(255, 255, 255, 0.11),
+	SelectedBorder: ui.RGBA(255, 255, 255, 0.13),
+	Hairline:       ui.RGBA(255, 255, 255, 0.07),
 	SidebarBorder:  ui.RGBA(0xff, 0xff, 0xff, 0.08),
 	BtnBorder:      ui.RGBA(0xff, 0xff, 0xff, 0.16),
 	CodeBG:         ui.Hex("#242424"),
 	QuoteBar:       ui.Hex("#525252"),
+	textSelection:  ui.Hex("#2b4c94"),
 	SelectionBG:    ui.Hex("#2d426b"),
 	SelectionFG:    ui.Hex("#9dbcf5"),
 	Danger:         ui.Hex("#ef6b6b"),
@@ -312,8 +315,8 @@ var OceanDark = Palette{
 	DiffDelFG:      ui.Hex("#f59393"),
 
 	MenuBorder:          ui.Hex("#404040"),
-	MenuIcon:            ui.Hex("#b4b4b4"),
-	MenuMuted:           ui.Hex("#989792"),
+	MenuIcon:            ui.Hex("#a0a09d"),
+	MenuMuted:           ui.Hex("#a0a09d"),
 	MenuHover:           ui.RGBA(0xff, 0xff, 0xff, 0x16/255.0),
 	MenuSeparator:       ui.RGBA(0xff, 0xff, 0xff, 0x1a/255.0),
 	MenuDangerFG:        ui.Hex("#f28b82"),
@@ -330,7 +333,7 @@ var OceanDark = Palette{
 	TooltipBorder:       ui.Hex("#44464d"),
 	TooltipDivider:      ui.Hex("#3a3c42"),
 	TooltipMuted:        ui.Hex("#b4b4b4"),
-	TooltipAccent:       ui.Hex("#8bb0f9"),
+	TooltipAccent:       ui.Hex("#a6c1ff"),
 	TooltipDanger:       ui.Hex("#ff8f8f"),
 	TooltipDangerBorder: ui.Hex("#5a3238"),
 	TooltipPillBG:       ui.Hex("#33353b"),
@@ -338,41 +341,41 @@ var OceanDark = Palette{
 	TooltipPillFG:       ui.Hex("#e0e0e0"),
 	ScrollThumb:         ui.RGBA(0xff, 0xff, 0xff, 0.26),
 	ScrollThumbHover:    ui.RGBA(0xff, 0xff, 0xff, 0.45),
-	Link:                ui.Hex("#8bb0f9"),
-	InlineCodeFG:        ui.Hex("#f08a80"),
-	InlineCodeBG:        ui.RGBA(255, 255, 255, 0.085),
+	Link:                ui.Hex("#a6c1ff"),
+	InlineCodeFG:        ui.Hex("#ebebea"),
+	InlineCodeBG:        ui.RGBA(255, 255, 255, 0.10),
 	InlineCodeHoverBG:   ui.RGBA(255, 255, 255, 0.11),
 	InlineCodeEditBG:    ui.RGBA(255, 255, 255, 0.13),
 	CodeBlockBG:         ui.Hex("#242424"),
 	HintBand:            ui.Hex("#242424"),
 	ListGuide:           ui.Hex("#3c3c3c"),
-	ListBullet:          ui.Hex("#aeada9"),
+	ListBullet:          ui.Hex("#8c8c89"),
 	TodoBG:              ui.Hex("#1f1f1f"),
-	TodoRing:            ui.Hex("#707070"),
-	TodoRingHover:       ui.Hex("#8c8c8c"),
+	TodoRing:            ui.Hex("#6c6c69"),
+	TodoRingHover:       ui.Hex("#7aa2ff"),
 	AnnotationBG:        ui.Hex("#4a3c21"),
 	AnnotationActive:    ui.Hex("#81611e"),
 	AnnotationDone:      ui.Hex("#2d426b"),
 	AnnotSendFG:         ui.Hex("#e6eefc"),
 	AnnotSendDot:        ui.Hex("#f5c84c"),
-	FindMatch:           ui.Hex("#43371a"),
+	FindMatch:           ui.Hex("#5e4b12"),
 	FindActive:          ui.Hex("#684c17"),
 	FindRing:            ui.Hex("#dfa928"),
-	SearchHighlight:     ui.Hex("#634b16"),
+	SearchHighlight:     ui.Hex("#5e4b12"),
 	OutlineBarLit:       ui.Hex("#c6c6c6"),
 	OutlineBarDim:       ui.Hex("#505050"),
 
 	CodeLine:       ui.Hex("#222222"),
-	GutterText:     ui.Hex("#767676"),
-	SyntaxKeyword:  ui.Hex("#9dbcf5"),
+	GutterText:     ui.Hex("#8c8c89"),
+	SyntaxKeyword:  ui.Hex("#adc6f3"),
 	SyntaxString:   ui.Hex("#7be0a6"),
-	SyntaxComment:  ui.Hex("#8a8a8a"),
-	SyntaxNumber:   ui.Hex("#e5a54b"),
+	SyntaxComment:  ui.Hex("#c5c5c5"),
+	SyntaxNumber:   ui.Hex("#e7be83"),
 	SyntaxFunction: ui.Hex("#f0d48a"),
 	SyntaxType:     ui.Hex("#7fd3e6"),
-	SyntaxKey:      ui.Hex("#9dbcf5"),
-	SyntaxTag:      ui.Hex("#f59393"),
-	SyntaxLiteral:  ui.Hex("#d1a6f5"),
+	SyntaxKey:      ui.Hex("#adc6f3"),
+	SyntaxTag:      ui.Hex("#f1b6b6"),
+	SyntaxLiteral:  ui.Hex("#d8b9f2"),
 }
 
 type IconColors struct {
@@ -671,9 +674,19 @@ func (p Palette) IconTileActive() (bg, border ui.Color) {
 	return bg, p.Accent.Alpha(0.45)
 }
 
-// EditorSelectionBG returns the unified soft translucent selection fill shared by
-// empty-line bands and inline text selection pills (Option B).
+// DocumentSelectionBG preserves the unmodified skin fill used by document viewers.
+func (p Palette) DocumentSelectionBG() ui.Color {
+	if p.textSelection.A != 0 {
+		return p.textSelection
+	}
+	return p.SelectionBG
+}
+
+// Color skins keep their own selection tint and its original compositing.
 func (p Palette) EditorSelectionBG() ui.Color {
+	if p.textSelection.A != 0 {
+		return p.textSelection
+	}
 	if p.Dark {
 		return p.SelectionBG.Alpha(0.65)
 	}
@@ -1034,9 +1047,6 @@ func Ocean() Palette {
 
 // OceanForMode resolves a preview with the active palette and skin without changing the window theme.
 func OceanForMode(dark bool) Palette {
-	if dark && VellumEnabled() {
-		return vellumPalette()
-	}
 	if !SkinControlsColors() {
 		if pair := builtInAppearance.Load(); pair != nil {
 			if dark {

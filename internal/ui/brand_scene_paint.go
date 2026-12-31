@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"block/internal/model"
 	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -482,6 +483,23 @@ func paintBrandSceneOpaque(p *ui.Painter, st *brandSceneState, ground ui.Color, 
 			To:    ground,
 		}, 0)
 	})
+}
+
+// PaintBrandSceneSample reuses the current landscape for settings thumbnails.
+// A still frame has no animation clock, hover targets or redraw requests.
+func PaintBrandSceneSample(p *ui.Painter, r ui.Rect, pal theme.Palette, deco model.BrandDeco) {
+	now := time.Now()
+	sc := compiledSceneByID(ResolveBrandScene(deco, pal.Dark, now))
+	if sc == nil {
+		return
+	}
+	r.H = BrandBandHeight
+	opts := BrandScenePaintOpts{SceneWidth: min(theme.SidebarDefaultWidth, r.W), ShowCat: !deco.HideCat, SkinChrome: pal.SkinRepaintsShell(), SkinAccent: pal.Accent}
+	fr := brandSceneFrame{bandRect: r, curSc: sc, alphaIn: 1, artEase: 1, artW: opts.SceneWidth, hasSky: len(sc.skyStops) > 0, nowClock: now}
+	if !deco.HideOrb {
+		fr.orbEase = 1
+	}
+	paintBrandSceneOpaque(p, &brandSceneState{transProg: 1}, pal.Shell, opts, &fr)
 }
 
 // PaintBrandSceneBand paints the 88px top brand band onto el's own backdrop
