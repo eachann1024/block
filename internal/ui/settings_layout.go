@@ -111,29 +111,31 @@ func SettingsSectionTitleWithIcon(c *ui.Context, leading func(), title string, t
 // SettingsRowFrame styles a settings row with standard minimum height and, in
 // Liquid Glass grouped cards, a whisper-thin top hairline between sibling rows.
 func SettingsRowFrame(el ui.Element) ui.Element {
+	el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
+		AlignItems(ui.Center).AlignContent(ui.Center).Gap(theme.Space16)
 	if n := len(settingsSectionRows); n > 0 {
 		isFirst := settingsSectionRows[n-1] == 0
 		settingsSectionRows[n-1]++
-		el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
-			AlignItems(ui.Center).Gap(theme.Space16)
 		if !isFirst && theme.GlassShellEnabled() {
 			el.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).
 				BorderColor(theme.Ocean().Glass(false).SettingsRowDivider)
 		}
-		return el
-	}
-	if settingsStandaloneHasTitle {
+	} else if settingsStandaloneHasTitle {
 		settingsStandaloneRows++
 	}
-	el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
-		AlignItems(ui.Center).Gap(theme.Space16)
 	return el
+}
+
+// WrappingSettingsRow keeps space around stacked controls when the content
+// grows taller than the row's minimum height.
+func WrappingSettingsRow(el ui.Element) ui.Element {
+	return SettingsRowFrame(el).Wrap().PaddingY(theme.Space4).Justify(ui.SpaceBetween)
 }
 
 // SettingsRow renders "label …… control" on a hairline-separated card row.
 func SettingsRow(c *ui.Context, label string, control func()) ui.Element {
 	pal := theme.Ocean()
-	return SettingsRowFrame(ui.Row(c)).Wrap().AlignContent(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+	return WrappingSettingsRow(ui.Row(c)).Children(func() {
 		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).
 			TextColor(pal.Text).MinWidth(0).Shrink(1)
 		ui.Row(c).Grow(1).MinWidth(0).Wrap().Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(control)

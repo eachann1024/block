@@ -707,9 +707,12 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 	glassShell := theme.GlassShellEnabled()
 	styleNavRow := func(btn ui.Element, active, hovered, pressed bool) {
 		if glassShell {
-			bui.GlassListRowSurface(btn, active || pressed, hovered)
+			bui.GlassListRowSurface(btn, active || pressed, false)
+			if hovered && !active && !pressed {
+				btn.Background(pal.Hover)
+			}
 		} else if active {
-			btn.Background(pal.Selected).Border(1, ui.Transparent)
+			btn.Background(pal.Selected).Border(1, pal.SelectedBorder)
 		} else if pressed || hovered {
 			btn.Background(pal.Hover).Border(0.5, ui.Transparent)
 		} else {
@@ -2558,7 +2561,7 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 		// Sidebar visibility card.
 		bui.SettingsGroup(c.Key("settings-folders-sidebar"), theme.Tr("侧栏", "Sidebar"), nil, func() {
 
-			showRow := bui.SettingsRowFrame(ui.Row(c.Key("folder-row-non-md"))).Wrap().Justify(ui.SpaceBetween)
+			showRow := bui.WrappingSettingsRow(ui.Row(c.Key("folder-row-non-md")))
 			showRow.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				bui.RecordBounds("folder-hide-non-md", r)
 				bui.RecordBounds("settings-hide-non-md", r)
@@ -2576,7 +2579,7 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 				}
 			})
 
-			hiddenFilesRow := bui.SettingsRowFrame(ui.Row(c.Key("folder-row-hidden-files"))).Wrap().Justify(ui.SpaceBetween)
+			hiddenFilesRow := bui.WrappingSettingsRow(ui.Row(c.Key("folder-row-hidden-files")))
 			hiddenFilesRow.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				bui.RecordBounds("folder-show-hidden-files", r)
 				bui.RecordBounds("settings-show-hidden-files", r)
