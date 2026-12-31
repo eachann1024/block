@@ -404,6 +404,8 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						frameMeta = s.prepareFrameBlocks()
 					}
 					hasPeers := len(s.collabPeersSnapshot()) > 0
+					var markerW float32
+					columnEnd, windowStart, windowEnd := 0, 0, nBlocks
 					renderIdx := func(i int) {
 						if s.doc == nil || i < 0 || i >= len(s.doc.Blocks) {
 							c.Invalidate()
@@ -422,7 +424,14 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						if canVirt {
 							s.virtIndex.drawing[s.doc.Blocks[i].ID] = meta.List
 						}
-						hovered := s.renderBlockRowMeta(c, i, readOnly, hasPeers, meta, &pal)
+						if i >= columnEnd && (s.doc.Blocks[i].Kind.IsList() || len(meta.List.AncestorIndents) > 0) {
+							limit := windowEnd
+							if i < windowStart || i >= windowEnd {
+								limit = i + 1 // A pinned row can be far outside the mounted range.
+							}
+							markerW, columnEnd = s.listColumn(c, i, limit, frameMeta)
+						}
+						hovered := s.renderBlockRowMeta(c, i, readOnly, hasPeers, meta, markerW, &pal)
 						if hovered {
 							nextHover = i
 						}
@@ -512,6 +521,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 							visEnd = nBlocks - 1
 						}
 
+						windowStart, windowEnd = visStart, visEnd+1
 						pinned := s.collectPinnedVirtIndices(nBlocks)
 						cursor := 0
 						initialHeight := vi.totalHeight()
@@ -1058,7 +1068,7 @@ func (s *Session) recordRowBounds(c *ui.Context, idx int, id model.BlockID, r ui
 }
 
 // The draw callbacks for all blocks in a frame share the same palette.
-func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly, hasPeers bool, meta frameBlockMeta, pal *theme.Palette) bool {
+func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly, hasPeers bool, meta frameBlockMeta, markerW float32, pal *theme.Palette) bool {
 	b := &s.doc.Blocks[idx]
 	id := b.ID
 
@@ -1175,18 +1185,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly, hasPeers 
 		if s.inlineAI != nil {
 			s.paintInlineAIOutline(c, id, topGap)
 		}
-		var listFontSz, lineH float32
-		if b.Kind.IsList() {
-			var lh float32
-			listFontSz, _, lh = s.textMetrics(b.Kind)
-			lineH = listFontSz * lh
-		}
-		selfStemTop := float32(0)
-		showSelfStem := b.Kind.IsList() && listCtx.HasSelfGuide && !isCollapsedDrag
-		if showSelfStem {
-			selfStemTop = topGap + listStemTopOffset(b.Kind, len(listCtx.Ancestors), listFontSz, lineH, s.zoom())
-		}
-		s.drawListGuides(c, b, listCtx, selfStemTop, showSelfStem)
+		s.drawListGuides(c, idx, listCtx, markerW, leftPad, topGap)
 		line := ui.Row(c.Key("row-inner")).FillWidth().AlignItems(ui.Start)
 		line.Children(func() {
 			if !s.minimal {
@@ -1440,25 +1439,13 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly, hasPeers 
 
 			// List / indent marker gutter (depth-aware bullets, accent numbers, paper-tag todo box)
 			indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
-			markerW := s.markerWidth()
 			if b.Kind.IsList() {
-				var number ui.Span
-				if b.Kind == model.BlockNumbered {
-					number = numberMarker(listCtx.Number, listFontSz)
-					if listCtx.Number >= 100 {
-						// Keep all digits visible without spilling into the drag handle.
-						w, _ := c.MeasureText(0, number)
-						markerW = max(markerW, float32(math.Ceil(float64(w)))+s.scale(8))
-					}
-				}
-				marker := ui.Row(c.Key("marker")).Width(markerW+indentPx).Shrink(0).
-					Padding(0, 0, 0, indentPx).AlignItems(ui.Start)
+				size, _, lh := s.textMetrics(b.Kind)
+				marker := ui.Row(c.Key("marker")).Width(markerW+indentPx).Height(size*lh).Shrink(0).
+					Padding(0, s.scale(listMarkerGap), 0, indentPx).Center()
 				bui.DisableContextMenu(marker)
-				if b.Kind != model.BlockTodo {
-					marker.Justify(ui.End)
-				}
 				marker.Children(func() {
-					s.renderListMarker(c, idx, b, listCtx, number, lineH, readOnly)
+					s.renderListMarker(c, idx, b, listCtx, size, readOnly)
 				})
 			} else if indentPx > 0 {
 				ui.Box(c.Key("indent-pad")).Width(indentPx).Shrink(0)

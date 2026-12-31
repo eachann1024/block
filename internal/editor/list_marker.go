@@ -2,7 +2,6 @@ package editor
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 
@@ -13,21 +12,16 @@ import (
 )
 
 const (
-	listMarkCenter = editorMarkerWidth - 11
-	listTodoCenter = 12.8
-	listMaxScan    = 256
+	listMarkerGap           = theme.Space4
+	listGuideWidth  float32 = 1
+	listNumberScale         = 0.84
+	listMaxScan             = 256
 )
 
-type listAncestor struct {
-	Indent int
-	Center float32
-}
-
 type listCtx struct {
-	Number       int
-	Ancestors    []listAncestor
-	HasSelfGuide bool
-	SelfGuide    listAncestor
+	Number          int
+	AncestorIndents []int
+	HasSelfGuide    bool
 }
 
 type frameBlockMeta struct {
@@ -44,7 +38,7 @@ type foldFrameEntry struct {
 type ancStackEntry struct {
 	idx         int
 	lastDescIdx int
-	anc         listAncestor
+	indent      int
 }
 
 type listGuideUIKey struct {
@@ -60,23 +54,9 @@ func isPlainEmptyListBridgeBlock(b *model.Block) bool {
 	return b.Kind == model.BlockParagraph && b.Indent == 0 && b.QuoteDepth == 0 && len(b.Spans) == 0
 }
 
-func listMarkerCenter(kind model.BlockKind) float32 {
-	if kind == model.BlockTodo {
-		return listTodoCenter
-	}
-	return listMarkCenter
-}
-
-func ancFitsLeftOfBlock(anc listAncestor, b *model.Block) bool {
-	if anc.Indent >= b.Indent {
-		return false
-	}
-	if b.Kind.IsList() {
-		return true
-	}
-	guideX := float32(min(anc.Indent, 12))*editorIndentStep + anc.Center
-	contentLeftX := float32(min(max(b.Indent, 0), 12)) * editorIndentStep
-	return guideX+theme.Space2 <= contentLeftX
+func ancFitsLeftOfBlock(indent int, b *model.Block) bool {
+	// Indentation beyond the last displayed column cannot fit another guide.
+	return indent < min(b.Indent, 12)
 }
 
 // prepareFrameBlocks computes fold visibility, previous visible sibling, and list
@@ -177,11 +157,10 @@ func (s *Session) prepareFrameBlocks() []frameBlockMeta {
 			return
 		}
 		meta[e.idx].List.HasSelfGuide = true
-		meta[e.idx].List.SelfGuide = e.anc
 		if lastBlankIdx > e.idx {
 			for j := e.idx + 1; j < e.lastDescIdx; j++ {
 				if !meta[j].Hidden && isPlainEmptyListBridgeBlock(&blocks[j]) {
-					meta[j].List.Ancestors = append(meta[j].List.Ancestors, e.anc)
+					meta[j].List.AncestorIndents = append(meta[j].List.AncestorIndents, e.indent)
 				}
 			}
 		}
@@ -192,23 +171,23 @@ func (s *Session) prepareFrameBlocks() []frameBlockMeta {
 		isPlainEmptyZero := isPlainEmptyListBridgeBlock(b)
 		num := numbering.Next(b)
 		if !isPlainEmptyZero {
-			for ancLen > 0 && ancStack[ancLen-1].anc.Indent >= b.Indent {
+			for ancLen > 0 && ancStack[ancLen-1].indent >= b.Indent {
 				ancLen--
 				finalizeAnc(ancStack[ancLen])
 			}
 		}
 
-		var ancestors []listAncestor
+		var ancestors []int
 		if !meta[i].Hidden {
 			if isPlainEmptyZero {
 				lastBlankIdx = i
-			} else if (b.Kind.IsList() || b.Indent > 0) && b.Indent > 0 && ancLen > 0 {
+			} else if b.Indent > 0 && ancLen > 0 {
 				for k := ancLen - 1; k >= 0; k-- {
 					if i-ancStack[k].idx > listMaxScan {
 						break
 					}
-					if ancFitsLeftOfBlock(ancStack[k].anc, b) {
-						ancestors = append(ancestors, ancStack[k].anc)
+					if ancFitsLeftOfBlock(ancStack[k].indent, b) {
+						ancestors = append(ancestors, ancStack[k].indent)
 						ancStack[k].lastDescIdx = i
 					}
 				}
@@ -217,12 +196,12 @@ func (s *Session) prepareFrameBlocks() []frameBlockMeta {
 				ancStack[ancLen] = ancStackEntry{
 					idx:         i,
 					lastDescIdx: -1,
-					anc:         listAncestor{Indent: b.Indent, Center: listMarkerCenter(b.Kind)},
+					indent:      b.Indent,
 				}
 				ancLen++
 			}
 			meta[i].PrevVisible = prevVis
-			meta[i].List = listCtx{Number: num, Ancestors: ancestors}
+			meta[i].List = listCtx{Number: num, AncestorIndents: ancestors}
 			prevVis = b
 		} else {
 			meta[i].PrevVisible = nil
@@ -278,7 +257,7 @@ func (s *Session) frameBlockMetaAt(idx int, frameMeta []frameBlockMeta) frameBlo
 	return frameBlockMeta{PrevVisible: prev, List: s.computeListCtx(idx)}
 }
 
-func (s *Session) hasVisibleListDescendant(ancIdx, fromIdx int, anc listAncestor) bool {
+func (s *Session) hasVisibleListDescendant(ancIdx, fromIdx, indent int) bool {
 	if s.dragActive && s.dragCollapsed && s.dragBlockID == s.doc.Blocks[ancIdx].ID {
 		return false
 	}
@@ -291,14 +270,36 @@ func (s *Session) hasVisibleListDescendant(ancIdx, fromIdx int, anc listAncestor
 		if isPlainEmptyListBridgeBlock(nb) {
 			continue
 		}
-		if nb.Indent <= anc.Indent {
+		if nb.Indent <= indent {
 			return false
 		}
-		if ancFitsLeftOfBlock(anc, nb) {
+		if ancFitsLeftOfBlock(indent, nb) {
 			return true
 		}
 	}
 	return false
+}
+
+func (s *Session) listNumber(idx int) int {
+	if s.doc.Blocks[idx].Kind != model.BlockNumbered {
+		return 0
+	}
+	if !s.virtIndexActive() {
+		return s.numberedListIndex(idx)
+	}
+	// Share numbering with off-screen parents without revisiting each preceding run.
+	v := s.virtIndex
+	if len(v.numbers) <= idx {
+		if len(v.numbers) == 0 {
+			v.markers = model.NumberedListMarkers{}
+		}
+		start := len(v.numbers)
+		v.numbers = slices.Grow(v.numbers, idx+1-start)[:idx+1]
+		for i := start; i <= idx; i++ {
+			v.numbers[i] = v.markers.Next(&s.doc.Blocks[i])
+		}
+	}
+	return v.numbers[idx]
 }
 
 func (s *Session) computeListCtx(idx int) listCtx {
@@ -306,27 +307,7 @@ func (s *Session) computeListCtx(idx int) listCtx {
 		return listCtx{}
 	}
 	b := &s.doc.Blocks[idx]
-	num := 0
-	if b.Kind == model.BlockNumbered {
-		if s.virtIndexActive() {
-			// A backward walk per visible item makes scrolling near the end
-			// of a long list quadratic. Share the non-virtual numbering rules.
-			v := s.virtIndex
-			if len(v.numbers) <= idx {
-				if len(v.numbers) == 0 {
-					v.markers = model.NumberedListMarkers{}
-				}
-				start := len(v.numbers)
-				v.numbers = slices.Grow(v.numbers, idx+1-start)[:idx+1]
-				for i := start; i <= idx; i++ {
-					v.numbers[i] = v.markers.Next(&s.doc.Blocks[i])
-				}
-			}
-			num = v.numbers[idx]
-		} else {
-			num = s.numberedListIndex(idx)
-		}
-	}
+	num := s.listNumber(idx)
 	if s.isBlockHiddenByFold(idx) {
 		return listCtx{Number: num}
 	}
@@ -335,7 +316,7 @@ func (s *Session) computeListCtx(idx int) listCtx {
 		return listCtx{Number: num}
 	}
 
-	var ancestors []listAncestor
+	var ancestors []int
 	threshold := b.Indent
 	if isBridge {
 		threshold = 13
@@ -356,76 +337,134 @@ func (s *Session) computeListCtx(idx int) listCtx {
 			continue
 		}
 		if pb.Indent < threshold {
-			anc := listAncestor{Indent: pb.Indent, Center: listMarkerCenter(pb.Kind)}
+			indent := pb.Indent
 			if isBridge {
-				if s.hasVisibleListDescendant(prev, idx+1, anc) {
-					ancestors = append(ancestors, anc)
+				if s.hasVisibleListDescendant(prev, idx+1, indent) {
+					ancestors = append(ancestors, indent)
 				}
-			} else if ancFitsLeftOfBlock(anc, b) {
-				ancestors = append(ancestors, anc)
+			} else if ancFitsLeftOfBlock(indent, b) {
+				ancestors = append(ancestors, indent)
 			}
-			threshold = pb.Indent
+			threshold = indent
 		}
 	}
 
-	ctx := listCtx{Number: num, Ancestors: ancestors}
+	ctx := listCtx{Number: num, AncestorIndents: ancestors}
 	if b.Kind.IsList() {
-		self := listAncestor{Indent: b.Indent, Center: listMarkerCenter(b.Kind)}
-		if s.hasVisibleListDescendant(idx, idx+1, self) {
-			ctx.HasSelfGuide = true
-			ctx.SelfGuide = self
-		}
+		ctx.HasSelfGuide = s.hasVisibleListDescendant(idx, idx+1, b.Indent)
 	}
 	return ctx
 }
 
-func listStemTopOffset(kind model.BlockKind, depth int, fontSize, lineH, zoom float32) float32 {
-	pad := theme.Space4 * zoom
-	var markerBottom float32
+func listBulletSize(depth int, zoom float32) float32 {
+	if depth == 0 {
+		return 6 * zoom
+	}
+	return 5 * zoom
+}
+
+// Measure from either edge of the first line. Keep the same clearance above
+// and below a marker, even when tight leading limits the available space.
+func listStemInset(kind model.BlockKind, depth int, fontSize, lineH, zoom float32) float32 {
+	var size float32
 	switch kind {
 	case model.BlockBullet:
-		d := float32(5) * zoom
-		if depth == 0 {
-			d = 6 * zoom
-		}
-		markerBottom = lineH*0.5 + d*0.5
+		size = listBulletSize(depth, zoom)
 	case model.BlockNumbered:
-		markerBottom = lineH*0.5 + fontSize*0.42
+		size = fontSize * listNumberScale
 	case model.BlockTodo:
-		boxSz := 16 * zoom
-		markerBottom = max((lineH-boxSz)*0.5, 0) + boxSz
-	default:
-		return lineH
+		size = theme.CheckboxSize * zoom
 	}
-	return min(markerBottom+pad, max(lineH-1, markerBottom))
+	space := max((lineH-size)/2, 0)
+	return min(space, max(zoom, space-theme.Space4*zoom))
 }
 
-func listGuideX(leftGutter, zoom, step float32, anc listAncestor) float32 {
-	return float32(math.Round(float64(leftGutter + float32(min(anc.Indent, 12))*step + anc.Center*zoom)))
+// listColumn shares the widest marker across a run, including transitions
+// like 999 to 1000. Bound the scan to mounted rows and nearby parents.
+func (s *Session) listColumn(c *ui.Context, first, limit int, meta []frameBlockMeta) (width float32, end int) {
+	blocks := s.doc.Blocks
+	start := first
+	for start > max(first-listMaxScan, 0) && (blocks[start].Indent > 0 || isPlainEmptyListBridgeBlock(&blocks[start])) {
+		prev := &blocks[start-1]
+		if !prev.Kind.IsList() && prev.Indent == 0 && !isPlainEmptyListBridgeBlock(prev) {
+			break
+		}
+		start--
+	}
+	largest := 0
+	limit = min(limit, len(blocks))
+	for end = start; end < limit; end++ {
+		b := &blocks[end]
+		if !b.Kind.IsList() && b.Indent == 0 && !isPlainEmptyListBridgeBlock(b) {
+			break
+		}
+		if b.Kind == model.BlockNumbered {
+			if meta != nil {
+				largest = max(largest, meta[end].List.Number)
+			} else {
+				largest = max(largest, s.listNumber(end))
+			}
+		}
+	}
+	width = s.markerWidth()
+	if largest >= 100 {
+		size, _, _ := s.textMetrics(model.BlockNumbered)
+		w, _ := c.MeasureText(0, numberMarker(largest, size))
+		width = max(width, w+s.scale(listMarkerGap))
+	}
+	return width, end
 }
 
-func (s *Session) drawListGuides(c *ui.Context, b *model.Block, ctx listCtx, selfStemTop float32, showSelfStem bool) {
-	if len(ctx.Ancestors) == 0 && !(showSelfStem && ctx.HasSelfGuide) {
+func (s *Session) drawListGuides(c *ui.Context, idx int, ctx listCtx, markerW, leftPad, topGap float32) {
+	b := &s.doc.Blocks[idx]
+	showStem := ctx.HasSelfGuide && !s.isCollapsedDragRow(b.ID)
+	if len(ctx.AncestorIndents) == 0 && !showStem {
 		return
 	}
 	id := b.ID
-	zoom, leftGutter, step := s.zoom(), s.leftContentGutter(), s.indentStep()
-	pal := theme.Ocean()
-	for i, anc := range ctx.Ancestors {
-		x := listGuideX(leftGutter, zoom, step, anc)
-		if step < editorIndentStep*zoom && x+theme.Space2*zoom > leftGutter+float32(min(b.Indent, 12))*step {
-			continue // compressed guides must not cross text or list markers
+	zoom, step := s.zoom(), s.indentStep()
+	if !s.minimal {
+		leftPad = s.leftContentGutter()
+	}
+	// Match the centered marker cell. Keep fractional positions until the
+	// window transform so the stroke's center, not its left edge, is on axis.
+	center := (markerW - listMarkerGap*zoom) / 2
+	guideX := func(indent int) float32 {
+		return leftPad + float32(min(indent, 12))*step + center - listGuideWidth/2
+	}
+	color := theme.Ocean().ListGuide
+	// Wide numbers and compressed indents can leave too little room for a guide.
+	checkRoom := !isPlainEmptyListBridgeBlock(b) && (!b.Kind.IsList() || step < editorIndentStep*zoom)
+	minRoom := center + theme.Space2*zoom
+	for i, indent := range ctx.AncestorIndents {
+		x := guideX(indent)
+		if checkRoom && float32(min(b.Indent, 12)-indent)*step < minRoom {
+			continue
 		}
-		g := ui.Box(c.Key(listGuideUIKey{id: id, idx: i})).Absolute().Top(0).Bottom(0).Left(x).Width(1).
-			Background(pal.ListGuide).IgnoreInput(true)
+		// The next row owns the inter-block gap. Continue into it only when
+		// this guide returns to a marker at the same indentation.
+		bottom := float32(0)
+		if idx+1 < len(s.doc.Blocks) {
+			next := &s.doc.Blocks[idx+1]
+			if next.Kind.IsList() && next.Indent == indent {
+				size, _, lh := s.textMetrics(next.Kind)
+				depth := len(ctx.AncestorIndents) - 1 - i
+				bottom = -s.blockGap(b, next) - listStemInset(next.Kind, depth, size, size*lh, zoom)
+			}
+		}
+		g := ui.Box(c.Key(listGuideUIKey{id: id, idx: i})).Absolute().Top(0).Bottom(bottom).Left(x).Width(listGuideWidth).
+			Background(color).IgnoreInput(true)
 		if bui.IsProbeEnabled() {
 			bui.Probe(g, fmt.Sprintf("list-guide-%d-%d", id, i))
 		}
 	}
-	if showSelfStem && ctx.HasSelfGuide {
-		x := listGuideX(leftGutter, zoom, step, ctx.SelfGuide)
-		g := ui.Box(c.Key(listSelfGuideUIKey{id: id})).Absolute().Top(selfStemTop).Bottom(0).Left(x).Width(1).
-			Background(pal.ListGuide).IgnoreInput(true)
+	if showStem {
+		size, _, lh := s.textMetrics(b.Kind)
+		lineH := size * lh
+		top := topGap + lineH - listStemInset(b.Kind, len(ctx.AncestorIndents), size, lineH, zoom)
+		x := guideX(b.Indent)
+		g := ui.Box(c.Key(listSelfGuideUIKey{id: id})).Absolute().Top(top).Bottom(0).Left(x).Width(listGuideWidth).
+			Background(color).IgnoreInput(true)
 		if bui.IsProbeEnabled() {
 			bui.Probe(g, fmt.Sprintf("list-stem-%d", id))
 		}
@@ -433,58 +472,48 @@ func (s *Session) drawListGuides(c *ui.Context, b *model.Block, ctx listCtx, sel
 }
 
 func numberMarker(number int, size float32) ui.Span {
-	return ui.Span{Text: strconv.Itoa(max(number, 1)), Font: resolvedCodeFont(), Size: size * 0.84, Weight: theme.WeightMono}
+	return ui.Span{Text: strconv.Itoa(max(number, 1)), Font: resolvedCodeFont(), Size: size * listNumberScale, Weight: theme.WeightMono}
 }
 
-func (s *Session) renderListMarker(c *ui.Context, idx int, b *model.Block, ctx listCtx, number ui.Span, lineH float32, readOnly bool) {
+func (s *Session) renderListMarker(c *ui.Context, idx int, b *model.Block, ctx listCtx, fontSize float32, readOnly bool) {
 	pal := theme.Ocean()
-	z := s.zoom()
-	depth := len(ctx.Ancestors)
+	depth := len(ctx.AncestorIndents)
 	switch b.Kind {
 	case model.BlockBullet:
-		d := float32(5) * z
-		if depth == 0 {
-			d = 6 * z
+		z := s.zoom()
+		d := listBulletSize(depth, z)
+		dot := ui.Box(c.Key(b.ID)).Size(d, d).Radius(d / 2)
+		switch depth {
+		case 0:
+			dot.Background(pal.Accent)
+		case 1:
+			dot.Background(pal.ListBullet)
+		default:
+			dot.Border(max(1, 1.25*z), pal.ListBullet)
 		}
-		cell := ui.Row(c.Key("bullet-cell")).Height(lineH).Padding(0, 11*z-d/2, 0, 0).AlignItems(ui.Center)
-		cell.Children(func() {
-			dot := ui.Box(c.Key(b.ID)).Size(d, d).Radius(d / 2)
-			switch depth {
-			case 0:
-				dot.Background(pal.Accent)
-			case 1:
-				dot.Background(pal.ListBullet)
-			default:
-				dot.Border(max(1, 1.25*z), pal.ListBullet)
-			}
-			if bui.IsProbeEnabled() {
-				bui.Probe(dot, fmt.Sprintf("list-bullet-%d", b.ID))
-			}
-		})
+		if bui.IsProbeEnabled() {
+			bui.Probe(dot, fmt.Sprintf("list-bullet-%d", b.ID))
+		}
 	case model.BlockNumbered:
 		col := pal.TextSecondary
 		if depth == 0 {
 			col = pal.Accent
 		}
-		cell := ui.Row(c.Key("num-cell")).Height(lineH).Padding(0, 8*z, 0, 0).AlignItems(ui.Center)
-		cell.Children(func() {
-			txt := ui.Text(c, number.Text).Font(number.Font).
-				FontSize(number.Size).FontWeight(number.Weight).TextColor(col).SingleLine()
-			if bui.IsProbeEnabled() {
-				bui.Probe(txt, fmt.Sprintf("list-number-%d", b.ID))
-			}
-		})
+		number := numberMarker(ctx.Number, fontSize)
+		txt := ui.Text(c, number.Text).Font(number.Font).
+			FontSize(number.Size).FontWeight(number.Weight).TextColor(col).SingleLine()
+		if bui.IsProbeEnabled() {
+			bui.Probe(txt, fmt.Sprintf("list-number-%d", b.ID))
+		}
 	case model.BlockTodo:
-		s.renderTodoCheckbox(c, idx, b.Checked, readOnly, lineH)
+		s.renderTodoCheckbox(c, idx, b.Checked, readOnly)
 	}
 }
 
-func (s *Session) renderTodoCheckbox(c *ui.Context, idx int, checked, readOnly bool, lineH float32) {
+func (s *Session) renderTodoCheckbox(c *ui.Context, idx int, checked, readOnly bool) {
 	z := s.zoom()
-	boxSz := theme.CheckboxSize * z
 	id := s.doc.Blocks[idx].ID
-	top := max((lineH-boxSz)*0.5, 0)
-	cb := ui.ButtonBase(c.Key(id)).Margin(top, 0, 0, 4.8*z).
+	cb := ui.ButtonBase(c.Key(id)).
 		Cursor(ui.CursorPointer).Disabled(readOnly).
 		Label(theme.Tr("待办复选框", "Todo checkbox"))
 	bui.TodoBox(c, cb, bui.TodoBoxOptions{
@@ -493,14 +522,14 @@ func (s *Session) renderTodoCheckbox(c *ui.Context, idx int, checked, readOnly b
 		Pressed:  cb.Pressed(),
 		ReadOnly: readOnly,
 		Scale:    z,
-		Overlay: func() {
-			if bui.IsProbeEnabled() {
-				idLayer := ui.Box(c).Absolute().Left(0).Top(0).Size(boxSz, boxSz).PassThrough()
-				bui.Probe(idLayer, fmt.Sprintf("todo-checkbox-%d", id))
-			}
-		},
 	})
-	bui.Probe(cb, "todo-checkbox")
+	if bui.IsProbeEnabled() {
+		cb.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+			r := cb.Bounds()
+			bui.RecordBounds("todo-checkbox", r)
+			bui.RecordBounds(fmt.Sprintf("todo-checkbox-%d", id), r)
+		})
+	}
 	if cb.Clicked() && !readOnly {
 		s.ToggleTodo(idx)
 	}
