@@ -1,19 +1,23 @@
 package modals
 
 import (
+	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
-// The two shells use the same sample and reading width at a 16:10 window size.
+// Each tile frames the top-left corner of a window at half size, where the
+// two shells differ. The other edges run past the tile, so labels and icons
+// stay legible instead of shrinking with a whole window.
 const (
-	themeWindowW float32 = 1024
-	themeWindowH float32 = 640
+	themeTileScale  float32 = 0.5
+	themeTileHeight float32 = 136
+	themeSideWidth  float32 = 200
 )
 
-func (n *themeNoteSample) paintWindow(p *ui.Painter, r ui.Rect, choice theme.SkinChoice, dark bool, deco model.BrandDeco) {
+func (n *themeNoteSample) paintTile(p *ui.Painter, r ui.Rect, choice theme.SkinChoice, dark bool, deco model.BrandDeco) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
@@ -22,159 +26,176 @@ func (n *themeNoteSample) paintWindow(p *ui.Painter, r ui.Rect, choice theme.Ski
 	if choice.Skin != nil && choice.Skin.UI.Sidebar.Scene != "" {
 		deco.Mode = model.BrandDecoOff
 	}
-	p.Clip(r, theme.RadiusMD, func() {
-		p.Fill(r, s.Shell, 0)
-		t := ui.Scaling(r.W/themeWindowW, r.H/themeWindowH).Then(ui.Translation(r.X, r.Y))
-		p.Transform(t, 0, 0, func() {
-			n.paintWorkspace(p, s, glass, deco)
+	p.Clip(r, theme.RadiusLG, func() {
+		// The desk behind the window keeps a dark shell apart from a dark page.
+		p.Fill(r, s.Selected.Over(s.Shell), 0)
+		win := ui.Rect{X: r.X + theme.Space12, Y: r.Y + theme.Space12, W: r.W, H: r.H}
+		p.Clip(win, theme.RadiusMD, func() {
+			p.Fill(win, s.Shell, 0)
+			t := ui.Scaling(themeTileScale, themeTileScale).Then(ui.Translation(win.X, win.Y))
+			p.Transform(t, 0, 0, func() {
+				n.paintWorkspace(p, s, glass, deco, win.W/themeTileScale, win.H/themeTileScale)
+			})
 		})
+		p.Stroke(win, s.SelectedBorder, theme.RadiusMD, 1)
 	})
-	p.Stroke(r, theme.Ocean().SelectedBorder, theme.RadiusMD, theme.GlassBorderWidth)
 }
 
-func (n *themeNoteSample) paintWorkspace(p *ui.Painter, s theme.Palette, glass bool, deco model.BrandDeco) {
-	const side = theme.SidebarDefaultWidth
+// paintWorkspace follows the window's own metrics. w and h reach past the tile.
+func (n *themeNoteSample) paintWorkspace(p *ui.Painter, s theme.Palette, glass bool, deco model.BrandDeco, w, h float32) {
+	const side = themeSideWidth
 	const gap = theme.GlassShellPad
-	muted := s.TextSecondary
+	muted, g := s.TextSecondary, s.Glass(false)
+
+	icon := func(glyph icons.Icon, cx, cy float32, colors theme.IconColors) {
+		const size = theme.IconChrome
+		icons.PaintLayers(p, glyph, ui.Rect{X: cx - size/2, Y: cy - size/2, W: size, H: size}, colors)
+	}
+	mutedIcon := s.DuoIconColors(muted)
+	activeIcon := s.LitDuoIconColors(s.Accent)
+	text := func(l *ui.TextLayout, x, cy float32, ink ui.Color) float32 {
+		tw, th := l.Size()
+		p.TextLayout(l, x, cy-th/2, ink)
+		return x + tw
+	}
+
 	sideX, barY := float32(0), theme.TitleBarHeight/2
-	paper := ui.Rect{X: side, Y: theme.TitleBarHeight, W: themeWindowW - side - theme.SolidShellInset, H: themeWindowH - theme.TitleBarHeight - theme.SolidShellInset}
+	paper := ui.Rect{X: side, Y: theme.TitleBarHeight, W: w, H: h}
 	radius, edge := theme.RadiusLG, s.ShellChrome().CardBorder
-	first, pitch := float32(104), theme.HeightCompact+theme.Space2
-	selected := s.Selected
-	g := s.Glass(false)
 	if glass {
-		sideX, barY = gap, gap+theme.GlassTitlebarHeight/2
-		paper = ui.Rect{X: side + 2*gap, Y: gap, W: themeWindowW - side - 3*gap, H: themeWindowH - 2*gap}
+		sideX, barY = gap, 2*gap+theme.GlassCapsuleHeight/2
+		paper = ui.Rect{X: side + 2*gap, Y: gap, W: w, H: h}
 		radius, edge = theme.RadiusSlab, g.PaperBorder
-		first, pitch, selected = 68, theme.HeightControl+theme.Space2, g.ListSelectedBG
-		slab := ui.Rect{X: gap, Y: gap, W: side, H: paper.H}
+		slab := ui.Rect{X: gap, Y: gap, W: side, H: h}
 		p.Clip(slab, radius, func() {
 			p.Fill(slab, g.SlabBG, radius)
-			bui.PaintBrandSceneSample(p, slab, s, deco)
+			bui.PaintBrandSceneSample(p, slab, side, s, deco)
 		})
-		p.Stroke(slab, g.SlabBorder, radius, 4)
+		p.Stroke(slab, g.SlabBorder, radius, theme.Space2)
 	} else {
-		bui.PaintBrandSceneSample(p, ui.Rect{W: themeWindowW, H: themeWindowH}, s, deco)
+		bui.PaintBrandSceneSample(p, ui.Rect{W: w, H: h}, side, s, deco)
 	}
 	p.Fill(paper, s.Paper, radius)
-	p.Stroke(paper, edge, radius, 3)
+	p.Stroke(paper, edge, radius, theme.Space2)
 
-	bar := func(x, y, w, h float32, ink ui.Color) {
-		p.Fill(ui.Rect{X: x, Y: y - h/2, W: w, H: h}, ink, h/2)
-	}
-	// Sidebar, notebook switcher and the separate search row in 留白.
 	if theme.IsMacOS() {
+		const dot = theme.Space12
 		for i, col := range []ui.Color{s.Danger, s.Warning, s.Success} {
-			bar(sideX+theme.TrafficX+theme.Space4+float32(i)*24, barY+theme.Space2, 15, 15, col)
+			p.Fill(ui.Rect{X: sideX + theme.TrafficX + float32(i)*theme.Space20, Y: barY - dot/2, W: dot, H: dot}, col, dot/2)
 		}
 	}
-	if glass {
-		bar(sideX+94, barY, 60, 10, muted)
-		bar(sideX+side-38, barY, 17, 15, muted)
-	} else {
-		bar(94, barY, 13, 15, muted)
-		bar(118, barY, 45, 9, muted)
-		p.Stroke(ui.Rect{X: 22, Y: 66, W: 13, H: 13}, muted, theme.RadiusMD, 3)
-		p.Line(33, 77, 39, 83, 3, muted)
-		bar(50, 74, 45, 9, muted)
-		bar(side-43, 74, 17, 12, muted)
-	}
-	for i, w := range []float32{80, 109, 82, 124, 68} {
-		y := first + float32(i)*pitch
-		ink, icon := muted.Alpha(.68), muted
-		if i == 1 {
-			p.Fill(ui.Rect{X: sideX + 10, Y: y, W: side - 20, H: pitch - 2}, selected, theme.RadiusMD)
-			ink, icon = s.Text, s.Accent
-		}
-		p.Stroke(ui.Rect{X: sideX + 24, Y: y + 7, W: 14, H: 17}, icon, theme.RadiusXS, 3)
-		bar(sideX+52, y+15, w, 9, ink)
-	}
-	if glass {
-		bar(sideX+gap, themeWindowH-34, 156, theme.GlassFooterCtrlH, g.ControlBG)
-	}
-	bar(sideX+22, themeWindowH-34, 16, 16, muted)
-	bar(sideX+49, themeWindowH-34, 69, 9, muted)
-	bar(sideX+side-38, themeWindowH-34, 16, 12, muted)
 
-	// Glass moves navigation, the current tab and actions onto the paper.
-	tabX, navX := side+8, side-70
+	// 玻璃 keeps its actions on the slab. 留白 has a full-width titlebar
+	// with a search row below it.
+	rowY, rowH, rowR := float32(101), theme.HeightCompact, theme.RadiusSM
+	rowBG, rowBD := s.Selected, s.SelectedBorder
 	if glass {
-		navX = paper.X + gap
-		tabX = navX + 72 + gap
-		for _, capsule := range []ui.Rect{
-			{X: navX, Y: 2 * gap, W: 72, H: theme.GlassCapsuleHeight},
-			{X: tabX, Y: 2 * gap, W: 124, H: theme.GlassCapsuleHeight},
-			{X: themeWindowW - 184, Y: 2 * gap, W: 168, H: theme.GlassCapsuleHeight},
-		} {
-			p.Fill(capsule, g.CapsuleTint, capsule.H/2)
-			p.Stroke(capsule, g.CapsuleBorder, capsule.H/2, 5)
+		rowY, rowH, rowR, rowBG, rowBD = 67, theme.HeightControl, theme.RadiusListG, g.ListSelectedBG, g.ListSelectedBorder
+		icon(icons.FindSearch, sideX+side-76, barY, mutedIcon)
+		icon(icons.Plus, sideX+side-48, barY, mutedIcon)
+		icon(icons.SidebarCollapse, sideX+side-20, barY, mutedIcon)
+	} else {
+		icon(icons.SidebarCollapse, 94, barY, mutedIcon)
+		icon(icons.ArrowLeft, side-46, barY, mutedIcon)
+		icon(icons.ArrowRight, side-18, barY, mutedIcon)
+		icon(icons.FindSearch, 28, 76, mutedIcon)
+		text(n.search, 44, 76, muted)
+		icon(icons.SortFilter, side-46, 76, mutedIcon)
+		icon(icons.NotePlus, side-18, 76, mutedIcon)
+	}
+	for i, label := range n.files {
+		cy := rowY + float32(i)*(rowH+theme.Space2) + rowH/2
+		glyph, ink := icons.Note, mutedIcon
+		if i == 0 {
+			glyph = icons.Folder
 		}
+		if i == 1 {
+			row := ui.Rect{X: sideX + theme.Space10, Y: cy - rowH/2, W: side - theme.Space20, H: rowH}
+			p.Fill(row, rowBG, rowR)
+			p.Stroke(row, rowBD, rowR, 1.5)
+			ink = activeIcon
+		}
+		icon(glyph, sideX+28, cy, ink)
+		text(label, sideX+44, cy, s.Text)
 	}
-	for i, dir := range []float32{-1, 1} {
-		x := navX + 20 + float32(i)*32
-		p.Line(x-dir*4, barY-7, x+dir*4, barY, 4, muted)
-		p.Line(x+dir*4, barY, x-dir*4, barY+7, 4, muted)
-	}
-	bar(tabX+14, barY, 13, 15, muted)
-	bar(tabX+38, barY, 72, 9, muted)
-	if !glass {
-		bar(tabX+128, barY, 83, 9, s.Text.Alpha(.85))
-	}
-	for i := range 5 {
-		bar(themeWindowW-166+float32(i)*31, barY, 11, 11, muted)
-	}
-	noteY := paper.Y + theme.Space24*2
+
+	noteY := paper.Y + theme.HeightCompact
 	if glass {
-		noteY += theme.GlassTopOverlayClear
+		// Navigation and the open note float over the page.
+		capsule := func(x, cw float32) {
+			box := ui.Rect{X: x, Y: 2 * gap, W: cw, H: theme.GlassCapsuleHeight}
+			p.Fill(box, g.CapsuleTint, box.H/2)
+			p.Stroke(box, g.CapsuleBorder, box.H/2, theme.Space2)
+		}
+		navX := paper.X + gap
+		capsule(navX, 64)
+		icon(icons.ArrowLeft, navX+19, barY, mutedIcon)
+		icon(icons.ArrowRight, navX+45, barY, mutedIcon)
+		tabX := navX + 64 + gap
+		tw, _ := n.tab.Size()
+		capsule(tabX, tw+50)
+		icon(icons.Note, tabX+22, barY, mutedIcon)
+		text(n.tab, tabX+36, barY, s.Text)
+		noteY = paper.Y + gap + theme.GlassTopOverlayClear + theme.Space8
+	} else {
+		icon(icons.Folder, side+20, barY, mutedIcon)
+		x := text(n.notebook, side+34, barY, muted)
+		x = text(n.slash, x+theme.Space8, barY, muted)
+		text(n.tab, x+theme.Space8, barY, s.Text)
 	}
-	n.paint(p, paper.X+(paper.W-theme.EditorStandardWidth)/2, noteY, s)
+	n.paintNote(p, paper.X+2*theme.Space20, noteY, s)
 }
 
 // Cache shaped text on the settings grid. Colors and selection come from
 // each tile, so another appearance or accent never needs a second layout.
 type themeNoteSample struct {
-	font  string
-	lang  model.LanguageMode
-	epoch uint64
+	font, uiFont string
+	lang         model.LanguageMode
+	epoch        uint64
 
-	title, intro            *ui.TextLayout
-	heading, body, selected *ui.TextLayout
-	listTitle, list         *ui.TextLayout
+	search, notebook, slash, tab    *ui.TextLayout
+	files                           [4]*ui.TextLayout
+	title, intro, selected, heading *ui.TextLayout
 }
 
 func themeNoteFor(grid ui.Element) *themeNoteSample {
 	n := ui.Local(grid, "note-sample", func() themeNoteSample { return themeNoteSample{} })
-	font, lang, epoch := theme.ResolvedEditorFont(), theme.Language(), theme.FontEpoch()
-	if n.font == font && n.lang == lang && n.epoch == epoch && n.title != nil {
+	font, uiFont, lang, epoch := theme.ResolvedEditorFont(), theme.ResolvedUIFont(), theme.Language(), theme.FontEpoch()
+	if n.font == font && n.uiFont == uiFont && n.lang == lang && n.epoch == epoch && n.title != nil {
 		return n
 	}
-	shape := func(t string, size float32, weight int) *ui.TextLayout {
+	n.font, n.uiFont, n.lang, n.epoch = font, uiFont, lang, epoch
+	label := func(t string, weight int) *ui.TextLayout {
+		return ui.ShapeText(t, ui.Font{Family: uiFont, Size: theme.FontBody, Weight: weight}, 0)
+	}
+	note := theme.Tr("山间手记", "Field notes")
+	n.search = label(theme.Tr("搜索", "Search"), theme.WeightRegular)
+	n.notebook = label(theme.Tr("旅行", "Travel"), theme.WeightRegular)
+	n.slash = label("/", theme.WeightRegular)
+	n.tab = label(note, theme.WeightControl)
+	for i, name := range [4]string{
+		theme.Tr("随笔", "Journal"), note,
+		theme.Tr("路线草图", "Route sketch"), theme.Tr("随身物品", "Packing list"),
+	} {
+		n.files[i] = label(name, theme.WeightRegular)
+	}
+	prose := func(t string, size float32, weight int) *ui.TextLayout {
 		return ui.ShapeText(t, ui.Font{Family: font, Size: size, Weight: weight, LineHeight: 1.5}, 0)
 	}
-	n.font, n.lang, n.epoch = font, lang, epoch
-	n.title = shape(theme.Tr("山间手记", "Field notes"), theme.FontDisplay, theme.WeightTitle)
-	n.intro = shape(theme.Tr("晨光穿过薄雾，山路在松林间转了个弯。沿着溪水向上走，\n石桥的轮廓慢慢浮现。", "Morning mist lifts over a bend in the forest trail.\nA stone bridge comes into view."), theme.FontSettingsTitle, theme.WeightRegular)
-	n.heading = shape(theme.Tr("沿途记录", "Along the trail"), theme.FontPage, theme.WeightTitle)
-	n.body = shape(theme.Tr("六点十二分，第一束光落在对面的山脊上。", "At 6:12 the sun touched the ridge."), theme.FontSettingsTitle, theme.WeightRegular)
-	n.selected = shape(theme.Tr("在山顶等云海散开，再沿原路返回。", "We waited for the clouds to clear."), theme.FontSettingsTitle, theme.WeightRegular)
-	n.listTitle = shape(theme.Tr("随身物品", "Packing list"), theme.FontPage, theme.WeightTitle)
-	n.list = shape(theme.Tr("相机和备用电池\n水壶和轻便的雨衣\n折叠地图", "Camera and spare batteries\nWater and a light raincoat\nTrail map"), theme.FontSettingsTitle, theme.WeightRegular)
+	n.title = prose(note, theme.FontDisplay, theme.WeightTitle)
+	n.intro = prose(theme.Tr("晨光穿过山间薄雾。", "Mist lifts off the trail."), theme.FontEditor, theme.WeightRegular)
+	n.selected = prose(theme.Tr("石桥在溪边慢慢浮现。", "A stone bridge appears."), theme.FontEditor, theme.WeightRegular)
+	n.heading = prose(theme.Tr("沿途记录", "Along the way"), theme.FontSettingsTitle, theme.WeightTitle)
 	return n
 }
 
-func (n *themeNoteSample) paint(p *ui.Painter, x, y float32, s theme.Palette) {
-	p.TextLayout(n.title, x, y+16, s.Text)
-	p.TextLayout(n.intro, x, y+83, s.Text)
-	p.TextLayout(n.heading, x, y+189, s.Text)
-	p.TextLayout(n.body, x, y+238, s.Text)
+func (n *themeNoteSample) paintNote(p *ui.Painter, x, y float32, s theme.Palette) {
+	p.TextLayout(n.title, x, y, s.Text)
+	p.TextLayout(n.intro, x, y+56, s.Text)
 	w, h := n.selected.Size()
-	p.Fill(ui.Rect{X: x - theme.EditorSelectionPadX, Y: y + 268, W: w + 2*theme.EditorSelectionPadX, H: h}, s.EditorSelectionBG(), theme.EditorSelectionRadius)
-	p.TextLayout(n.selected, x, y+268, s.Text)
-	p.TextLayout(n.listTitle, x, y+347, s.Text)
-	for i := range 3 {
-		p.Fill(ui.Rect{X: x + 6, Y: y + 409 + float32(i)*30, W: 7, H: 7}, s.ListBullet, theme.RadiusXS)
-	}
-	p.TextLayout(n.list, x+30, y+397, s.Text)
+	p.Fill(ui.Rect{X: x - theme.EditorSelectionPadX, Y: y + 82, W: w + 2*theme.EditorSelectionPadX, H: h}, s.EditorSelectionBG(), theme.EditorSelectionRadius)
+	p.TextLayout(n.selected, x, y+82, s.Text)
+	p.TextLayout(n.heading, x, y+120, s.Text)
 }
 
 func paintSwatch(p *ui.Painter, r ui.Rect, s theme.SkinSwatch, pal theme.Palette, active, hover, dark bool) {

@@ -486,15 +486,20 @@ func paintBrandSceneOpaque(p *ui.Painter, st *brandSceneState, ground ui.Color, 
 }
 
 // PaintBrandSceneSample reuses the current landscape for settings thumbnails.
-// A still frame has no animation clock, hover targets or redraw requests.
-func PaintBrandSceneSample(p *ui.Painter, r ui.Rect, pal theme.Palette, deco model.BrandDeco) {
+// sceneWidth clamps the artwork to the thumbnail's sidebar when <= 0 defaults
+// to SidebarDefaultWidth. A still frame has no animation clock, hover targets
+// or redraw requests.
+func PaintBrandSceneSample(p *ui.Painter, r ui.Rect, sceneWidth float32, pal theme.Palette, deco model.BrandDeco) {
 	now := time.Now()
 	sc := compiledSceneByID(ResolveBrandScene(deco, pal.Dark, now))
 	if sc == nil {
 		return
 	}
 	r.H = BrandBandHeight
-	opts := BrandScenePaintOpts{SceneWidth: min(theme.SidebarDefaultWidth, r.W), ShowCat: !deco.HideCat, SkinChrome: pal.SkinRepaintsShell(), SkinAccent: pal.Accent}
+	if sceneWidth <= 0 {
+		sceneWidth = theme.SidebarDefaultWidth
+	}
+	opts := BrandScenePaintOpts{SceneWidth: min(sceneWidth, r.W), ShowCat: !deco.HideCat, SkinChrome: pal.SkinRepaintsShell(), SkinAccent: pal.Accent}
 	fr := brandSceneFrame{bandRect: r, curSc: sc, alphaIn: 1, artEase: 1, artW: opts.SceneWidth, hasSky: len(sc.skyStops) > 0, nowClock: now}
 	if !deco.HideOrb {
 		fr.orbEase = 1

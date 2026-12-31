@@ -395,20 +395,13 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, deco model.Bran
 		showError()
 	}
 	// Use one column count for every row so a partial last row stays aligned.
-	const minCellWidth = 152
+	const minCellWidth = 200
 	available := width
 	if width <= 0 {
 		available = theme.SettingsContentMaxWidth
 	}
-	cols := max(1, min(len(choices), int((available+theme.Space8)/(minCellWidth+theme.Space8))))
-	cellWidth := (available+theme.Space8)/float32(cols) - theme.Space8
-	// Leave the corner check outside the miniature, even on a full row.
-	previewWidth := min(float32(176), max(1, cellWidth-2*theme.Space24))
-	if _, height := c.Size(); split && height > 0 {
-		// Fit both built-in rows in short windows.
-		previewWidth = min(previewWidth, height/4)
-	}
-	previewHeight := previewWidth * themeWindowH / themeWindowW
+	cols := max(1, min(len(choices), int((available+theme.Space12)/(minCellWidth+theme.Space12))))
+	cellWidth := (available+theme.Space12)/float32(cols) - theme.Space12
 	for side, key := range keys {
 		if side == 1 && !split {
 			break
@@ -422,12 +415,12 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, deco model.Bran
 			prefix = "settings-theme-dark-"
 			bui.SettingsRow(c, theme.Tr("深色主题", "Dark theme"), func() {})
 		}
-		grid := ui.Column(c.Key(prefix+"grid")).FillWidth().Gap(theme.Space8).Padding(0, 0, theme.Space8, 0)
+		grid := ui.Column(c.Key(prefix+"grid")).FillWidth().Gap(theme.Space12).Padding(0, 0, theme.Space8, 0)
 		note := themeNoteFor(grid)
 		grid.Children(func() {
 			for start := 0; start < len(choices); start += cols {
 				rowFailed := false
-				ui.Row(c).FillWidth().Gap(theme.Space8).Children(func() {
+				ui.Row(c).FillWidth().Gap(theme.Space12).Children(func() {
 					for col := 0; col < cols; col++ {
 						i := start + col
 						if i >= len(choices) {
@@ -444,26 +437,38 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, deco model.Bran
 						if choice.ID == "" {
 							id = prefix + "default"
 						}
-						btn := ui.ButtonBase(c.Key(id)).Grow(1).Basis(0).MinWidth(0).Height(previewHeight + 34).
-							Radius(theme.RadiusMenuG).Cursor(ui.CursorPointer).Label(choice.Label).AccessSelected(active)
+						btn := ui.ButtonBase(c.Key(id)).Grow(1).Basis(0).MinWidth(0).
+							Radius(theme.RadiusLG).Cursor(ui.CursorPointer).Label(choice.Label).AccessSelected(active)
 						bui.Probe(btn, id)
-						bui.ChoiceRowSurface(btn, active, btn.Hovered(), btn.Pressed(), false)
-						if btn.Hovered() {
+						hovered := btn.Hovered()
+						bui.TactileCard(btn, hovered, btn.Pressed(), active, false)
+						if hovered {
 							preview = theme.PreviewSkin(dark, choice.Skin)
 						}
 						// Resolve colors at paint time so offscreen tiles skip the work
 						// and draw closures do not retain an entire palette per tile.
 						btn.Children(func() {
-							ui.Column(c).Fill().Center().Gap(theme.Space4).Children(func() {
-								ui.Box(c).Size(previewWidth, previewHeight).Draw(func(p *ui.Painter, r ui.Rect) {
-									note.paintWindow(p, r, choice, dark, deco)
+							ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+								// The picture is the control: its edge shows hover and selection.
+								ui.Box(c).FillWidth().Height(themeTileHeight).Draw(func(p *ui.Painter, r ui.Rect) {
+									note.paintTile(p, r, choice, dark, deco)
+									edge, line := pal.Hairline, float32(1)
+									if active {
+										edge, line = pal.Accent, theme.Space2
+									} else if hovered {
+										edge = pal.TextSecondary
+									}
+									half := line / 2
+									p.Stroke(ui.Rect{X: r.X + half, Y: r.Y + half, W: max(0, r.W-line), H: max(0, r.H-line)}, edge, max(0, theme.RadiusLG-half), line)
 								})
-								fg := pal.Text
-								if active {
-									fg = pal.Accent
-									ui.Box(c).Absolute().Top(theme.Space4).Right(theme.Space4).Size(16, 16).Radius(theme.RadiusPill).Background(pal.Accent).Center().Children(func() { icons.DrawStroke(c, icons.Check, 12, pal.AccentText) })
-								}
-								bui.FadeText(c, label).MaxWidth(max(1, cellWidth-theme.Space8)).FontSize(theme.FontSmall).TextColor(fg)
+								ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.Center).Gap(theme.Space4).Children(func() {
+									fg := pal.Text
+									if active {
+										fg = pal.Accent
+										icons.DrawStroke(c, icons.Check, 14, fg)
+									}
+									bui.FadeText(c, label).MaxWidth(max(1, cellWidth-theme.Space24)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg)
+								})
 							})
 						})
 						// Only abbreviated plugin presets have more context to show.

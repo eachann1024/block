@@ -437,6 +437,22 @@ func LineSVG(glyph Icon) *ui.SVG {
 	return layers.accent
 }
 
+// PaintLayers draws all five SVG layers of glyph into r on p using the stroke
+// bucket matching r's size.
+func PaintLayers(p *ui.Painter, glyph Icon, r ui.Rect, colors theme.IconColors) {
+	if p == nil || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	layers := loadIconLayersForBucket(glyph, strokeBucketForSize(min(r.W, r.H)))
+	slots := [5]*ui.SVG{layers.fill, layers.shade, layers.line, layers.detail, layers.accent}
+	cols := [5]ui.Color{colors.Fill, colors.Shade, colors.Line, colors.Detail, colors.Accent}
+	for i, svg := range slots {
+		if svg != nil && cols[i].A > 0 {
+			p.Icon(svg, r, cols[i])
+		}
+	}
+}
+
 // AgentBrandSVG returns the SVG logo for an AI agent backend.
 func AgentBrandSVG(kind model.BackendKind) *ui.SVG {
 	return loadSVG(kind.AssetPath())
