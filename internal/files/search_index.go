@@ -284,7 +284,8 @@ func (f *indexedFile) setData(raw []byte, owned, compact bool) {
 			return
 		}
 	}
-	if !owned {
+	// Avoid retaining the minimum os.ReadFile buffer for tiny notes.
+	if !owned || len(raw) < compactSearchFileBytes && cap(raw) >= 2*len(raw) {
 		raw = bytes.Clone(raw)
 	}
 	f.data = raw
