@@ -178,53 +178,49 @@ type Manager struct {
 	fallbackState model.AppState
 
 	// Settings page state.
-	settingsOpen                 bool
-	settingsTab                  string
-	storeVisible                 atomic.Bool
-	shortcutScope                int
-	recordingShortcut            string
-	justRecordedPasses           int
-	shortcutConflictNotice       string
-	fontPickerOpen               string
-	fontTriggerRects             map[string]ui.Rect
-	fontQuery                    string
-	fontCursor                   int
-	fontScrollToCursor           bool
-	fontFamilies                 []ui.FontFamily
-	fontFamiliesEpoch            uint64
-	fontCache                    fontPickerCache
-	fontScroll                   ui.ScrollState
-	folderRuleDraft              string
-	folderRuleAdding             bool
-	searchIgnorePicker           bui.DropdownSelectState
-	languagePicker               bui.DropdownSelectState
-	motionPicker                 bui.DropdownSelectState
-	accentPicker                 bui.DropdownSelectState
-	themePickError               bool // onboarding
-	themeErrorTarget             string
-	modePicker, lineHeightPicker bui.DropdownSelectState
-	onboardStart                 time.Time
-	onboardDone                  bool
-	searchIgnoreDir              string
-	searchIgnoreDirs             []searchIgnoreEntry
-	searchIgnoreLoaded           string
-	regexRuleDraft               string
-	folderRuleError              string
-	regexRuleError               string
-	settingsScroll               ui.ScrollState
-	settingsSidebarScroll        ui.ScrollState
-	installedAppsExpanded        bool
-	storeScroll                  ui.ScrollState
-	activeSettingsScroll         *ui.ScrollState // the page scroll drawn this frame, for the titlebar to forward wheels
-	storeDetailScroll            ui.ScrollState
-	wasStoreDetail               bool
-	settingsFocusHandle          ui.Handle
-	fontSearchHandle             ui.Handle
-	defaultMdAppMu               sync.Mutex
-	defaultMdAppCheck            uint64
-	defaultMdAppChecked          bool
-	defaultMdAppIsDefault        bool
-	defaultMdAppBusy             bool
+	settingsOpen           bool
+	settingsTab            string
+	storeVisible           atomic.Bool
+	shortcutScope          int
+	recordingShortcut      string
+	justRecordedPasses     int
+	shortcutConflictNotice string
+	fontPickerOpen         string
+	fontTriggerRects       map[string]ui.Rect
+	fontQuery              string
+	fontCursor             int
+	fontScrollToCursor     bool
+	fontFamilies           []ui.FontFamily
+	fontFamiliesEpoch      uint64
+	fontCache              fontPickerCache
+	fontScroll             ui.ScrollState
+	folderRuleDraft        string
+	folderRuleAdding       bool
+	searchIgnorePicker     bui.DropdownSelectState
+	themePickError         bool // onboarding
+	themeErrorTarget       string
+	onboardStart           time.Time
+	onboardDone            bool
+	searchIgnoreDir        string
+	searchIgnoreDirs       []searchIgnoreEntry
+	searchIgnoreLoaded     string
+	regexRuleDraft         string
+	folderRuleError        string
+	regexRuleError         string
+	settingsScroll         ui.ScrollState
+	settingsSidebarScroll  ui.ScrollState
+	installedAppsExpanded  bool
+	storeScroll            ui.ScrollState
+	activeSettingsScroll   *ui.ScrollState // the page scroll drawn this frame, for the titlebar to forward wheels
+	storeDetailScroll      ui.ScrollState
+	wasStoreDetail         bool
+	settingsFocusHandle    ui.Handle
+	fontSearchHandle       ui.Handle
+	defaultMdAppMu         sync.Mutex
+	defaultMdAppCheck      uint64
+	defaultMdAppChecked    bool
+	defaultMdAppIsDefault  bool
+	defaultMdAppBusy       bool
 
 	// Performance modal state.
 	perfOffset     ui.Point
@@ -1296,16 +1292,6 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		switch {
 		case m.fontPickerOpen != "":
 			m.fontPickerOpen = ""
-		case m.modePicker.Open:
-			m.modePicker.Open = false
-		case m.lineHeightPicker.Open:
-			m.lineHeightPicker.Open = false
-		case m.languagePicker.Open:
-			m.languagePicker.Open = false
-		case m.motionPicker.Open:
-			m.motionPicker.Open = false
-		case m.accentPicker.Open:
-			m.accentPicker.Open = false
 		case m.searchIgnorePicker.Open:
 			m.searchIgnorePicker.Open = false
 		case m.folderRuleAdding && m.ActiveSettingsTab() == "folders":
@@ -1390,25 +1376,23 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 	body := ui.Column(c.Key("settings-appearance-body")).FillWidth().MinWidth(0).Gap(settingsGroupGap())
 	width := body.Bounds().W
 	body.Children(func() {
-		language := func() {
-			value := string(theme.Language())
-			if bui.DropdownSelect(c, "settings-lang", &value, []bui.SelectOption{
-				{ID: "settings-lang-zh", Value: string(model.LangZh), Label: "简体中文"},
-				{ID: "settings-lang-en", Value: string(model.LangEn), Label: "English"},
-			}, &m.languagePicker, "") {
-				picked := model.LanguageMode(value)
+		preview := pal
+		bui.SettingsGroup(c, "", nil, func() {
+			languages := []model.LanguageMode{model.LangZh, model.LangEn}
+			lang := max(0, slices.Index(languages, theme.Language()))
+			if appearanceChoice(c, theme.Tr("语言", "Language"), "settings-lang", &lang, []bui.SegmentOption{
+				{ID: "settings-lang-zh", Label: "简体中文"},
+				{ID: "settings-lang-en", Label: "English"},
+			}) {
+				picked := languages[lang]
 				theme.SetLanguage(picked)
 				m.mutateState(func(s *model.AppState) { s.Language = picked })
 			}
-		}
-		preview := pal
-		bui.SettingsGroup(c, "", nil, func() {
-			bui.SettingsRow(c, theme.Tr("语言", "Language"), language)
 			curTheme := st.Theme
 			if curTheme == "" {
 				curTheme = theme.CurrentThemeMode()
 			}
-			if picked, changed := m.appearanceModePicker(c, width, curTheme); changed {
+			if picked, changed := appearanceModePicker(c, curTheme); changed {
 				sysDark := c.Theme().Dark
 				if mygo.App.IsReady() {
 					sysDark = mygo.Theme.IsDark()
@@ -1437,33 +1421,6 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 		})
 
 		showGlass := theme.WindowGlassSupported()
-		decoration := func() {
-			density := st.BrandDeco.EffectiveDensity()
-			value := string(model.BrandDecoDensityCalm)
-			if st.BrandDeco.Mode == model.BrandDecoOff {
-				value = "off"
-			} else if density == model.BrandDecoDensityMinimal {
-				value = string(density)
-			}
-			if bui.DropdownSelect(c, "settings-brand-deco", &value, []bui.SelectOption{
-				{ID: "settings-brand-deco-off", Value: "off", Label: theme.Tr("关闭", "Off")},
-				{ID: "settings-brand-deco-minimal", Value: string(model.BrandDecoDensityMinimal), Label: theme.Tr("简约", "Minimal")},
-				{ID: "settings-brand-deco-calm", Value: string(model.BrandDecoDensityCalm), Label: theme.Tr("舒缓", "Calm")},
-			}, &m.motionPicker, "") {
-				m.mutateState(func(s *model.AppState) {
-					s.BrandDeco.Motion = model.BrandDecoMotionRich
-					if value == "off" {
-						s.BrandDeco.Density = density
-						s.BrandDeco.Mode = model.BrandDecoOff
-						return
-					}
-					if s.BrandDeco.Mode == model.BrandDecoOff {
-						s.BrandDeco.Mode = model.BrandDecoByTime
-					}
-					s.BrandDeco.Density = model.BrandDecoDensity(value)
-				})
-			}
-		}
 		glassOn := st.WindowGlassOn()
 		glassLabel := theme.Tr("窗口透明", "Translucency")
 		needsRestart := showGlass && theme.WindowGlassNeedsRestart(glassOn)
@@ -1520,7 +1477,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 			case model.LineHeightLoose:
 				lhIdx = 2
 			}
-			if appearanceChoice(c, width, theme.Tr("行高", "Line height"), "settings-lh-seg", &m.lineHeightPicker, &lhIdx, []bui.SegmentOption{
+			if appearanceChoice(c, theme.Tr("行高", "Line height"), "settings-lh-seg", &lhIdx, []bui.SegmentOption{
 				{ID: "settings-lh-tight", Label: theme.Tr("紧凑", "Compact")},
 				{ID: "settings-lh-normal", Label: theme.Tr("标准", "Standard")},
 				{ID: "settings-lh-loose", Label: theme.Tr("宽松", "Relaxed")},
@@ -1557,7 +1514,39 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 			})
 		})
 		bui.SettingsGroup(c, theme.Tr("系统", "System"), nil, func() {
-			bui.SettingsRow(c, theme.Tr("侧栏动画", "Sidebar motion"), decoration)
+			density := st.BrandDeco.EffectiveDensity()
+			const (
+				off = iota
+				minimal
+				calm
+			)
+			motion := calm
+			if st.BrandDeco.Mode == model.BrandDecoOff {
+				motion = off
+			} else if density == model.BrandDecoDensityMinimal {
+				motion = minimal
+			}
+			if appearanceChoice(c, theme.Tr("侧栏动画", "Sidebar motion"), "settings-brand-deco", &motion, []bui.SegmentOption{
+				{ID: "settings-brand-deco-off", Label: theme.Tr("关闭", "Off")},
+				{ID: "settings-brand-deco-minimal", Label: theme.Tr("简约", "Minimal")},
+				{ID: "settings-brand-deco-calm", Label: theme.Tr("舒缓", "Calm")},
+			}) {
+				m.mutateState(func(s *model.AppState) {
+					s.BrandDeco.Motion = model.BrandDecoMotionRich
+					if motion == off {
+						s.BrandDeco.Density = density
+						s.BrandDeco.Mode = model.BrandDecoOff
+						return
+					}
+					if s.BrandDeco.Mode == model.BrandDecoOff {
+						s.BrandDeco.Mode = model.BrandDecoByTime
+					}
+					s.BrandDeco.Density = model.BrandDecoDensityCalm
+					if motion == minimal {
+						s.BrandDeco.Density = model.BrandDecoDensityMinimal
+					}
+				})
+			}
 			if showGlass {
 				bui.SettingsRow(c, glassLabel, glass)
 			}

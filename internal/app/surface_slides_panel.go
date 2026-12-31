@@ -116,6 +116,30 @@ func (a *slideAnimationPanel) choose(c *ui.Context, index int, title, current, p
 	return current
 }
 
+// A file may contain a direction or timing outside the editable presets.
+// Keep the original value visible until the user explicitly replaces it.
+func (a *slideAnimationPanel) chooseSegments(c *ui.Context, index int, title, current, placeholder string, options []bui.SelectOption) string {
+	active := slices.IndexFunc(options, func(o bui.SelectOption) bool { return o.Value == current })
+	if active < 0 {
+		return a.choose(c, index, title, current, placeholder, options)
+	}
+	a.controls[index].Open = false
+	id := "ppt-anim-select-" + strconv.Itoa(index)
+	segments := make([]bui.SegmentOption, len(options))
+	for i, opt := range options {
+		segments[i] = bui.SegmentOption{ID: id + "-" + opt.Value, Label: opt.Label, Tooltip: opt.Hint}
+	}
+	ui.Row(c).FillWidth().Height(theme.HeightControl).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
+		ui.Text(c, title).Width(60).SingleLine().FontSize(theme.FontBody).TextColor(theme.Ocean().TextSecondary)
+		ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+			if bui.SegmentedControlWithOptions(c, id, &active, segments, bui.SegmentedControlOptions{AccessibilityLabel: title, FillWidth: true, TrackHeight: theme.HeightChrome}) {
+				current = options[active].Value
+			}
+		})
+	})
+	return current
+}
+
 // Keep presets one click away. An explicit custom choice opens an inline
 // editor, so partial input is never written to the slide on each keystroke.
 func (a *slideAnimationPanel) customChoice(c *ui.Context, index int, title, current, hint string, options []bui.SelectOption) string {
@@ -380,14 +404,16 @@ func (w *slideDeck) renderAnimationPanel(c *ui.Context, s *TabSurface, compact b
 						if strings.HasSuffix(fx.Kind, "Out") {
 							title = theme.Tr("去向", "To")
 						}
-						fx.Direction = a.choose(c, 1, title, fx.Direction, theme.Tr("原方向", "Original"), []bui.SelectOption{
-							animationOption("l", "左侧", "Left"), animationOption("r", "右侧", "Right"),
-							animationOption("u", "顶部", "Top"), animationOption("d", "底部", "Bottom"),
+						fx.Direction = a.chooseSegments(c, 1, title, fx.Direction, theme.Tr("原方向", "Original"), []bui.SelectOption{
+							animationOption("l", "左", "Left"), animationOption("r", "右", "Right"),
+							animationOption("u", "上", "Up"), animationOption("d", "下", "Down"),
 						})
 					}
 					if t.Editable {
-						fx.Start = a.choose(c, 2, theme.Tr("开始", "Start"), fx.Start, "", []bui.SelectOption{
-							animationOption(office.OnClick, "单击时", "On click"), animationOption(office.WithPrevious, "与上一动画同时", "With previous"), animationOption(office.AfterPrevious, "上一动画之后", "After previous"),
+						fx.Start = a.chooseSegments(c, 2, theme.Tr("开始", "Start"), fx.Start, "", []bui.SelectOption{
+							{Value: office.OnClick, Label: theme.Tr("单击", "Click"), Hint: theme.Tr("单击时", "On click")},
+							{Value: office.WithPrevious, Label: theme.Tr("同时", "With"), Hint: theme.Tr("与上一动画同时", "With previous")},
+							{Value: office.AfterPrevious, Label: theme.Tr("之后", "After"), Hint: theme.Tr("上一动画之后", "After previous")},
 						})
 					} else if fx.TriggerEditable {
 						var choices []bui.SelectOption
@@ -437,7 +463,7 @@ func (w *slideDeck) transitionControls(c *ui.Context, s *TabSurface) {
 		if speed == "" {
 			speed = "fast"
 		}
-		value := w.panel.choose(c, 6, theme.Tr("速度", "Speed"), speed, "", []bui.SelectOption{
+		value := w.panel.chooseSegments(c, 6, theme.Tr("速度", "Speed"), speed, "", []bui.SelectOption{
 			animationOption("fast", "快速", "Fast"), animationOption("med", "中速", "Medium"), animationOption("slow", "慢速", "Slow"),
 		})
 		if value != speed {

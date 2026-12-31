@@ -1,37 +1,41 @@
 package modals
 
 import (
+	"slices"
+	"strings"
+
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
-	"strings"
 )
 
 func (m *Manager) resetAppearanceControls() {
 	m.fontPickerOpen = ""
-	picker := bui.DropdownSelectState{FitTrigger: true, Borderless: true}
-	m.languagePicker, m.motionPicker, m.accentPicker = picker, picker, picker
-	m.modePicker, m.lineHeightPicker = picker, picker
 	m.themeErrorTarget = ""
 
 	m.settingsScroll.ScrollTo(0, 0, ui.Animation{})
 }
 
 func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
-	pal := theme.Ocean()
-	if !theme.SkinControlsColors() || theme.SkinUsesAppAccent() {
-		bui.SettingsRow(c, theme.Tr("强调色", "Accent"), func() {
-			value := string(st.AccentColor)
-			if bui.DropdownSelect(c, "settings-accent", &value, []bui.SelectOption{
-				{ID: "settings-accent-blue", Value: string(model.AccentBlue), Label: theme.Tr("海洋蓝", "Ocean"), Swatch: theme.AccentSwatch(model.AccentBlue, pal.Dark)},
-				{ID: "settings-accent-green", Value: string(model.AccentGreen), Label: theme.Tr("青野绿", "Meadow"), Swatch: theme.AccentSwatch(model.AccentGreen, pal.Dark)},
-				{ID: "settings-accent-clay", Value: string(model.AccentClay), Label: theme.Tr("陶土橙", "Clay"), Swatch: theme.AccentSwatch(model.AccentClay, pal.Dark)},
-			}, &m.accentPicker, "") {
-				m.mutateState(func(s *model.AppState) { s.AccentColor = model.AccentColor(value) })
-			}
-		})
+	if theme.SkinControlsColors() && !theme.SkinUsesAppAccent() {
+		return
+	}
+	colors := []model.AccentColor{model.AccentBlue, model.AccentGreen, model.AccentClay}
+	active := max(0, slices.Index(colors, st.AccentColor))
+	dark := theme.Ocean().Dark
+	options := []bui.SegmentOption{
+		{ID: "settings-accent-blue", Label: theme.Tr("海洋蓝", "Ocean")},
+		{ID: "settings-accent-green", Label: theme.Tr("青野绿", "Meadow")},
+		{ID: "settings-accent-clay", Label: theme.Tr("陶土橙", "Clay")},
+	}
+	for i, color := range colors {
+		swatch := theme.AccentSwatch(color, dark)
+		options[i].DotColor = &swatch
+	}
+	if appearanceChoice(c, theme.Tr("强调色", "Accent"), "settings-accent", &active, options) {
+		m.mutateState(func(s *model.AppState) { s.AccentColor = colors[active] })
 	}
 }
 
@@ -54,43 +58,18 @@ func (m *Manager) appearanceChoices() ([]theme.SkinChoice, [2]string) {
 	return []theme.SkinChoice{{Label: theme.DefaultThemeLabel()}}, [2]string{}
 }
 
-// The same options and selection feed both layouts. A menu avoids clipping
-// the translated segmented controls when the settings pane is narrow.
-func appearanceChoice(c *ui.Context, width float32, label, id string, picker *bui.DropdownSelectState, active *int, options []bui.SegmentOption) bool {
+func appearanceChoice(c *ui.Context, label, id string, active *int, options []bui.SegmentOption) bool {
 	changed := false
 	bui.SettingsRow(c, label, func() {
-		if width >= 360 || width <= 0 {
-			picker.Open = false
-			changed = bui.SegmentedControlWithOptions(c, id, active, options, bui.SegmentedControlOptions{AccessibilityLabel: label})
-			return
-		}
-		values := make([]bui.SelectOption, len(options))
-		for i, o := range options {
-			values[i] = bui.SelectOption{ID: o.ID, Value: o.ID, Label: o.Label}
-		}
-		value := options[*active].ID
-		if bui.DropdownSelect(c, id, &value, values, picker, label) {
-			for i, o := range options {
-				if o.ID == value {
-					*active = i
-					changed = true
-					break
-				}
-			}
-		}
+		changed = bui.SegmentedControlWithOptions(c, id, active, options, bui.SegmentedControlOptions{AccessibilityLabel: label})
 	})
 	return changed
 }
 
-func (m *Manager) appearanceModePicker(c *ui.Context, width float32, current model.ThemeMode) (model.ThemeMode, bool) {
-	modes := [...]model.ThemeMode{model.ThemeSystem, model.ThemeLight, model.ThemeDark}
-	active := 0
-	for i, v := range modes {
-		if current == v {
-			active = i
-		}
-	}
-	changed := appearanceChoice(c, width, theme.Tr("配色", "Color mode"), "settings-mode", &m.modePicker, &active, []bui.SegmentOption{
+func appearanceModePicker(c *ui.Context, current model.ThemeMode) (model.ThemeMode, bool) {
+	modes := []model.ThemeMode{model.ThemeSystem, model.ThemeLight, model.ThemeDark}
+	active := max(0, slices.Index(modes, current))
+	changed := appearanceChoice(c, theme.Tr("配色", "Color mode"), "settings-mode", &active, []bui.SegmentOption{
 		{ID: "settings-theme-system", Label: theme.Tr("系统", "System")},
 		{ID: "settings-theme-light", Label: theme.Tr("浅色", "Light")},
 		{ID: "settings-theme-dark", Label: theme.Tr("深色", "Dark")},

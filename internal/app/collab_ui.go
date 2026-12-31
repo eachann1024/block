@@ -1475,15 +1475,7 @@ func (w *Workspace) renderCollabSettings(c *ui.Context) {
 func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *collabSettings) {
 	pal := theme.Ocean()
 	allGuests := wc.mgr.ListGuests()
-	policyOptions := []bui.SelectOption{
-		{ID: "follow", Value: string(collab.GuestPolicyFollow), Label: theme.Tr("跟随分享", "Inherit access")},
-		{ID: "edit", Value: string(collab.GuestPolicyEdit), Label: theme.Tr("允许编辑", "Can edit")},
-		{ID: "view", Value: string(collab.GuestPolicyView), Label: theme.Tr("总是只读", "Always read-only")},
-		{ID: "deny", Value: string(collab.GuestPolicyDeny), Label: theme.Tr("禁止访问", "Block access")},
-	}
-	if d.guestDrops == nil {
-		d.guestDrops = make(map[string]*bui.DropdownSelectState)
-	}
+	policies := []collab.GuestPolicy{collab.GuestPolicyFollow, collab.GuestPolicyEdit, collab.GuestPolicyView, collab.GuestPolicyDeny}
 	header := fmt.Sprintf(theme.Tr("已记录访客（%d）", "Saved guests (%d)"), len(allGuests))
 	bui.SettingsGroup(c.Key("collab-remembered-guests"), header, nil, func() {
 		bui.SettingsRowFrame(ui.Row(c)).PaddingY(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
@@ -1534,11 +1526,6 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 			dotColor := theme.CollabColor(g.ColorHex, pal)
 			displayName := g.DisplayName()
 			editingThis := wc.renamingGuestID == g.GuestID
-			dropState := d.guestDrops[g.GuestID]
-			if dropState == nil {
-				dropState = &bui.DropdownSelectState{Compact: true}
-				d.guestDrops[g.GuestID] = dropState
-			}
 			var metaTags []string
 			if g.Alias != "" && g.SelfName != "" && g.SelfName != g.Alias {
 				metaTags = append(metaTags, g.SelfName)
@@ -1550,7 +1537,20 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 				metaTags = append(metaTags, seen)
 			}
 
-			bui.SettingsRowFrame(ui.Row(c.Key(rowKey))).PaddingY(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+			row := bui.SettingsRowFrame(ui.Row(c.Key(rowKey))).PaddingY(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center)
+			policy := func() {
+				active := slices.Index(policies, collab.NormalizeGuestPolicy(g.Policy))
+				if bui.SegmentedControlWithOptions(c, rowKey+"-policy", &active, []bui.SegmentOption{
+					{ID: rowKey + "-follow", Label: theme.Tr("跟随", "Inherit"), Tooltip: theme.Tr("跟随分享", "Inherit access")},
+					{ID: rowKey + "-edit", Label: theme.Tr("可编辑", "Edit"), Tooltip: theme.Tr("允许编辑", "Can edit")},
+					{ID: rowKey + "-view", Label: theme.Tr("只读", "View"), Tooltip: theme.Tr("总是只读", "Always read-only")},
+					{ID: rowKey + "-deny", Label: theme.Tr("禁止", "Block"), Tooltip: theme.Tr("禁止访问", "Block access")},
+				}, bui.SegmentedControlOptions{AccessibilityLabel: displayName + theme.Tr("的权限", " access"), TrackHeight: theme.HeightChrome}) {
+					wc.mgr.SetGuestPolicy(g.GuestID, policies[active])
+				}
+			}
+			stack := row.Bounds().W > 0 && row.Bounds().W < theme.SettingsContentFloor
+			row.Children(func() {
 				ui.Box(c).Size(theme.Space8, theme.Space8).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
 				if editingThis {
 					autoFocus := wc.renameAutoFocus
@@ -1610,11 +1610,9 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 					}
 				}
 
-				policyVal := string(collab.NormalizeGuestPolicy(g.Policy))
-				if bui.DropdownSelect(c, rowKey+"-policy", &policyVal, policyOptions, dropState, theme.Tr("跟随分享", "Inherit access")) {
-					wc.mgr.SetGuestPolicy(g.GuestID, collab.GuestPolicy(policyVal))
+				if !stack {
+					policy()
 				}
-
 				if bui.IconButton(c, icons.Trash, bui.IconButtonOptions{
 					ID:      rowKey + "-delete",
 					Variant: bui.IconPlain,
@@ -1625,10 +1623,12 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 						wc.renamingGuestID = ""
 						wc.renameDraft = ""
 					}
-					delete(d.guestDrops, g.GuestID)
 					wc.mgr.DeleteGuest(g.GuestID)
 				}
 			})
+			if stack {
+				ui.Row(c.Key(rowKey+"-access")).FillWidth().Justify(ui.End).Padding(0, 0, theme.Space8, 0).Children(policy)
+			}
 		}
 	})
 }

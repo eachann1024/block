@@ -39,7 +39,6 @@ type Controller struct {
 	storeSource              string
 	storeSort                string
 	storeCategorySelect      bui.DropdownSelectState
-	storeSortSelect          bui.DropdownSelectState
 	storeJumpToCatalog       bool
 	storeFilterOpen          bool
 	storeFilterAnchor        ui.Rect
@@ -270,7 +269,6 @@ func (c *Controller) IsStoreLightboxOpen() bool {
 
 func (c *Controller) closeStoreMenus() {
 	c.storeFilterOpen = false
-	c.storeSortSelect.Open = false
 	c.storeCategorySelect.Open = false
 	c.storeDevMenuOpen = false
 	c.storeLinkDialogOpen = false

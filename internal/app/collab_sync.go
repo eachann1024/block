@@ -17,7 +17,6 @@ import (
 	"block/internal/files"
 	"block/internal/plugins"
 	"block/internal/theme"
-	bui "block/internal/ui"
 	"block/internal/updater"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
@@ -105,7 +104,6 @@ type collabSettings struct {
 	cancel           context.CancelFunc
 	guestSearch      string
 	guestFilter      int
-	guestDrops       map[string]*bui.DropdownSelectState
 }
 
 func (w *Workspace) collaborationEnabled() bool {
@@ -1514,9 +1512,8 @@ func (w *Workspace) collabSettingsChanged(open bool) {
 		}
 		cfg := wc.mgr.Config()
 		wc.settings = &collabSettings{
-			public:     cfg.PublicEnabled,
-			server:     cfg.PublicServer,
-			guestDrops: make(map[string]*bui.DropdownSelectState),
+			public: cfg.PublicEnabled,
+			server: cfg.PublicServer,
 		}
 		return
 	}

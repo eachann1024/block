@@ -431,8 +431,24 @@ func renderStoreCategoryTabs(
 			anchor.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
 			ctrl.storeJumpToCatalog = false
 		}
-		ui.Text(c, theme.Tr("全部插件", "All plugins")).FontSize(theme.FontHeading).
-			FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+		ui.Row(c.Key("app-store-sort-row")).FillWidth().Wrap().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Text(c, theme.Tr("全部插件", "All plugins")).FontSize(theme.FontHeading).
+				FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+			ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+				label := theme.Tr("排序", "Sort")
+				ui.Text(c, label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+				sorts := []string{"", storeSortUpdated, storeSortDownloads, storeSortName}
+				active := max(0, slices.Index(sorts, ctrl.storeSort))
+				if bui.SegmentedControlWithOptions(c, "app-store-sort", &active, []bui.SegmentOption{
+					{ID: "app-store-sort-seg-newest", Label: theme.Tr("最新上架", "Newest")},
+					{ID: "app-store-sort-seg-updated", Label: theme.Tr("最近更新", "Updated")},
+					{ID: "app-store-sort-seg-downloads", Label: theme.Tr("最多下载", "Downloads")},
+					{ID: "app-store-sort-seg-name", Label: theme.Tr("按名称", "Name")},
+				}, bui.SegmentedControlOptions{AccessibilityLabel: label, TrackHeight: theme.HeightChrome}) {
+					ctrl.setStoreSort(sorts[active])
+				}
+			})
+		})
 		ui.Row(c.Key("app-store-cat-tabs")).FillWidth().MinWidth(0).Gap(theme.Space4).Wrap().AlignItems(ui.Center).Children(func() {
 			active := slices.IndexFunc(tabs, func(t catTabSpec) bool { return t.cat == selected })
 			opts := make([]bui.SegmentOption, len(tabs))
@@ -472,21 +488,6 @@ func renderStoreCategoryTabs(
 					ctrl.setStoreCategory(tabs[active].cat)
 				}
 			}
-			ui.Box(c).Grow(1)
-			ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, theme.Tr("排序", "Sort")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
-				ctrl.storeSortSelect.Compact = true
-				sortVal := ctrl.storeSort
-				bui.DropdownSelect(c, "app-store-sort", &sortVal, []bui.SelectOption{
-					{Value: "", Label: theme.Tr("最新上架", "Newest")},
-					{Value: storeSortUpdated, Label: theme.Tr("最近更新", "Recently updated")},
-					{Value: storeSortDownloads, Label: theme.Tr("最多下载", "Most downloaded")},
-					{Value: storeSortName, Label: theme.Tr("按名称", "By name")},
-				}, &ctrl.storeSortSelect, "")
-				if sortVal != ctrl.storeSort {
-					ctrl.setStoreSort(sortVal)
-				}
-			})
 		})
 	})
 }
