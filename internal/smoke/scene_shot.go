@@ -286,7 +286,9 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		sampleContent = strings.Join([]string{
 			"# 展开预览",
 			"",
-			"下面分别是本机地址和拖入的 HTML 文件。",
+			"下面分别是普通 HTTP、本机地址和拖入的 HTML 文件。",
+			"",
+			"[示例站点](http://example.com/page)",
 			"",
 			"[本地服务](" + webEmbedLink + ")",
 			"",
@@ -400,8 +402,9 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		if scene == "web-embed" {
 			files.UpdateNoteViewState(sampleNotePath, func(nv *files.NoteViewState) {
 				nv.Embeds = map[string]files.EmbedViewState{
-					fmt.Sprintf("web:%x:%d", sha256.Sum256([]byte(webEmbedLink)), 0): {Open: true, Height: 280},
-					editor.EmbedStateKey("./demo.html", 0):                           {Open: true, Height: 280},
+					fmt.Sprintf("web:%x:%d", sha256.Sum256([]byte("http://example.com/page")), 0): {Open: true, Height: 220},
+					fmt.Sprintf("web:%x:%d", sha256.Sum256([]byte(webEmbedLink)), 0):              {Open: true, Height: 220},
+					editor.EmbedStateKey("./demo.html", 0):                                        {Open: true, Height: 220},
 				}
 			})
 		}

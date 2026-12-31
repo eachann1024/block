@@ -236,7 +236,7 @@ Show the diff against the current note. After approval pass that proposal unchan
 
 **Embed a web page in a note**
 
-Paste an HTTPS link or a loopback address in its own paragraph, for example `[Graph](https://www.desmos.com/calculator)` or `[Local preview](http://localhost:5173)`. Choose **Expand** to use the page inline. Drag the bottom edge to resize it or choose **Link** to collapse it. For links within text or a table, right-click and choose **Embed web page**. Dropping an HTML file into the note also creates a file link that can expand.
+Paste an HTTP or HTTPS link in its own paragraph, for example `[Graph](https://www.desmos.com/calculator)`, `[Local preview](http://localhost:5173)`, or `[Example](http://example.com)`. Choose **Expand** to use the page inline. Drag the bottom edge to resize it or choose **Link** to collapse it. For links within text or a table, right-click and choose **Embed web page**. Dropping an HTML file into the note also creates a file link that can expand.
 
 Block remembers each display mode and height on this device. Reopening the note automatically loads expanded pages. Ordinary links stay offline. Up to three recently hidden pages can stay live across tab switches. Changing the view leaves Markdown unchanged.
 

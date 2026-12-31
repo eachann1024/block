@@ -40,8 +40,7 @@ func WebLink(raw string) string {
 }
 
 // ReaderHost validates a link before showing an action or loading a web page.
-// Public pages must use HTTPS. Loopback HTTP is allowed for local previews.
-// Mail links keep their usual external handlers.
+// HTTP and HTTPS pages can expand. Mail links keep their usual external handlers.
 func ReaderHost(raw string) string {
 	if raw == "" || WebLink(raw) != raw {
 		return ""
@@ -50,13 +49,7 @@ func ReaderHost(raw string) string {
 	if err != nil || u.Hostname() == "" || strings.Contains(u.Host, "%") {
 		return ""
 	}
-	switch u.Scheme {
-	case "https":
-	case "http":
-		if !isLoopbackHostname(u.Hostname()) {
-			return ""
-		}
-	default:
+	if u.Scheme != "http" && u.Scheme != "https" {
 		return ""
 	}
 	// Match the browser's ASCII host, including internationalized names.
