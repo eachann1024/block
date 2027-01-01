@@ -39,7 +39,8 @@ func TextInput(c *ui.Context, value *string, opts TextInputOptions) (frame, in u
 		h = theme.InputHeight
 	}
 	frame.Height(h).Radius(theme.RadiusSM)
-	StyleInputFrame(frame, in, theme.RadiusPill)
+	hint := styleInputFrame(frame, in, theme.RadiusPill)
+	centerControlInput(in, h, *value, opts, hint)
 	if opts.Disabled {
 		frame.Opacity(theme.DisabledOpacity)
 	}
@@ -61,6 +62,7 @@ func InlineInput(c *ui.Context, value *string, opts TextInputOptions) ui.Element
 		h = theme.LineBody
 	}
 	well.Grow(1).MinWidth(0).Height(h)
+	centerControlInput(in, h, *value, opts, theme.Ocean().Placeholder)
 	if opts.ID != "" {
 		Probe(in, opts.ID)
 	}
@@ -135,7 +137,13 @@ func InputWell(c *ui.Context, key string, padLeft, padRight float32, build func(
 // state of the hosted input element in (which may be frame itself for a bare
 // input/textarea). Use this with InputWell so all custom inputs share one style.
 func StyleInputFrame(frame, in ui.Element, glassRadius float32) ui.Element {
+	styleInputFrame(frame, in, glassRadius)
+	return frame
+}
+
+func styleInputFrame(frame, in ui.Element, glassRadius float32) ui.Color {
 	pal := theme.Ocean()
+	hint := pal.Placeholder
 	disabled := in.IsDisabled()
 	focused := in.Focused() && !disabled
 	hovered := frame.Hovered() && !disabled
@@ -158,7 +166,8 @@ func StyleInputFrame(frame, in ui.Element, glassRadius float32) ui.Element {
 		}
 		glassSurfaceFill(frame, nil, bg, bg.Over(pal.Card)).
 			Border(theme.GlassBorderWidth, bd)
-		in.PlaceholderColor(pal.GlassTextColor(pal.TextSecondary, bg))
+		hint = pal.GlassTextColor(pal.TextSecondary, bg)
+		in.PlaceholderColor(hint)
 	} else {
 		bg, bd := pal.InputSurfaceColors(focused, hovered)
 		AnimateSurfaceColors(frame, bg, bd, false)
@@ -166,7 +175,7 @@ func StyleInputFrame(frame, in ui.Element, glassRadius float32) ui.Element {
 	if focused {
 		ApplyInputFocusHalo(frame)
 	}
-	return frame
+	return hint
 }
 
 // TextArea renders a multi-line form field sharing TextInput's RadiusSM corners,

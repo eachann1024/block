@@ -516,7 +516,7 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 			txt.MinWidth(0).Shrink(1).TextAlign(ui.Center)
 		} else {
 			txt.SingleLine()
-			ApplyOpticalTextCenter(txt, opts.Label, fontSize)
+			centerIconText(txt, opts.Label, fontSize, weight, "")
 		}
 		if opts.TabularLabelWidth > 0 {
 			ApplyUIFontFeatures(txt.Width(opts.TabularLabelWidth).TextAlign(ui.End).Shrink(0), "tnum")
@@ -663,8 +663,7 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 						ui.Box(c.Key("seg-dot")).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
 							Radius(theme.RadiusPill).Background(*opt.DotColor).Shrink(0)
 					}
-					ui.Text(c.Key("seg-label"), opt.Label).FontSize(labelSize).FixedLineHeight(labelLine).
-						FontWeight(weight).TextColor(col).SingleLine().Ellipsis("…")
+					ControlText(c.Key("seg-label"), opt.Label, labelSize, labelLine, weight).TextColor(col).SingleLine().Ellipsis("…")
 					if opt.Badge != "" {
 						CountTag(c.Key("seg-badge"), opt.Badge, isAct)
 					}
@@ -1201,8 +1200,7 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 			glassControlFocus(cancelBtn, pal, bg)
 		}
 		cancelBtn.Children(func() {
-			ui.Text(c, cancelText).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineSmall)).
-				FontWeight(theme.WeightControl).TextColor(cancelFG).SingleLine()
+			ControlText(c, cancelText, MenuPx(theme.FontSmall), MenuPx(theme.LineSmall), theme.WeightControl).TextColor(cancelFG).SingleLine()
 		})
 		if cancelID != "" {
 			Probe(cancelBtn, cancelID)
@@ -1250,8 +1248,7 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 			glassControlFocus(confirmBtn, pal, bg)
 		}
 		confirmBtn.Children(func() {
-			ui.Text(c, confirmText).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineSmall)).
-				FontWeight(theme.WeightControl).TextColor(confirmFG).SingleLine()
+			ControlText(c, confirmText, MenuPx(theme.FontSmall), MenuPx(theme.LineSmall), theme.WeightControl).TextColor(confirmFG).SingleLine()
 		})
 		if confirmID != "" {
 			Probe(confirmBtn, confirmID)

@@ -269,7 +269,7 @@ func appearanceRow(c *ui.Context, width float32, label string, control func()) {
 		return
 	}
 	bui.SettingsRowFrame(ui.Column(c)).AlignItems(ui.Stretch).Gap(theme.Space4).PaddingY(theme.Space6).Children(func() {
-		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(theme.Ocean().Text)
+		bui.ControlText(c, label, theme.FontBody, theme.LineBody, 0).TextColor(theme.Ocean().Text)
 		ui.Row(c).MinWidth(0).AlignItems(ui.Center).Justify(ui.End).Gap(theme.Space8).Children(control)
 	})
 }
@@ -383,7 +383,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, deco model.Bran
 	label := theme.Tr("分设深浅主题", "Separate light and dark")
 	appearanceRow(c, width, theme.Tr("主题", "Theme"), func() {
 		ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-			ui.Text(c, label).MinWidth(0).Shrink(1).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			bui.ControlText(c, label, theme.FontSmall, theme.LineSmall, 0).MinWidth(0).Shrink(1).TextColor(pal.TextSecondary)
 			next := split
 			if bui.Switch(c, "settings-theme-split", label, &next) {
 				if next {
@@ -473,7 +473,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, deco model.Bran
 										fg = pal.Accent
 										icons.DrawStroke(c, icons.Check, 14, fg)
 									}
-									bui.FadeText(c, label).MaxWidth(max(1, cellWidth-theme.Space24)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg)
+									bui.FadeControlText(c, label, theme.FontSmall, theme.LineSmall, 0).MaxWidth(max(1, cellWidth-theme.Space24)).TextColor(fg)
 								})
 							})
 						})

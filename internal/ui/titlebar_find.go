@@ -19,6 +19,7 @@ func FindReplaceInput(c *ui.Context, id string, replacement *string, width float
 func findBarInput(c *ui.Context, id string, value *string, width float32, label, placeholder string) ui.Element {
 	in := textInputBase(c.Key(id), value).Width(width).Height(theme.HeightCompact).
 		Padding(0).Label(label).Placeholder(placeholder)
+	centerControlInput(in, theme.HeightCompact, *value, TextInputOptions{Placeholder: placeholder}, theme.Ocean().Placeholder)
 	InputEditMenu(in)
 	return Probe(in, id)
 }

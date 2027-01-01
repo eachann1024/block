@@ -99,7 +99,7 @@ func SettingsSectionTitleWithIcon(c *ui.Context, leading func(), title string, t
 			if leading != nil {
 				leading()
 			}
-			FadeText(c, title).FontSize(titleSize).FixedLineHeight(titleLine).FontWeight(titleWeight).
+			FadeControlText(c, title, titleSize, titleLine, titleWeight).
 				TextColor(titleColor).MinWidth(0).Shrink(1)
 		})
 		if trailing != nil {
@@ -136,7 +136,7 @@ func WrappingSettingsRow(el ui.Element) ui.Element {
 func SettingsRow(c *ui.Context, label string, control func()) ui.Element {
 	pal := theme.Ocean()
 	return WrappingSettingsRow(ui.Row(c)).Children(func() {
-		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).
+		ControlText(c, label, theme.FontBody, theme.LineBody, theme.WeightRegular).
 			TextColor(pal.Text).MinWidth(0).Shrink(1)
 		ui.Row(c).Grow(1).MinWidth(0).Wrap().Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(control)
 	})
@@ -170,7 +170,7 @@ func SettingsTextAction(c *ui.Context, id, label string, leading *icons.Icon) ui
 		if leading != nil {
 			icons.Draw(c, *leading, theme.IconMicro, pal.DuoIconColors(fg))
 		}
-		ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).
+		ControlText(c, label, theme.FontSmall, theme.LineSmall, theme.WeightControl).
 			TextColor(fg).SingleLine()
 	})
 	return btn

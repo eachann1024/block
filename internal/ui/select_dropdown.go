@@ -203,8 +203,7 @@ func DropdownTrigger(c *ui.Context, opts DropdownTriggerOptions) ui.Element {
 		if opts.Content != nil {
 			opts.Content()
 		} else {
-			FadeText(c.Key("select-label"), opts.Label).
-				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+			FadeControlText(c.Key("select-label"), opts.Label, theme.FontBody, theme.LineBody, 0).
 				TextColor(pal.Text).Grow(1).MinWidth(0)
 		}
 		glyph := icons.ChevronDown

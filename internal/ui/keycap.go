@@ -166,7 +166,7 @@ func ShortcutLabel(c *ui.Context, text string, style ShortcutLabelStyle) ui.Elem
 		if style.FontWeight > 0 {
 			t.FontWeight(style.FontWeight)
 		}
-		ApplyOpticalTextCenter(t, text, style.FontSize)
+		centerIconText(t, text, style.FontSize, style.FontWeight, style.Font)
 		return t
 	}
 	pal := theme.Ocean()
@@ -201,7 +201,7 @@ func ShortcutLabel(c *ui.Context, text string, style ShortcutLabelStyle) ui.Elem
 			if style.FontWeight > 0 {
 				t.FontWeight(style.FontWeight)
 			}
-			ApplyOpticalTextCenter(t, seg.text, style.FontSize)
+			centerIconText(t, seg.text, style.FontSize, style.FontWeight, style.Font)
 		}
 	})
 	return row

@@ -71,7 +71,7 @@ func Chip(c *ui.Context, opts ChipOptions) ui.Element {
 			labelSize = theme.FontSmall
 			label.FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall)
 		}
-		ApplyOpticalTextCenter(label, opts.Label, labelSize)
+		centerIconText(label, opts.Label, labelSize, weight, "")
 		if opts.Hint != "" {
 			ShortcutLabel(c, opts.Hint, ShortcutLabelStyle{
 				Font:       "monospace",
@@ -248,7 +248,7 @@ func MetaBadge(c *ui.Context, label string) {
 			SingleLine().
 			Ellipsis("…").
 			TruncateMiddle()
-		ApplyOpticalTextCenter(txt, label, theme.FontSmall)
+		centerIconText(txt, label, theme.FontSmall, theme.WeightControl, "")
 	})
 }
 
@@ -368,7 +368,7 @@ func SemanticTag(c *ui.Context, opts TagOptions) ui.Element {
 			if opts.Mono {
 				txt.Font("monospace").FontFeatures(append(theme.UIFontFeatures(), "tnum")...)
 			} else {
-				ApplyOpticalTextCenter(txt, opts.Label, theme.FontSmall)
+				centerIconText(txt, opts.Label, theme.FontSmall, weight, "")
 			}
 			if opts.Truncate {
 				txt.MinWidth(0).Shrink(1).Ellipsis("…")

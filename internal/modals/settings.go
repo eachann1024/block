@@ -676,7 +676,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					if ent.Beta {
 						label += " Beta"
 					}
-					bui.FadeText(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(fg).Grow(1).MinWidth(0)
+					bui.FadeControlText(c, label, theme.FontSmall, theme.LineSmall, weight).TextColor(fg).Grow(1).MinWidth(0)
 					if ent.UpdateCount > 0 {
 						bui.CountBadge(c, strconv.Itoa(ent.UpdateCount), bui.CountBadgeOptions{})
 					} else if child {
@@ -723,7 +723,8 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					bui.TactileCard(backRow, backHov, backPress, false, false)
 					backRow.Children(func() {
 						icons.DrawAnimated(c, icons.ArrowLeft, theme.IconRow, pal.DuoIconColors(backFG), backHov || backPress)
-						ui.Text(c, theme.Tr("返回", "Back")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightRegular).TextColor(backFG).SingleLine()
+						back := theme.Tr("返回", "Back")
+						bui.ControlText(c, back, theme.FontSmall, theme.LineSmall, theme.WeightRegular).TextColor(backFG).SingleLine()
 					})
 					bui.Probe(backRow, "settings-sidebar-back")
 					if backRow.Clicked() {
@@ -754,7 +755,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 							} else if hovered || pressed {
 								col = pal.Text
 							}
-							bui.FadeText(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).Grow(1).MinWidth(0)
+							bui.FadeControlText(c, title, theme.FontSmall, theme.LineSmall, weight).TextColor(col).Grow(1).MinWidth(0)
 						})
 						bui.Probe(btn, navID)
 						if btn.Clicked() {
@@ -864,8 +865,7 @@ func settingsInstalledToggle(c *ui.Context, expanded *bool, count int, style fun
 			arrow = icons.ChevronDown
 		}
 		icons.Draw(c, icons.SettingsInstalled, theme.IconRow, pal.DuoIconColors(fg))
-		bui.FadeText(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			FontWeight(theme.WeightControl).TextColor(fg).Grow(1).MinWidth(0)
+		bui.FadeControlText(c, label, theme.FontSmall, theme.LineSmall, theme.WeightControl).TextColor(fg).Grow(1).MinWidth(0)
 		bui.CountTag(c, strconv.Itoa(count), false)
 		icons.Draw(c, arrow, theme.IconMicro, pal.DuoIconColors(fg))
 	})
@@ -1105,7 +1105,8 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 									if listing || glassShell {
 										titleSize, titleLine = theme.FontSettingsTitle, theme.LineSettingsTitle
 									}
-									bui.FadeText(c, m.resolveSettingsTabTitle(tab)).FontSize(titleSize).FixedLineHeight(titleLine).FontWeight(theme.WeightTitle).TextColor(pal.Text).MinWidth(0).Shrink(1)
+									title := m.resolveSettingsTabTitle(tab)
+									bui.FadeControlText(c, title, titleSize, titleLine, theme.WeightTitle).TextColor(pal.Text).MinWidth(0).Shrink(1)
 									if IsPluginSystemTab(tab) && m.PluginHost != nil && m.PluginHost.TabIsBeta(tab) {
 										bui.BetaBadge(c, false)
 									}

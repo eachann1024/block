@@ -43,10 +43,15 @@ func OpticalTextOffsetY(label string, fontSize float32) float32 {
 // ApplyOpticalTextCenter vertically nudges a text element so its ink aligns with
 // adjacent centered icons or enclosing badge pills.
 func ApplyOpticalTextCenter(text ui.Element, label string, fontSize float32) ui.Element {
-	if dy := OpticalTextOffsetY(label, fontSize); dy != 0 {
-		text.Translate(0, dy)
+	return centerIconText(text, label, fontSize, theme.WeightRegular, "")
+}
+
+func centerIconText(text ui.Element, label string, fontSize float32, weight int, family string) ui.Element {
+	var m controlMetrics
+	if family == "" {
+		m = controlFont(fontSize, weight)
 	}
-	return text
+	return m.center(text, label, fontSize)
 }
 
 func hasTextDescender(s string) bool {
@@ -145,7 +150,7 @@ func IconLabel(c *ui.Context, opts IconLabelOptions) ui.Element {
 		} else {
 			t.Shrink(0)
 		}
-		ApplyOpticalTextCenter(t, opts.Label, fontSize)
+		centerIconText(t, opts.Label, fontSize, opts.FontWeight, opts.Font)
 	}
 	row := ui.Row(c).Height(lineH).Gap(gap).AlignItems(ui.Center)
 	if opts.AllowShrink || opts.Ellipsis {

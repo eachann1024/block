@@ -19,7 +19,7 @@ func Checkbox(c *ui.Context, id, label string, value *bool, disabled bool) bool 
 	row := checkboxBase(c, id, label, value, disabled).Gap(theme.Space8)
 	row.Children(func() {
 		CheckboxMark(c, row, *value, false, disabled)
-		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+		ControlText(c, label, theme.FontBody, theme.LineBody, 0).
 			TextColor(theme.Ocean().Text).SingleLine().MinWidth(0)
 	})
 	if *value != prev {
