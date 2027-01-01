@@ -142,19 +142,11 @@ func (s *Session) blockFirstLineCenter(idx int, b *model.Block) float32 {
 		}
 		return s.scale(theme.Space6 + theme.HeightMicro/2)
 	}
-	if target, web := s.standaloneWebLink(b); web || s.embedLink(b) != "" {
-		if web && s.webEmbedFor(target) != nil {
-			return cardBorder + embedTitleHeight/2
-		}
-		if st := s.fileEmbeds[b.ID]; st != nil && st.open {
-			return cardBorder + embedTitleHeight/2
-		}
-		// The link text is centered in its row until it wraps past the row height.
-		textH := lineH
-		if r, ok := s.blockTextRect(b.ID); ok {
-			textH = max(textH, r.H)
-		}
-		return max(s.embedLinkRowHeight()-textH, 0)/2 + lineH/2
+	if target, web := s.standaloneWebLink(b); web && s.webEmbedFor(target) != nil {
+		return cardBorder + embedTitleHeight/2
+	}
+	if st := s.fileEmbeds[b.ID]; st != nil && st.open {
+		return cardBorder + embedTitleHeight/2
 	}
 	if _, _, ok := s.matchBlockDecorator(b); ok {
 		return cardBorder + s.scale(6) + lineH/2

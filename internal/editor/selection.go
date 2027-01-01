@@ -2666,7 +2666,7 @@ func (s *Session) hitOffsetInTableBlock(idx int, b *model.Block, rowRect ui.Rect
 	weight := tableCellTextWeight(b.Table, rIdx, cIdx)
 	cellBlock := model.Block{ID: b.ID, Kind: model.BlockParagraph, Spans: cell.Spans}
 	uiSpans := s.buildPureDisplaySpans(&cellBlock, tFontSz, weight)
-	layout := ui.ShapeRichTextWith(uiSpans, ui.Font{
+	layout := bui.ShapeRichLine(uiSpans, ui.Font{
 		Family:     resolvedEditorFont(),
 		Size:       tFontSz,
 		Weight:     weight,
@@ -2725,6 +2725,8 @@ func (s *Session) cachedShapeBlock(
 		}
 		uiSpans = stabilizeSystemUICJKPunctBeforeFontChange(uiSpans, fontFamily)
 		layout = bui.RichTextGeometry(plain, uiSpans, font, width)
+	} else if rich {
+		layout = bui.ShapeRichLine([]ui.Span{{Text: plain}}, font, ui.TextShape{Width: width})
 	} else {
 		layout = ui.ShapeText(plain, font, width)
 	}
@@ -2782,7 +2784,7 @@ func (entry *cachedCellLayout) shape(
 		entry.layout != nil {
 		return entry.layout
 	}
-	lay := ui.ShapeRichTextWith(spans, ui.Font{
+	lay := bui.ShapeRichLine(spans, ui.Font{
 		Family:     fontFamily,
 		Size:       fontSize,
 		Weight:     weight,

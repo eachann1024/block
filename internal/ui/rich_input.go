@@ -595,7 +595,7 @@ func (s *RichInputState) ensureLayout(width float32) *ui.TextLayout {
 	if len(spans) == 0 {
 		spans = []ui.Span{{Text: ""}}
 	}
-	s.layout = ui.ShapeRichTextWith(spans, s.font, ui.TextShape{
+	s.layout = ShapeRichLine(spans, s.font, ui.TextShape{
 		Width: w,
 		Align: s.align,
 	})
@@ -2333,7 +2333,7 @@ func (batch *PlainBandLayouts) shape(key plainBandLayoutKey) *ui.TextLayout {
 			return lay
 		}
 	}
-	lay := ui.ShapeRichTextWith([]ui.Span{{Text: key.text}}, key.font, ui.TextShape{Width: key.width, Align: key.align})
+	lay := ShapeRichLine([]ui.Span{{Text: key.text}}, key.font, ui.TextShape{Width: key.width, Align: key.align})
 	if share && len(batch.shared) < 128 {
 		if batch.shared == nil {
 			batch.shared = make(map[plainBandLayoutKey]*ui.TextLayout)
@@ -2897,19 +2897,13 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 			return
 		}
 		st.flow = nil
-		var rt ui.Element
+		key := "rt"
 		if len(dispSpans) == 0 {
-			rt = ui.Text(c.Key("rt-empty"), "").PreserveSpaces().
-				FontSize(opts.FontSize).FontWeight(opts.FontWeight).LineHeight(opts.LineHeight).
-				MinHeight(opts.MinHeight).TextColor(opts.TextColor).FillWidth().AccessHidden(true)
-		} else {
-			rt = ui.RichText(c.Key("rt"), dispSpans...).PreserveSpaces().
-				FontSize(opts.FontSize).FontWeight(opts.FontWeight).LineHeight(opts.LineHeight).
-				MinHeight(opts.MinHeight).TextColor(opts.TextColor).FillWidth().AccessHidden(true)
+			key = "rt-empty"
+			dispSpans = []ui.Span{{}}
 		}
-		if opts.Font != "" {
-			rt.Font(opts.Font)
-		}
+		rt := RichLineText(c.Key(key), st.font, dispSpans...).PreserveSpaces().
+			MinHeight(opts.MinHeight).TextColor(opts.TextColor).FillWidth().AccessHidden(true)
 		if opts.TextAlign != ui.Start {
 			rt.TextAlign(opts.TextAlign)
 		}

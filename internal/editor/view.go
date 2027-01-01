@@ -1521,9 +1521,9 @@ func (s *Session) renderPlainBlock(c *ui.Context, idx int, b *model.Block, width
 		col = pal.TextSecondary
 	}
 	size, weight, lh := s.textMetrics(b.Kind)
-	rt := ui.Text(c.Key("plain"), text).PreserveSpaces().FontSize(size).FontWeight(weight).
-		LineHeight(lh).MinHeight(size * lh).TextColor(col)
-	s.finishDisplayText(sizeBlockBody(rt, width), b.ID, resolvedEditorFont(), false)
+	font := ui.Font{Family: resolvedEditorFont(), Size: size, Weight: weight, LineHeight: lh}
+	rt := bui.RichLineText(c.Key("plain"), font, ui.Span{Text: text}).PreserveSpaces().MinHeight(size * lh).TextColor(col)
+	s.finishDisplayText(sizeBlockBody(rt, width), b.ID, false)
 	return true
 }
 
@@ -1624,6 +1624,12 @@ func blockTextMetrics(kind model.BlockKind) (fontSize float32, weight int, lineH
 }
 
 func (s *Session) textMetrics(kind model.BlockKind) (fontSize float32, weight int, lineHeight float32) {
+	size, weight, lh := s.requestedTextMetrics(kind)
+	line := bui.RichLineHeight(ui.Font{Family: resolvedEditorFont(), Size: size, Weight: weight, LineHeight: lh})
+	return size, weight, line
+}
+
+func (s *Session) requestedTextMetrics(kind model.BlockKind) (fontSize float32, weight int, lineHeight float32) {
 	if s.minimal {
 		switch kind {
 		case model.BlockHeading1:
@@ -1760,6 +1766,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 			textCol = pal.TextSecondary
 		}
 		edFont := resolvedEditorFont()
+		font := ui.Font{Family: edFont, Size: fontSize, Weight: weight, LineHeight: lh}
 		// Reuse the text already joined for a large collection of runs.
 		var runs displaySpans
 		var plain string
@@ -1778,10 +1785,10 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 		var rt ui.Element
 		var pathCursor bool
 		if isDecorated && plain != "" && (len(b.Spans) == 0 || strings.TrimSpace(origPlain) == "") {
-			rt = ui.Text(c.Key("rt-empty"), plain).PreserveSpaces().FontSize(fontSize).FontWeight(weight).LineHeight(lh).
+			rt = bui.RichLineText(c.Key("rt-empty"), font, ui.Span{Text: plain}).PreserveSpaces().
 				MinHeight(fontSize * lh).TextColor(pal.Placeholder).FillWidth()
 		} else if isDecorated && plain != origPlain && plain != "" {
-			rt = ui.Text(c.Key("rt"), plain).PreserveSpaces().FontSize(fontSize).FontWeight(weight).LineHeight(lh).
+			rt = bui.RichLineText(c.Key("rt"), font, ui.Span{Text: plain}).PreserveSpaces().
 				MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 		} else if len(b.Spans) == 0 || plain == "" {
 			var placeholder string
@@ -1790,7 +1797,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 					placeholder = hint.Text
 				}
 			}
-			rt = ui.Text(c.Key("rt-empty"), placeholder).SingleLine().FontSize(fontSize).FontWeight(weight).LineHeight(lh).
+			rt = bui.RichLineText(c.Key("rt-empty"), font, ui.Span{Text: placeholder}).SingleLine().
 				MinHeight(fontSize * lh).TextColor(pal.Placeholder).FillWidth()
 			if _, _, _, selOk := s.blockSelectionSpanRange(idx); selOk && s.hasMultiBlockSelection() {
 				selFill := pal.EditorSelectionBG()
@@ -1810,8 +1817,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 				})
 			}
 		} else if showInlineDiff {
-			rt = ui.RichText(c.Key("rt"), s.buildInlineDiffDisplaySpans(idx, b, fontSize, weight)...).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
-				LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
+			rt = bui.RichLineText(c.Key("rt"), font, s.buildInlineDiffDisplaySpans(idx, b, fontSize, weight)...).PreserveSpaces().MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 			if !readOnly && rt.Clicked() {
 				s.annotInlineEditBlock = b.ID
 				s.FocusBlock(idx)
@@ -1824,7 +1830,6 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 			bands := s.blockHighlightBands(idx, b, pal, true)
 			var rows *bui.ParagraphLayout
 			if (len(plain) >= readParagraphThreshold || len(runs.links) > 0) && b.Kind == model.BlockParagraph && !isDecorated && len(runs.code) == 0 {
-				font := ui.Font{Family: edFont, Size: fontSize, Weight: weight, LineHeight: lh}
 				var hover *bui.ReadLinkHover
 				if interactiveLinks {
 					pt, over := s.windowPointerStatus()
@@ -1859,14 +1864,12 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 				delete(s.readLayouts, b.ID)
 			}
 			if interactiveLinks && rows == nil {
-				rt = ui.RichText(c.Key("rt")).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
-					LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
+				rt = bui.RichLineText(c.Key("rt"), font).PreserveSpaces().MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 				rt.Children(func() {
 					s.renderDisplaySpansChildren(c, idx, b, fontSize, weight)
 				})
 			} else if rows == nil {
-				rt = ui.RichText(c.Key("rt"), runs.render...).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
-					LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
+				rt = bui.RichLineText(c.Key("rt"), font, runs.render...).PreserveSpaces().MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 			}
 			codeRanges := runs.code
 			var pathLinks []bui.RichLinkRange
@@ -1914,17 +1917,14 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 				})
 			}
 		}
-		s.finishDisplayText(rt, b.ID, edFont, pathCursor)
+		s.finishDisplayText(rt, b.ID, pathCursor)
 		if runs.render == nil || runs.hasImage {
 			s.renderInlineSpanImages(c, b, readOnly)
 		}
 	})
 }
 
-func (s *Session) finishDisplayText(rt ui.Element, id model.BlockID, edFont string, pathCursor bool) {
-	if edFont != "" {
-		rt.Font(edFont)
-	}
+func (s *Session) finishDisplayText(rt ui.Element, id model.BlockID, pathCursor bool) {
 	// Keep non-editable text solid when swapping back from RichInput on blur
 	// so moving focus between blocks never triggers a 180ms arrival flash.
 	rt.Opacity(1)
@@ -2878,6 +2878,9 @@ func (s *Session) renderDisplaySpansChildren(c *ui.Context, _ int, b *model.Bloc
 		}
 	}
 	for i, u := range stabilized {
+		if u.Font == "" {
+			u.Font = style.editorFont
+		}
 		el := ui.RichText(c.Key(spanUIKey{idx: i}), u)
 		if spanLinks[i] != "" {
 			if el.Hovered() {
@@ -4348,6 +4351,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 	}
 	lhFactor := tableCellLineHeight / tableCellFontSize
 	edFont := frame.editorFont
+	font := ui.Font{Family: edFont, Size: tFontSz, Weight: weight, LineHeight: lhFactor}
 	cellAlign := tableCellTextAlign(tbl, rIdx, cIdx)
 
 	box.Children(func() {
@@ -4606,18 +4610,13 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 			// search hit or jump needs the decoration layout.
 			if txt == "" || (!hasBlockSel && !jumpTarget && !s.findOpen &&
 				len(cell.Spans) == 1 && cell.Spans[0] == (model.Span{Text: txt})) {
-				t = ui.Text(c.Key("cell-txt"), txt).PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
-					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth().Opacity(1)
+				t = bui.RichLineText(c.Key("cell-txt"), font, ui.Span{Text: txt}).PreserveSpaces().
+					MinHeight(tLineH).TextColor(textCol).FillWidth().Opacity(1)
 			} else {
 				runs := cachedDisplaySpans(box, &cellBlock, tFontSz, weight, edFont, pal)
 				codeRanges := runs.code
-				if runs.plain {
-					t = ui.Text(c.Key("cell-txt"), txt)
-				} else {
-					t = ui.RichText(c.Key("cell-txt"), runs.render...)
-				}
-				t.PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
-					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth().Opacity(1)
+				t = bui.RichLineText(c.Key("cell-txt"), font, runs.render...)
+				t.PreserveSpaces().MinHeight(tLineH).TextColor(textCol).FillWidth().Opacity(1)
 				var cellBands []bui.RichBand
 				// One ordinary hit is passed by value. Adding a second
 				// band grows past this scratch slot into owned storage.
@@ -4645,10 +4644,6 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				}
 				cellBands = s.appendTableCellFindBands(cellBands, blockIdx, cellBase, cellLen, pal)
 				if plainBand && len(cellBands) == 1 {
-					font := ui.Font{Family: edFont, Size: tFontSz, Weight: weight, LineHeight: lhFactor}
-					if font.Family == "" {
-						font.Family = c.Theme().Font
-					}
 					frame.bandLayouts.DrawPlainBand(t, txt, font, cellAlign, cellBands[0])
 					cellBands = nil
 				}
@@ -4712,9 +4707,6 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 						CmdActive:    cmdActive,
 					})
 				}
-			}
-			if edFont != "" {
-				t.Font(edFont)
 			}
 			if cellPathCursor {
 				t.Cursor(ui.CursorPointer)

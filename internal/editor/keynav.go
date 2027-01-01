@@ -317,7 +317,7 @@ func (s *Session) tableCellOffsetAtX(idx, row, col int, x float32, top bool) int
 	tFontSz, _, _, _, _, _, tPadX := s.tableMetrics()
 	weight := tableCellTextWeight(b.Table, row, col)
 	cellBlock := model.Block{ID: b.ID, Kind: model.BlockParagraph, Spans: cell.Spans}
-	layout := ui.ShapeRichTextWith(s.buildPureDisplaySpans(&cellBlock, tFontSz, weight), ui.Font{
+	layout := bui.ShapeRichLine(s.buildPureDisplaySpans(&cellBlock, tFontSz, weight), ui.Font{
 		Family:     resolvedEditorFont(),
 		Size:       tFontSz,
 		Weight:     weight,

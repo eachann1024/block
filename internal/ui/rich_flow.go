@@ -368,7 +368,7 @@ func (f *richFlow) shapeWindow(start, end int) ([]ui.Span, *ui.TextLayout) {
 		display = slices.Clone(spans)
 		display[0].Text = string(first) + strings.Repeat(" ", flowContextSpaces) + display[0].Text
 	}
-	lay := ui.ShapeRichTextWith(display, font, f.windowShape())
+	lay := ShapeRichLine(display, font, f.windowShape())
 	if cache {
 		f.remember(flowSample{spans: spans, lay: lay})
 	}
@@ -390,7 +390,7 @@ func (f *richFlow) shapeLongWords(end, units int) ([]ui.Span, *ui.TextLayout, []
 	pad := strings.Repeat(" ", coreTextLong+1-units)
 	if end < len(f.text) {
 		spans[len(spans)-1].Text += pad
-		lay := ui.ShapeRichTextWith(spans, f.font, f.windowShape())
+		lay := ShapeRichLine(spans, f.font, f.windowShape())
 		lines := lay.Lines()
 		for len(lines) > 0 && lines[len(lines)-1].Start >= units {
 			lines = lines[:len(lines)-1]
@@ -398,7 +398,7 @@ func (f *richFlow) shapeLongWords(end, units int) ([]ui.Span, *ui.TextLayout, []
 		return sample, lay, lines, 0
 	}
 	spans[0].Text = pad + spans[0].Text
-	lay := ui.ShapeRichTextWith(spans, f.font, f.windowShape())
+	lay := ShapeRichLine(spans, f.font, f.windowShape())
 	return sample, lay, lay.Lines(), len(pad)
 }
 
@@ -421,7 +421,7 @@ func (f *richFlow) shapeMixed(end int) ([]ui.Span, *ui.TextLayout, []ui.TextLine
 	lead := f.text[ui.UTF16ByteOffset(f.text, from):f.end]
 	sp := f.spans[0]
 	sp.Text = opening + strings.Repeat(" ", flowContextSpaces) + lead + f.text[f.end:end]
-	lay := ui.ShapeRichTextWith([]ui.Span{sp}, f.font, f.windowShape())
+	lay := ShapeRichLine([]ui.Span{sp}, f.font, f.windowShape())
 	lines := lay.Lines()
 	k := sort.Search(len(lines), func(i int) bool { return lines[i].Start >= skip })
 	row := prev.rows[len(prev.rows)-1]
@@ -456,7 +456,7 @@ func (f *richFlow) finishWhole() {
 	clear(f.parts)
 	f.parts = f.parts[:0]
 	f.end, f.units, f.height, f.prefixUnits = 0, 0, 0, 0
-	lay := ui.ShapeRichTextWith(f.spans, f.font, f.windowShape())
+	lay := ShapeRichLine(f.spans, f.font, f.windowShape())
 	f.addPart(len(f.text), len(f.text), f.total, f.spans, lay, lay.Lines())
 }
 
@@ -602,7 +602,7 @@ func (f *richFlow) extendWindow(pos, windowSize int) {
 			return
 		} else {
 			end, lookEnd = len(f.text), len(f.text)
-			lay = ui.ShapeRichTextWith(f.slice(f.end, end), f.font, f.windowShape())
+			lay = ShapeRichLine(f.slice(f.end, end), f.font, f.windowShape())
 			lines = lay.Lines()
 		}
 	}
@@ -946,7 +946,7 @@ func RichTextGeometry(text string, spans []ui.Span, font ui.Font, width float32)
 	if len(spans) > denseSpanCount && canReadInParts(text, spans, font) {
 		return ui.ShapeText(text, font, width)
 	}
-	return ui.ShapeRichText(spans, font, width)
+	return ShapeRichLine(spans, font, ui.TextShape{Width: width})
 }
 
 func (q *ParagraphLayout) layout(text string, spans []ui.Span, font ui.Font, width float32) {
@@ -1189,7 +1189,7 @@ func (q *ParagraphLayout) underline(row *readRow) *ui.TextLayout {
 		}
 		at = end
 	}
-	row.underlined = ui.ShapeRichTextWith(spans, q.flow.font, q.flow.windowShape())
+	row.underlined = ShapeRichLine(spans, q.flow.font, q.flow.windowShape())
 	row.linkStart = link.Start
 	return row.underlined
 }

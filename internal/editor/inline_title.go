@@ -62,12 +62,14 @@ func sanitizeInlineTitle(raw string) string {
 func (s *Session) inlineTitleFont() ui.Font {
 	fontSize := s.scale(theme.FontDisplay)
 	lineH := s.scale(theme.LineDisplay)
-	return ui.Font{
+	font := ui.Font{
 		Family:     resolvedEditorFont(),
 		Size:       fontSize,
 		Weight:     theme.WeightTitle,
 		LineHeight: lineH / fontSize,
 	}
+	font.LineHeight = bui.RichLineHeight(font)
+	return font
 }
 
 func (s *Session) inlineTitleOnLastVisualLine(text string, caret int) (bool, float32) {
@@ -309,7 +311,8 @@ func (s *Session) updateInlineTitleScrolledPast() {
 	}
 	titleH := s.inlineTitleHeight
 	if titleH <= 0 {
-		titleH = s.scale(theme.LineDisplay) + theme.Space6 + s.scale(theme.Space20)
+		font := s.inlineTitleFont()
+		titleH = font.Size*font.LineHeight + theme.Space6 + s.scale(theme.Space20)
 	}
 	threshold := s.canvasTopPad() + titleH
 	if theme.GlassShellEnabled() {
@@ -412,6 +415,7 @@ func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 	})
 
 	wrap.Children(func() {
+		font := s.inlineTitleFont()
 		in := ui.TextAreaBase(c.Key("editor-inline-title"), &s.inlineTitleDraft).
 			Bind(&s.inlineTitleHandle).
 			FillWidth().
@@ -421,10 +425,10 @@ func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 			Label(theme.Tr("笔记标题", "Note title")).
 			Placeholder(theme.Tr("标题…", "Title…")).
 			PlaceholderColor(pal.Placeholder).
-			Font(resolvedEditorFont()).
-			FontSize(s.scale(theme.FontDisplay)).
-			FixedLineHeight(s.scale(theme.LineDisplay)).
-			FontWeight(theme.WeightTitle).
+			Font(font.Family).
+			FontSize(font.Size).
+			LineHeight(font.LineHeight).
+			FontWeight(font.Weight).
 			TextColor(pal.Text).
 			CaretColor(pal.Accent).
 			CaretWidth(2).

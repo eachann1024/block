@@ -31,12 +31,6 @@ const (
 	embedTitleHeight   float32 = 44
 )
 
-// embedLinkRowHeight fits the link/expand switch at every zoom, so the row
-// does not grow when the switch appears on hover.
-func (s *Session) embedLinkRowHeight() float32 {
-	return max(s.scale(36), theme.HeightCompact)
-}
-
 type fileEmbed struct {
 	link                                     string
 	key                                      string
@@ -235,19 +229,39 @@ func embedSwitch(c *ui.Context, open bool, toggle func()) {
 }
 
 func (s *Session) renderEmbedLink(c *ui.Context, line ui.Element, idx int, b *model.Block, focused, hovered, readOnly, deleteArmed bool, toggle func()) {
-	ui.Row(c.Key("file-link")).FillWidth().MinHeight(s.embedLinkRowHeight()).AlignItems(ui.Center).Padding(0, theme.Space8, 0, 0).Gap(theme.Space8).Children(func() {
-		text := ui.Column(c.Key("file-link-text")).Grow(1).Shrink(1).MinWidth(0)
+	// Keep the input under the same parent and at the same width when
+	// typing after the link turns it into an ordinary paragraph (and back).
+	s.renderRichTextBlock(c, line, idx, b, focused, hovered, readOnly, deleteArmed)
+	if !hovered && !focused {
+		return
+	}
 
-		text.Children(func() {
-			s.renderRichTextBlock(c, line, idx, b, focused, hovered, readOnly, deleteArmed)
+	// The trailing gutter is already part of the block's hover area.
+	label := theme.Tr("展开", "Expand")
+	inset := s.rightContentInset()
+	size, _, lh := s.textMetrics(b.Kind)
+	lineH := size * lh
+	h := min(lineH, theme.HeightCompact)
+	w := 2 * theme.HeightCompact
+	var btn ui.Element
+	if inset >= w+2*theme.Space4 {
+		btn = bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+			ID: "expand", Label: label, Style: bui.ButtonSecondary, CompactText: true,
+			Width: w, Height: h,
 		})
-		// Keep the link's text layout stable while the switch appears.
-		ui.Row(c.Key("embed-actions")).Width(2*theme.HeightCompact*2 + theme.Space4).Shrink(0).Justify(ui.End).Children(func() {
-			if hovered || focused {
-				embedSwitch(c, false, toggle)
-			}
+	} else {
+		h = min(h, inset-2*theme.Space2)
+		w = h
+		btn = bui.IconButton(c, icons.ChevronDown, bui.IconButtonOptions{
+			ID: "expand", Label: label, Tooltip: label, Size: h, IconSize: theme.IconAction,
 		})
-	})
+	}
+	gap := min(theme.Space4, (inset-w)/2)
+	btn.Absolute().Right(-w - gap).Top((lineH - h) / 2).KeepFocus()
+	if btn.Clicked() {
+		toggle()
+		c.Invalidate()
+	}
 }
 
 func (s *Session) renderFileEmbed(c *ui.Context, line ui.Element, idx int, b *model.Block, link string, focused, hovered, readOnly, deleteArmed bool) {
