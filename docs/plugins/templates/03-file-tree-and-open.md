@@ -360,6 +360,12 @@ serve(async (method, params) => {
 2. **Right-click in file tree or tabs**: Right-click any PDF or document in the file tree or tab bar and choose **Open in New Block Tab** (Block's native preview) or **Open in External App** (OS default reader).
 3. **Scan external folders**: Open **Settings → Installed → Document Scanner & Quick Opener**, click **Choose Folder…** or **Scan Folder**, and click any listed document row to launch it.
 
+## Click a folder name
+
+Declare `open_folder` in `contributes.commands`, request `notes:read` and add this entry to `sidebar_menu` for example `{"id":"folder_view","title":{"zh":"查看文件夹","en":"View folder"},"command":"open_folder","targets":["folder"],"folder_open":true}`.
+
+Supporting hosts advertise `folder_open`. Both a name click and the context menu invoke `plugin.command` with `context.source` set to `sidebar_menu`, the active notebook-relative path in `context.folder` and an empty `context.note`. The arrow still toggles expansion. With zero or multiple eligible handlers the name also toggles expansion. Choose a command from the context menu instead. If an older host rejects the field, omit it to keep just the context menu.
+
 ## Tree selection and workspace events
 
 Check `workspace_controls` before using these extensions. Existing single-row actions keep their original context.

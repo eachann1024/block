@@ -928,7 +928,7 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `page_menu` | 页面右上角 `…` 菜单（全页面可见）：`id`、`title`、`command`、可选 `icon`（与可见顶栏按钮同命令时自动去重） |
 | `editor_menu` | Markdown 正文、源码编辑器及表格单元格的右键菜单。使用 `id`、`title`、`command` 和可选的 `icon`。正文可另设 `placement` 和显示条件，见[正文命令](#text-commands)。 |
 | `slash_menu` | Markdown 块编辑器空段输入 `/` 或 `、`，也可点空段旁的加号。必填 `id`、`title` 和本插件已声明的 `command`。可选 `icon`、`keywords`（最多 24 个非空单行字符串，每个最多 64 字节）、整数 `order`（−1000 至 1000，默认 0）。负数在内置项之前，其余在之后，按数值升序排列。同值保留插件和清单顺序。搜索按匹配度排序，同分保留原顺序。动态候选可加 `suggest:true`。 |
-| `sidebar_menu` | 左侧文件树右键菜单（**仅当前激活笔记本内路径**）：`id`、`title`、`command`、可选 `icon`、`targets`（`["note"]` 默认，或 `["note", "folder"]`）。启用多选需 `multi_select: true` 和 `notes:read` |
+| `sidebar_menu` | 左侧文件树右键菜单（**仅当前激活笔记本内路径**）：`id`、`title`、`command`、可选 `icon`、`targets`（默认 `["note"]`，可选 `["folder"]` 或 `["note", "folder"]`）。启用多选需 `multi_select: true` 和 `notes:read`。每个插件最多一项可设 `"folder_open": true`，须有 `notes:read` 且 `targets` 恰为 `["folder"]`。仅唯一可用项响应文件夹名单击，沿用右键命令和 `context.folder`。 |
 | `table_column_menu` | 可编辑原生表格列头右键。声明 `id`、`title`、`command` 和 `table:read`。 |
 | `mindmap_node_menu` | 内嵌或全屏导图节点右键。声明 `id`、`title`、`command` 和 `editor:read`，可选 `icon`。 |
 | `tab_menu` | 顶部标签页右键菜单（支持笔记本外文件页）：`id`、`title`、`command`、可选 `icon` |

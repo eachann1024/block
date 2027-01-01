@@ -257,6 +257,7 @@ type MenuContrib struct {
 	// Empty means ["note"]. Other menu kinds must leave it empty.
 	Targets     []string `json:"targets,omitempty"`
 	MultiSelect bool     `json:"multi_select,omitempty"`
+	FolderOpen  bool     `json:"folder_open,omitempty"`
 	// Only slash_menu supports search aliases and placement before built-ins.
 	Order      int      `json:"order,omitempty"`
 	Keywords   []string `json:"keywords,omitempty"`
@@ -267,6 +268,9 @@ type MenuContrib struct {
 }
 
 func (it MenuContrib) validateSlashOptions(kind string) error {
+	if it.FolderOpen && (kind != "sidebar_menu" || len(it.Targets) != 1 || it.Targets[0] != "folder") {
+		return fmt.Errorf("folder_open requires sidebar_menu with targets [\"folder\"]")
+	}
 	if it.MultiSelect && kind != "sidebar_menu" {
 		return fmt.Errorf("multi_select is only allowed in sidebar_menu")
 	}
@@ -898,6 +902,7 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 	if len(c.MindMapNodeMenu) > 0 && !m.HasPermission(PermEditorRead) {
 		return warnings, errors.New("mindmap_node_menu requires editor:read")
 	}
+	hasFolderOpen := false
 	for kind, items := range map[string][]MenuContrib{
 		"table_column_menu": c.TableColumnMenu,
 		"mindmap_node_menu": c.MindMapNodeMenu,
@@ -931,6 +936,15 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 			}
 			if err := it.validateSlashOptions(kind); err != nil {
 				return warnings, err
+			}
+			if it.FolderOpen {
+				if hasFolderOpen {
+					return warnings, errors.New("only one sidebar_menu item may declare folder_open")
+				}
+				if !m.HasPermission(PermNotesRead) {
+					return warnings, errors.New("folder_open requires notes:read")
+				}
+				hasFolderOpen = true
 			}
 			seenTarget := map[string]bool{}
 			for _, t := range it.Targets {
@@ -2385,6 +2399,7 @@ type ResolvedMenuItem struct {
 	Order       int
 	Keywords    string
 	MultiSelect bool
+	FolderOpen  bool
 }
 
 type ResolvedPanel struct {
@@ -2734,6 +2749,7 @@ func (s *Supervisor) menuItems(pick func(*Contributes) []MenuContrib) []Resolved
 				When:        it.When,
 				BlockTypes:  it.BlockTypes,
 				Suggest:     it.Suggest,
+				FolderOpen:  it.FolderOpen && !a.NeedsUpdate && a.Manifest.HasPermission(PermNotesRead) && a.Manifest.Contributes.hasCommand(it.Command),
 				MultiSelect: it.MultiSelect && a.Manifest.HasPermission(PermNotesRead),
 			})
 		}
@@ -2775,6 +2791,61 @@ func (s *Supervisor) SlashMenuItems() []ResolvedMenuItem {
 // SidebarMenuItems returns plugin items for the left sidebar file-tree context menu.
 func (s *Supervisor) SidebarMenuItems() []ResolvedMenuItem {
 	return s.menuItems(func(c *Contributes) []MenuContrib { return c.SidebarMenu })
+}
+
+// TryOpenFolder returns false when the tree should keep its native toggle.
+// Resolve at click time so hiding a menu or revoking access takes effect immediately.
+func (s *Supervisor) TryOpenFolder(path string) bool {
+	root := s.NotebookRoot()
+	if root == "" {
+		return false
+	}
+	var match ResolvedMenuItem
+	for _, item := range s.SidebarMenuItems() {
+		if !item.FolderOpen {
+			continue
+		}
+		if match.PluginID != "" {
+			return false
+		}
+		match = item
+	}
+	if match.Command == "" {
+		return false
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	rel = filepath.ToSlash(rel)
+	info, err := workspaceItem(root, rel, s.Notebooks())
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	app, ok := s.GetInstalled(match.PluginID)
+	if !ok || !app.Enabled || app.NeedsUpdate {
+		return false
+	}
+	entry := app.Manifest.Entry
+	if entry.JS != "" {
+		if wasmrt.ValidateEntryFile(app.InstallDir, entry.JS, 0, ".js", ".mjs") != nil {
+			return false
+		}
+	} else if wasmrt.ValidateEntryFile(app.InstallDir, entry.Wasm, wasmrt.MaxWasmEntryBytes, ".wasm") != nil {
+		return false
+	}
+	allowed, _ := s.BindFileAccess(match.PluginID, path)
+	if !allowed() {
+		return false
+	}
+	s.mu.RLock()
+	replacing := s.replacingID == match.PluginID
+	s.mu.RUnlock()
+	if replacing || root != s.NotebookRoot() || match.Revision != s.ContributionRevision() {
+		return false
+	}
+	s.RunCommandAsync(match.PluginID, match.Command, CommandContext{File: path, Folder: rel, Source: "sidebar_menu"})
+	return true
 }
 
 // TabMenuItems returns plugin items for the titlebar tab context menu.

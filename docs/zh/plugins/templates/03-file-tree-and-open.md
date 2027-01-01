@@ -360,6 +360,12 @@ serve(async (method, params) => {
 2. **文件树 / 标签页右键直接打开**：在左侧文件树或顶部标签页右键任意 PDF/文档，即可直接点击 **「在 Block 新标签页打开」**（Block 原生 PDF 预览）或 **「用外部默认软件打开」**（如 Adobe Acrobat / Preview / WPS）。
 3. **批量扫描外部目录**：打开「设置 → 已安装 → 文档识别与快速打开」，点击 **「选择目录…」** 或顶栏 **「扫描目录」**，点击列表里的任意文档行即可按所选模式一键打开。
 
+## 单击文件夹名
+
+在 `contributes.commands` 声明 `open_folder`，申请 `notes:read`，再给 `sidebar_menu` 添加一项，例如 `{"id":"folder_view","title":{"zh":"查看文件夹","en":"View folder"},"command":"open_folder","targets":["folder"],"folder_open":true}`。
+
+支持此入口的宿主会提供 `folder_open` 能力。单击名称和右键菜单都走 `plugin.command`，`context.source` 为 `sidebar_menu`，`context.folder` 是当前笔记本内的相对路径，`context.note` 为空。箭头仍展开或收起。没有可用项或有多个插件同时匹配时，单击名称也展开或收起，可从右键菜单选择命令。旧版若拒绝该字段，移除它即可只保留右键入口。
+
 ## 文件树多选与工作区事件
 
 先检查 `workspace_controls`。单选仍沿用原命令上下文。

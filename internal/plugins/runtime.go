@@ -826,7 +826,7 @@ func runtimeCapabilities(contributions, system bool) []string {
 		"save_download", "fs_chunked", "fs_create_asset_url", "workspace_open_file", "input_multiline", "store_changelog", "menubar",
 	}
 	if contributions {
-		capabilities = append(capabilities, "workspace_controls")
+		capabilities = append(capabilities, "workspace_controls", "folder_open")
 		capabilities = append(capabilities, "host_commands", "mindmap_selection", "file_editor", "table_editor", "block_types", "table_column_menu", "mindmap_node_menu")
 		capabilities = append(capabilities, "sidebar_ignored_dirs", "selection_token", "slash_menu")
 		capabilities = append(capabilities, "selection_toolbar", "block_menu", "slash_suggest", "text_hints")

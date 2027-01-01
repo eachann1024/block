@@ -222,6 +222,7 @@ serve(async(m,p)=>{
 - contributes(${facts.contributes_keys.length})：${contribKeysZh}
 - blockView(file_viewers)：${fvMethods}
 - blockView(inline_views)：${inlineMethods}。block_types.preview_view 可引用同插件匹配语言的本地视图，在预览中自动显示。用 mounts 声明 link_menu、link_button 或 block_button，placements 可含 side、float、full。full 由宿主在编辑区放大并处理留白与玻璃外框，页面只画内容。用 getInitState 的 palette、layout 和 onEvent 的 theme.changed、layout.changed 自适应。仅在点击中 requestPlacement 已声明布局，菜单用 preventDefault 消费 Esc。reportError 只传 input/load/render 和可选 retry/source（仅围栏可用 source）。按 hosts 或 languages 匹配。source:link 由宿主隔离打开原站且没有插件桥。离线页面通过 plugin.inline_action 调入口，联网须声明 network 和非空 network_domains，见 get_plugin_guide("inline_views")。
+- 文件夹名单击复用唯一可用的 sidebar_menu 命令。仅一项设 targets:["folder"] 和 folder_open:true，申请 notes:read，读取 context.folder，保留右键入口。
 - 检查 workspace_controls。文件树多选用 sidebar_menu 的 multi_select 和 context.sidebar_selection。用 host.workspace.move_selection 预览并确认移动。events:workspace 可订阅标签、笔记本切换和批量移动，host.workspace.tabs 读取临时标识。激活标签和请求布局需 commands:execute 与前台用户操作。
 - blockView(stages)：${stageMethods}
 
@@ -286,6 +287,7 @@ serve(async(m,p)=>{
 - contributes(${facts.contributes_keys.length}): ${contribKeysEn}
 - blockView(file_viewers): ${fvMethods}
 - blockView(inline_views): ${inlineMethods}. Select hosts or languages. block_types.preview_view can reference a matching local view in this plugin for automatic preview. Declare mounts (link_menu, link_button, block_button) and placements (side, float, full). For full, the host expands in the editor and owns the shell, corners and toolbar insets. Draw content only. Follow initial palette/layout and theme.changed/layout.changed via onEvent. Call requestPlacement for a declared layout only on click. Menus consume Esc with preventDefault. reportError takes input/load/render and optional retry/source (source for fences only). source:link opens an isolated website with no bridge. Offline pages call plugin.inline_action. HTTP requires network and nonempty network_domains. See get_plugin_guide("inline_views").
+- For folder name clicks, set targets:["folder"] and folder_open:true on one sidebar_menu entry with notes:read. Read context.folder. Keep the context menu available if multiple plugins opt in.
 - Check workspace_controls. Use sidebar_menu multi_select and context.sidebar_selection for tree snapshots. Request preview and confirmation via host.workspace.move_selection. Subscribe to tab, notebook switch and batch move events via events:workspace. Read temporary IDs with host.workspace.tabs. Tab activation and layout requests require commands:execute and a foreground action.
 - blockView(stages): ${stageMethods}
 

@@ -712,6 +712,7 @@ func (w *Workspace) renderFloatingSidebarCard(
 		NotebookIcons:        fileIcons.notebooks,
 		FileIconPack:         fileIcons.pack,
 		OnSetFileIcon:        w.onSetSidebarFileIcon,
+		OnOpenFolder:         w.onPluginFolderOpen,
 		PluginContextMenu:    w.pluginSidebarMenuItems(),
 		OnPluginContextMenu:  w.onPluginSidebarMenuItem,
 		RenderPluginSections: w.renderPluginSidebarSections,

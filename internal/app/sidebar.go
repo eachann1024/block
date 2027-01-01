@@ -398,6 +398,7 @@ type SidebarProps struct {
 	NotebookIcons           map[string]plugins.ResolvedFileIcon
 	FileIconPack            *plugins.ResolvedFileIconPack
 	OnSetFileIcon           func(pluginID, notebookRoot, relPath, iconID, tint string)
+	OnOpenFolder            func(string) bool
 	PluginContextMenu       []plugins.ResolvedMenuItem
 	OnPluginContextMenu     func(item plugins.ResolvedMenuItem, targetPath string, isDir bool, paths []string)
 	RenderPluginSections    func(c *ui.Context)
@@ -1882,6 +1883,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 
 	var iconClicked, iconRightClicked bool
 	var iconRect ui.Rect
+	var label ui.Element
 
 	litRow := highlighted || inSelection || showCursor
 	drawLeadingIcon := func(lineHot, accentHot bool) {
@@ -1962,7 +1964,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			passiveFileIcon(c.Key("tree-icon:"+entry.Path), func() { drawLeadingIcon(litRow || hovered || menuTarget, false) })
 		}
 		rowTitle, extBadge := splitSidebarFileLabel(entry)
-		bui.FadeText(c.Key("tree-label"), rowTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
+		label = bui.FadeText(c.Key("tree-label"), rowTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
 		if btn.Dragging() && dragCount > 1 {
 			ui.Box(c.Key("tree-drag-badge")).Padding(0, theme.Space6).Height(theme.KeycapHeight).Shrink(0).Center().
 				Radius(theme.RadiusPill).Background(pal.Accent).Children(func() {
@@ -2120,13 +2122,30 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		default:
 			p.State.SelectSingle(entry.Path, entry.IsDir)
 			if entry.IsDir {
-				p.State.ToggleDir(entry.Path)
+				if mods != 0 || p.OnOpenFolder == nil || !folderNameHit(c, btn, label, entry.Name) || !p.OnOpenFolder(entry.Path) {
+					p.State.ToggleDir(entry.Path)
+				}
 			} else if p.OnOpenNote != nil {
 				p.OnOpenNote(entry.Path, false)
 			}
 		}
 	}
 	return btn, dragOverHere
+}
+
+// The label grows to fill the row. Keep the trailing blank area, icon and
+// disclosure arrow on the native toggle path without adding a drag target.
+func folderNameHit(c *ui.Context, row, label ui.Element, name string) bool {
+	x, y, ok := row.PointerPosition()
+	if !ok {
+		return false
+	}
+	bounds, text := row.Bounds(), label.Bounds()
+	if !text.Contains(bounds.X+x, bounds.Y+y) {
+		return false
+	}
+	width, _ := c.MeasureText(0, ui.Span{Text: name, Size: theme.FontBody, Weight: theme.WeightRegular})
+	return bounds.X+x < text.X+width
 }
 
 // Sidebar buttons toggling a popup, for TrackPopoverTrigger.

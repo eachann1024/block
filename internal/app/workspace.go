@@ -10878,6 +10878,11 @@ func (w *Workspace) pluginSidebarMenuItems() []plugins.ResolvedMenuItem {
 	return w.applyPluginMenuShortcuts(sup.SidebarMenuItems())
 }
 
+func (w *Workspace) onPluginFolderOpen(path string) bool {
+	sup := w.Plugins()
+	return sup != nil && sup.TryOpenFolder(path)
+}
+
 func (w *Workspace) onPluginSidebarMenuItem(it plugins.ResolvedMenuItem, targetPath string, isDir bool, paths []string) {
 	sup := w.Plugins()
 	if sup == nil || it.Revision != sup.ContributionRevision() || it.Command == "" || targetPath == "" {
@@ -11406,6 +11411,7 @@ func (w *Workspace) renderSidebarColumn(
 		OnSetFileIcon:        w.onSetSidebarFileIcon,
 		ImportFormats:        w.importFormats(activeNB),
 		Thumbnail:            w.fileThumbnailer(activeNB),
+		OnOpenFolder:         w.onPluginFolderOpen,
 		PluginContextMenu:    w.pluginSidebarMenuItems(),
 		OnPluginContextMenu:  w.onPluginSidebarMenuItem,
 		RenderPluginSections: w.renderPluginSidebarSections,
