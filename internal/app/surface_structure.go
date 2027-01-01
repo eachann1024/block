@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -49,13 +50,14 @@ type structureNode struct {
 }
 
 type structureTree struct {
-	text     string
-	nodes    []structureNode
-	roots    []int
-	outline  ui.OutlineState[int]
-	selected int
-	badLine  int
-	tooLarge bool
+	text            string
+	nodes           []structureNode
+	roots           []int
+	outline         ui.OutlineState[int]
+	selected        int
+	revealSelection bool
+	badLine         int
+	tooLarge        bool
 }
 
 func (s *TabSurface) structureSnapshot() *structureTree {
@@ -206,24 +208,7 @@ func (s *TabSurface) renderStructure(c *ui.Context) {
 	}
 	stage := ui.Column(c.Key("structure:" + s.Path)).Fill().MinWidth(0).Clip().Background(pal.Paper)
 	stage.Children(func() {
-		width, z := stage.LayoutBounds().W, theme.Zoom()
-		t.outline.List.RowHeight = theme.HeightCompact * z
-		t.outline.Prefix = func(r ui.OutlineRow) {
-			// Cap the indent so even a deeply nested key has space on screen.
-			x := min(float32(r.Depth)*theme.Space16*z, max(0, width/3))
-			arrow := r.Arrow().Margin(0, 0, 0, x+theme.Space4).Size(theme.HeightMicro*z, t.outline.List.RowHeight).Center()
-			if r.Branch {
-				glyph := icons.ChevronRight
-				if r.Open {
-					glyph = icons.ChevronDown
-				}
-				arrow.Cursor(ui.CursorPointer).Children(func() { icons.Duo(c, glyph, theme.IconInline*z, false) })
-			}
-		}
-		tree := ui.Outline(c.Key("structure-tree"), &t.outline, t.roots, func(id int) []int { return t.nodes[id].children }, func(id int) {
-			t.renderRow(c, id, width, z, format == "XML")
-		}).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Label(format + theme.Tr(" 结构", " structure"))
-		t.outline.Prefix = nil
+		tree := t.renderOutline(c, stage.LayoutBounds().W, format)
 		bui.AutoHideScrollbars(c, tree)
 		bui.Probe(tree, "structure-tree")
 		if s.focusPending && s.shortcutsAllowed {
@@ -255,21 +240,38 @@ func (s *TabSurface) renderStructure(c *ui.Context) {
 		}
 		bui.Divider(c)
 		ui.Row(c).FillWidth().Height(theme.HeightControl + theme.Space4).Shrink(0).PaddingX(theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-			if bui.IconButton(c, icons.UnfoldAll, bui.IconButtonOptions{ID: "structure-expand", Tooltip: theme.Tr("全部展开", "Expand all")}).KeepFocus().Clicked() {
-				for i, node := range t.nodes {
-					if len(node.children) > 0 {
-						t.outline.Open.Add(i)
+			expand := bui.IconButton(c, icons.UnfoldAll, bui.IconButtonOptions{
+				ID: "structure-expand", Tooltip: theme.Tr("全部展开", "Expand all"), Disabled: t.outline.Rows() == len(t.nodes),
+			}).KeepFocus().Clicked()
+			collapse := bui.IconButton(c, icons.FoldAll, bui.IconButtonOptions{
+				ID: "structure-collapse", Tooltip: theme.Tr("全部折叠", "Collapse all"), Disabled: t.outline.Open.Len() == 0,
+			}).KeepFocus().Clicked()
+			if expand || collapse {
+				first, last := t.outline.List.Visible()
+				t.revealSelection = n != nil && t.selected >= first && t.selected <= last
+				if collapse {
+					t.outline.Open.Clear()
+				} else {
+					for i := range t.nodes {
+						if len(t.nodes[i].children) > 0 {
+							t.outline.Open.Add(i)
+						}
 					}
 				}
 				c.Invalidate()
 			}
-			if bui.IconButton(c, icons.FoldAll, bui.IconButtonOptions{ID: "structure-collapse", Tooltip: theme.Tr("全部折叠", "Collapse all")}).KeepFocus().Clicked() {
-				t.outline.Open.Clear()
-				c.Invalidate()
-			}
 			ui.Box(c).Grow(1)
 			if bui.IconButton(c, icons.Copy, bui.IconButtonOptions{ID: "structure-copy", Tooltip: theme.Tr("复制完整片段", "Copy fragment"), Disabled: n == nil}).KeepFocus().Clicked() && n != nil {
-				svc.WriteClipboard(t.text[n.start:n.end])
+				c.WriteClipboardThen(t.text[n.start:n.end], func(err error) {
+					if s.OnNotify == nil {
+						return
+					}
+					if err != nil {
+						s.OnNotify(theme.Tr("复制片段失败", "Could not copy fragment"), "error")
+					} else {
+						s.OnNotify(theme.Tr("已复制完整片段", "Fragment copied"), "success")
+					}
+				})
 			}
 			if bui.IconButton(c, icons.Source, bui.IconButtonOptions{ID: "structure-reveal", Tooltip: theme.Tr("定位原文", "Locate in source"), Disabled: n == nil}).Clicked() && n != nil {
 				s.revealStructure(c, n)
@@ -278,9 +280,54 @@ func (s *TabSurface) renderStructure(c *ui.Context) {
 	})
 }
 
+func (t *structureTree) renderOutline(c *ui.Context, width float32, format string) ui.Element {
+	// Keep the outline's input, virtualization and accessibility. Only our
+	// rows paint hover and selection, including the disclosure column.
+	th := *c.Theme()
+	th.Accent, th.InactiveAccent, th.SurfaceHover = ui.Transparent, ui.Transparent, ui.Transparent
+	th.AccentText = th.Text
+	previous := -1
+	if t.selection() != nil {
+		previous = t.outline.Item(t.selected)
+	}
+	var tree ui.Element
+	ui.Themed(c, &th).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
+		z, down := theme.Zoom(), bui.PrimaryPointerDown(c)
+		t.outline.List.RowHeight = theme.HeightCompact * z
+		// Prefix runs immediately before the item callback, also for rows
+		// the virtual list adds during layout.
+		var prefix ui.OutlineRow
+		t.outline.Prefix = func(r ui.OutlineRow) { prefix = r }
+		tree = ui.Outline(c.Key("structure-tree"), &t.outline, t.roots, func(id int) []int { return t.nodes[id].children }, func(id int) {
+			t.renderRow(c, prefix, id, width, z, format == "XML", down)
+			prefix = ui.OutlineRow{}
+		}).Fill().MinHeight(0).MinWidth(0).Padding(theme.Space4, theme.Space6).Label(format + theme.Tr(" 结构", " structure"))
+	})
+	// A large fold can move the chosen item beyond the list's key search
+	// window. IDs follow preorder, so the last visible ID at or before the
+	// old item is the item itself or its newly collapsed ancestor.
+	if previous >= 0 && t.selected < 0 {
+		row := sort.Search(t.outline.Rows(), func(i int) bool { return t.outline.Item(i) > previous }) - 1
+		t.outline.List.Choose(row)
+		c.Invalidate()
+	}
+	if t.revealSelection {
+		t.revealSelection = false
+		if t.selected >= 0 {
+			t.outline.List.ScrollIntoView(t.selected)
+		}
+	}
+	return tree
+}
+
 // Keep full values out of one-line layout. Reveal and copy use the original
 // range, including the quotes of strings and the whitespace of a subtree.
 func structureExcerpt(s string) string {
+	s = strings.ReplaceAll(structurePrefix(s), "\r", " ")
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\n", " "), "\t", " ")
+}
+
+func structurePrefix(s string) string {
 	if len(s) > 512 {
 		end := 512
 		for end > 0 && !utf8.RuneStart(s[end]) {
@@ -288,42 +335,115 @@ func structureExcerpt(s string) string {
 		}
 		s = s[:end] + "…"
 	}
-	s = strings.ReplaceAll(s, "\r", " ")
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\n", " "), "\t", " ")
+	return s
 }
 
-func (t *structureTree) renderRow(c *ui.Context, id int, width, z float32, xml bool) {
-	n := t.nodes[id]
+func structureValueExcerpt(s string) string {
+	s = structurePrefix(s)
+	// Fold line breaks and their indentation, not spaces inside a string.
+	if !strings.ContainsAny(s, "\r\n\t") {
+		return s
+	}
+	var line strings.Builder
+	line.Grow(len(s))
+	for {
+		i := strings.IndexAny(s, "\r\n\t")
+		if i < 0 {
+			line.WriteString(s)
+			return line.String()
+		}
+		line.WriteString(strings.TrimRight(s[:i], " "))
+		s = strings.TrimLeft(s[i:], " \r\n\t")
+		if line.Len() > 0 && s != "" {
+			line.WriteByte(' ')
+		}
+	}
+}
+
+func (t *structureTree) renderRow(c *ui.Context, r ui.OutlineRow, id int, width, z float32, xml, down bool) {
+	n := &t.nodes[id]
+	row := ui.Row(c).Grow(1).Basis(0).MinWidth(0).Height(t.outline.List.RowHeight).AlignItems(ui.Center).
+		Padding(0, theme.Space8, 0, theme.Space4)
+	selected, hovered := t.selection() == n, row.Hovered()
+	row.Children(func() {
+		// Animate the surface alone so pressing a wide row never shifts its text.
+		bg := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(theme.RadiusSM).IgnoreInput(true)
+		bui.ChoiceRowSurface(bg, selected, hovered, hovered && down, false)
+		indent := min(float32(r.Depth)*theme.Space16*z, max(0, width/3))
+		arrow := r.Arrow().Margin(0, 0, 0, indent).Width(theme.HeightMicro * z).FillHeight().Center()
+		if r.Branch {
+			turn := float32(0)
+			if r.Open {
+				turn = 90
+			}
+			angle := arrow.AnimateTo("open", turn, bui.TreeChevronAnim)
+			hot, pressed := arrow.Hovered(), arrow.Pressed()
+			arrow.Cursor(ui.CursorPointer).Children(func() {
+				box := ui.Box(c).Size(theme.HeightMicro*z, theme.HeightMicro*z).Radius(theme.RadiusSM).Center()
+				bui.ListRowSurface(box, pressed, hot).Children(func() {
+					if angle == 90 {
+						icons.Duo(c, icons.ChevronDown, theme.IconInline*z, hot || selected)
+					} else {
+						icons.Duo(c, icons.ChevronRight, theme.IconInline*z, hot || selected).Rotate(angle)
+					}
+				})
+			})
+		}
+		ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).PaddingStart(theme.Space4).Gap(theme.Space8).Clip().Children(func() {
+			t.renderValue(c, n, width, z, xml, r.Open)
+		})
+	})
+}
+
+func (t *structureTree) renderValue(c *ui.Context, n *structureNode, width, z float32, xml, open bool) {
 	pal := theme.Ocean()
 	raw := t.text[n.start:n.end]
-	ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).PaddingX(theme.Space4).Gap(theme.Space8).Children(func() {
-		key := structureExcerpt(n.name)
-		if strings.TrimSpace(key) == "" {
-			key = strconv.Quote(key)
+	key := structureExcerpt(n.name)
+	if strings.TrimSpace(key) == "" {
+		key = strconv.Quote(key)
+	}
+	// Allocate the key and count first. A long excerpt only takes the
+	// remaining width, without shrinking even a short key to an ellipsis.
+	name := bui.FadeText(c, key).FontWeight(theme.WeightControl).FontSize(theme.FontBody * z).
+		FixedLineHeight(theme.LineBody * z).TextColor(pal.Text)
+	limit := width / 3
+	// Leave room for large array indices and line numbers at high zoom.
+	// An ordinary field starting with the same symbols still has a limit.
+	if len(key) > 1 && (key[0] == '[' || key[0] == '#') && strings.Trim(key, "#[]0123456789") == "" {
+		name.FontFeatures(append(theme.UIFontFeatures(), "tnum")...)
+		limit = width / 2
+	}
+	name.MaxWidth(max(theme.Space24*z, limit))
+	bui.RevealFadedText(c, name, name, key)
+	if count := len(n.children); count > 0 {
+		label := strconv.Itoa(count)
+		if !xml {
+			if n.array {
+				label = "[" + label + "]"
+			} else {
+				label = "{" + label + "}"
+			}
 		}
-		ui.Text(c, key).FontWeight(theme.WeightControl).FontSize(theme.FontBody * z).SingleLine().Ellipsis("…").MaxWidth(max(theme.Space24, width/3)).TextColor(pal.Text)
-		if count := len(n.children); count > 0 {
-			label := strconv.Itoa(count)
+		bui.CountTag(c, label, t.selection() == n)
+		if open {
 			if !xml {
-				if n.array {
-					label = "[" + label + "]"
-				} else {
-					label = "{" + label + "}"
-				}
+				return
 			}
-			bui.MetaBadge(c, label)
-			if t.outline.Open.Has(id) {
-				if !xml {
-					return
-				}
-				// Keep attributes visible when the children replace the XML excerpt.
-				raw = t.text[n.start:t.nodes[n.children[0]].start]
+			// Keep attributes visible when the children replace the XML excerpt.
+			raw = t.text[n.start:t.nodes[n.children[0]].start]
+		}
+	}
+	color := pal.TextSecondary
+	if !xml && len(n.children) == 0 && len(raw) > 0 {
+		switch raw {
+		case "true", "false", "null", "NaN", "Infinity":
+			color = pal.Link
+		default:
+			if strings.ContainsRune("0123456789+-.", rune(raw[0])) {
+				color = pal.Link
 			}
 		}
-		color := pal.TextSecondary
-		if !xml && len(raw) > 0 && raw[0] != '{' && raw[0] != '[' && raw[0] != '"' {
-			color = pal.Accent
-		}
-		ui.Text(c, structureExcerpt(raw)).FontSize(theme.FontBody * z).SingleLine().Ellipsis("…").MinWidth(0).TextColor(color)
-	})
+	}
+	ui.Text(c, structureValueExcerpt(raw)).FontSize(theme.FontBody * z).FixedLineHeight(theme.LineBody * z).
+		SingleLine().Ellipsis("…").Basis(0).Grow(1).MinWidth(0).TextColor(color)
 }

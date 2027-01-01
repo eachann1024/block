@@ -1149,7 +1149,7 @@ func (s *TabSurface) selectFileSource(c *ui.Context, source bool) {
 
 func (s *TabSurface) renderFilePreviewError(c *ui.Context, msg string) {
 	bui.EmptyStage(c, theme.Ocean().Paper, theme.EmptyActionWidth, func() {
-		bui.EmptyLead(c, msg)
+		bui.EmptyLead(c, msg).MinWidth(0).Wrap().Margin(theme.Space6, 0, theme.Space12, 0)
 		if bui.ActionButton(c, "file-view-source", theme.Tr("查看原文", "Open source"), nil, bui.ButtonSecondary, false).Clicked() {
 			s.selectFileSource(c, true)
 		}

@@ -327,6 +327,17 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			"",
 		}, "\n")
 	}
+	sceneKind := scene
+	var structureState string
+	if spec, ok := strings.CutPrefix(scene, "structure-"); ok {
+		ext, state, _ := strings.Cut(spec, "-")
+		content := structureSample(ext)
+		if content == "" {
+			return SceneShotResult{}, fmt.Errorf("unsupported structure sample %q", ext)
+		}
+		sampleNotePath = filepath.Join(nbDir, "facts."+ext)
+		sampleContent, sceneKind, structureState = content, "structure", state
+	}
 	if err := os.WriteFile(sampleNotePath, []byte(sampleContent), 0o644); err != nil {
 		return SceneShotResult{}, err
 	}
@@ -420,7 +431,11 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 
-	switch scene {
+	switch sceneKind {
+	case "structure":
+		if err := driveStructureShot(tt, ws.ActiveSurface(), structureState); err != nil {
+			return SceneShotResult{}, fmt.Errorf("%s: %w", scene, err)
+		}
 	case "workspace", "mindmap", "web-embed":
 		// Already in active workspace with sample note open.
 	case "onboarding", "onboarding-solid", "onboarding-complete":
@@ -955,7 +970,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			}
 		}
 	default:
-		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, web-embed, settings, settings-font, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, toast, toast-tones, search, search-open, search-table, ai, ai-models, ai-stream, md-code-default, md-code-menu, md-code-rendered, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
+		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, structure-<extension>[-<state>], web-embed, settings, settings-font, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, toast, toast-tones, search, search-open, search-table, ai, ai-models, ai-stream, md-code-default, md-code-menu, md-code-rendered, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
 	}
 
 	tt.Frame()
