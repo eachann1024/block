@@ -398,7 +398,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 			Bind(&ef.leftCardHandle)
 		if inSettings {
 			cardBox.TransformOrigin(0.10, 0).Transition(bui.SettingsDrawerGenieTransition())
-		} else if !ef.leftPull.at.IsZero() {
+		} else if ef.leftPull.enabled {
 			cardBox.Transition(sidebarPullTransition())
 		} else {
 			cardBox.Transition(bui.EdgeFloatCardTransition(false))
@@ -512,10 +512,12 @@ func (ef *EdgeFloatController) renderLeftEdge(c *ui.Context, root ui.Element, w 
 	if ef.leftDwellStart.IsZero() {
 		ef.leftDwellStart = now
 	}
-	wait := edgeFloatDwellDuration - now.Sub(ef.leftDwellStart)
+	// Guard against a quick pass without waiting for the visual spring to settle.
+	dwell := edgeFloatDwellDuration
 	if animated {
-		wait = max(wait, ef.leftPull.untilReady(now))
+		dwell = 120 * time.Millisecond
 	}
+	wait := dwell - now.Sub(ef.leftDwellStart)
 	if wait > 0 {
 		c.After(wait)
 		return

@@ -16,9 +16,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Critically damped retargeting preserves velocity across adjacent ticks.
-var outlineFollowAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 165 * time.Millisecond}}
-
 var outlineFadeAnim = ui.Animation{
 	Duration:  theme.OutlineFadeDurationMs * time.Millisecond,
 	Ease:      ui.CubicBezier(0.2, 0.8, 0.25, 1),
@@ -957,7 +954,7 @@ func (s *Session) renderOutlineRail(c *ui.Context, scrollDragging bool) {
 				}
 				card := s.renderOutlineHoverCard(c, pal, items, cardIdx, hoverCardW, &switchRequested, &switchTarget)
 				dy := center - (vp.Y + vp.H/2)
-				card.Translate(0, card.AnimateTo("outline-y", dy, outlineFollowAnim))
+				card.Translate(0, card.AnimateTo("outline-y", dy, bui.PointerFollow))
 				popupEl = card
 				popupPendingLayout = card.Bounds().W <= 0
 				popupHovered = card.Hovered() || s.pointerInElement(card)
@@ -1463,7 +1460,7 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 					width = max(theme.Space12, width)
 				}
 				if !tracking {
-					width = barBox.AnimateTo("w", width, outlineFollowAnim)
+					width = barBox.AnimateTo("w", width, bui.PointerFollow)
 					barCol = barBox.AnimateColor("ink", barCol, bui.FadeColor)
 				}
 				barBox.Width(min(width, ink)).Background(barCol)

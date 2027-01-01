@@ -20,6 +20,9 @@ var (
 	SpringPanel   = ui.Animation{Duration: 150 * time.Millisecond, Ease: motionEase}
 	jumpScroll    = ui.Animation{Duration: 160 * time.Millisecond, Ease: motionEase}
 
+	// PointerFollow preserves velocity as the pointer retargets the outline or sidebar.
+	PointerFollow = ui.Animation{Spring: ui.SpringOptions{Duration: 165 * time.Millisecond}}
+
 	// Sidebar tree damped-drawer presets (Scheme A: smooth open, crisp close).
 	TreeDrawerOpen  = ui.Animation{Duration: 220 * time.Millisecond, Ease: treeDrawerEase}
 	TreeDrawerClose = ui.Animation{Duration: 150 * time.Millisecond, Ease: treeDrawerEase}
