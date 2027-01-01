@@ -194,6 +194,11 @@ func ValidateManifestEnglish(m *Manifest) error {
 			return err
 		}
 	}
+	for i, v := range m.Contributes.InlineViews {
+		if err := check(fmt.Sprintf("manifest.contributes.inline_views[%d].title.en", i), v.Title.En); err != nil {
+			return err
+		}
+	}
 	for i, st := range m.Contributes.Stages {
 		if err := check(fmt.Sprintf("manifest.contributes.stages[%d].title.en", i), st.Title.En); err != nil {
 			return err

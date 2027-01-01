@@ -267,6 +267,17 @@ var hostMethodSpecsUI = []HostMethodSpec{
 		},
 	},
 	{
+		Method:  "host.inline.emit",
+		Summary: APIText{Zh: "向发起本次调用的行内视图发送事件。", En: "Send an event to the inline view that initiated this call."},
+		Params: []APIFieldSpec{
+			{Name: "instance_id", Type: "string", Required: true, Note: APIText{Zh: "沿用本次调用的实例标识。", En: "Use the instance ID supplied with this invocation."}},
+			{Name: "event", Type: "string", Required: true, Note: APIText{Zh: "事件名，最多 48 字节。", En: "Event name, up to 48 bytes."}},
+			{Name: "payload", Type: "unknown", Note: APIText{Zh: "整条消息最多 64 KiB。", En: "The entire message must fit in 64 KiB."}},
+		},
+		Returns: "{ ok: true }",
+		Example: `callHost("host.inline.emit", {instance_id:p.instance_id, event:"progress", payload:50})`,
+	},
+	{
 		Method:     "host.stage.emit",
 		Permission: "ui:appearance",
 		Summary:    APIText{Zh: "向打开中的舞台 WebView 推送事件载荷。", En: "Push an event payload to an open stage WebView."},

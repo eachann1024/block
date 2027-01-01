@@ -111,12 +111,29 @@ func (s *Session) webKeys(visit func(webTarget, string, string)) {
 func (s *Session) restoreWebLinks(saved map[string]files.EmbedViewState) {
 	s.webKeys(func(t webTarget, key, anchor string) {
 		if v, ok := saved[key]; ok && v.Open && v.WebAnchor == anchor && s.webEmbedFor(t) == nil && s.canEmbedWeb(t.link) {
-			s.addWebEmbed(&webEmbed{webTarget: t, key: key, anchor: anchor, height: clampEmbedHeight(v.Height)})
+			e := &webEmbed{webTarget: t, key: key, anchor: anchor, height: clampEmbedHeight(v.Height)}
+			if v.InlineProvider != "" {
+				if h, ok := s.host.(inlineHost); ok && !h.InlineViewsReady() {
+					s.pendingInlineRestore = true
+					return
+				}
+				for _, opt := range s.inlineChoices(t.link) {
+					if opt.Key == v.InlineProvider {
+						e.inline = newInlineMount(opt, v.InlineState)
+						break
+					}
+				}
+				if e.inline == nil {
+					return // Never silently substitute a network page.
+				}
+			}
+			s.addWebEmbed(e)
 		}
 	})
 }
 
-func (s *Session) placeWebEmbed(t webTarget) {
+func (s *Session) placeWebEmbed(t webTarget) { s.placeWebView(t, nil) }
+func (s *Session) placeWebView(t webTarget, mount *inlineMount) {
 	if !s.canEmbedWeb(t.link) {
 		return
 	}
@@ -127,6 +144,10 @@ func (s *Session) placeWebEmbed(t webTarget) {
 		}
 	})
 	if entry != nil {
+		if mount != nil {
+			entry.inline = mount
+			entry.height = clampEmbedHeight(mount.Height)
+		}
 		s.addWebEmbed(entry)
 		s.rememberWebEmbed(entry, true)
 	}

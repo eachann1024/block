@@ -554,7 +554,7 @@ func hasHydrateVisibleChrome(installed []InstalledApp, hadStartupIcons bool) boo
 		if len(c.TitlebarButtons) > 0 || len(c.StatusItems) > 0 ||
 			len(c.SidebarSections) > 0 || len(c.FileBadges) > 0 ||
 			len(c.Backdrops) > 0 || len(c.BlockDecorators) > 0 || len(c.BlockTypes) > 0 || len(c.SlashMenu) > 0 ||
-			len(c.Languages) > 0 || (!hadStartupIcons && len(c.FileIcons) > 0) {
+			len(c.InlineViews) > 0 || len(c.Languages) > 0 || (!hadStartupIcons && len(c.FileIcons) > 0) {
 			return true
 		}
 	}

@@ -108,7 +108,7 @@ func validateRecipeDir(t recipeTarget) []checkError {
 				addErr("themes", err.Error())
 			}
 		}
-		if len(m.Contributes.Stages) > 0 {
+		if len(m.Contributes.Stages) > 0 || len(m.Contributes.InlineViews) > 0 {
 			if err := plugins.ValidatePluginStages(t.Dir, m); err != nil {
 				addErr("stages", err.Error())
 			}

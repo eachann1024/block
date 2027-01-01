@@ -83,6 +83,7 @@ const CONTRIBUTES_GLOSSARY = {
   file_icons: { zh: "文件图标包", en: "file icon pack" },
   ignored_dirs: { zh: "隐藏目录", en: "hidden dirs" },
   file_viewers: { zh: "打开某种格式", en: "open a file format in a tab" },
+  inline_views: { zh: "链接下方的交互视图", en: "interactive view below a link" },
   stages: { zh: "全屏网页舞台", en: "full-screen web stage" },
   languages: { zh: "语法高亮", en: "syntax highlighting" },
   themes: { zh: "主题皮肤", en: "theme skin" },
@@ -178,6 +179,7 @@ function buildUnifiedPromptTemplates(facts, blockExample) {
   const contribKeysZh = formatContributesWithGlossary(facts.contributes_keys, "zh");
   const contribKeysEn = formatContributesWithGlossary(facts.contributes_keys, "en");
   const fvMethods = formatBlockViewList(facts.block_view_methods.file_viewers);
+  const inlineMethods = formatBlockViewList(facts.block_view_methods.inline_views);
   const stageMethods = formatBlockViewList(facts.block_view_methods.stages);
   const methodCount = facts.host_methods.length;
   const docs = (base) => ["reference/workflows", "reference/host-api-reference", "reference/manifest-and-ui-schema", "reference/install-debug-and-store", "templates/06-contributes-recipes"]
@@ -211,6 +213,7 @@ serve(async(m,p)=>{
 - UIItem(${facts.ui_item_kinds.length})：${uiKinds}
 - contributes(${facts.contributes_keys.length})：${contribKeysZh}
 - blockView(file_viewers)：${fvMethods}
+- blockView(inline_views)：${inlineMethods}。用户右键选择才传入当前链接。离线页面通过 plugin.inline_action 调入口，联网须声明 network 和非空 network_domains，见 get_plugin_guide("inline_views")。
 - blockView(stages)：${stageMethods}
 
 ## 4. 从实际目标选路径
@@ -267,6 +270,7 @@ serve(async(m,p)=>{
 - UIItem(${facts.ui_item_kinds.length}): ${uiKinds}
 - contributes(${facts.contributes_keys.length}): ${contribKeysEn}
 - blockView(file_viewers): ${fvMethods}
+- blockView(inline_views): ${inlineMethods}. A user selects the link provider. Offline pages call plugin.inline_action. HTTP requires network and nonempty network_domains. See get_plugin_guide("inline_views").
 - blockView(stages): ${stageMethods}
 
 ## 4. Choose a path by goal

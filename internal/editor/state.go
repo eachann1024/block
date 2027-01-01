@@ -459,10 +459,11 @@ type Session struct {
 	renderMarkdownCodeBlocks         bool
 	OnRenderMarkdownCodeBlocksChange func(bool)
 
-	fileEmbeds       map[model.BlockID]*fileEmbed
-	embedPrunedRev   uint64
-	embedPrunedCount int
-	webEmbeds        map[model.BlockID][]*webEmbed
+	fileEmbeds           map[model.BlockID]*fileEmbed
+	embedPrunedRev       uint64
+	embedPrunedCount     int
+	webEmbeds            map[model.BlockID][]*webEmbed
+	pendingInlineRestore bool
 
 	// MindMap block UI
 	mindMapStates              map[model.BlockID]*mindmap.BlockState

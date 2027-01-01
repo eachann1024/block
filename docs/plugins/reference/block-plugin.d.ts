@@ -956,6 +956,18 @@ declare namespace BlockPlugin {
       };
       result: { status: number; headers: Record<string, string>; bytes: number; final_url: string; body?: string; body_base64?: string; saved_path?: string };
     };
+    /** Send an event to the inline view that initiated this call. */
+    "host.inline.emit": {
+      params: {
+        /** Use the instance ID supplied with this invocation. */
+        instance_id: string;
+        /** Event name, up to 48 bytes. */
+        event: string;
+        /** The entire message must fit in 64 KiB. */
+        payload?: unknown;
+      };
+      result: { ok: true };
+    };
     /** Append structured diagnostic log entries to the host logs/block.log. */
     "host.log": {
       params: {

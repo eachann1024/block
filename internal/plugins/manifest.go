@@ -1048,7 +1048,7 @@ func normalizeLenientContributes(contrib map[string]any, warnings *[]string) {
 		"editor_menu", "slash_menu", "sidebar_menu", "tab_menu", "panels", "sidebar_sections",
 		"file_badges", "file_icons", "backdrops", "block_decorators", "block_types",
 		"status_items", "menubar_items", "dialogs", "languages", "themes",
-		"stages", "file_viewers", "uri_handlers",
+		"stages", "inline_views", "file_viewers", "uri_handlers",
 	} {
 		arr, ok := contrib[listKey].([]any)
 		if !ok {
@@ -1087,7 +1087,7 @@ func normalizeLenientContributes(contrib map[string]any, warnings *[]string) {
 				}
 			}
 			switch listKey {
-			case "stages", "file_viewers":
+			case "stages", "inline_views", "file_viewers":
 				normalizePathField(item, "entry", prefix+".entry", warnings)
 			case "themes":
 				normalizePathField(item, "file", prefix+".file", warnings)

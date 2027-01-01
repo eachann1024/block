@@ -191,6 +191,7 @@ type Contributes struct {
 	BlockTypes       []BlockTypeContrib       `json:"block_types,omitempty"`
 	BlockDecorators  []BlockDecoratorContrib  `json:"block_decorators,omitempty"`
 	Themes           []ThemeContrib           `json:"themes,omitempty"`
+	InlineViews      []InlineViewContrib      `json:"inline_views,omitempty"`
 	Stages           []StageContrib           `json:"stages,omitempty"`
 	StatusItems      []StatusItemContrib      `json:"status_items,omitempty"`
 	Dialogs          []DialogContrib          `json:"dialogs,omitempty"`
@@ -381,7 +382,7 @@ func (c *Contributes) hasRuntimeContributions() bool {
 	return c != nil && (len(c.TitlebarButtons) > 0 || len(c.SettingsSections) > 0 || len(c.Commands) > 0 ||
 		len(c.PageMenu) > 0 || len(c.EditorMenu) > 0 || len(c.SlashMenu) > 0 || len(c.SidebarMenu) > 0 || len(c.TabMenu) > 0 ||
 		len(c.Panels) > 0 || len(c.SidebarSections) > 0 || len(c.FileBadges) > 0 || len(c.FileIcons) > 0 ||
-		len(c.Backdrops) > 0 || len(c.BlockDecorators) > 0 || len(c.Themes) > 0 || len(c.Stages) > 0 ||
+		len(c.Backdrops) > 0 || len(c.BlockDecorators) > 0 || len(c.Themes) > 0 || len(c.Stages) > 0 || len(c.InlineViews) > 0 ||
 		len(c.StatusItems) > 0 || len(c.Dialogs) > 0 || len(c.MenubarItems) > 0 || len(c.URIHandlers) > 0)
 }
 
@@ -729,6 +730,7 @@ var contribLimits = []struct {
 	{"block_types", 8, func(c Contributes) int { return len(c.BlockTypes) }},
 	{"block_decorators", 8, func(c Contributes) int { return len(c.BlockDecorators) }},
 	{"themes", 8, func(c Contributes) int { return len(c.Themes) }},
+	{"inline_views", 8, func(c Contributes) int { return len(c.InlineViews) }},
 	{"stages", 8, func(c Contributes) int { return len(c.Stages) }},
 	{"status_items", 4, func(c Contributes) int { return len(c.StatusItems) }},
 	{"dialogs", 16, func(c Contributes) int { return len(c.Dialogs) }},
@@ -1093,6 +1095,17 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 			return warnings, err
 		}
 		if _, err := validateThemeFilePath(th.File); err != nil {
+			return warnings, err
+		}
+	}
+	for _, v := range c.InlineViews {
+		if err := id("inline_views", v.ID); err != nil {
+			return warnings, err
+		}
+		if err := checkText("contributes.inline_views.title", v.Title); err != nil {
+			return warnings, err
+		}
+		if err := v.validate(m); err != nil {
 			return warnings, err
 		}
 	}

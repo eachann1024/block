@@ -68,6 +68,7 @@ var hostMethodConditions = map[string]APIText{
 	"host.sidebar.set_file_icons":    {Zh: "`ui:sidebar`（默认放行，免声明）+ `contributes.file_icons`", En: "`ui:sidebar` (default-allowed) + `contributes.file_icons`"},
 	"host.sidebar.set_ignored_dirs":  {Zh: "`ui:sidebar`（默认放行，免声明；检查 `sidebar_ignored_dirs`）", En: "`ui:sidebar` (default-allowed; check `sidebar_ignored_dirs`)"},
 	"host.stage.close":               {Zh: "`ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明）", En: "`ui:appearance`/`ui:commands`/`ui:panels` (default-allowed)"},
+	"host.inline.emit":               {Zh: "仅限当前 `plugin.inline_action` 对应的实例", En: "Only the originating instance during `plugin.inline_action`"},
 	"host.stage.emit":                {Zh: "`ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明）+ `contributes.stages`", En: "`ui:appearance`/`ui:commands`/`ui:panels` (default-allowed) + `contributes.stages`"},
 	"host.stage.open":                {Zh: "`ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明）+ `contributes.stages`", En: "`ui:appearance`/`ui:commands`/`ui:panels` (default-allowed) + `contributes.stages`"},
 	"host.stage.state":               {Zh: "`ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明）", En: "`ui:appearance`/`ui:commands`/`ui:panels` (default-allowed)"},

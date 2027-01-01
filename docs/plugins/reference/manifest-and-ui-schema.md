@@ -910,9 +910,9 @@ No other fields are valid for this kind.
 
 - Surface identifiers: `"settings_page"` (from `manifest.surfaces`), `"settings_section:<id>"`, `"panel:<id>"`, `"sidebar_section:<id>"`, `"dialog:<id>"`. Isolated per `(plugin_id, notebook_root, surface)`.
 - Contribution `id` must match `^[a-z][a-z0-9_-]{0,31}$` and be unique within its category.
-- Category caps: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `slash_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `ignored_dirs` 32, `backdrops` 8, `block_types` 8, `block_decorators` 8, `themes` 8, `stages` 8, `file_viewers` 16, `status_items` 4, `dialogs` 16, `menubar_items` 2, `languages` 16, `uri_handlers` 16.
+- Category caps: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `slash_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `ignored_dirs` 32, `backdrops` 8, `block_types` 8, `block_decorators` 8, `themes` 8, `inline_views` 8, `stages` 8, `file_viewers` 16, `status_items` 4, `dialogs` 16, `menubar_items` 2, `languages` 16, `uri_handlers` 16.
 
-### 4.2 All 24 `contributes` Types
+### 4.2 All 25 `contributes` Types
 
 > Every kind has a minimal installable plugin: see [Template 06 · Mount-Point Recipes](../templates/06-contributes-recipes.md), or fetch just one kind with MCP `get_plugin_guide("<key>")`.
 
@@ -942,6 +942,7 @@ The page, editor, file tree and tab menus each show three plugin actions inline 
 | `block_types` | Up to 8 native blocks. Declare `id`, `language`, `title`. Optional `style`, `template`, `icon`, `keywords` and `order`. [Checklist example](../templates/06-contributes-recipes.md#block-types-meeting-checklist). `style` accepts `card` (default), `checklist` or `fields`. |
 | `block_decorators` | `block_kind: "code"` takes `id`, `language` and `renderer` as described below. Comment-based decorators use `id`, `signature_prefix` (`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`), `default_callout` (`note`\|`tip`\|`important`\|`warning`\|`caution`), optional `block_kind` (`quote`\|`paragraph`\|`callout`), `legacy_tag_prefix`, `callout_by_kind`, `empty_placeholder` |
 | `themes` | External JSON skin (**must pair with `entry`**, globally single-active): `id`, `title`, `file` (relative `.json <= 512 KiB`, always strict; see §4.5); switched via `host.ui.set_theme_skin` |
+| `inline_views` | Declare `id`, localized `title`, an `.html` `entry` under `web/`, 1–32 exact lowercase `hosts` including nondefault ports and a positive integer `state_version`. Optional `default_height` is 180–1600 (default 480). See the [runnable example](../templates/06-contributes-recipes.md#inline-views). |
 | `stages` | Offline WebView stage (globally single-active, independent of `appZoom`, `Esc` closes): `id`, `title`, `entry` (relative path under `web/`), `full_window` (`true` injects `--stage-titlebar-height`, `--stage-inset-left`, `--stage-inset-right` on `:root`; style top bar with `--app-region: drag`, buttons `no-drag`) |
 | `file_viewers` | For native tables use `renderer: "table"` and `separator` without `entry`. See [template 04](../templates/04-large-file-viewer.md). The following applies to web mode. Per-tab offline WebView viewer/editor (LRU cache of 6, independent zoom `0.25..4.0`; zero `main.js` & zero perms for read-only; the file tree respects the user's non-Markdown visibility setting): `id`, `title`, `extensions` (1–32), `entry` (inside `web/`), optional `icon`, `editable` (`true` needs `notes:write`/`system:fs` for `markDirty`/`save`), `os_assoc` (default `true`), `priority` (`-1000`..`1000`, default `85`, capped at `85` for automatic selection) |
 | `languages` | Zero-process, zero-permission syntax highlighting (`category: "language"`, `permissions: []`), `15ms`/line regex cap; see §6 |
@@ -1081,6 +1082,16 @@ Both `file_viewers` (isolated per tab, LRU cache of 6, **also supports `/__asset
 | `invoke(action, payload)` | `stages` | `(action: string, payload?: any) => Promise<any>` | Invokes `plugin.stage_action` in `main.js` and resolves with its return value |
 | `onEvent(fn)` | `stages` | `(fn: (ev) => void) => unsub` | Receives `"stage.state"`, `"theme.changed"`, `"locale.changed"`, and `host.stage.emit` payloads |
 | `close()` | `stages` | `() => Promise<void>` | Requests the host to close the stage WebView |
+
+### Inline link views
+
+The host matches HTTP(S) links. Only choosing a provider in the context menu shares the complete URL (including parameters) with its offline page. No note path, text or selection is included. Native websites have no plugin bridge. Collapsing forgets the card. Open cards restore locally by note, link hash, occurrence, installation and state version. Offscreen views unmount and receive fresh instance IDs on remount. Missing, disabled or incompatible plugins leave the original link intact. Older hosts do not support this declaration.
+
+Each visible card uses its own ephemeral browser session. Closing or unmounting a card cancels its request. Disabling the plugin or hiding the view invalidates the instance. Once enabled, refresh or reopen the card. A different installation or state version requires selecting the provider again.
+
+- `getInitState()` returns `{view_id,instance_id,url,state,state_version,dark,locale}`. Use `saveState(value)` for up to 32 KiB of JSON. Keep credentials and raw links out of state.
+- `invoke(action,payload)` dispatches `plugin.inline_action` with `{view_id,instance_id,action,payload}` and no user gesture privileges. One request per instance at a time, starts at least 100 ms apart, 15 s timeout. Action and event names match `^[a-z0-9][a-z0-9_-]{0,47}$`.
+- `onEvent(fn)` receives `{event,payload}` from `host.inline.emit` during this call. Request payload, response and event are limited to 64 KiB each. For HTTP use `host.http.request` in the entry with approved `network` and nonempty `network_domains`. Redirects are checked too.
 
 ---
 

@@ -87,6 +87,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	}
 	s.pruneOrphanVideoPlayers()
 	s.pruneEmbeds()
+	s.restorePendingInlineViews()
 	s.imageMu.Lock()
 	s.imageFrameGen++
 	s.trimImageCacheLocked("")

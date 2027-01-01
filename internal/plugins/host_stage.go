@@ -88,7 +88,7 @@ func validateStageEntryPath(raw string) (string, error) {
 // ValidatePluginStages verifies stage entry files exist under a real non-symlink web/ directory.
 // Offline isolation is enforced by WebView CSP and ContentRules rather than raw byte scanning.
 func ValidatePluginStages(pluginDir string, m *Manifest) error {
-	if m == nil || m.Contributes == nil || len(m.Contributes.Stages) == 0 {
+	if m == nil || m.Contributes == nil || (len(m.Contributes.Stages) == 0 && len(m.Contributes.InlineViews) == 0) {
 		return nil
 	}
 	root, err := os.OpenRoot(pluginDir)
@@ -127,7 +127,11 @@ func ValidatePluginStages(pluginDir string, m *Manifest) error {
 		return err
 	}
 
-	for _, st := range m.Contributes.Stages {
+	entries := slices.Clone(m.Contributes.Stages)
+	for _, v := range m.Contributes.InlineViews {
+		entries = append(entries, StageContrib{ID: v.ID, Entry: v.Entry})
+	}
+	for _, st := range entries {
 		clean, err := validateStageEntryPath(st.Entry)
 		if err != nil {
 			return fmt.Errorf("stages %q: %w", st.ID, err)

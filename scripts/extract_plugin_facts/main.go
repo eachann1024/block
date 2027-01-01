@@ -30,6 +30,7 @@ type PermissionFacts struct {
 }
 
 type BlockViewMethods struct {
+	InlineViews []string `json:"inline_views"`
 	FileViewers []string `json:"file_viewers"`
 	Stages      []string `json:"stages"`
 }
@@ -141,12 +142,17 @@ func extractFacts(pluginsDir, appDir string) (*PluginFacts, error) {
 		return nil, err
 	}
 
+	inlineMethods, err := extractBlockViewFromFile(filepath.Join(appDir, "plugin_inline_webview.go"), "pluginInlinePreloadScript")
+	if err != nil {
+		return nil, err
+	}
 	facts := &PluginFacts{
 		HostMethods:     sortedKeys(ex.methods),
 		Permissions:     perms,
 		UIItemKinds:     sortedKeys(ex.uiItemKinds),
 		ContributesKeys: sortedKeys(ex.contributesKey),
 		BlockViewMethods: BlockViewMethods{
+			InlineViews: inlineMethods,
 			FileViewers: fvMethods,
 			Stages:      stageMethods,
 		},
@@ -165,9 +171,9 @@ func extractFacts(pluginsDir, appDir string) (*PluginFacts, error) {
 	if len(facts.ContributesKeys) == 0 {
 		return nil, fmt.Errorf("extracted 0 contributes_keys from %s", pluginsDir)
 	}
-	if len(facts.BlockViewMethods.FileViewers) == 0 || len(facts.BlockViewMethods.Stages) == 0 {
-		return nil, fmt.Errorf("incomplete block_view_methods extraction: file_viewers=%d stages=%d",
-			len(facts.BlockViewMethods.FileViewers), len(facts.BlockViewMethods.Stages))
+	if len(facts.BlockViewMethods.InlineViews) == 0 || len(facts.BlockViewMethods.FileViewers) == 0 || len(facts.BlockViewMethods.Stages) == 0 {
+		return nil, fmt.Errorf("incomplete block_view_methods extraction: inline_views=%d file_viewers=%d stages=%d",
+			len(facts.BlockViewMethods.InlineViews), len(facts.BlockViewMethods.FileViewers), len(facts.BlockViewMethods.Stages))
 	}
 
 	return facts, nil

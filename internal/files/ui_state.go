@@ -32,13 +32,15 @@ const (
 // EmbedViewState stores per-embed UI state (expanded/collapsed, preview height,
 // and inline PDF reading position) without touching Markdown content.
 type EmbedViewState struct {
-	WebAnchor string  `json:"web_anchor,omitempty"`
-	Open      bool    `json:"open,omitempty"`
-	Height    float32 `json:"height,omitempty"`
-	PDFPage   int     `json:"pdf_page,omitempty"`
-	PDFScroll float32 `json:"pdf_scroll,omitempty"`
-	PDFZoom   string  `json:"pdf_zoom,omitempty"`
-	PDFScale  float32 `json:"pdf_scale,omitempty"`
+	InlineProvider string  `json:"inline_provider,omitempty"`
+	InlineState    string  `json:"inline_state,omitempty"`
+	WebAnchor      string  `json:"web_anchor,omitempty"`
+	Open           bool    `json:"open,omitempty"`
+	Height         float32 `json:"height,omitempty"`
+	PDFPage        int     `json:"pdf_page,omitempty"`
+	PDFScroll      float32 `json:"pdf_scroll,omitempty"`
+	PDFZoom        string  `json:"pdf_zoom,omitempty"`
+	PDFScale       float32 `json:"pdf_scale,omitempty"`
 }
 
 // MindMapCameraState stores a persisted viewport camera (zoom & pan) for a mind map sheet.

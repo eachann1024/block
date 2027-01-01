@@ -2246,12 +2246,27 @@ func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, owner
 	if target := s.ctxMenuWebLink; target.link != "" {
 		m.Separator()
 		label := theme.Tr("嵌入网页", "Embed web page")
-		if s.webEmbedFor(target) != nil {
+		if current := s.webEmbedFor(target); current != nil {
 			label = theme.Tr("收起网页", "Collapse page")
+			if current.inline != nil {
+				label = theme.Tr("收起卡片", "Collapse card")
+			}
 		}
 		if m.Item(label + "  " + media.ReaderHost(target.link)).ID(fmt.Sprintf("web-embed:%d", s.ctxMenuSeq)).Chosen() {
 			s.clearInlinePathContextMenuLock()
 			s.toggleWebEmbed(target)
+			return
+		}
+		if s.webEmbedFor(target) == nil {
+			for _, opt := range s.inlineChoices(target.link) {
+				title := fmt.Sprintf(theme.Tr("用「%s」打开链接（%s）", "Open link with %s (%s)"), opt.Title, opt.PluginID)
+				if m.Item(title).ID(fmt.Sprintf("inline:%d:%s", s.ctxMenuSeq, opt.Key)).Chosen() {
+					s.clearInlinePathContextMenuLock()
+					s.placeWebView(target, newInlineMount(opt, ""))
+					s.requestRedraw()
+					return
+				}
+			}
 		}
 		return
 	}

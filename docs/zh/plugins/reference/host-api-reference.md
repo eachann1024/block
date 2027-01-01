@@ -15,7 +15,7 @@
 下方总表由 `bun run docs:sync` 调用 `scripts/extract_host_methods` 解析 `internal/plugins/` Go 源码 AST 自动统计并生成，确保与宿主真实分发代码零漂移：
 
 <!-- host-methods-table:start -->
-> 由 `bun run docs:sync` 从 Go 源码生成：宿主实际分发 **95** 个 `host.*` 方法。完整条目见下方「逐方法字典」。
+> 由 `bun run docs:sync` 从 Go 源码生成：宿主实际分发 **96** 个 `host.*` 方法。完整条目见下方「逐方法字典」。
 
 | 方法 | 所需权限或清单条件 | 一句话用途 | 详细说明 |
 | --- | --- | --- | --- |
@@ -51,6 +51,7 @@
 | `host.fs.stat` | `system:fs` | 查询授权路径的文件元数据、root_identity 与 iCloud 占位状态。 | [详情](#host-fs-stat) |
 | `host.fs.write` | `system:fs` | 向授权路径写入文本或二进制数据（支持原子替换、偏移覆盖与追加）。 | [详情](#host-fs-write) |
 | `host.http.request` | `network`（可用 `network_domains` 限域；文件流转另需 `system:fs`） | 由宿主代发 HTTP(S) 请求，支持文件流式上传与落盘。 | [详情](#host-http-request) |
+| `host.inline.emit` | 仅限当前 `plugin.inline_action` 对应的实例 | 向发起本次调用的行内视图发送事件。 | [详情](#host-inline-emit) |
 | `host.log` | 无需权限 | 追加结构化诊断日志到宿主 logs/block.log。 | [详情](#host-log) |
 | `host.menubar.set` | `ui:menubar`（默认放行，免声明）+ `contributes.menubar_items` | 更新系统菜单栏图标的文字、提示与动态菜单项。 | [详情](#host-menubar-set) |
 | `host.mindmap.layout` | `editor:read` + `editor:write` + 前台用户操作 | 更改当前画布页的布局，记录撤销并返回新快照。 | [详情](#host-mindmap-layout) |
@@ -175,7 +176,9 @@
    - 系统事件返回非空且非 `skipped` 的 `outcome` 时，可带 `synced_notebooks`（已成功同步的笔记本根路径数组），清除本插件在这些笔记本的保存失败和待确认记录，并在设置页已打开且空闲时刷新。成功的 `plugin.action` 也可返回该数组。系统事件 RPC 失败不会进入保存重试队列。见 `system.go` 的 `deliverSystemEvent` 和 `supervisor.go` 的 `clearNotebookSaveErrorsLocked`。
 6. **`plugin.stage_action`**（`contributes.stages`，具备交互式系统调用资格）
    - 请求：`{"stage_id", "action", "payload"}`；返回值直接 resolve 前端 `window.blockView.invoke`。
-7. **`plugin.shutdown`**
+7. **`plugin.inline_action`**（`contributes.inline_views`）
+   - 接收卡片发来的 `{view_id, instance_id, action, payload}`，15 秒内返回 JSON。调用不授予用户手势权限。仅在调用期间可用 `host.inline.emit` 回传进度。
+8. **`plugin.shutdown`**
    - 请求：`{}`；**关闭阶段严禁调用任何 `host.*`**，返回 `{"ok": true}` 并在 2s 内退出（超时强杀并等管道回收）。
 
 ---
@@ -966,12 +969,34 @@ callHost("host.fs.write", { path: outPath, content: "hello\n", append: true, mkd
 
 返回：`{ status: number; headers: Record<string, string>; bytes: number; final_url: string; body?: string; body_base64?: string; saved_path?: string }`
 
-- 联网在插件入口进行。可选的 network_domains 同时限制初始 URL 和重定向。*.example.com 匹配各级子域，不含裸域。舞台从 window.blockView.invoke 调用 plugin.stage_action，完整示例见 patterns/network。
+- 联网在插件入口进行。network_domains 同时限制初始 URL 和重定向，声明 inline_views 的联网插件必须填写，其余插件可选。*.example.com 匹配各级子域，不含裸域。舞台从 window.blockView.invoke 调用 plugin.stage_action，完整示例见 patterns/network。
 - 最多跟随 9 次重定向（第 10 次失败），跨源会剥离 Authorization/Proxy-Authorization/Cookie；非 2xx 状态码照常返回，headers 键全部转小写；给 JS 的正文一次性返回，save_to_path 配合 response_encoding: none 可直接写盘。不支持流式 SSE（调用本地模型请传 stream: false）。
 - SSRF 防线永禁未指定/链路本地 IP；配置 network_domains 时禁止外部域名解析到私网或回环 IP，但清单显式允许的 localhost / *.localhost 与字面 IP（如 127.0.0.1:11434）可用于本地或局域网服务；使用 body_file_path 或 save_to_path 须额外声明 system:fs。
 
 ```js
 const r = callHost("host.http.request", { method: "GET", url: "https://api.example.com/v1/items" });
+```
+
+### `host.inline.*`
+
+#### `host.inline.emit`
+
+向发起本次调用的行内视图发送事件。
+
+权限与前置条件：仅限当前 `plugin.inline_action` 对应的实例
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `instance_id` | `string` | ✓ | 沿用本次调用的实例标识。 |
+| `event` | `string` | ✓ | 事件名，最多 48 字节。 |
+| `payload` | `unknown` |  | 整条消息最多 64 KiB。 |
+
+返回：`{ ok: true }`
+
+```js
+callHost("host.inline.emit", {instance_id:p.instance_id, event:"progress", payload:50})
 ```
 
 ### `host.log.*`

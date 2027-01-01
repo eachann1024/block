@@ -910,9 +910,9 @@ Bento 空间占比分布图，支持点击图块查看明细。
 
 - 表面标识：`"settings_page"`（来自 `manifest.surfaces`）、`"settings_section:<id>"`、`"panel:<id>"`、`"sidebar_section:<id>"`、`"dialog:<id>"`。宿主按 `(plugin_id, notebook_root, surface)` 独立隔离加载态、表单值、忙碌态与定时刷新。
 - 所有贡献项 `id` 须匹配 `^[a-z][a-z0-9_-]{0,31}$` 且同类唯一。
-- 数量上限：`titlebar_buttons` 3、`settings_sections` 8、`commands` 64、`page_menu` 16、`editor_menu` 16、`slash_menu` 16、`sidebar_menu` 16、`tab_menu` 16、`panels` 8、`sidebar_sections` 4、`file_badges` 4、`file_icons` 1、`ignored_dirs` 32、`backdrops` 8、`block_types` 8、`block_decorators` 8、`themes` 8、`stages` 8、`file_viewers` 16、`status_items` 4、`dialogs` 16、`menubar_items` 2、`languages` 16、`uri_handlers` 16。
+- 数量上限：`titlebar_buttons` 3、`settings_sections` 8、`commands` 64、`page_menu` 16、`editor_menu` 16、`slash_menu` 16、`sidebar_menu` 16、`tab_menu` 16、`panels` 8、`sidebar_sections` 4、`file_badges` 4、`file_icons` 1、`ignored_dirs` 32、`backdrops` 8、`block_types` 8、`block_decorators` 8、`themes` 8、`inline_views` 8、`stages` 8、`file_viewers` 16、`status_items` 4、`dialogs` 16、`menubar_items` 2、`languages` 16、`uri_handlers` 16。
 
-### 4.2 全部 24 类 `contributes` 字段速查
+### 4.2 全部 25 类 `contributes` 字段速查
 
 > 每一类都有一个可直接安装的最小插件：见 [模板 06 · 挂载点菜谱](../templates/06-contributes-recipes.md)，或用 MCP `get_plugin_guide("<键名>")` 只取那一类。
 
@@ -942,6 +942,7 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `block_types` | 最多 8 种原生块。用 `id`、`language`、`title` 声明，可选 `style`、`template`、`icon`、`keywords`、`order`。[会议清单示例](../templates/06-contributes-recipes.md#block-types-会议清单)。`style` 可用 `card`（默认）、`checklist` 和 `fields`。 |
 | `block_decorators` | `block_kind: "code"` 用 `id`、`language`、`renderer` 注册代码块，下文有示例。普通装饰用`id`、`signature_prefix`（`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`）、`default_callout`（`note`\|`tip`\|`important`\|`warning`\|`caution`）、可选 `block_kind`（`quote`\|`paragraph`\|`callout`）、`legacy_tag_prefix`、`callout_by_kind`、`empty_placeholder` |
 | `themes` | 外部 JSON 主题皮肤（**必须搭配 `entry`**，全局单活互斥）：`id`、`title`、`file`（相对 `.json <= 512 KiB`，严格解码禁未知字段，规范见 §4.5）；经 `host.ui.set_theme_skin` 切换 |
+| `inline_views` | 每项声明 `id`、双语 `title`、`web/` 下的 `.html` 入口 `entry`、1 至 32 个精确小写主机（含非默认端口）组成的 `hosts` 和正整数 `state_version`。可选 `default_height` 为 180 至 1600，默认 480。见[可运行示例](../templates/06-contributes-recipes.md#inline-views)。 |
 | `stages` | 离线 WebView 舞台（全局单活，不随 `appZoom` 缩放，`Esc` 可关闭）：`id`、`title`、`entry`（`web/` 内 HTML）、`full_window`（`true` 时 `:root` 注入 `--stage-titlebar-height`/`--stage-inset-left`/`--stage-inset-right`，顶栏写 `--app-region: drag`、按钮 `no-drag`） |
 | `file_viewers` | 原生表格用 `renderer: "table"` 和 `separator`，省略 `entry`，详见[模板 04](../templates/04-large-file-viewer.md)。以下为网页模式。按标签页隔离的离线文件查看器/编辑器（LRU 最多 6 页，独立缩放 `0.25..4.0`；只读零 `main.js` 零权限；文件树遵循用户的「显示非 Markdown 文件」设置）：`id`、`title`、`extensions`（1–32 项）、`entry`（`web/` 内路径）、可选 `icon`、`editable`（`true` 需 `notes:write`/`system:fs` 解锁 `markDirty`/`save`）、`os_assoc`（默认 `true`）、`priority`（`-1000`..`1000`，默认 `85`，宿主将自动匹配优先级限制为最高 `85`） |
 | `languages` | 零进程零权限语法高亮（`category: "language"`、`permissions: []`），单行正则超时 `15ms`，详见 §6 |
@@ -1081,6 +1082,16 @@ export default function render({code, language}) {
 | `invoke(action, payload)` | `stages` | `(action: string, payload?: any) => Promise<any>` | 调用后端 `main.js` 的 `plugin.stage_action` 并返回结果 |
 | `onEvent(fn)` | `stages` | `(fn: (ev) => void) => unsub` | 监听 `"stage.state"`、`"theme.changed"`、`"locale.changed"` 及 `host.stage.emit` 推送事件 |
 | `close()` | `stages` | `() => Promise<void>` | 请求宿主关闭当前舞台 WebView |
+
+### 链接行内视图
+
+普通 HTTP(S) 链接由宿主匹配。仅在用户右键选择后，离线页面才会收到这条完整 URL（含参数），不传笔记路径、正文或选区。原生网页没有插件桥。关闭卡片移除本机记录。保持展开时，按笔记、链接摘要、出现位置、插件安装和状态版本恢复。视图离开可见区会卸载，重建后实例标识会变。缺失、停用或不兼容时保留原链接。旧宿主不支持此声明。
+
+每张卡片使用独立的临时浏览会话。收起或卸载会取消当前请求。禁用插件或隐藏视图后，原实例失效。重新启用后可刷新或再次打开卡片。插件重新安装或状态版本变更后需重新选择。
+
+- `getInitState()` 返回 `{view_id,instance_id,url,state,state_version,dark,locale}`。`saveState(value)` 保存不超过 32 KiB 的 JSON，不保存凭据和原始链接。
+- `invoke(action,payload)` 调用入口 `plugin.inline_action`，参数为 `{view_id,instance_id,action,payload}`，不授予用户手势。每实例同时一次，开始间隔至少 100 ms，15 秒超时。动作和事件名匹配 `^[a-z0-9][a-z0-9_-]{0,47}$`。
+- `onEvent(fn)` 接收本次调用经 `host.inline.emit` 发来的 `{event,payload}`。请求载荷、响应和事件各限 64 KiB。联网只在入口使用 `host.http.request`，必须授权 `network` 并声明非空 `network_domains`，重定向同样受限。
 
 ---
 

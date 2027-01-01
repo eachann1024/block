@@ -293,6 +293,7 @@ func (r *ringBuffer) String() string {
 // Runtime hosts a single sandboxed plugin speaking
 // newline-delimited bidirectional JSON-RPC 2.0 over stdin/stdout.
 type Runtime struct {
+	inline        atomic.Pointer[inlineCall]
 	exited        chan struct{}
 	reaped        chan struct{}
 	stopping      chan struct{}
@@ -1232,6 +1233,10 @@ func (rt *Runtime) call(ctx context.Context, method string, params any, out any)
 	}
 	if rt.closed.Load() && method != "plugin.shutdown" {
 		return errors.New("plugin is stopping")
+	}
+	if call, ok := ctx.Value(inlineCallKey{}).(*inlineCall); ok {
+		rt.inline.Store(call)
+		defer rt.inline.Store(nil)
 	}
 	stopAbort := context.AfterFunc(ctx, rt.abort)
 	defer stopAbort()
@@ -2420,6 +2425,8 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 		"host.crypto.decrypt":
 		return rt.dispatchCryptoHostMethod(method, params)
 
+	case "host.inline.emit":
+		return rt.emitInline(params)
 	case "host.http.request":
 		return rt.dispatchHTTPHostMethod(params)
 

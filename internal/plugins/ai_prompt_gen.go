@@ -35,12 +35,13 @@ serve(async(m,p)=>{
   return m==='plugin.shutdown'?{ok:true}:{handled:false};
 });
 
-## 3. 权限、控件与扩展点（另有 95 个 host.* 方法，见接口字典）
+## 3. 权限、控件与扩展点（另有 96 个 host.* 方法，见接口字典）
 - 敏权(19)：ai:complete|commands:execute|editor:read|editor:write|events:uri|network|notes:path|notes:read|notes:write|system:clipboard_read|system:clipboard_write|system:dialogs|system:exec|system:fs|system:open|system:secrets|system:trash|table:read|table:write
 - 事件(3)：events:note_saved|events:system|events:workspace（storage/ui:*/system:notify/system:badge 免声明）
 - UIItem(16)：actions|checklist|folder|group|icon_strip|input|kv|log_list|metrics|preview|progress|secret|segmented|select|switch|treemap
-- contributes(24)：backdrops(编辑区背景)|block_decorators(特殊块装饰与跨端渲染)|block_types(原生内容块与斜杠模板)|commands(命令/快捷键)|dialogs(弹窗)|editor_menu(编辑器右键)|file_badges(文件树角标)|file_icons(文件图标包)|file_viewers(打开某种格式)|ignored_dirs(隐藏目录)|languages(语法高亮)|menubar_items(系统菜单栏图标)|page_menu(页面⋯菜单)|panels(右侧面板)|settings_sections(设置页区块)|sidebar_menu(文件树右键)|sidebar_sections(左栏卡片)|slash_menu(斜杠菜单，order 为负数排在内置项前)|stages(全屏网页舞台)|status_items(底部状态栏)|tab_menu(标签页右键)|themes(主题皮肤)|titlebar_buttons(顶栏按钮)|uri_handlers(入站链接路由)
+- contributes(25)：backdrops(编辑区背景)|block_decorators(特殊块装饰与跨端渲染)|block_types(原生内容块与斜杠模板)|commands(命令/快捷键)|dialogs(弹窗)|editor_menu(编辑器右键)|file_badges(文件树角标)|file_icons(文件图标包)|file_viewers(打开某种格式)|ignored_dirs(隐藏目录)|inline_views(链接下方的交互视图)|languages(语法高亮)|menubar_items(系统菜单栏图标)|page_menu(页面⋯菜单)|panels(右侧面板)|settings_sections(设置页区块)|sidebar_menu(文件树右键)|sidebar_sections(左栏卡片)|slash_menu(斜杠菜单，order 为负数排在内置项前)|stages(全屏网页舞台)|status_items(底部状态栏)|tab_menu(标签页右键)|themes(主题皮肤)|titlebar_buttons(顶栏按钮)|uri_handlers(入站链接路由)
 - blockView(file_viewers)：await getFileInfo()|getFileUrl()|markDirty()|openWithDefaultApp()|readBase64()|readText()|reportError()|revealInFolder()|save() · onThemeChange(fn)
+- blockView(inline_views)：await getInitState()|invoke()|saveState() · onEvent(fn)。用户右键选择才传入当前链接。离线页面通过 plugin.inline_action 调入口，联网须声明 network 和非空 network_domains，见 get_plugin_guide("inline_views")。
 - blockView(stages)：await close()|getInitState()|invoke()|reportError() · onEvent(fn)
 
 ## 4. 从实际目标选路径
@@ -95,12 +96,13 @@ serve(async(m,p)=>{
   return m==='plugin.shutdown'?{ok:true}:{handled:false};
 });
 
-## 3. Permissions, controls and extensions (see the API reference for 95 host.* methods)
+## 3. Permissions, controls and extensions (see the API reference for 96 host.* methods)
 - Sensitive(19): ai:complete|commands:execute|editor:read|editor:write|events:uri|network|notes:path|notes:read|notes:write|system:clipboard_read|system:clipboard_write|system:dialogs|system:exec|system:fs|system:open|system:secrets|system:trash|table:read|table:write
 - Events(3): events:note_saved|events:system|events:workspace (storage/ui:*/system:notify/system:badge auto-granted)
 - UIItem(16): actions|checklist|folder|group|icon_strip|input|kv|log_list|metrics|preview|progress|secret|segmented|select|switch|treemap
-- contributes(24): backdrops(editor background)|block_decorators(block decorators and cross-platform rendering)|block_types(native blocks and slash templates)|commands(commands/shortcuts)|dialogs(modal dialog)|editor_menu(editor context menu)|file_badges(file tree badge)|file_icons(file icon pack)|file_viewers(open a file format in a tab)|ignored_dirs(hidden dirs)|languages(syntax highlighting)|menubar_items(OS menubar icon)|page_menu(page ... menu)|panels(right side panel)|settings_sections(settings section)|sidebar_menu(file tree context menu)|sidebar_sections(left sidebar card)|slash_menu(slash menu, negative order before built-ins)|stages(full-screen web stage)|status_items(status bar)|tab_menu(tab context menu)|themes(theme skin)|titlebar_buttons(titlebar button)|uri_handlers(inbound URI route)
+- contributes(25): backdrops(editor background)|block_decorators(block decorators and cross-platform rendering)|block_types(native blocks and slash templates)|commands(commands/shortcuts)|dialogs(modal dialog)|editor_menu(editor context menu)|file_badges(file tree badge)|file_icons(file icon pack)|file_viewers(open a file format in a tab)|ignored_dirs(hidden dirs)|inline_views(interactive view below a link)|languages(syntax highlighting)|menubar_items(OS menubar icon)|page_menu(page ... menu)|panels(right side panel)|settings_sections(settings section)|sidebar_menu(file tree context menu)|sidebar_sections(left sidebar card)|slash_menu(slash menu, negative order before built-ins)|stages(full-screen web stage)|status_items(status bar)|tab_menu(tab context menu)|themes(theme skin)|titlebar_buttons(titlebar button)|uri_handlers(inbound URI route)
 - blockView(file_viewers): await getFileInfo()|getFileUrl()|markDirty()|openWithDefaultApp()|readBase64()|readText()|reportError()|revealInFolder()|save() · onThemeChange(fn)
+- blockView(inline_views): await getInitState()|invoke()|saveState() · onEvent(fn). A user selects the link provider. Offline pages call plugin.inline_action. HTTP requires network and nonempty network_domains. See get_plugin_guide("inline_views").
 - blockView(stages): await close()|getInitState()|invoke()|reportError() · onEvent(fn)
 
 ## 4. Choose a path by goal

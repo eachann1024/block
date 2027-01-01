@@ -6,7 +6,7 @@
 ---
 <!-- ai-guide:skip-end -->
 
-Match what the user asks for below, then copy that section as a minimal runnable plugin. All 24 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Declarative `block_types`, read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
+Match what the user asks for below, then copy that section as a minimal runnable plugin. All 25 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Declarative `block_types`, read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
 
 | What Users Say | Mount Point | Host API to Push Data / Control | Required Permissions |
 | --- | --- | --- | --- |
@@ -28,6 +28,7 @@ Match what the user asks for below, then copy that section as a minimal runnable
 | Hide folder names in tree/search | `ignored_dirs` | `sidebar.set_ignored_dirs` | Exempt (`ui:sidebar`) |
 | Open custom format in tab | `file_viewers` | `blockView` (`readText`/`getFileUrl`) | Zero perms & no `main.js` |
 | Full-window custom HTML stage | `stages` | `stage.open`/`emit`/`close` | Exempt (`ui:commands`) |
+| Interactive cards under links | `inline_views` | `plugin.inline_action`, `host.inline.emit` | HTTP requires `network` and allowed domains |
 | Syntax highlighting for files/blocks | `languages` | No host API (declarative) | `permissions: []`, no `main.js` |
 | Custom light/dark app skin | `themes` | `ui.set_theme_skin`/`theme_skin_state` | Exempt (`ui:appearance`) |
 | Dot/grid paper behind editor | `backdrops` | `ui.set_backdrop`/`backdrop` | Exempt (`ui:appearance`) |
@@ -677,6 +678,72 @@ window.__blockSetTheme=th;
 ```
 Large-file streaming: [Template 04](04-large-file-viewer.md).
 <!-- recipe:end file_viewers -->
+
+<!-- recipe:start inline_views -->
+## `inline_views` {#inline-views}
+
+Right-click `[Service](http://127.0.0.1:8787/)` and choose **Open link with Service status**. Serve `{"status":"ok"}` at `/status` on that local service. Only Refresh contacts it. Check Show host, reopen the note and verify that two copies of the link remember their settings independently.
+
+File: `manifest.json`
+```json
+{
+  "app":"blockmd","schema_version":1,"id":"block-web","category":"tools","version":"1.0.0","author":"Block",
+  "name":{"zh":"网页卡片","en":"Web card"},"summary":{"zh":"在链接下查看本机服务状态。","en":"Check a local service below a link."},
+  "entry":{"js":"main.js"},"permissions":["network"],"network_domains":["127.0.0.1:8787"],
+  "contributes":{"inline_views":[{"id":"status","title":{"zh":"服务状态","en":"Service status"},
+    "hosts":["127.0.0.1:8787"],"entry":"web/status.html","state_version":1,"default_height":200}]},
+  "icon":{"view_box":"0 0 24 24","stroke_paths":["M4 12h4l4-8 4 16 2-8h3"]}
+}
+```
+
+File: `main.js`
+```js
+import {serve, callHost} from "/runtime/block-sdk.js";
+serve((method, p) => {
+  if (method === "plugin.initialize") return {ready:true};
+  if (method !== "plugin.inline_action" || p.view_id !== "status" || p.action !== "refresh") return {};
+  callHost("host.inline.emit", {instance_id:p.instance_id, event:"loading"});
+  const r = callHost("host.http.request", {url:"http://127.0.0.1:8787/status",timeout_ms:4000,max_response_bytes:4096});
+  if (r.status !== 200) return {text:"HTTP " + r.status};
+  return {text:String(JSON.parse(r.body).status || "—").slice(0,80)};
+});
+```
+
+File: `web/status.html`
+```html
+<!doctype html><meta charset="utf-8">
+<style>
+body{font:15px/1.6 system-ui;margin:20px;color:CanvasText;background:Canvas}
+button{font:inherit;padding:4px 14px} label{margin-inline-start:16px}
+output{display:block;font-size:20px;margin-top:18px;overflow-wrap:anywhere}
+</style>
+<button id="refresh" disabled>Refresh</button><label><input type="checkbox" id="details"><span>Show host</span></label>
+<output aria-live="polite">—</output>
+<script>
+(async () => {
+  const view = window.blockView, init = await view.getInitState();
+  const button = document.querySelector("button"), details = document.querySelector("input"), out = document.querySelector("output");
+  const zh = init.locale.startsWith("zh");
+  document.documentElement.style.colorScheme = init.dark ? "dark" : "light";
+  button.textContent = zh ? "查询状态" : "Refresh";
+  document.querySelector("span").textContent = zh ? "显示主机" : "Show host";
+  let text = "—";
+  function render() { out.textContent = (details.checked ? new URL(init.url).host + "  " : "") + text; }
+  details.checked = !!init.state?.details;
+  details.onchange = async () => { render(); await view.saveState({details:details.checked}); };
+  view.onEvent(e => { if (e.event === "loading") out.textContent = "…"; });
+  button.onclick = async () => {
+    button.disabled = true;
+    try { text = (await view.invoke("refresh")).text; }
+    catch { text = zh ? "服务不可用，请重试" : "Service unavailable. Try again."; }
+    finally { render(); button.disabled = false; }
+  };
+  render();
+  button.disabled = false;
+})();
+</script>
+```
+<!-- recipe:end inline_views -->
 
 <!-- recipe:start stages -->
 ## `stages` · Full-Window WebView Stages

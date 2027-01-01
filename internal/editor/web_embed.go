@@ -34,6 +34,7 @@ type webEmbed struct {
 	height      float32
 	resizing    bool
 	page        WebPreview
+	inline      *inlineMount
 }
 
 func (e *webEmbed) close() {
@@ -101,7 +102,12 @@ func (s *Session) rememberWebEmbed(e *webEmbed, open bool) {
 		if nv.Embeds == nil {
 			nv.Embeds = make(map[string]files.EmbedViewState)
 		}
-		nv.Embeds[key] = files.EmbedViewState{Open: true, Height: clampEmbedHeight(e.height), WebAnchor: e.anchor}
+		v := files.EmbedViewState{Open: true, Height: clampEmbedHeight(e.height), WebAnchor: e.anchor}
+		if e.inline != nil {
+			v.InlineProvider = e.inline.Key
+			v.InlineState = e.inline.state()
+		}
+		nv.Embeds[key] = v
 	})
 }
 
@@ -113,6 +119,7 @@ func (s *Session) addWebEmbed(e *webEmbed) {
 }
 
 func (s *Session) restoreWebEmbeds(saved map[string]files.EmbedViewState) {
+	s.pendingInlineRestore = false
 	for k := range saved {
 		if strings.HasPrefix(k, "web:") {
 			s.restoreWebLinks(saved)
@@ -164,6 +171,12 @@ func (s *Session) toggleWebEmbed(t webTarget) {
 
 func (s *Session) loadWebPage(e *webEmbed) {
 	e.close()
+	if e.inline != nil {
+		if h, ok := s.host.(inlineHost); ok {
+			e.page = h.NewInlinePreview(e.link, e.inline.Key, e.inline.state(), s.inlineSaver(e))
+		}
+		return
+	}
 	e.page = s.host.(webEmbedHost).NewWebPreview(e.link)
 }
 
@@ -204,7 +217,11 @@ func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed) bool {
 		}
 		load := false
 		ui.Row(c.Key("web-title")).FillWidth().Height(embedTitleHeight).Padding(0, theme.Space8, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-			bui.FadeText(c.Key("address"), webTitle(e.link)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).Shrink(1)
+			title := webTitle(e.link)
+			if e.inline != nil {
+				title = e.inline.Title + " — " + media.ReaderHost(e.link)
+			}
+			bui.FadeText(c.Key("address"), title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).Shrink(1)
 			load = button("reload", icons.Refresh, theme.Tr("刷新", "Refresh"))
 			if button("browser", icons.LinkOpen, theme.Tr("用默认浏览器打开", "Open in default browser")) {
 				c.OpenURL(e.link)
@@ -226,6 +243,10 @@ func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed) bool {
 			}
 			if e.page != nil {
 				body.Children(func() { e.page.Render(c) })
+			} else if e.inline != nil {
+				body.Children(func() {
+					ui.Text(c, theme.Tr("正在载入卡片…", "Loading card…")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+				})
 			}
 		}
 		s.renderEmbedGrip(c, &e.height, &e.resizing, func() { s.rememberWebEmbed(e, true) })

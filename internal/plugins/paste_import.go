@@ -718,7 +718,8 @@ func inferHTMLPathFromManifest(raw []byte) string {
 			FileViewers []struct {
 				Entry string `json:"entry"`
 			} `json:"file_viewers"`
-			Stages []struct {
+			InlineViews []InlineViewContrib `json:"inline_views"`
+			Stages      []struct {
 				Entry string `json:"entry"`
 			} `json:"stages"`
 		} `json:"contributes"`
@@ -728,6 +729,11 @@ func inferHTMLPathFromManifest(raw []byte) string {
 	}
 	for _, fv := range m.Contributes.FileViewers {
 		if p, err := SanitizePastedFilePath(fv.Entry); err == nil {
+			return p
+		}
+	}
+	for _, v := range m.Contributes.InlineViews {
+		if p, err := SanitizePastedFilePath(v.Entry); err == nil {
 			return p
 		}
 	}
@@ -963,7 +969,7 @@ func hasValidDuoIconObject(v any) bool {
 }
 
 func normalizeContribPaths(contrib map[string]any) {
-	for _, key := range []string{"file_viewers", "stages"} {
+	for _, key := range []string{"file_viewers", "stages", "inline_views"} {
 		list, ok := contrib[key].([]any)
 		if !ok {
 			continue

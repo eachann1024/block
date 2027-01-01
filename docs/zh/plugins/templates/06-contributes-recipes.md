@@ -1,12 +1,12 @@
 <!-- ai-guide:skip-start -->
-# 模板 06 · 24 种挂载点最小菜谱（每种 `contributes` 一个可直接运行的插件）
+# 模板 06 · 25 种挂载点最小菜谱（每种 `contributes` 一个可直接运行的插件）
 
 > [← 模板 05：语言与主题](05-language-and-theme.md) · [插件文档总览](../README.md) · [清单与 UI Schema](../reference/manifest-and-ui-schema.md)
 
 ---
 <!-- ai-guide:skip-end -->
 
-按大白话在下表选挂载点，照抄对应小节即可运行。覆盖全部 24 种 `manifest.contributes`；免声明权限（`ui:*`/`storage`/`system:notify`/`system:badge`）已省。纯声明的 `block_types`、只读 `file_viewers`、`languages`、独立代码块渲染器可省 `main.js`。
+按大白话在下表选挂载点，照抄对应小节即可运行。覆盖全部 25 种 `manifest.contributes`；免声明权限（`ui:*`/`storage`/`system:notify`/`system:badge`）已省。纯声明的 `block_types`、只读 `file_viewers`、`languages`、独立代码块渲染器可省 `main.js`。
 
 | 用户会怎么说 | 挂载点 | 推数据/控制用的 host API | 需声明的权限 |
 | --- | --- | --- | --- |
@@ -28,6 +28,7 @@
 | 文件树和搜索隐藏目录 | `ignored_dirs` | `host.sidebar.set_ignored_dirs` | 免声明（`ui:sidebar`） |
 | 标签页预览 .csv/.epub | `file_viewers` | `window.blockView`（`readText`/`getFileUrl`） | 只读免权限免 `main.js` |
 | 铺满窗口的自定义 HTML 应用 | `stages` | `host.stage.open`/`emit`/`close` | 免声明（`ui:commands`） |
+| 链接下的交互卡片 | `inline_views` | `plugin.inline_action`、`host.inline.emit` | 联网需 `network` 和限定域名 |
 | 特定后缀/代码块语法高亮 | `languages` | 无需 host API（纯声明式） | 必须 `permissions: []`、免 `main.js` |
 | 浅色/深色护眼主题皮肤 | `themes` | `host.ui.set_theme_skin`/`theme_skin_state` | 免声明（`ui:appearance`） |
 | 写作区底层铺点阵纸/水印 | `backdrops` | `host.ui.set_backdrop`/`backdrop` | 免声明（`ui:appearance`） |
@@ -677,6 +678,72 @@ window.__blockSetTheme=th;
 ```
 大文件流式查看见 [模板 04](04-large-file-viewer.md)。
 <!-- recipe:end file_viewers -->
+
+<!-- recipe:start inline_views -->
+## `inline_views` {#inline-views}
+
+右键选择“用「服务状态」打开链接”。示例链接为 `[服务](http://127.0.0.1:8787/)`。本机服务需在 `/status` 返回 `{"status":"ok"}`。只有点击查询才联网，勾选“显示主机”后关闭笔记再打开可验证恢复。用两个相同链接验证每张卡片独立。
+
+File: `manifest.json`
+```json
+{
+  "app":"blockmd","schema_version":1,"id":"block-web","category":"tools","version":"1.0.0","author":"Block",
+  "name":{"zh":"网页卡片","en":"Web card"},"summary":{"zh":"在链接下查看本机服务状态。","en":"Check a local service below a link."},
+  "entry":{"js":"main.js"},"permissions":["network"],"network_domains":["127.0.0.1:8787"],
+  "contributes":{"inline_views":[{"id":"status","title":{"zh":"服务状态","en":"Service status"},
+    "hosts":["127.0.0.1:8787"],"entry":"web/status.html","state_version":1,"default_height":200}]},
+  "icon":{"view_box":"0 0 24 24","stroke_paths":["M4 12h4l4-8 4 16 2-8h3"]}
+}
+```
+
+File: `main.js`
+```js
+import {serve, callHost} from "/runtime/block-sdk.js";
+serve((method, p) => {
+  if (method === "plugin.initialize") return {ready:true};
+  if (method !== "plugin.inline_action" || p.view_id !== "status" || p.action !== "refresh") return {};
+  callHost("host.inline.emit", {instance_id:p.instance_id, event:"loading"});
+  const r = callHost("host.http.request", {url:"http://127.0.0.1:8787/status",timeout_ms:4000,max_response_bytes:4096});
+  if (r.status !== 200) return {text:"HTTP " + r.status};
+  return {text:String(JSON.parse(r.body).status || "—").slice(0,80)};
+});
+```
+
+File: `web/status.html`
+```html
+<!doctype html><meta charset="utf-8">
+<style>
+body{font:15px/1.6 system-ui;margin:20px;color:CanvasText;background:Canvas}
+button{font:inherit;padding:4px 14px} label{margin-inline-start:16px}
+output{display:block;font-size:20px;margin-top:18px;overflow-wrap:anywhere}
+</style>
+<button id="refresh" disabled>Refresh</button><label><input type="checkbox" id="details"><span>Show host</span></label>
+<output aria-live="polite">—</output>
+<script>
+(async () => {
+  const view = window.blockView, init = await view.getInitState();
+  const button = document.querySelector("button"), details = document.querySelector("input"), out = document.querySelector("output");
+  const zh = init.locale.startsWith("zh");
+  document.documentElement.style.colorScheme = init.dark ? "dark" : "light";
+  button.textContent = zh ? "查询状态" : "Refresh";
+  document.querySelector("span").textContent = zh ? "显示主机" : "Show host";
+  let text = "—";
+  function render() { out.textContent = (details.checked ? new URL(init.url).host + "  " : "") + text; }
+  details.checked = !!init.state?.details;
+  details.onchange = async () => { render(); await view.saveState({details:details.checked}); };
+  view.onEvent(e => { if (e.event === "loading") out.textContent = "…"; });
+  button.onclick = async () => {
+    button.disabled = true;
+    try { text = (await view.invoke("refresh")).text; }
+    catch { text = zh ? "服务不可用，请重试" : "Service unavailable. Try again."; }
+    finally { render(); button.disabled = false; }
+  };
+  render();
+  button.disabled = false;
+})();
+</script>
+```
+<!-- recipe:end inline_views -->
 
 <!-- recipe:start stages -->
 ## `stages` · 全屏网页舞台

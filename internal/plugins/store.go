@@ -2273,7 +2273,7 @@ func validateCandidateDirWithOptions(tmpDir string, entry *StoreAppEntry, localD
 			return nil, err
 		}
 	}
-	if m.Contributes != nil && len(m.Contributes.Stages) > 0 {
+	if m.Contributes != nil && (len(m.Contributes.Stages) > 0 || len(m.Contributes.InlineViews) > 0) {
 		if err := ValidatePluginStages(tmpDir, m); err != nil {
 			return nil, err
 		}

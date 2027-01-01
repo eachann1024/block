@@ -265,6 +265,9 @@ func (rt *Runtime) hostCallContext(timeout time.Duration) (context.Context, cont
 }
 
 func (rt *Runtime) dispatchHTTPHostMethod(params json.RawMessage) (any, *rpcError) {
+	if rt.manifest.Contributes != nil && len(rt.manifest.Contributes.InlineViews) > 0 && (!rt.manifest.HasDeclaredPermission(PermNetwork) || len(rt.manifest.NetworkDomains) == 0) {
+		return nil, missingPerm(PermNetwork)
+	}
 	if !rt.manifest.HasPermission(PermNetwork) {
 		return nil, missingPerm(PermNetwork)
 	}

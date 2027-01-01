@@ -540,6 +540,9 @@ func servePluginSameOriginAsset(w http.ResponseWriter, r *http.Request, sup *plu
 type stageProtocolLookup func(ctx context.Context) (pluginID, pluginRoot string, ok bool)
 
 func lookupCallerPluginStage(ctx context.Context) (string, string, bool) {
+	if p, err := currentInline(ctx); err == nil {
+		return p.view.PluginID, p.view.Root, true
+	}
 	page := mygo.CallerPage(ctx)
 	b, ok := lookupStagePage(page)
 	if !ok || b.workspace == nil {
@@ -566,6 +569,12 @@ func lookupCallerPluginStageSupervisor(ctx context.Context) *plugins.Supervisor 
 
 func servePluginStageProtocol(w http.ResponseWriter, r *http.Request) {
 	if r != nil {
+		if r.URL != nil && strings.HasPrefix(r.URL.Path, "/.block-inline/") {
+			if p, err := currentInline(r.Context()); err == nil {
+				serveInlineCall(w, r, p)
+				return
+			}
+		}
 		if b, ok := lookupPluginFileViewerPage(mygo.CallerPage(r.Context())); ok {
 			handlePluginFileViewerProtocolRequest(w, r, b)
 			return

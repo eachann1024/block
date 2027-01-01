@@ -163,6 +163,9 @@ func (s *Supervisor) DisplayEntries() []DisplayEntry {
 			for _, v := range c.Dialogs {
 				add("dialogs", v.ID, v.Title.Resolve(loc))
 			}
+			for _, v := range c.InlineViews {
+				add("inline_views", v.ID, v.Title.Resolve(loc))
+			}
 			for _, v := range c.Stages {
 				add("stages", v.ID, v.Title.Resolve(loc))
 			}
