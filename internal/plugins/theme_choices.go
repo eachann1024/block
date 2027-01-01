@@ -41,6 +41,18 @@ func offersThemes(a InstalledApp) bool {
 	return !a.NeedsUpdate && a.Manifest.HasPermission(PermUIAppearance) && a.Manifest.Contributes != nil && len(a.Manifest.Contributes.Themes) > 0
 }
 
+// Theme-only packages are managed from Appearance, including older packages
+// whose settings page just repeats the preset picker. Keep a management path
+// when a package cannot offer a tile.
+func (s *Supervisor) ManagedInAppearance(a InstalledApp) bool {
+	if !offersThemes(a) || a.Manifest.ID == glassShellID || s.hidden(a.Manifest.ID, "themes", "*") {
+		return false
+	}
+	other := *a.Manifest.Contributes
+	other.Themes = nil
+	return other.empty() || !a.Manifest.HasSettingsPage()
+}
+
 // Keep previews with the installed manifest snapshot. Never read plugin files
 // while drawing, and never activate a plugin just to show its colors.
 func cacheThemePreviews(a InstalledApp) {

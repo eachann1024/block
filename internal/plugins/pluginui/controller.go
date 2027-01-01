@@ -282,14 +282,14 @@ func (c *Controller) closeStoreMenus() {
 	c.storeClipFallbackOpen = false
 }
 
-// InstalledCount returns the number of user-installed plugins.
+// InstalledCount counts entries in the Settings sidebar.
 func (c *Controller) InstalledCount() int {
 	if c.sup == nil {
 		return 0
 	}
 	n := 0
 	for _, inst := range c.sup.Installed() {
-		if !inst.UserInstalled() {
+		if !inst.UserInstalled() || c.sup.ManagedInAppearance(inst) {
 			continue
 		}
 		n++
@@ -303,6 +303,38 @@ func (c *Controller) ThemeChoices() ([]theme.SkinChoice, [2]string) {
 	}
 	return c.sup.ThemeChoices()
 }
+
+// RenderThemeUninstall reports whether the close button owns the pointer.
+func (c *Controller) RenderThemeUninstall(ctx *ui.Context, id, key string) bool {
+	pluginID, _, ok := strings.Cut(key, "/")
+	if !ok || c.sup == nil {
+		return false
+	}
+	app, found := c.sup.GetInstalled(pluginID)
+	if !found || !app.UserInstalled() {
+		return false
+	}
+	label := theme.Tr("卸载", "Uninstall")
+	tip := label
+	if c.sup.UninstallError(pluginID) != "" {
+		tip = theme.Tr("卸载失败，点击重试", "Uninstall failed. Click to retry.")
+	}
+	var handled bool
+	ui.Box(ctx).Absolute().Top(theme.Space8).Right(theme.Space8).Radius(theme.RadiusPill).Background(theme.Ocean().Paper).Children(func() {
+		btn := bui.IconButton(ctx, icons.Close, bui.IconButtonOptions{
+			ID: id + "-uninstall", Label: label + " " + app.Manifest.Name.Resolve(c.sup.Locale()), Tooltip: tip,
+			Size: theme.Space24, IconSize: theme.IconInline, Radius: theme.RadiusPill, Danger: true,
+			Disabled: c.sup.StoreBusy(), Loading: c.sup.IsPluginUninstalling(pluginID),
+		})
+		clicked := btn.Clicked()
+		handled = btn.Hovered() || clicked
+		if clicked {
+			c.uninstallPlugin(pluginID, nil)
+		}
+	})
+	return handled
+}
+
 func (c *Controller) SelectTheme(dark bool, key string) error {
 	if c.sup == nil {
 		return nil
@@ -354,7 +386,7 @@ func (c *Controller) CommandShortcuts(pluginID string) []modals.PluginCommandSho
 	return out
 }
 
-// NavEntries returns the lower-partition Settings sidebar entries: App Store followed by all user-installed plugins.
+// NavEntries returns the lower-partition Settings sidebar entries: App Store followed by plugins with sidebar entries.
 func (c *Controller) NavEntries() []modals.PluginNavEntry {
 	storeSpec := plugins.AppStoreIconSpec()
 	var installed []plugins.InstalledApp
@@ -376,7 +408,7 @@ func (c *Controller) NavEntries() []modals.PluginNavEntry {
 	}
 	locale := c.sup.Locale()
 	for _, inst := range installed {
-		if !inst.UserInstalled() {
+		if !inst.UserInstalled() || c.sup.ManagedInAppearance(inst) {
 			continue
 		}
 		app := inst

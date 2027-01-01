@@ -465,6 +465,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, deco model.Bran
 						bui.Probe(btn, id)
 						hovered := btn.Hovered()
 						bui.TactileCard(btn, hovered, btn.Pressed(), active, false)
+						uninstallHovered := false
 						// Resolve colors at paint time so offscreen tiles skip the work
 						// and draw closures do not retain an entire palette per tile.
 						btn.Children(func() {
@@ -487,12 +488,15 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, deco model.Bran
 									bui.FadeControlText(c, label, theme.FontSmall, theme.LineSmall, weight).MaxWidth(max(1, cellWidth-theme.Space24)).TextColor(fg)
 								})
 							})
+							if hovered && choice.ID != "" {
+								uninstallHovered = host.RenderThemeUninstall(c, id, choice.ID)
+							}
 						})
 						// Only abbreviated plugin presets have more context to show.
-						if label != choice.Label {
+						if !uninstallHovered && label != choice.Label {
 							bui.Tooltip(c, btn, choice.Label)
 						}
-						if btn.Clicked() && !active {
+						if !uninstallHovered && btn.Clicked() && !active {
 							if split {
 								apply(id, host.SelectTheme(dark, choice.ID))
 							} else {

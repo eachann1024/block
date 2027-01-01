@@ -52,6 +52,7 @@ type PluginCommandShortcut struct {
 // PluginSettingsHost decouples Settings UI chrome from the App Store and plugin sandbox.
 type PluginSettingsHost interface {
 	ThemeChoices() ([]theme.SkinChoice, [2]string)
+	RenderThemeUninstall(c *ui.Context, id, key string) bool
 	SelectTheme(dark bool, key string) error
 	SelectSharedTheme(key string) error
 	ThemesSplit() bool
