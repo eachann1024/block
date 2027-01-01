@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
@@ -143,13 +144,39 @@ func (m *Manager) appearanceTypography(c *ui.Context, width float32, st model.Ap
 
 		showTitle := st.ShowNoteTitleOn()
 		showTitleLabel := theme.Tr("显示标题", "Show title")
-		bui.SettingsRow(c, showTitleLabel, func() {
-			if bui.Switch(c, "settings-show-note-title", showTitleLabel, &showTitle) {
-				on := showTitle
-				m.mutateState(func(s *model.AppState) {
-					s.ShowNoteTitle = &on
+		bui.WrappingSettingsRow(ui.Row(c)).Children(func() {
+			pal := theme.Ocean()
+			ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
+				bui.ControlText(c, showTitleLabel, theme.FontBody, theme.LineBody, theme.WeightRegular).
+					TextColor(pal.Text).MinWidth(0).Shrink(1)
+				help := ui.Box(c.Key("settings-show-note-title-help")).Center().Shrink(0).
+					Size(theme.IconInline+theme.Space4, theme.IconInline+theme.Space4).
+					Radius(theme.RadiusPill).Role(ui.RoleImage).Label(theme.Tr("说明", "Help")).
+					Cursor(ui.CursorHelp)
+				bui.Probe(help, "settings-show-note-title-help")
+				fg := pal.TextSecondary
+				if help.Hovered() {
+					fg = pal.Text
+				}
+				help.Children(func() {
+					icons.Draw(c, icons.HelpCircle, theme.IconInline, pal.DuoIconColors(fg))
 				})
-			}
+				bui.TooltipCard(c, help, bui.TooltipCardSpec{
+					Title:     theme.Tr("顶部笔记标题", "Note title at top"),
+					Body:      theme.Tr("在 Markdown 笔记顶部显示文件名（不含 .md），直接修改并回车或失焦即可重命名。", "Shows the editable filename (without .md) at the top of Markdown notes. Press Enter or click away to rename."),
+					Note:      theme.Tr("不影响正文中的一级标题（#）。关闭后仍可在侧栏重命名。", "Does not affect H1 headings (#) in the body. When hidden, rename notes from the sidebar."),
+					Placement: bui.TooltipAbove,
+					MaxWidth:  360,
+				})
+			})
+			ui.Row(c).Grow(1).MinWidth(0).Wrap().Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(func() {
+				if bui.Switch(c, "settings-show-note-title", showTitleLabel, &showTitle) {
+					on := showTitle
+					m.mutateState(func(s *model.AppState) {
+						s.ShowNoteTitle = &on
+					})
+				}
+			})
 		})
 	})
 }
