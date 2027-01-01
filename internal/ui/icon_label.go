@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"unicode"
+
 	"block/internal/icons"
 	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
@@ -18,6 +20,14 @@ func OpticalTextOffsetY(label string, fontSize float32) float32 {
 		scale = 1
 	}
 	base := fontSize / scale
+	// At the 11px hint size Han glyphs already sit close to the line center.
+	if fontSize == theme.FontMeta*scale {
+		for _, r := range label {
+			if unicode.Is(unicode.Han, r) {
+				return -0.25 * scale
+			}
+		}
+	}
 	if base <= 12.2 {
 		if hasTextDescender(label) {
 			return -0.5 * scale

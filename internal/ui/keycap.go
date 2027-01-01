@@ -73,9 +73,14 @@ func parseShortcutSegments(text string, isShortcut bool) (segs []shortcutSegment
 
 	var buf strings.Builder
 	flushText := func() {
-		if buf.Len() > 0 {
-			segs = append(segs, shortcutSegment{text: buf.String()})
-			buf.Reset()
+		label := buf.String()
+		buf.Reset()
+		if isShortcut {
+			// The row already separates keys, including in labels like "⌘ + K".
+			label = strings.Trim(label, " ")
+		}
+		if label != "" {
+			segs = append(segs, shortcutSegment{text: label})
 		}
 	}
 	for i, r := range runes {
@@ -104,38 +109,45 @@ func parseShortcutSegments(text string, isShortcut bool) (segs []shortcutSegment
 	return segs, hasKey
 }
 
-// keyGlyphMetrics returns the SVG render box size and optical ink width for a
-// shortcut glyph so every key symbol shares identical ink height, stroke weight,
-// vertical centering, and uniform inter-token spacing across macOS, Windows, and Linux.
-func keyGlyphMetrics(glyph icons.Icon, fontSize float32) (svgSize, inkW float32) {
-	const targetInkEm float32 = 0.75
-	switch glyph {
-	case icons.ArrowUp, icons.ArrowDown:
-		// Vertical arrow icons span 18.28 / 24 tall and 15.48 / 24 wide (stroke 1.885).
-		svgSize = fontSize * (targetInkEm / (18.28 / 24.0))
-		inkW = svgSize * (15.48 / 24.0)
-	case icons.ArrowLeft, icons.ArrowRight:
-		// Horizontal arrow icons span 18.28 / 24 wide and 15.48 / 24 tall (stroke 1.885).
-		inkW = fontSize * targetInkEm
-		svgSize = inkW / (18.28 / 24.0)
-	default:
-		// Keep the compact modifier slot while centering the larger SVG inside it.
-		// Plus stays at the same SVG size as modifiers (16.105 vs ⌘'s 20 units) so
-		// the connector reads slightly smaller and lighter than ⌘ instead of towering over it.
-		inkW = fontSize * targetInkEm
-		svgSize = inkW / (16.5 / 24.0)
-	}
-	return svgSize, inkW
+// keyGlyphInk describes a shortcut glyph's visible ink, stroke included: its
+// extent in the 24-unit SVG grid and the height it should render at, in em.
+type keyGlyphInk struct {
+	w, h     float32
+	heightEm float32
 }
 
-// shortcutTokenGap returns the uniform horizontal gap between adjacent shortcut
-// tokens (icons and key labels), matching theme.Space4 (4px) at 12px meta size.
-func shortcutTokenGap(fontSize float32) float32 {
-	g := float32(math.Round(float64(fontSize * 0.30)))
-	if g < 2 {
-		return 2
+// keyGlyphInks sizes every key symbol against a capital letter (~0.72em tall).
+// Square glyphs match that height. Wide ones (⌥, ⌫) stay lower so they cover a
+// similar area instead of looking larger, and the `+` connector stays lighter.
+// Update w and h together with the SVG, because the slot width depends on them.
+var keyGlyphInks = map[icons.Icon]keyGlyphInk{
+	icons.KeyCommand:   {w: 20, h: 20, heightEm: 0.74},
+	icons.KeyShift:     {w: 20, h: 18.6, heightEm: 0.72},
+	icons.KeyOption:    {w: 20.29, h: 14.69, heightEm: 0.62},
+	icons.KeyControl:   {w: 17.09, h: 9.59, heightEm: 0.41},
+	icons.KeyReturn:    {w: 19.04, h: 16.98, heightEm: 0.70},
+	icons.KeyBackspace: {w: 20.95, h: 15.5, heightEm: 0.64},
+	icons.ArrowUp:      {w: 15.48, h: 18.28, heightEm: 0.74},
+	icons.ArrowDown:    {w: 15.48, h: 18.28, heightEm: 0.74},
+	icons.ArrowLeft:    {w: 18.28, h: 15.48, heightEm: 0.627},
+	icons.ArrowRight:   {w: 18.28, h: 15.48, heightEm: 0.627},
+	icons.Plus:         {w: 16.1, h: 16.1, heightEm: 0.60},
+}
+
+// keyGlyphMetrics returns the SVG render box size and the real ink width of a
+// shortcut glyph. Slots use the ink width so glyphs never spill into the gap.
+func keyGlyphMetrics(glyph icons.Icon, fontSize float32) (svgSize, inkW float32) {
+	ink, ok := keyGlyphInks[glyph]
+	if !ok {
+		ink = keyGlyphInks[icons.KeyCommand]
 	}
-	return g
+	svgSize = fontSize * ink.heightEm * 24 / ink.h
+	return svgSize, svgSize * ink.w / 24
+}
+
+// Align the gap to half pixels (2.5px at both 11px and 12px).
+func shortcutTokenGap(fontSize float32) float32 {
+	return max(theme.Space2, float32(math.Round(float64(fontSize*0.22*2))/2))
 }
 
 // ShortcutLabel renders text with embedded keycap glyphs (`⌘`, `⌥`, `↩`, `⇧`, `⌃`, `⌫`, `↑`, `↓`, `←`, `→`, `+`)
@@ -167,7 +179,8 @@ func ShortcutLabel(c *ui.Context, text string, style ShortcutLabelStyle) ui.Elem
 		for _, seg := range segs {
 			if seg.key != "" {
 				svgSize, inkW := keyGlyphMetrics(seg.key, style.FontSize)
-				slotW := float32(math.Round(float64(inkW)))
+				// Round up to half a pixel so the slot always contains the ink.
+				slotW := float32(math.Ceil(float64(inkW*2)) / 2)
 				if !style.IsShortcut {
 					// Add 1px breathing room per side when a key glyph sits inline in prose.
 					slotW += 2

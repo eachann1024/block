@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"block/internal/icons"
@@ -62,6 +63,84 @@ func testHorizontalBands(img *image.RGBA) [][2]int {
 		}
 	}
 	return bands
+}
+
+// Measure the rendered ink, including the gap to the first letter of a label.
+func TestShortcutGlyphSizeAndGap(t *testing.T) {
+	const scale = 2
+	uiTheme := theme.Ocean().ToUITheme("")
+	for _, size := range []struct {
+		font, line float32
+	}{
+		{theme.FontMeta, theme.LineMeta},
+		{theme.FontSmall, theme.LineSmall},
+	} {
+		render := func(label string) (*image.RGBA, [][2]int) {
+			ct := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(&uiTheme)
+				ui.Row(c).Fill().Background(ui.RGB(255, 255, 255)).Padding(10).AlignItems(ui.Center).Children(func() {
+					ShortcutLabel(c, label, ShortcutLabelStyle{
+						FontSize: size.font, LineHeight: size.line,
+						Color: ui.RGB(20, 20, 20), IsShortcut: true,
+					})
+				})
+			}, 180, 44)
+			ct.SetScale(scale)
+			ct.Frame()
+			img := ct.Image()
+			return img, testHorizontalBands(img)
+		}
+		height := func(img *image.RGBA, band [2]int) float64 {
+			y0, y1, _, ok := testInkCenterY(img, band[0], band[1]+1, img.Bounds().Min.Y, img.Bounds().Max.Y)
+			if !ok {
+				t.Fatal("empty glyph")
+			}
+			return float64(y1-y0+1) / scale
+		}
+		img, bands := render("K")
+		if len(bands) != 1 {
+			t.Fatalf("K: expected 1 band, got %d", len(bands))
+		}
+		capH := height(img, bands[0])
+		for _, label := range []string{"⌘⌫", "⌥⌘⌫", "⌃⌥⇧⌘", "⌘⇧↵", "↑↓←→", "⌘K", "⌥+点击", "⌘ + K"} {
+			img, bands := render(label)
+			keys := []rune(strings.ReplaceAll(label, " ", ""))
+			// The two Chinese characters may form a single ink band.
+			if len(bands) != len(keys) && !(label == "⌥+点击" && len(bands) == 3) {
+				t.Errorf("%gpx %s: unexpected ink bands %v", size.font, label, bands)
+				continue
+			}
+			_, _, iconY, _ := testInkCenterY(img, bands[0][0], bands[0][1]+1, 0, img.Bounds().Max.Y)
+			for i, band := range bands {
+				key := keys[i]
+				if key == '点' || key == '击' || key == 'K' {
+					_, _, cy, _ := testInkCenterY(img, band[0], band[1]+1, 0, img.Bounds().Max.Y)
+					if delta := math.Abs(cy-iconY) / scale; delta > 0.5 {
+						t.Errorf("%gpx %s: %c center off by %.2fpx", size.font, label, key, delta)
+					}
+					continue
+				}
+				h := height(img, bands[i])
+				// Wide keys and connectors are deliberately shorter than a capital.
+				minH := capH - 1
+				switch key {
+				case '⌃':
+					minH = capH * 0.45
+				case '⌥', '⌫', '←', '→', '+':
+					minH = capH * 0.7
+				}
+				if h < minH || h > capH+1 {
+					t.Errorf("%gpx %s: %c height %.1fpx vs K %.1fpx", size.font, label, key, h, capH)
+				}
+				if i+1 < len(bands) {
+					gap := float64(bands[i+1][0]-bands[i][1]-1) / scale
+					if gap < 1.5 || gap > 4 {
+						t.Errorf("%gpx %s: gap after %c is %.1fpx", size.font, label, key, gap)
+					}
+				}
+			}
+		}
+	}
 }
 
 func TestOpticalIconTextAlignment(t *testing.T) {
