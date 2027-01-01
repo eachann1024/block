@@ -2173,6 +2173,8 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 
 		if p.State.SortFilterOpen {
 			items := []bui.MenuItemSpec{
+				p.State.collapseAllMenuItem("sort-collapse-all"),
+				{Separator: true},
 				{
 					ID:      "sort-manual",
 					Label:   theme.Tr("手动排序", "Manual order"),
@@ -3072,12 +3074,25 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 	})
 }
 
+func (s *SidebarUIState) collapseAllMenuItem(id string) bui.MenuItemSpec {
+	icFold := icons.FoldAll
+	return bui.MenuItemSpec{
+		ID:       id,
+		Label:    theme.Tr("全部折叠", "Collapse all folders"),
+		Icon:     &icFold,
+		Disabled: !s.HasAnyExpandedDir(),
+		OnClick: func() {
+			s.ClosePopups()
+			s.CollapseAllDirs()
+		},
+	}
+}
+
 // blankTreeMenuItems lists the context menu for blank sidebar space.
 func blankTreeMenuItems(p SidebarProps) []bui.MenuItemSpec {
 	icNote := icons.NotePlus
 	icFolder := icons.FolderPlus
 	icCopy := icons.Copy
-	icFold := icons.FoldAll
 	icReveal := icons.FolderReveal
 	root := p.ActiveNotebook
 	items := []bui.MenuItemSpec{
@@ -3126,16 +3141,8 @@ func blankTreeMenuItems(p SidebarProps) []bui.MenuItemSpec {
 			},
 		})
 	}
-	if p.State.HasAnyExpandedDir() {
-		items = append(items, bui.MenuItemSpec{
-			ID:    "blank-collapse-all",
-			Label: theme.Tr("全部折叠", "Collapse all folders"),
-			Icon:  &icFold,
-			OnClick: func() {
-				p.State.ClosePopups()
-				p.State.CollapseAllDirs()
-			},
-		})
+	if fold := p.State.collapseAllMenuItem("blank-collapse-all"); !fold.Disabled {
+		items = append(items, fold)
 	}
 	items = append(items,
 		bui.MenuItemSpec{Separator: true},
