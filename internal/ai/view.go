@@ -1165,7 +1165,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 						AlignItems(ui.Center).
 						BorderWidth(0, sepW, 0, 0).BorderColor(sepCol)
 					if !glassShell {
-						rail.Background(ais.RailBG)
+						rail.Radius(theme.RadiusXLInner, 0, 0, theme.RadiusXLInner).Background(ais.RailBG)
 					}
 					rail.Children(func() {
 						for _, kind := range visible {
