@@ -33,7 +33,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 			languages := []model.LanguageMode{model.LangZh, model.LangEn}
 			lang := max(0, slices.Index(languages, theme.Language()))
 			if m.appearanceIconChoice(c, width, func() {
-				bui.EditorialGlyphBox(c, "globe", theme.IconAction, pal.TextSecondary)
+				icons.Draw(c, icons.ToolWeb, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 			}, theme.Tr("语言", "Language"), "settings-lang", &lang, []bui.SegmentOption{
 				{ID: "settings-lang-zh", Label: "简体中文"},
 				{ID: "settings-lang-en", Label: "English"},
@@ -216,9 +216,15 @@ func (m *Manager) appearanceEffects(c *ui.Context, width float32, st model.AppSt
 	if m.appearanceIconChoice(c, width, func() {
 		icons.Draw(c, icons.SettingsSidebarMotion, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 	}, theme.Tr("侧栏动画", "Sidebar motion"), "settings-brand-deco", &motion, []bui.SegmentOption{
-		{ID: "settings-brand-deco-off", Label: theme.Tr("关闭", "Off"), Leading: func(c *ui.Context, fg ui.Color) { bui.EditorialGlyphBox(c, "pause", theme.IconMicro, fg) }},
-		{ID: "settings-brand-deco-minimal", Label: theme.Tr("简约", "Minimal"), Leading: func(c *ui.Context, fg ui.Color) { bui.EditorialGlyphBox(c, "dot", theme.IconMicro, fg) }},
-		{ID: "settings-brand-deco-calm", Label: theme.Tr("舒缓", "Calm"), Leading: func(c *ui.Context, fg ui.Color) { icons.Draw(c, icons.Sparkles, theme.IconMicro, pal.DuoIconColors(fg)) }},
+		{ID: "settings-brand-deco-off", Label: theme.Tr("关闭", "Off"), Leading: func(c *ui.Context, fg ui.Color) {
+			icons.Draw(c, icons.SettingsMotionOff, theme.IconMicro, pal.DuoIconColors(fg))
+		}},
+		{ID: "settings-brand-deco-minimal", Label: theme.Tr("简约", "Minimal"), Leading: func(c *ui.Context, fg ui.Color) {
+			icons.Draw(c, icons.SettingsMotionMinimal, theme.IconMicro, pal.DuoIconColors(fg))
+		}},
+		{ID: "settings-brand-deco-calm", Label: theme.Tr("舒缓", "Calm"), Leading: func(c *ui.Context, fg ui.Color) {
+			icons.Draw(c, icons.Sparkles, theme.IconMicro, pal.DuoIconColors(fg))
+		}},
 	}) {
 		m.mutateState(func(s *model.AppState) {
 			if motion == off {
@@ -426,16 +432,22 @@ func (m *Manager) appearanceModePicker(c *ui.Context, width float32, current mod
 	pal := theme.Ocean()
 	modes := []model.ThemeMode{model.ThemeSystem, model.ThemeLight, model.ThemeDark}
 	active := max(0, slices.Index(modes, current))
-	leadIcon := "moon"
+	leadIcon := icons.SettingsDark
 	if current == model.ThemeLight || (current == model.ThemeSystem && !pal.Dark) {
-		leadIcon = "sun"
+		leadIcon = icons.SettingsLight
 	}
 	changed := m.appearanceIconChoice(c, width, func() {
-		bui.EditorialGlyphBox(c, leadIcon, theme.IconAction, pal.TextSecondary)
+		icons.Draw(c, leadIcon, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 	}, theme.Tr("配色", "Color mode"), "settings-mode", &active, []bui.SegmentOption{
-		{ID: "settings-theme-system", Label: theme.Tr("系统", "System"), Leading: func(c *ui.Context, fg ui.Color) { bui.EditorialGlyphBox(c, "monitor", theme.IconMicro, fg) }},
-		{ID: "settings-theme-light", Label: theme.Tr("浅色", "Light"), Leading: func(c *ui.Context, fg ui.Color) { bui.EditorialGlyphBox(c, "sun", theme.IconMicro, fg) }},
-		{ID: "settings-theme-dark", Label: theme.Tr("深色", "Dark"), Leading: func(c *ui.Context, fg ui.Color) { bui.EditorialGlyphBox(c, "moon", theme.IconMicro, fg) }},
+		{ID: "settings-theme-system", Label: theme.Tr("系统", "System"), Leading: func(c *ui.Context, fg ui.Color) {
+			icons.Draw(c, icons.SettingsSystem, theme.IconMicro, pal.DuoIconColors(fg))
+		}},
+		{ID: "settings-theme-light", Label: theme.Tr("浅色", "Light"), Leading: func(c *ui.Context, fg ui.Color) {
+			icons.Draw(c, icons.SettingsLight, theme.IconMicro, pal.DuoIconColors(fg))
+		}},
+		{ID: "settings-theme-dark", Label: theme.Tr("深色", "Dark"), Leading: func(c *ui.Context, fg ui.Color) {
+			icons.Draw(c, icons.SettingsDark, theme.IconMicro, pal.DuoIconColors(fg))
+		}},
 	})
 	return modes[active], changed
 }
@@ -460,7 +472,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, deco model.Bran
 	}
 	label := theme.Tr("分设深浅主题", "Separate light and dark")
 	appearanceIconRow(c, width, func() {
-		bui.EditorialGlyphBox(c, "layout", theme.IconAction, pal.TextSecondary)
+		icons.Draw(c, icons.SettingsLayout, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 	}, theme.Tr("主题", "Theme"), func() {
 		ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			bui.ControlText(c, label, theme.FontSmall, theme.LineSmall, 0).MinWidth(0).Shrink(1).TextColor(pal.TextSecondary)

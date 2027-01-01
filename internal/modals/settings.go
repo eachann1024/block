@@ -1404,7 +1404,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 			chIdx := max(slices.Index(chModes, relCh), 0)
 			installing := snap.Status == updater.StatusInstalling
 			bui.SettingsIconRow(c, func() {
-				bui.EditorialGlyphBox(c, "branch", theme.IconAction, pal.TextSecondary)
+				icons.Draw(c, icons.UpdateChannel, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 			}, theme.Tr("更新通道", "Update channel"), func() {
 				if bui.SegmentedControl(c, "settings-update-channel-seg", &chIdx, []bui.SegmentOption{
 					{ID: "settings-upd-ch-stable", Label: theme.Tr("稳定版", "Stable"), Disabled: installing},
@@ -1498,7 +1498,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 			srcModes := []updater.SourceMode{updater.SourceAuto, updater.SourceMirror, updater.SourceGitHub}
 			srcIdx := max(slices.Index(srcModes, srcMode), 0)
 			bui.SettingsIconRow(c.Key("settings-about-update-source"), func() {
-				bui.EditorialGlyphBox(c, "globe", theme.IconAction, pal.TextSecondary)
+				icons.Draw(c, icons.ToolWeb, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 			}, theme.Tr("更新源", "Update source"), func() {
 				if bui.SegmentedControl(c, "settings-update-source-seg", &srcIdx, []bui.SegmentOption{
 					{ID: "settings-upd-src-auto", Label: theme.Tr("自动", "Auto")},
@@ -1547,7 +1547,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 			telemetryOn := !st.TelemetryOff
 			telemetryLabel := theme.Tr("匿名使用统计", "Anonymous usage stats")
 			bui.SettingsIconRow(c, func() {
-				bui.EditorialGlyphBox(c, "chart", theme.IconAction, pal.TextSecondary)
+				icons.Draw(c, icons.UsageStats, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 			}, telemetryLabel, func() {
 				if bui.TogglePill(c, "settings-about-telemetry-pill", telemetryLabel, &telemetryOn, false) {
 					off := !telemetryOn
@@ -2800,10 +2800,10 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 				trailing = resetAll
 			}
 			bui.SettingsGroupWithIcon(c.Key("settings-shortcuts-global"), func() {
-				bui.EditorialGlyphBox(c, "globe", theme.IconMicro, pal.TextSecondary)
+				icons.Draw(c, icons.ToolWeb, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
 			}, theme.Tr("全局", "Global"), trailing, func() {
 				bui.SettingsIconRow(c, func() {
-					bui.EditorialGlyphBox(c, "globe", theme.IconAction, pal.TextSecondary)
+					icons.Draw(c, icons.ToolWeb, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 				}, theme.Tr("全局唤出", "Global summon"), func() {
 					m.shortcutRecorderTray(c, "settings-rec-search", "global_summon", searchSpec)
 				})
@@ -2828,7 +2828,7 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 					m.shortcutRecorderTray(c, "settings-keycap-search", "search", EffectiveShortcut(st, "search"))
 				})
 				bui.SettingsIconRow(c, func() {
-					icons.Draw(c, icons.Note, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
+					icons.Draw(c, icons.FindInPage, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 				}, theme.Tr("页内查找", "Find in page"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-find", "find", EffectiveShortcut(st, "find"))
 				})

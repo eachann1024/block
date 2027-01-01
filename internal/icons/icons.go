@@ -237,7 +237,16 @@ const (
 	SettingsShortcuts  Icon = "settings-shortcuts"
 	SettingsInstalled  Icon = "settings-installed"
 
-	// Appearance and typography settings rows.
+	// Settings rows and segmented controls.
+	UpdateChannel         Icon = "update-channel"
+	UsageStats            Icon = "usage-stats"
+	FindInPage            Icon = "find-in-page"
+	SettingsSystem        Icon = "settings-system"
+	SettingsLight         Icon = "settings-light"
+	SettingsDark          Icon = "settings-dark"
+	SettingsLayout        Icon = "settings-layout"
+	SettingsMotionOff     Icon = "settings-motion-off"
+	SettingsMotionMinimal Icon = "settings-motion-minimal"
 	SettingsSidebarMotion Icon = "settings-sidebar-motion"
 	SettingsTranslucency  Icon = "settings-translucency"
 	SettingsFont          Icon = "settings-font"
