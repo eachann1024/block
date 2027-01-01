@@ -109,7 +109,7 @@ func (m *Manager) appearanceTypography(c *ui.Context, width float32, st model.Ap
 		appearanceRow(c, width, theme.Tr("字体", "Font"), func() {
 			m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay)
 		})
-		appearanceRow(c, width, theme.Tr("代码字体", "Code font"), func() {
+		appearanceRow(c, width, theme.Tr("等宽字体", "Code font"), func() {
 			m.fontPickerTrigger(c, "settings-code-font-trigger", "code", cdDisplay)
 		})
 
