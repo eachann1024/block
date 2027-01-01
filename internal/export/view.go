@@ -305,7 +305,7 @@ func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc 
 	c.cancelAIDecoLocked()
 	c.aiErr = ""
 	style := c.style
-	c.ensureAIDecoLocked()
+	c.ensureAIDecoLocked(false)
 	c.beginExportLocked()
 	c.queuePreviewLocked()
 	c.mu.Unlock()
@@ -363,7 +363,7 @@ func (c *Controller) SetFormat(f model.ExportFormat) {
 	c.savedPath = ""
 	c.savePreferencesLocked()
 	if formatSupportsAIDeco(f) {
-		c.ensureAIDecoLocked()
+		c.ensureAIDecoLocked(false)
 	} else {
 		c.cancelAIDecoLocked()
 	}
@@ -465,7 +465,7 @@ func (c *Controller) SetUseSelection(sel bool) {
 	c.aiDecoKey = ""
 	c.aiDecoData = nil
 	c.aiErr = ""
-	c.ensureAIDecoLocked()
+	c.ensureAIDecoLocked(false)
 	c.queuePreviewLocked()
 	c.mu.Unlock()
 	c.notifyRedraw()
@@ -602,7 +602,7 @@ func (c *Controller) ToggleAIDeco() {
 	c.savedPath = ""
 	c.savePreferencesLocked()
 	if c.aiDeco {
-		c.ensureAIDecoLocked()
+		c.ensureAIDecoLocked(true)
 	} else {
 		c.cancelAIDecoLocked()
 		c.aiErr = ""
@@ -1101,6 +1101,7 @@ func (c *Controller) renderSidebar(
 								aiLoading := c.aiLoading
 								aiErr := c.aiErr
 								aiHint := c.aiHint
+								aiHasData := c.aiDecoData != nil
 								c.mu.Unlock()
 								bui.Divider(ctx)
 								aiVal := aiDeco && aiReady
@@ -1113,7 +1114,7 @@ func (c *Controller) renderSidebar(
 											FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 									})
 								} else if aiDeco {
-									c.renderAIDecoPrompt(ctx, pal, aiLoading, aiErr, aiHint)
+									c.renderAIDecoPrompt(ctx, pal, aiLoading, aiHasData, aiErr, aiHint)
 								}
 							})
 						}
@@ -1434,15 +1435,21 @@ func (c *Controller) renderWatermarkInput(ctx *ui.Context, text string) {
 	}
 }
 
-func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, loading bool, errMsg string, hint string) {
+func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, loading, hasData bool, errMsg string, hint string) {
 	next := hint
 	regen := false
 	focused := false
+	placeholder := theme.Tr("生成要求（可选）", "Optional instructions")
+	btnLabel := theme.Tr("生成", "Generate")
+	if hasData {
+		placeholder = theme.Tr("修改要求（可选）", "Optional changes")
+		btnLabel = theme.Tr("重新生成", "Regenerate")
+	}
 	ui.Column(ctx).FillWidth().Padding(0, 0, theme.Space10, 0).Gap(theme.Space8).Children(func() {
 		ui.Row(ctx).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 			frame, in := bui.TextInput(ctx, &next, bui.TextInputOptions{
 				ID:          "export-ai-hint",
-				Placeholder: theme.Tr("修改要求（可选）", "Optional changes"),
+				Placeholder: placeholder,
 			})
 			frame.Grow(1).MinWidth(0)
 			focused = in.Focused()
@@ -1452,7 +1459,7 @@ func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, load
 			z := float32(0)
 			btn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
 				ID:               "export-ai-regen",
-				Label:            theme.Tr("重新生成", "Regenerate"),
+				Label:            btnLabel,
 				Style:            bui.ButtonSecondary,
 				Loading:          loading,
 				Disabled:         loading,

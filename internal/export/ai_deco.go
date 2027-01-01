@@ -281,8 +281,9 @@ func (c *Controller) cancelAIDecoLocked() {
 	c.aiLoading = false
 }
 
-// ensureAIDecoLocked checks cache or starts an async AI generation when aiDeco is enabled for PNG.
-func (c *Controller) ensureAIDecoLocked() {
+// ensureAIDecoLocked restores cached AI accents for PNG and only starts a new
+// generation request when allowGenerate is true (explicit user toggle).
+func (c *Controller) ensureAIDecoLocked(allowGenerate bool) {
 	if !c.aiDeco || !formatSupportsAIDeco(c.format) || !c.open {
 		return
 	}
@@ -312,6 +313,9 @@ func (c *Controller) ensureAIDecoLocked() {
 		return
 	}
 
+	if !allowGenerate {
+		return
+	}
 	c.startAIDecoGenLocked(key, lang, promptBody, "")
 }
 
