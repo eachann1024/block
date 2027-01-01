@@ -191,16 +191,6 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 			return
 		}
 
-		if entry.ID == plugins.DiagnosticsPluginID {
-			txt := ui.Text(ctx, theme.Tr("Block 内置", "Built into Block")).
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(theme.Ocean().TextSecondary).SingleLine()
-			if theme.GlassShellEnabled() {
-				txt.PaddingX(theme.Space8)
-			}
-			return
-		}
-
 		if installedApp.NeedsUpdate {
 			renderPluginUpdateRequired(ctx)
 		}
@@ -1234,7 +1224,7 @@ func (c *Controller) buildPluginMoreMenuItems(
 		})
 	}
 
-	if pluginID != plugins.DiagnosticsPluginID && hasNotebookAccessSettings(inst.Manifest) {
+	if hasNotebookAccessSettings(inst.Manifest) {
 		items = append(items, c.notebookAccessItem(pluginID))
 	}
 	// Only catalog entries have a store destination.
@@ -1286,14 +1276,12 @@ func (c *Controller) buildPluginMoreMenuItems(
 	}
 
 	// 6. Separator + Uninstall (danger, unified guard with App Store detail).
-	if pluginID != plugins.DiagnosticsPluginID {
-		items = append(items, bui.MenuItemSpec{Separator: true})
-		items = append(items, c.buildUninstallMenuItem("plugin-hdr-uninstall-"+pluginID, pluginID, vs.Loading, func() {
-			if onSelectTab != nil && c.activeSettingsTab == modals.TabPluginPrefix+pluginID {
-				onSelectTab(modals.TabAppStore)
-			}
-		}))
-	}
+	items = append(items, bui.MenuItemSpec{Separator: true})
+	items = append(items, c.buildUninstallMenuItem("plugin-hdr-uninstall-"+pluginID, pluginID, vs.Loading, func() {
+		if onSelectTab != nil && c.activeSettingsTab == modals.TabPluginPrefix+pluginID {
+			onSelectTab(modals.TabAppStore)
+		}
+	}))
 
 	return items
 }

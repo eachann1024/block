@@ -525,7 +525,7 @@ func (ctrl *Controller) storeUpdateState(
 		ctrl.storeUpdateDoneAt = make(map[string]time.Time)
 	}
 	prog, start, active := ctrl.sup.InstallProgress(entry.ID)
-	hasUpdate := isInstalled && entry.ID != plugins.DiagnosticsPluginID && storeEntryHasUpdate(entry, installed)
+	hasUpdate := isInstalled && storeEntryHasUpdate(entry, installed)
 	if active && (hasUpdate || ctrl.storeWasUpdating[entry.ID]) {
 		ctrl.storeWasUpdating[entry.ID] = true
 		delete(ctrl.storeUpdateDoneAt, entry.ID)
@@ -588,7 +588,7 @@ func renderStoreCardAction(
 	}
 	pal := theme.Ocean()
 	entry := card.entry
-	hasUpdate := card.isInstalled && entry.ID != plugins.DiagnosticsPluginID && storeEntryHasUpdate(entry, card.installed)
+	hasUpdate := card.isInstalled && storeEntryHasUpdate(entry, card.installed)
 	updating, done, prog, startedAt := ctrl.storeUpdateState(c, entry, card.installed, card.isInstalled)
 	if hasUpdate || updating || done {
 		pluginBusy := ctrl.sup.IsPluginBusyAnyNotebook(entry.ID)

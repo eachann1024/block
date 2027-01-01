@@ -109,7 +109,7 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("load local seed %q: %w", dir, err)
 		}
-		if m.ID == plugins.DiagnosticsPluginID || matchesSet(blocklist, m.ID, m.Repo) {
+		if matchesSet(blocklist, m.ID, m.Repo) {
 			continue
 		}
 		if err := plugins.ValidatePluginLanguages(dir, m); err != nil {
@@ -562,7 +562,7 @@ func verifyRemotePlugin(
 	if err != nil {
 		return nil, err
 	}
-	if m.ID == plugins.DiagnosticsPluginID || matchesSet(blocklist, m.ID, m.Repo, repo.FullName) {
+	if matchesSet(blocklist, m.ID, m.Repo, repo.FullName) {
 		return nil, nil
 	}
 	if err := plugins.ValidatePluginLanguages(pluginRoot, m); err != nil {
@@ -736,9 +736,6 @@ func loadVerifiedRegistry(path string) (verifiedRegistry, error) {
 		if id == "" || !isValidRepoSlug(repo) || !plugins.IsOfficialRepo(repo) {
 			return reg, fmt.Errorf("invalid verified binding %q -> %q (must belong to blockmd-plugins/)", rawID, rawRepo)
 		}
-		if id == plugins.DiagnosticsPluginID {
-			return reg, fmt.Errorf("verified registry must not include reserved id %q", id)
-		}
 		if prevRepo, exists := reg.idToRepo[id]; exists {
 			return reg, fmt.Errorf("duplicate normalized verified id %q (%q and %q)", id, prevRepo, repo)
 		}
@@ -796,9 +793,6 @@ func (r verifiedRegistry) validateApps(apps []plugins.StoreAppEntry) error {
 		repo := normalizeKey(app.Repo)
 		if id == "" || repo == "" {
 			return fmt.Errorf("store entry missing id or repo: %+v", app)
-		}
-		if id == plugins.DiagnosticsPluginID {
-			return fmt.Errorf("reserved app id %q must not be published", id)
 		}
 		if _, dup := byID[id]; dup {
 			return fmt.Errorf("duplicate app id %q", id)

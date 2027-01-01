@@ -45,7 +45,7 @@ func offersThemes(a InstalledApp) bool {
 // whose settings page just repeats the preset picker. Keep a management path
 // when a package cannot offer a tile.
 func (s *Supervisor) ManagedInAppearance(a InstalledApp) bool {
-	if !offersThemes(a) || a.Manifest.ID == glassShellID || s.hidden(a.Manifest.ID, "themes", "*") {
+	if !offersThemes(a) || s.hidden(a.Manifest.ID, "themes", "*") {
 		return false
 	}
 	other := *a.Manifest.Contributes
@@ -76,7 +76,7 @@ func (s *Supervisor) ThemeChoices() ([]theme.SkinChoice, [2]string) {
 	}
 	for _, a := range s.installed {
 		m := a.Manifest
-		if m.ID == glassShellID || !offersThemes(a) || s.hidden(m.ID, "themes", "*") {
+		if !offersThemes(a) || s.hidden(m.ID, "themes", "*") {
 			continue
 		}
 		for _, t := range m.Contributes.Themes {
@@ -138,10 +138,6 @@ func resolveThemes(installed []InstalledApp, next *displayPreferences, strict bo
 		pair = *next.Themes
 	}
 	for i, key := range []*string{&pair.Light, &pair.Dark} {
-		// The retired glass package is identical to the built-in theme.
-		if *key == glassShellID+"/lustre-glass" {
-			*key = ""
-		}
 		if i == 1 && *key == pair.Light {
 			pair.skins[1] = pair.skins[0]
 			continue

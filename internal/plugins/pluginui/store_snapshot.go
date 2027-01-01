@@ -81,7 +81,7 @@ func (c *Controller) storeBase() *storeBaseSnapshot {
 			source:      storeAppSource(c, entry, app, isInstalled),
 			downloads:   max(0, entry.Downloads),
 		})
-		if isInstalled && entry.ID != plugins.DiagnosticsPluginID && storeEntryHasUpdate(entry, app) {
+		if isInstalled && storeEntryHasUpdate(entry, app) {
 			snap.updatable = append(snap.updatable, entry)
 		}
 	}

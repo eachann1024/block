@@ -86,9 +86,6 @@ func (s *Supervisor) DisplayEntries() []DisplayEntry {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, a := range s.installed {
-		if a.Manifest.ID == DiagnosticsPluginID {
-			continue
-		}
 		m := a.Manifest
 		name := m.Name.Resolve(loc)
 		add := func(kind, id, label string) {

@@ -441,7 +441,7 @@ func renderStoreHeroPrimaryAction(
 ) (handled, hovered bool) {
 	pal := theme.Ocean()
 	entry := card.entry
-	hasUpdate := card.isInstalled && entry.ID != plugins.DiagnosticsPluginID && storeEntryHasUpdate(entry, card.installed)
+	hasUpdate := card.isInstalled && storeEntryHasUpdate(entry, card.installed)
 	updating, done, prog, startedAt := ctrl.storeUpdateState(c, entry, card.installed, card.isInstalled)
 
 	if hasUpdate || updating || done {

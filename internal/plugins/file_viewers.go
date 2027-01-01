@@ -422,9 +422,6 @@ func SyncActiveFileViewers(installed []InstalledApp) {
 		if !app.Enabled || app.InstallDir == "" || app.Manifest.Contributes == nil || len(app.Manifest.Contributes.FileViewers) == 0 {
 			continue
 		}
-		if app.Manifest.ID == DiagnosticsPluginID {
-			continue
-		}
 		root, err := os.OpenRoot(app.InstallDir)
 		if err != nil {
 			continue

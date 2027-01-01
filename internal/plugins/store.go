@@ -87,9 +87,6 @@ type InstalledApp struct {
 	InstalledAt time.Time `json:"installed_at"`
 }
 
-// DiagnosticsPluginID uses Block's built-in Performance & Usage window.
-const DiagnosticsPluginID = "block-diagnostics"
-
 const (
 	installSourceFile = ".block-install-source"
 	localTrackFile    = ".block-local-dev"
@@ -504,7 +501,7 @@ func (s *StoreManager) enabledSnapshotLocked() enabledSnapshot {
 }
 
 func (state enabledSnapshot) enabled(id string) bool {
-	return state.disabled != nil && id != DiagnosticsPluginID && !state.disabled[id]
+	return state.disabled != nil && !state.disabled[id]
 }
 
 func (state enabledSnapshot) apply(app *InstalledApp) {
@@ -533,9 +530,6 @@ func (s *StoreManager) refreshEnabled(apps []InstalledApp) {
 
 // IsEnabled reports whether pluginID is currently enabled (defaults to true).
 func (s *StoreManager) IsEnabled(pluginID string) bool {
-	if pluginID == DiagnosticsPluginID {
-		return false
-	}
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
 	return s.enabledSnapshotLocked().enabled(pluginID)
@@ -543,9 +537,6 @@ func (s *StoreManager) IsEnabled(pluginID string) bool {
 
 // SetEnabled persists the enabled/disabled state for an installed plugin.
 func (s *StoreManager) SetEnabled(pluginID string, enabled bool) error {
-	if pluginID == DiagnosticsPluginID && enabled {
-		return errors.New("Performance & Usage is built into Block")
-	}
 	if !pluginIDRe.MatchString(pluginID) {
 		return fmt.Errorf("invalid plugin id %q", pluginID)
 	}
@@ -864,7 +855,7 @@ func hiddenCatalogEntry(entry StoreAppEntry) bool {
 	if entry.ID == collaborationEntry.ID && entry.DownloadURL != collaborationEntry.DownloadURL {
 		return true
 	}
-	return entry.ID == "" || entry.ID == DiagnosticsPluginID || storedata.Blocklisted(entry.ID, entry.Repo)
+	return entry.ID == "" || storedata.Blocklisted(entry.ID, entry.Repo)
 }
 
 func filterStoreIndex(idx *StoreIndex) *StoreIndex {
@@ -2233,9 +2224,6 @@ func validateCandidateDirWithOptions(tmpDir string, entry *StoreAppEntry, localD
 	m, err := loadManifestWithOptions(tmpDir, allowLenient)
 	if err != nil {
 		return nil, err
-	}
-	if m.ID == DiagnosticsPluginID {
-		return nil, errors.New("Performance & Usage is built into Block")
 	}
 	if entry != nil {
 		if m.ID != entry.ID || m.Version != strings.TrimPrefix(entry.Version, "v") {

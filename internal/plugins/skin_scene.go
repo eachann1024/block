@@ -113,12 +113,6 @@ func readScene(root *os.Root, skin, name string) ([]theme.SceneLayer, error) {
 	}
 	file := path.Join(path.Dir(skin), name+".scene.json")
 	raw, err := readPluginFile(root, file, 128<<10)
-	// Version 1 packs could reference a named scene without including its tracks.
-	if errors.Is(err, os.ErrNotExist) {
-		if fallback, fallbackErr := bundledScenes.ReadFile("scenes/" + name + ".scene.json"); fallbackErr == nil {
-			raw, err = fallback, nil
-		}
-	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}

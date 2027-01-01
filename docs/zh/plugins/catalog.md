@@ -76,7 +76,6 @@
 | `block-collab` | 内嵌 | `settings_page` |
 | `block-copy-path` | blockmd-plugins/block-copy-path | `settings_page`, `storage`, `ui:commands`, `ui:sidebar`, `notes:path`, `system:clipboard_write` |
 | `block-file-icons` | blockmd-plugins/block-file-icons | `settings_page`, `storage`, `ui:sidebar` |
-| `block-glass-shell` | 内嵌 | `themes`, `settings_page` |
 | `block-image-host` | blockmd-plugins/block-image-host | `settings_page`, `storage`, `notes:read`, `notes:write`, `network`, `events:note_saved`, `system:fs`, `system:clipboard_read`, `system:clipboard_write`, `ui:menubar`, `ui:commands` |
 | `block-ocean` | blockmd-plugins/block-ocean | `settings_page`, `ui:appearance` |
 | `block-solid-shell` | 内嵌 | `themes`, `settings_page`, `ui:appearance` |

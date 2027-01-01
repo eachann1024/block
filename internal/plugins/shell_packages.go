@@ -16,7 +16,7 @@ import (
 
 // Use package metadata for identity so updates and saved presets follow
 // the original store package even if its display name changes.
-var solidShellID, glassShellID string
+var solidShellID string
 var solidShellSeed builtinSeed
 var solidShellSpec *theme.ThemeSkinSpec
 
@@ -53,8 +53,6 @@ func init() {
 			solidShellID = entry.ID
 			solidShellSpec = skin
 			solidShellSeed = builtinSeed{Entry: entry, FS: shellPackages, Sub: dir}
-		case "glass":
-			glassShellID = entry.ID
 		}
 	}
 }

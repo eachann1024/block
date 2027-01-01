@@ -631,7 +631,7 @@ func loadPersistedPluginAssocExtensions(appDataDir string) ([]string, error) {
 		if loadErr != nil || m.ID != e.Name() {
 			continue
 		}
-		if m.ID == DiagnosticsPluginID || disabled[m.ID] {
+		if disabled[m.ID] {
 			continue
 		}
 		if m.Contributes == nil || (len(m.Contributes.Languages) == 0 && len(m.Contributes.FileViewers) == 0) {

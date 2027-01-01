@@ -1202,10 +1202,10 @@ func (s *Supervisor) Catalog() *StoreIndex {
 	return s.catalog
 }
 
-// UserInstalled excludes the internal diagnostics entry from management surfaces.
+// UserInstalled reports whether the installed entry has a plugin identity.
 // Call on entries from the installed snapshot, never on development sources.
 func (a InstalledApp) UserInstalled() bool {
-	return a.Manifest.ID != "" && a.Manifest.ID != DiagnosticsPluginID
+	return a.Manifest.ID != ""
 }
 
 func (s *Supervisor) Installed() []InstalledApp {
@@ -1847,7 +1847,7 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 	}
 	queue := make([]StoreAppEntry, 0, len(entries))
 	for _, entry := range entries {
-		if entry.ID == "" || entry.ID == DiagnosticsPluginID || devIDs[entry.ID] || s.isPluginBusyLocked(entry.ID) {
+		if entry.ID == "" || devIDs[entry.ID] || s.isPluginBusyLocked(entry.ID) {
 			continue
 		}
 		queue = append(queue, entry)
@@ -2229,7 +2229,7 @@ func (s *Supervisor) applyInstalledLocked(inst *InstalledApp, removedID string, 
 func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp, err error, onInstalled func(pluginID string), wasUpdate bool) {
 	// 用户亲手装的（AI 创建、开发目录、链接/本地导入）一律启用；商店后台更新保留原开关。
 	if err == nil && inst != nil && (installingKey == "__dev__" || installingKey == "__manual__") &&
-		inst.Manifest.ID != DiagnosticsPluginID && !inst.NeedsUpdate && !s.store.IsEnabled(inst.Manifest.ID) {
+		!inst.NeedsUpdate && !s.store.IsEnabled(inst.Manifest.ID) {
 		if s.store.SetEnabled(inst.Manifest.ID, true) == nil {
 			inst.Enabled = true
 		}
