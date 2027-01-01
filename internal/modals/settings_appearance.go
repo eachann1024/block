@@ -207,6 +207,8 @@ func (m *Manager) appearanceEffects(c *ui.Context, width float32, st model.AppSt
 	})
 }
 
+var accentTileColors = [...]model.AccentColor{model.AccentBlue, model.AccentGreen, model.AccentClay}
+
 func (m *Manager) appearanceAccent(c *ui.Context, width float32, st model.AppState) {
 	if theme.SkinControlsColors() && !theme.SkinUsesAppAccent() {
 		if m.appearanceMenu.id == "settings-accent" {
@@ -214,7 +216,7 @@ func (m *Manager) appearanceAccent(c *ui.Context, width float32, st model.AppSta
 		}
 		return
 	}
-	colors := []model.AccentColor{model.AccentBlue, model.AccentGreen, model.AccentClay}
+	colors := accentTileColors[:]
 	active := max(0, slices.Index(colors, st.AccentColor))
 	dark := theme.Ocean().Dark
 	options := []bui.SegmentOption{
@@ -229,6 +231,45 @@ func (m *Manager) appearanceAccent(c *ui.Context, width float32, st model.AppSta
 	if m.appearanceChoice(c, width, theme.Tr("强调色", "Accent"), "settings-accent", &active, options) {
 		m.mutateState(func(s *model.AppState) { s.AccentColor = colors[active] })
 	}
+}
+
+const accentTileWidth float32 = 100
+
+func accentTiles(c *ui.Context, id, label string, active *int, options []bui.SegmentOption) bool {
+	prev := *active
+	pal := theme.Ocean()
+	seg := ui.SegmentedBase(c.Key(id), active, len(options))
+	track := seg.Track.Gap(theme.Space8).AlignItems(ui.Center).Label(label)
+	bui.Probe(track, id)
+	track.Children(func() {
+		for i, opt := range options {
+			item := seg.Segment(i).Width(accentTileWidth).Height(theme.HeightLarge).Center().
+				Radius(theme.RadiusLG).Label(opt.Label).Cursor(ui.CursorPointer)
+			bui.Probe(item, opt.ID)
+			selected, hovered := i == *active, item.Hovered()
+			bui.TactileCard(item, hovered, item.Pressed(), selected, false)
+			ink := *opt.DotColor
+			fg := ink.Mix(pal.Text, .28)
+			if selected {
+				fg = theme.OceanLight.AccentText
+				if pal.Dark {
+					fg = theme.OceanDark.AccentText
+				}
+			}
+			item.Draw(func(p *ui.Painter, r ui.Rect) {
+				paintAccentTile(p, r, accentTileColors[i], ink, pal.Paper, selected, hovered)
+			})
+			item.Children(func() {
+				bui.ControlText(c, opt.Label, theme.FontBody, theme.LineBody, theme.WeightTitle).TextColor(fg)
+				if selected {
+					ui.Box(c).Absolute().Right(theme.Space8).Top((theme.HeightLarge - theme.IconMicro) / 2).Children(func() {
+						icons.DrawStroke(c, icons.Check, theme.IconMicro, fg)
+					})
+				}
+			})
+		}
+	})
+	return prev != *active
 }
 
 func (m *Manager) appearanceChoices() ([]theme.SkinChoice, [2]string) {
@@ -262,7 +303,7 @@ type appearanceMenu struct {
 	bui.DropdownSelectState
 }
 
-func (m *Manager) choiceFits(c *ui.Context, width float32, label string, options []bui.SegmentOption) bool {
+func (m *Manager) choiceFits(c *ui.Context, width float32, label, id string, options []bui.SegmentOption) bool {
 	if width > 0 && width < appearanceStackWidth {
 		return false
 	}
@@ -280,13 +321,14 @@ func (m *Manager) choiceFits(c *ui.Context, width float32, label string, options
 		w, _ := c.MeasureText(0, ui.Span{Text: text, Size: theme.FontBody, Weight: theme.WeightTitle})
 		return w
 	}
-	need := measure(label) + theme.Space16 + 2*theme.Space2 + 2*theme.GlassAccessibleBorderWidth
-	for _, opt := range options {
-		w := measure(opt.Label) + 2*theme.Space12
-		if opt.DotColor != nil {
-			w += theme.StoreStatusDotSize + theme.Space6
+	need := measure(label) + theme.Space16 + 2*theme.GlassAccessibleBorderWidth
+	if id == "settings-accent" {
+		need += float32(len(options))*accentTileWidth + float32(len(options)-1)*theme.Space8
+	} else {
+		need += 2 * theme.Space2
+		for _, opt := range options {
+			need += max(measure(opt.Label)+2*theme.Space12, 2*theme.HeightCompact)
 		}
-		need += max(w, 2*theme.HeightCompact)
 	}
 	m.appearanceWidths[label] = need
 	return width <= 0 || need <= width
@@ -297,9 +339,13 @@ func (m *Manager) appearanceChoice(c *ui.Context, width float32, label, id strin
 	menu := &m.appearanceMenu
 	appearanceRow(c, width, label, func() {
 		open := menu.Open && menu.id == id
-		if m.choiceFits(c, width, label, options) {
+		if m.choiceFits(c, width, label, id, options) {
 			if open {
 				menu.Open = false
+			}
+			if id == "settings-accent" {
+				changed = accentTiles(c, id, label, active, options)
+				return
 			}
 			changed = bui.SegmentedControlWithOptions(c, id, active, options, bui.SegmentedControlOptions{AccessibilityLabel: label})
 			return

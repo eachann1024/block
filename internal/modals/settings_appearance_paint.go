@@ -10,8 +10,7 @@ import (
 
 // Each tile frames the top-left corner of a window at half size, where the
 // two shells differ. Content uses language-neutral skeleton bars so layout,
-// selection and accent colors read at a glance without competing with the
-// typography sample below.
+// selection and accent colors read at a glance.
 const (
 	themeTileScale  float32 = 0.5
 	themeTileHeight float32 = 136
@@ -226,4 +225,40 @@ func paintSwatch(p *ui.Painter, r ui.Rect, s theme.SkinSwatch, pal theme.Palette
 			p.Line(x+5*dx, y+5*dy, x+7*dx, y+7*dy, 1, pal.Text)
 		}
 	}
+}
+
+// Landscape coordinates use the 100 × 36 design grid inside the selection ring.
+func paintAccentTile(p *ui.Painter, r ui.Rect, scene model.AccentColor, ink, paper ui.Color, selected, hovered bool) {
+	bg, relief := paper.Mix(ink, .13), ink
+	if selected {
+		p.Stroke(r, ink, theme.RadiusLG, 1.5)
+		const inset = 3
+		r = ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}
+		bg, relief = ink, paper
+	}
+	if hovered {
+		bg = bg.Mix(relief, .08)
+	}
+	p.Fill(r, bg, theme.RadiusMD)
+	p.Clip(r, theme.RadiusMD, func() {
+		t := ui.Scaling(r.W/accentTileWidth, r.H/theme.HeightLarge).Then(ui.Translation(r.X, r.Y))
+		p.Transform(t, 0, 0, func() {
+			var far, near, sun ui.Path
+			switch scene {
+			case model.AccentBlue:
+				far.MoveTo(0, 19).QuadTo(11, 11, 24, 22).QuadTo(37, 33, 52, 26).QuadTo(67, 19, 81, 27).LineTo(100, 18)
+				near.MoveTo(0, 27).QuadTo(9, 20, 22, 28).QuadTo(35, 36, 49, 31).QuadTo(63, 26, 76, 32).QuadTo(89, 38, 100, 27)
+			case model.AccentGreen:
+				far.MoveTo(0, 18).LineTo(10, 12).LineTo(27, 25).LineTo(39, 21).LineTo(64, 31).LineTo(87, 22).LineTo(100, 25)
+				near.MoveTo(0, 28).LineTo(17, 19).LineTo(35, 30).LineTo(54, 33).LineTo(78, 29).LineTo(86, 31).LineTo(100, 24)
+			case model.AccentClay:
+				far.MoveTo(0, 23).QuadTo(24, 9, 39, 25).QuadTo(54, 41, 100, 19)
+				near.MoveTo(0, 17).QuadTo(12, 19, 22, 27).QuadTo(32, 35, 63, 31).QuadTo(82, 23, 100, 29)
+			}
+			sun.Circle(16, 10, 4)
+			p.FillPath(&sun, theme.OceanLight.Paper)
+			p.FillPath(far.LineTo(100, 36).LineTo(0, 36).Close(), relief.Alpha(.22))
+			p.FillPath(near.LineTo(100, 36).LineTo(0, 36).Close(), relief.Alpha(.45))
+		})
+	})
 }
