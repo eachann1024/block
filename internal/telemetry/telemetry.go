@@ -120,6 +120,7 @@ type Config struct {
 	NoteCount     func() int
 	AIBackend     func() string
 	Plugins       func() []string
+	Features      func() map[string]bool
 	StoreInstalls func() map[string]int
 	Startup       func() time.Duration
 	DirtyExit     func() bool
@@ -133,20 +134,21 @@ type record struct {
 }
 
 type payload struct {
-	ID            string         `json:"id"`
-	V             string         `json:"v"`
-	OS            string         `json:"os"`
-	OSV           string         `json:"osv"`
-	Arch          string         `json:"arch"`
-	Lang          string         `json:"lang"`
-	Theme         string         `json:"theme,omitempty"`
-	UpdateSrc     string         `json:"update_src,omitempty"`
-	Notes         string         `json:"notes,omitempty"`
-	AI            string         `json:"ai,omitempty"`
-	Plugins       []string       `json:"plugins,omitempty"`
-	StoreInstalls map[string]int `json:"store_installs,omitempty"`
-	Startup       string         `json:"startup,omitempty"`
-	DirtyExit     bool           `json:"dirty_exit,omitempty"`
+	ID            string          `json:"id"`
+	V             string          `json:"v"`
+	OS            string          `json:"os"`
+	OSV           string          `json:"osv"`
+	Arch          string          `json:"arch"`
+	Lang          string          `json:"lang"`
+	Theme         string          `json:"theme,omitempty"`
+	UpdateSrc     string          `json:"update_src,omitempty"`
+	Notes         string          `json:"notes,omitempty"`
+	AI            string          `json:"ai,omitempty"`
+	Features      map[string]bool `json:"features,omitempty"`
+	Plugins       []string        `json:"plugins,omitempty"`
+	StoreInstalls map[string]int  `json:"store_installs,omitempty"`
+	Startup       string          `json:"startup,omitempty"`
+	DirtyExit     bool            `json:"dirty_exit,omitempty"`
 }
 
 var startOnce sync.Once
@@ -299,8 +301,16 @@ func check(ctx context.Context, cfg Config) (counted string, err error) {
 	if cfg.AIBackend != nil {
 		p.AI = normalizeAI(cfg.AIBackend())
 	}
+	if cfg.Features != nil {
+		p.Features = cfg.Features()
+	}
 	if cfg.Plugins != nil {
-		p.Plugins = sanitizePlugins(cfg.Plugins())
+		ids := cfg.Plugins()
+		p.Plugins = sanitizePlugins(ids)
+		if ids != nil && p.Features != nil {
+			p.Features["plugins"] = len(ids) > 0
+			p.Features["custom_plugins"] = slices.Contains(ids, "custom")
+		}
 	}
 	if cfg.StoreInstalls != nil {
 		// Bound the daily ping even for large catalogs. Send a rotating

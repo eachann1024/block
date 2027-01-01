@@ -702,8 +702,9 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 				}
 				return w.ai.TelemetryBackendCategory()
 			},
+			Features: w.telemetryFeatures,
 			Plugins: func() []string {
-				if sup := w.Plugins(); sup != nil {
+				if sup := w.Plugins(); sup != nil && os.Getenv("BLOCKMD_STORE_URL") == "" {
 					return sup.EnabledTelemetryPluginIDs()
 				}
 				return nil

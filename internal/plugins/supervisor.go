@@ -1216,9 +1216,15 @@ func (s *Supervisor) Installed() []InstalledApp {
 	return out
 }
 
+// InstalledReady reports whether installed extensions have been loaded.
+func (s *Supervisor) InstalledReady() bool { return s.hydrated.Load() }
+
 // EnabledTelemetryPluginIDs returns enabled official store plugin IDs and folds
 // any enabled local or unofficial custom plugins into a single "custom" marker.
 func (s *Supervisor) EnabledTelemetryPluginIDs() []string {
+	if !s.InstalledReady() {
+		return nil
+	}
 	s.mu.RLock()
 	catalog := s.catalog
 	installed := append([]InstalledApp(nil), s.installed...)
@@ -1233,7 +1239,7 @@ func (s *Supervisor) EnabledTelemetryPluginIDs() []string {
 		}
 	}
 
-	var out []string
+	out := []string{}
 	seen := make(map[string]bool)
 	hasCustom := false
 	for _, inst := range installed {
@@ -1242,7 +1248,7 @@ func (s *Supervisor) EnabledTelemetryPluginIDs() []string {
 		}
 		id := strings.TrimSpace(inst.Manifest.ID)
 		entry, ok := officialEntries[id]
-		if ok && s.store != nil && s.store.MatchesOfficialSource(inst, entry) {
+		if !inst.Dev && (inst.nativeCollaboration || (ok && s.store != nil && s.store.MatchesOfficialSource(inst, entry))) {
 			norm := strings.ToLower(id)
 			if !seen[norm] {
 				seen[norm] = true
