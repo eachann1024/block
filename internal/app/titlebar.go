@@ -377,6 +377,8 @@ type TitlebarProps struct {
 	OnOpenExternal     func()
 	OnCopyPath         func(path string)
 	OnRevealPath       func(path string)
+	TreeEntries        []model.FileEntry
+	OnRevealInTree     func(path string)
 	NoteStats          func() (characters, blocks int)
 	PageStats          func() []PageMenuStat
 	OnPreviewZoomStep  func(factor float32)
@@ -2121,7 +2123,7 @@ func buildTabContextItems(p TitlebarProps) []bui.MenuItemSpec {
 	icRight := icons.TabCloseRight
 	icAll := icons.TabCloseAll
 	icReveal := icons.FolderReveal
-	var pluginItems []bui.MenuItemSpec
+	var items []bui.MenuItemSpec
 	for _, pm := range p.PluginTabMenu {
 		pmItem := pm
 		spec := bui.MenuItemSpec{
@@ -2140,13 +2142,25 @@ func buildTabContextItems(p TitlebarProps) []bui.MenuItemSpec {
 				pluginui.DrawDuoSpec(c, icSpec, size, colors)
 			}
 		}
-		pluginItems = append(pluginItems, spec)
+		items = append(items, spec)
 	}
-	pluginItems = bui.PluginMenuGroup(pluginItems, &p.MenuState.PluginMenuExpanded)
-	if len(pluginItems) > 0 {
-		pluginItems = append(pluginItems, bui.MenuItemSpec{Separator: true})
+	items = bui.PluginMenuGroup(items, &p.MenuState.PluginMenuExpanded)
+	if len(items) > 0 {
+		items = append(items, bui.MenuItemSpec{Separator: true})
 	}
-	return append(pluginItems, []bui.MenuItemSpec{
+	if entry := findFileEntryByPath(p.TreeEntries, target); entry != nil && !entry.IsDir && p.OnRevealInTree != nil {
+		treeIcon := icons.FolderOpen
+		items = append(items, bui.MenuItemSpec{
+			ID:    "tab-menu-reveal-tree",
+			Label: theme.Tr("在文件树中查看", "Reveal in File Tree"),
+			Icon:  &treeIcon,
+			OnClick: func() {
+				p.MenuState.Close()
+				p.OnRevealInTree(target)
+			},
+		})
+	}
+	return append(items, []bui.MenuItemSpec{
 		{
 			ID:       "tab-menu-reveal",
 			Label:    revealFileLabel(),

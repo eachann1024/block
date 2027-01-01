@@ -10030,7 +10030,23 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				},
 				OnCopyPath:   func(string) { w.notifyPathCopied() },
 				OnRevealPath: w.revealInShell,
-				NoteStats:    noteStats,
+				TreeEntries:  entries,
+				OnRevealInTree: func(target string) {
+					if !layout.SidebarDocked && !layout.SidebarDrawer {
+						w.edgeFloat.DismissAll(w)
+						w.ToggleSidebar(vpW)
+					}
+					w.mu.Lock()
+					w.expandAncestorsLocked(target)
+					w.sidebarUI.SelectSingle(target, false)
+					if target != w.state.ActiveTab {
+						w.sidebarUI.SetSelectedPaths([]string{target})
+					}
+					w.sidebarUI.RevealNotePath = target
+					w.mu.Unlock()
+					w.RequestRedraw()
+				},
+				NoteStats: noteStats,
 				PageStats: func() []PageMenuStat {
 					if activeSurf == nil {
 						return nil
