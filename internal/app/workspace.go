@@ -7176,6 +7176,21 @@ func (w *Workspace) CloseAllTabs() {
 	w.RequestRedraw()
 }
 
+// selectTab follows explicit tab switches without moving the tree on sidebar clicks.
+func (w *Workspace) selectTab(path string) {
+	if err := w.openNoteInternal(path, false, true, 0); err != nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.state.ActiveTab != path || isDraftTabPath(path) || isExternalFile(path, w.state.Folder) {
+		return
+	}
+	w.sidebarUI.SelectSingle(path, false)
+	w.sidebarUI.RevealCursor = false
+	w.sidebarUI.RevealNotePath = path
+}
+
 // StepTab cycles forward (+1) or backward (-1) across open tabs (`Ctrl+Tab` / `Ctrl+Shift+Tab`).
 func (w *Workspace) StepTab(delta int) {
 	if w.modals != nil && w.modals.IsSettingsOpen() {
@@ -7185,7 +7200,7 @@ func (w *Workspace) StepTab(delta int) {
 	next := w.tabOps.Cycle(w.state.OpenTabs, w.state.ActiveTab, delta)
 	w.mu.RUnlock()
 	if next != "" {
-		_ = w.openNoteInternal(next, false, true, 0)
+		w.selectTab(next)
 	}
 }
 
@@ -7195,7 +7210,7 @@ func (w *Workspace) SelectTabOneBased(num int) {
 	next := w.tabOps.SelectOneBased(w.state.OpenTabs, num)
 	w.mu.RUnlock()
 	if next != "" {
-		_ = w.openNoteInternal(next, false, true, 0)
+		w.selectTab(next)
 	}
 }
 
@@ -9918,11 +9933,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnCloseSettings: func() {
 					w.modals.CloseSettings()
 				},
-				OnBack:    w.NavigateBack,
-				OnForward: w.NavigateForward,
-				OnSelectTab: func(path string) {
-					_ = w.openNoteInternal(path, false, true, 0)
-				},
+				OnBack:      w.NavigateBack,
+				OnForward:   w.NavigateForward,
+				OnSelectTab: w.selectTab,
 				OnFocusNoteTitle: func() func() {
 					if noteEditorLive {
 						return w.FocusCurrentNoteTitle
