@@ -416,7 +416,6 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, deco model.Bran
 			bui.SettingsRow(c, theme.Tr("深色主题", "Dark theme"), func() {})
 		}
 		grid := ui.Column(c.Key(prefix+"grid")).FillWidth().Gap(theme.Space12).Padding(0, 0, theme.Space8, 0)
-		note := themeNoteFor(grid)
 		grid.Children(func() {
 			for start := 0; start < len(choices); start += cols {
 				rowFailed := false
@@ -451,7 +450,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, deco model.Bran
 							ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 								// The picture is the control: its edge shows hover and selection.
 								ui.Box(c).FillWidth().Height(themeTileHeight).Draw(func(p *ui.Painter, r ui.Rect) {
-									note.paintTile(p, r, choice, dark, deco)
+									paintThemeTile(p, r, choice, dark, deco)
 									edge, line := pal.Hairline, float32(1)
 									if active {
 										edge, line = pal.Accent, theme.Space2

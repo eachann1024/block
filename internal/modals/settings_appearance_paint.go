@@ -9,15 +9,16 @@ import (
 )
 
 // Each tile frames the top-left corner of a window at half size, where the
-// two shells differ. The other edges run past the tile, so labels and icons
-// stay legible instead of shrinking with a whole window.
+// two shells differ. Content uses language-neutral skeleton bars so layout,
+// selection and accent colors read at a glance without competing with the
+// typography sample below.
 const (
 	themeTileScale  float32 = 0.5
 	themeTileHeight float32 = 136
 	themeSideWidth  float32 = 200
 )
 
-func (n *themeNoteSample) paintTile(p *ui.Painter, r ui.Rect, choice theme.SkinChoice, dark bool, deco model.BrandDeco) {
+func paintThemeTile(p *ui.Painter, r ui.Rect, choice theme.SkinChoice, dark bool, deco model.BrandDeco) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
@@ -34,15 +35,15 @@ func (n *themeNoteSample) paintTile(p *ui.Painter, r ui.Rect, choice theme.SkinC
 			p.Fill(win, s.Shell, 0)
 			t := ui.Scaling(themeTileScale, themeTileScale).Then(ui.Translation(win.X, win.Y))
 			p.Transform(t, 0, 0, func() {
-				n.paintWorkspace(p, s, glass, deco, win.W/themeTileScale, win.H/themeTileScale)
+				paintThemeWorkspace(p, s, glass, deco, win.W/themeTileScale, win.H/themeTileScale)
 			})
 		})
 		p.Stroke(win, s.SelectedBorder, theme.RadiusMD, 1)
 	})
 }
 
-// paintWorkspace follows the window's own metrics. w and h reach past the tile.
-func (n *themeNoteSample) paintWorkspace(p *ui.Painter, s theme.Palette, glass bool, deco model.BrandDeco, w, h float32) {
+// paintThemeWorkspace follows the window's own metrics. w and h reach past the tile.
+func paintThemeWorkspace(p *ui.Painter, s theme.Palette, glass bool, deco model.BrandDeco, w, h float32) {
 	const side = themeSideWidth
 	const gap = theme.GlassShellPad
 	muted, g := s.TextSecondary, s.Glass(false)
@@ -51,13 +52,15 @@ func (n *themeNoteSample) paintWorkspace(p *ui.Painter, s theme.Palette, glass b
 		const size = theme.IconChrome
 		icons.PaintLayers(p, glyph, ui.Rect{X: cx - size/2, Y: cy - size/2, W: size, H: size}, colors)
 	}
+	bar := func(x, cy, bw, bh float32, ink ui.Color) {
+		p.Fill(ui.Rect{X: x, Y: cy - bh/2, W: bw, H: bh}, ink, bh/2)
+	}
 	mutedIcon := s.DuoIconColors(muted)
 	activeIcon := s.LitDuoIconColors(s.Accent)
-	text := func(l *ui.TextLayout, x, cy float32, ink ui.Color) float32 {
-		tw, th := l.Size()
-		p.TextLayout(l, x, cy-th/2, ink)
-		return x + tw
-	}
+	barMuted := s.TextSecondary.Alpha(0.32)
+	barActive := s.Text.Alpha(0.46)
+	barTitle := s.Text.Alpha(0.60)
+	barHeading := s.Text.Alpha(0.45)
 
 	sideX, barY := float32(0), theme.TitleBarHeight/2
 	paper := ui.Rect{X: side, Y: theme.TitleBarHeight, W: w, H: h}
@@ -99,13 +102,13 @@ func (n *themeNoteSample) paintWorkspace(p *ui.Painter, s theme.Palette, glass b
 		icon(icons.ArrowLeft, side-46, barY, mutedIcon)
 		icon(icons.ArrowRight, side-18, barY, mutedIcon)
 		icon(icons.FindSearch, 28, 76, mutedIcon)
-		text(n.search, 44, 76, muted)
+		bar(44, 76, 48, 8, barMuted)
 		icon(icons.SortFilter, side-46, 76, mutedIcon)
 		icon(icons.NotePlus, side-18, 76, mutedIcon)
 	}
-	for i, label := range n.files {
+	for i, bw := range [4]float32{56, 92, 74, 62} {
 		cy := rowY + float32(i)*(rowH+theme.Space2) + rowH/2
-		glyph, ink := icons.Note, mutedIcon
+		glyph, ic, ink := icons.Note, mutedIcon, barMuted
 		if i == 0 {
 			glyph = icons.Folder
 		}
@@ -113,10 +116,10 @@ func (n *themeNoteSample) paintWorkspace(p *ui.Painter, s theme.Palette, glass b
 			row := ui.Rect{X: sideX + theme.Space10, Y: cy - rowH/2, W: side - theme.Space20, H: rowH}
 			p.Fill(row, rowBG, rowR)
 			p.Stroke(row, rowBD, rowR, 1.5)
-			ink = activeIcon
+			ic, ink = activeIcon, barActive
 		}
-		icon(glyph, sideX+28, cy, ink)
-		text(label, sideX+44, cy, s.Text)
+		icon(glyph, sideX+28, cy, ic)
+		bar(sideX+44, cy, bw, 8, ink)
 	}
 
 	noteY := paper.Y + theme.HeightCompact
@@ -132,70 +135,35 @@ func (n *themeNoteSample) paintWorkspace(p *ui.Painter, s theme.Palette, glass b
 		icon(icons.ArrowLeft, navX+19, barY, mutedIcon)
 		icon(icons.ArrowRight, navX+45, barY, mutedIcon)
 		tabX := navX + 64 + gap
-		tw, _ := n.tab.Size()
-		capsule(tabX, tw+50)
+		capsule(tabX, 118)
 		icon(icons.Note, tabX+22, barY, mutedIcon)
-		text(n.tab, tabX+36, barY, s.Text)
+		bar(tabX+36, barY, 64, 8, barActive)
 		noteY = paper.Y + gap + theme.GlassTopOverlayClear + theme.Space8
 	} else {
 		icon(icons.Folder, side+20, barY, mutedIcon)
-		x := text(n.notebook, side+34, barY, muted)
-		x = text(n.slash, x+theme.Space8, barY, muted)
-		text(n.tab, x+theme.Space8, barY, s.Text)
+		bar(side+36, barY, 38, 8, barMuted)
+		p.Line(side+81, barY+5, side+87, barY-5, 1.5, s.TextSecondary.Alpha(0.45))
+		bar(side+94, barY, 72, 8, barActive)
 	}
-	n.paintNote(p, paper.X+2*theme.Space20, noteY, s)
+	paintThemeNoteSkeleton(p, paper.X+2*theme.Space20, noteY, s, barTitle, barHeading, barMuted, barActive)
 }
 
-// Cache shaped text on the settings grid. Colors and selection come from
-// each tile, so another appearance or accent never needs a second layout.
-type themeNoteSample struct {
-	font, uiFont string
-	lang         model.LanguageMode
-	epoch        uint64
-
-	search, notebook, slash, tab    *ui.TextLayout
-	files                           [4]*ui.TextLayout
-	title, intro, selected, heading *ui.TextLayout
-}
-
-func themeNoteFor(grid ui.Element) *themeNoteSample {
-	n := ui.Local(grid, "note-sample", func() themeNoteSample { return themeNoteSample{} })
-	font, uiFont, lang, epoch := theme.ResolvedEditorFont(), theme.ResolvedUIFont(), theme.Language(), theme.FontEpoch()
-	if n.font == font && n.uiFont == uiFont && n.lang == lang && n.epoch == epoch && n.title != nil {
-		return n
+func paintThemeNoteSkeleton(p *ui.Painter, x, y float32, s theme.Palette, titleInk, headingInk, bodyInk, selectedInk ui.Color) {
+	bar := func(bx, cy, bw, bh float32, ink ui.Color) {
+		p.Fill(ui.Rect{X: bx, Y: cy - bh/2, W: bw, H: bh}, ink, bh/2)
 	}
-	n.font, n.uiFont, n.lang, n.epoch = font, uiFont, lang, epoch
-	label := func(t string, weight int) *ui.TextLayout {
-		return ui.ShapeText(t, ui.Font{Family: uiFont, Size: theme.FontBody, Weight: weight}, 0)
-	}
-	note := theme.Tr("山间手记", "Field notes")
-	n.search = label(theme.Tr("搜索", "Search"), theme.WeightRegular)
-	n.notebook = label(theme.Tr("旅行", "Travel"), theme.WeightRegular)
-	n.slash = label("/", theme.WeightRegular)
-	n.tab = label(note, theme.WeightControl)
-	for i, name := range [4]string{
-		theme.Tr("随笔", "Journal"), note,
-		theme.Tr("路线草图", "Route sketch"), theme.Tr("随身物品", "Packing list"),
-	} {
-		n.files[i] = label(name, theme.WeightRegular)
-	}
-	prose := func(t string, size float32, weight int) *ui.TextLayout {
-		return ui.ShapeText(t, ui.Font{Family: font, Size: size, Weight: weight, LineHeight: 1.5}, 0)
-	}
-	n.title = prose(note, theme.FontDisplay, theme.WeightTitle)
-	n.intro = prose(theme.Tr("晨光穿过山间薄雾。", "Mist lifts off the trail."), theme.FontEditor, theme.WeightRegular)
-	n.selected = prose(theme.Tr("石桥在溪边慢慢浮现。", "A stone bridge appears."), theme.FontEditor, theme.WeightRegular)
-	n.heading = prose(theme.Tr("沿途记录", "Along the way"), theme.FontSettingsTitle, theme.WeightTitle)
-	return n
-}
-
-func (n *themeNoteSample) paintNote(p *ui.Painter, x, y float32, s theme.Palette) {
-	p.TextLayout(n.title, x, y, s.Text)
-	p.TextLayout(n.intro, x, y+56, s.Text)
-	w, h := n.selected.Size()
-	p.Fill(ui.Rect{X: x - theme.EditorSelectionPadX, Y: y + 82, W: w + 2*theme.EditorSelectionPadX, H: h}, s.EditorSelectionBG(), theme.EditorSelectionRadius)
-	p.TextLayout(n.selected, x, y+82, s.Text)
-	p.TextLayout(n.heading, x, y+120, s.Text)
+	// Title
+	bar(x, y+18, 132, 20, titleInk)
+	// First body line
+	bar(x, y+56, 212, 9, bodyInk)
+	// Selected body line with accent caret
+	sel := ui.Rect{X: x - theme.EditorSelectionPadX, Y: y + 74, W: 162, H: 22}
+	p.Fill(sel, s.EditorSelectionBG(), theme.EditorSelectionRadius)
+	bar(x+2, y+85, 148, 9, selectedInk)
+	p.Fill(ui.Rect{X: sel.X + sel.W - 5, Y: sel.Y + 2, W: 2.5, H: sel.H - 4}, s.Accent, 1.25)
+	// Subheading + trailing body line
+	bar(x, y+122, 92, 13, headingInk)
+	bar(x, y+148, 184, 9, bodyInk)
 }
 
 func paintSwatch(p *ui.Painter, r ui.Rect, s theme.SkinSwatch, pal theme.Palette, active, hover, dark bool) {
