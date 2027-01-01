@@ -239,24 +239,28 @@ func (s *Session) renderEmbedLink(c *ui.Context, line ui.Element, idx int, b *mo
 	// The trailing gutter is already part of the block's hover area.
 	label := theme.Tr("展开", "Expand")
 	inset := s.rightContentInset()
+	bleed := s.writingBandBleed()
+	if s.compactGutter {
+		bleed = compactLinkBandBleed
+	}
+	gap := bleed + theme.Space2
 	size, _, lh := s.textMetrics(b.Kind)
 	lineH := size * lh
 	h := min(lineH, theme.HeightCompact)
 	w := 2 * theme.HeightCompact
 	var btn ui.Element
-	if inset >= w+2*theme.Space4 {
+	if inset >= w+gap {
 		btn = bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 			ID: "expand", Label: label, Style: bui.ButtonSecondary, CompactText: true,
 			Width: w, Height: h,
 		})
 	} else {
-		h = min(h, inset-2*theme.Space2)
+		h = min(h, inset-gap)
 		w = h
 		btn = bui.IconButton(c, icons.ChevronDown, bui.IconButtonOptions{
 			ID: "expand", Label: label, Tooltip: label, Size: h, IconSize: theme.IconAction,
 		})
 	}
-	gap := min(theme.Space4, (inset-w)/2)
 	btn.Absolute().Right(-w - gap).Top((lineH - h) / 2).KeepFocus()
 	if btn.Clicked() {
 		toggle()

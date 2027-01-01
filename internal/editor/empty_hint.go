@@ -68,6 +68,12 @@ func (s *Session) emptyHintFor(b *model.Block, deleteArmed bool) *emptyHintSpec 
 	}
 }
 
+const compactLinkBandBleed = theme.Space2
+
+func (s *Session) writingBandBleed() float32 {
+	return s.bandBleed() + s.scale(theme.Space2)
+}
+
 // Paint on the row behind the handle and marker, without changing text bounds.
 func (s *Session) paintWritingBand(line ui.Element, b *model.Block, empty bool, pal theme.Palette) {
 	alpha := float32(0.55)
@@ -76,7 +82,14 @@ func (s *Session) paintWritingBand(line ui.Element, b *model.Block, empty bool, 
 	}
 	alpha = line.AnimateTo("writing-band", alpha, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.CubicBezier(0.2, 0.8, 0.25, 1)})
 	fill := pal.HintBand.Alpha(alpha)
-	bleed := s.bandBleed() + s.scale(2)
+	bleed := s.writingBandBleed()
+	rightBleed := bleed
+	if s.compactGutter {
+		// Leave room for the expand button without narrowing the text or its hit target.
+		if _, web := s.standaloneWebLink(b); web || s.embedLink(b) != "" {
+			rightBleed = compactLinkBandBleed
+		}
+	}
 	left := s.handleWidth() - s.gutterScale(24+5)
 	// On indented rows, keep the band clear of ancestor guides.
 	if b.Indent > 0 || b.Kind.IsHeading() {
@@ -84,7 +97,7 @@ func (s *Session) paintWritingBand(line ui.Element, b *model.Block, empty bool, 
 	}
 	pad := s.scale(2)
 	line.Draw(func(p *ui.Painter, r ui.Rect) {
-		band := ui.Rect{X: r.X + left, Y: r.Y - pad, W: max(0, r.W-left+bleed), H: r.H + 2*pad}
+		band := ui.Rect{X: r.X + left, Y: r.Y - pad, W: max(0, r.W-left+rightBleed), H: r.H + 2*pad}
 		p.Fill(band, fill, theme.RadiusSM)
 		if empty {
 			bui.RecordBounds("empty-line-band", band)
