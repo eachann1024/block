@@ -120,12 +120,10 @@ func keyGlyphMetrics(glyph icons.Icon, fontSize float32) (svgSize, inkW float32)
 		svgSize = inkW / (16.75 / 24.0)
 	default:
 		// Keep the compact modifier slot while centering the larger SVG inside it.
+		// Plus stays at the same SVG size as modifiers (16.105 vs ⌘'s 20 units) so
+		// the connector reads slightly smaller and lighter than ⌘ instead of towering over it.
 		inkW = fontSize * targetInkEm
 		svgSize = inkW / (16.5 / 24.0)
-		if glyph == icons.Plus {
-			// Match ⌘'s 20-unit height. The plus spans 14.4 units plus round caps.
-			svgSize *= 20.0 / (14.4 + 1.705)
-		}
 	}
 	return svgSize, inkW
 }
