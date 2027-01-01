@@ -36,6 +36,20 @@ type PluginReadme struct {
 	RemoteBase *url.URL
 }
 
+// LocalReadme reads only the installed package, without repository fallback.
+func (app InstalledApp) LocalReadme(locale string) (PluginReadme, error) {
+	en := strings.HasPrefix(strings.ToLower(strings.TrimSpace(locale)), "en")
+	lastErr := ErrReadmeUnavailable
+	for _, p := range app.readmePaths(en) {
+		doc, err := readLocalReadme(p)
+		if err == nil {
+			return PluginReadme{Text: doc, LocalRoot: app.InstallDir}, nil
+		}
+		lastErr = err
+	}
+	return PluginReadme{}, lastErr
+}
+
 // ReadPluginReadme prefers the installed copy when it matches or exceeds the
 // catalog version, falling back to it offline when a newer catalog release is
 // available. Scheme B (Chinese-first): zh uses README.md (or README.zh.md), en
@@ -43,20 +57,10 @@ type PluginReadme struct {
 func (s *StoreManager) ReadPluginReadme(ctx context.Context, entry StoreAppEntry, installed InstalledApp, locale string) (PluginReadme, error) {
 	en := strings.HasPrefix(strings.ToLower(strings.TrimSpace(locale)), "en")
 	catalogNewer := isCatalogVersionNewer(installed.Manifest.Version, entry.Version)
-	var localDoc PluginReadme
-	var hasLocal bool
-	var localErr error
-	for _, p := range installed.readmePaths(en) {
-		doc, err := readLocalReadme(p)
-		if err == nil {
-			localDoc = PluginReadme{Text: doc, LocalRoot: installed.InstallDir}
-			hasLocal = true
-			if !catalogNewer {
-				return localDoc, nil
-			}
-			break
-		}
-		localErr = err
+	localDoc, localErr := installed.LocalReadme(locale)
+	hasLocal := localErr == nil
+	if hasLocal && !catalogNewer {
+		return localDoc, nil
 	}
 	if strings.HasPrefix(strings.TrimSpace(entry.DownloadURL), "builtin://") {
 		if doc, ok := readBuiltinSeedReadme(entry.ID, en); ok {

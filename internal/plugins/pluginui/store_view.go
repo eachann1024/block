@@ -577,7 +577,7 @@ func renderStoreCardAction(
 	c *ui.Context,
 	ctrl *Controller,
 	card storeCard,
-	busy, hasSettings bool,
+	busy bool,
 	installingID string,
 	onSelectTab func(nextTab string),
 	namespaces ...string,
@@ -615,7 +615,7 @@ func renderStoreCardAction(
 		}
 		return actionHandled, actionHovered
 	}
-	if card.isInstalled && hasSettings {
+	if card.isInstalled && card.installed.UserInstalled() {
 		openBtn := storeCardActionButton(c, prefix+"open-"+entry.ID, theme.Tr("打开", "Open"), bui.ButtonSecondary, false, busy, busy)
 		actionHovered = openBtn.Hovered()
 		if openBtn.Clicked() && !busy {
@@ -762,7 +762,7 @@ func storeAppIsReviewed(ctrl *Controller, entry plugins.StoreAppEntry, installed
 	return ctrl.sup.Store().MatchesReviewedSource(installed, entry)
 }
 
-func buildStoreEntries(catalog *plugins.StoreIndex, installed []plugins.InstalledApp) []plugins.StoreAppEntry {
+func buildStoreEntries(catalog *plugins.StoreIndex) []plugins.StoreAppEntry {
 	var all []plugins.StoreAppEntry
 	seen := make(map[string]bool)
 	if catalog != nil {
@@ -773,29 +773,6 @@ func buildStoreEntries(catalog *plugins.StoreIndex, installed []plugins.Installe
 			seen[app.ID] = true
 			all = append(all, app)
 		}
-	}
-	for _, inst := range installed {
-		id := inst.Manifest.ID
-		if id == "" || seen[id] || storedata.Blocklisted(id, inst.Manifest.Repo) {
-			continue
-		}
-		seen[id] = true
-		all = append(all, plugins.StoreAppEntry{
-			App:               inst.Manifest.App,
-			ID:                id,
-			Category:          inst.Manifest.EffectiveCategory(),
-			Name:              inst.Manifest.Name,
-			Version:           inst.Manifest.Version,
-			Beta:              inst.Manifest.Beta,
-			Author:            inst.Manifest.Author,
-			Repo:              inst.Manifest.Repo,
-			Summary:           inst.Manifest.Summary,
-			Permissions:       inst.Manifest.Permissions,
-			PermissionReasons: plugins.ClonePermissionReasons(inst.Manifest.PermissionReasons),
-			Surfaces:          inst.Manifest.Surfaces,
-			FileExtensions:    inst.Manifest.DisplayFileExtensions(),
-			Icon:              inst.Manifest.Icon,
-		})
 	}
 	return all
 }

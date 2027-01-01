@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
@@ -154,8 +153,7 @@ func renderStoreNewCard(c *ui.Context, ctrl *Controller, card storeCard, locale,
 					}
 				})
 				bui.Tooltip(c, meta, theme.Tr("更新于 ", "Updated ")+stamp.Local().Format("2006-01-02 15:04"))
-				hasSettings := card.isInstalled && card.installed.Manifest.HasSettingsPage() && entry.ID != plugins.DiagnosticsPluginID
-				handled, actionHovered = renderStoreCardAction(c, ctrl, card, ctrl.sup.IsInstalling(entry.ID), hasSettings,
+				handled, actionHovered = renderStoreCardAction(c, ctrl, card, ctrl.sup.IsInstalling(entry.ID),
 					installingID, onSelectTab, "app-store-new-")
 			})
 		})

@@ -129,9 +129,6 @@ func renderStoreHero(
 	name := entry.Name.Resolve(locale)
 	summary := strings.TrimSpace(entry.Summary.Resolve(locale))
 	busy := ctrl.sup.IsInstalling(entry.ID)
-	hasSettings := slide.card.isInstalled &&
-		slide.card.installed.Manifest.HasSettingsPage() &&
-		entry.ID != plugins.DiagnosticsPluginID
 
 	wrap := ui.Column(c.Key("app-store-hero")).FillWidth().MinWidth(0).Gap(theme.Space10)
 	bui.Probe(wrap, "app-store-hero")
@@ -270,7 +267,7 @@ func renderStoreHero(
 						actions.Wrap()
 					}
 					actions.Children(func() {
-						pHandled, pHovered := renderStoreHeroPrimaryAction(c, ctrl, slide.card, hc, busy, hasSettings, installingID, onSelectTab)
+						pHandled, pHovered := renderStoreHeroPrimaryAction(c, ctrl, slide.card, hc, busy, installingID, onSelectTab)
 						if pHandled {
 							actionHandled = true
 						}
@@ -438,7 +435,7 @@ func renderStoreHeroPrimaryAction(
 	ctrl *Controller,
 	card storeCard,
 	hc theme.StoreHeroColors,
-	busy, hasSettings bool,
+	busy bool,
 	installingID string,
 	onSelectTab func(nextTab string),
 ) (handled, hovered bool) {
@@ -477,7 +474,7 @@ func renderStoreHeroPrimaryAction(
 		return handled, hovered
 	}
 
-	if card.isInstalled && hasSettings {
+	if card.isInstalled && card.installed.UserInstalled() {
 		btn := renderStoreHeroSurfaceButton(c, "app-store-hero-primary-"+entry.ID, theme.Tr("打开", "Open"), hc, busy)
 		hovered = btn.Hovered()
 		if btn.Clicked() && !busy {

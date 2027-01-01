@@ -30,7 +30,7 @@
      - `get_plugin_status(id)`：返回插件安装/启停/运行态、清单校验错误、`RecentWebViewErrors` 与最近日志尾段；
      - 已同步且启用的开发插件声明 `events:note_saved` 后，可选「导入与开发 → 模拟保存」，也可调用 `simulate_plugin_event({id,event:"note.saved"})` 测试已安装的开发版本。独立沙盒初始化和处理事件共限 10 秒。有 `notes:read` 时可用 `host.notes.read` 读取虚拟笔记 `Sample.md`。其余宿主调用一律阻断，包括写入、联网和发送。结果含 `status`、`sample_reads` 和 `blocked_calls`。本次应用会话可查 `get_plugin_status(id).last_simulation`。回调完成不代表外部操作成功。
      - `reload_plugin(id)`：重载插件沙盒与视图并返回最新状态；
-     - `open_plugin_settings(id)`：直接唤起 Block 并打开目标插件设置页（或商店本地详情页）；
+     - `open_plugin_settings(id)`：直接唤起 Block 并打开「设置 → 已安装」中的目标插件。
      - **8 个笔记工具**。先调 `block_capabilities` 确认版本和模式，再用 `list_notebooks` 选择已注册的 notebook_root。`list_notes` 与 `search_notes` 用 limit 和 offset 翻页，truncated 时续传 next_offset。skipped 非零表示有未覆盖条目。搜索只返回摘要。
      - `pagination_cursors` 表示当前桌面或 stdio 会话可续页。有 `next_cursor` 时，把它作为 `cursor` 和 `offset=next_offset` 一起传回，保持笔记本、前缀、查询与大小写选项不变。列表沿用首次扫描的路径顺序，搜索从首个未返回的匹配处继续。游标单次有效，闲置两分钟或缓存被清理后失效。遇到失效、文件变化或需要刷新时，从零开始重新查询。没有游标时仍可只传 offset。
      - `read_note(path, notebook_root?, offset?, max_bytes?, expected_revision?)` 读取已保存的 UTF-8 原文。续读必须沿用首段 revision，按 next_offset 字节继续，直到 complete 并核对 total_bytes 和 SHA-256。同一桌面或 stdio 会话可复用已核验的分段摘要。每页重新确认文件身份并校验所读字节。版本不符时从头读取，勿拼接不同版本。单次命令仍可用。`open_note` 仅桌面可用。
@@ -63,7 +63,7 @@
 - **汇报安装结果**。按 `reply_instruction` 简述插件名和实际用法。只有 `installed`、`enabled` 为真且诊断正常才报告可用。等待确认时请用户在 Block 查看权限。`settings_opened` 表示是否已请求打开对应界面，`has_settings_page` 表示插件有无设置页。没有设置页时给出实际入口，例如在空行输入 `/` 选择 `block_types` 块，或在命令面板运行命令。
 - **用户调用插件的全部入口**：
   - **独立设置页**（声明了 `surfaces: ["settings_page"]`）：位于 **「设置」左侧导航「已安装」分组**（带运行状态指示点）。页头与设置窗口标题栏由宿主统一渲染 Ocean Paper 拨弦开关（Pluck Switch）、单行合并状态位、主操作/实时进度胶囊与 `⋯` 更多菜单（次要操作、查看说明/应用商店、重新加载与卸载），插件无需也不应自绘启停或卸载按钮。
-  - **无独立设置页的插件**（纯声明式语言扩展、纯文件查看器、部分主题/命令插件）：不占侧栏位置，点击应用商店卡片进入详情页即可管理、启停或卸载。
+  - **「设置 → 已安装」** 每个插件只列一次，包含停用和本地开发插件。没有 `settings_page` 时，Block 显示插件信息和启停开关，在「更多」中可卸载或调整适用的笔记本权限。安装不会向商店目录添加条目。未收录的插件可在「更多 → 查看本地说明」阅读安装包内的 README。
   - **命令与快捷键**（`contributes.commands`）：按 `Cmd/Ctrl + Shift + P` 打开命令面板执行；所有非隐藏命令自动托管在 **「设置 → 快捷键」** 与插件设置页底部「快捷键」分组，用户可自定义或重置按键。
   - **快捷菜单与工具栏**：顶栏拓展按钮（`titlebar_buttons`，可右键取消固定或拖拽排序）、文件树右键（`sidebar_menu`，且文件树原生自带「用默认应用打开」）、标签页右键（`tab_menu`）、编辑器右键（`editor_menu`）、斜杠菜单（`slash_menu`）、页面右上角 `…` 菜单（`page_menu`）、右侧边栏面板（`panels`）、左侧栏分区（`sidebar_sections`）、底部状态栏（`status_items`）与系统菜单栏图标（`menubar_items`）。
   - **自定义文件查看器**（`contributes.file_viewers`）：在文件树点击对应扩展名文件（遵循「显示非 Markdown 文件」设置）、拖入窗口、或经系统「打开方式」直接在独立标签页打开。

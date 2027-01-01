@@ -70,7 +70,7 @@ func (c *Controller) storeBase() *storeBaseSnapshot {
 	for _, app := range installed {
 		installedMap[app.Manifest.ID] = app
 	}
-	entries := buildStoreEntries(catalog, installed)
+	entries := buildStoreEntries(catalog)
 	snap := &storeBaseSnapshot{key: key, items: make([]storeBaseItem, 0, len(entries))}
 	for _, entry := range entries {
 		app, isInstalled := installedMap[entry.ID]
@@ -112,8 +112,8 @@ func (c *Controller) storeView(locale string) *storeViewSnapshot {
 			continue
 		}
 		// Code highlighting packs stay out of the browsing list; they only
-		// surface when searched for or already installed.
-		if query == "" && !it.isInstalled && entry.EffectiveCategory() == plugins.CategoryLanguage {
+		// surface in catalog searches.
+		if query == "" && entry.EffectiveCategory() == plugins.CategoryLanguage {
 			continue
 		}
 		score := 0

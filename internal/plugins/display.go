@@ -73,10 +73,6 @@ func (s *Supervisor) hidden(plugin, kind, id string) bool {
 	return p != nil && p.Hidden[displayKey(plugin, kind, id)]
 }
 
-// SettingsEntryVisible only affects the sidebar. The store can still open a
-// plugin's settings directly so the user can update or remove the plugin.
-func (s *Supervisor) SettingsEntryVisible(id string) bool { return !s.hidden(id, "settings_nav", "*") }
-
 func (s *Supervisor) StatusStripVisible() bool { return !s.hidden("*", "status_strip", "*") }
 
 // DisplayEntries includes hidden entries so a user can always restore them.
@@ -111,9 +107,6 @@ func (s *Supervisor) DisplayEntries() []DisplayEntry {
 				e.Active = picker != nil && picker.PluginID == m.ID
 			}
 			out = append(out, e)
-		}
-		if m.HasSettingsPage() {
-			add("settings_nav", "*", name)
 		}
 		if !a.Enabled {
 			continue
@@ -329,6 +322,9 @@ func (s *Supervisor) applyDisplayTheme(id string) error {
 // SetDisplayEntry persists a single choice. Provider preference is scoped to
 // one kind, so changing a language cannot change tool or menu order.
 func (s *Supervisor) SetDisplayEntry(e DisplayEntry, action string) error {
+	if e.Kind == "settings_nav" {
+		return nil
+	}
 	var order []string
 	if action == "up" || action == "down" {
 		for _, v := range s.DisplayEntries() {

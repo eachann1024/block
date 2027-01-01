@@ -956,17 +956,11 @@ func isMCPAutoApprovableReadOnly(allPerms []Permission) bool {
 	return hasReadOnly
 }
 
-func formatPluginSettingsPath(locale, displayName string, hasSettingsPage bool) string {
+func formatPluginSettingsPath(locale, displayName string) string {
 	if normalizeLocale(locale) == "en" {
-		if hasSettingsPage {
-			return "Settings → Installed → " + displayName
-		}
-		return "Settings → App Store → " + displayName
+		return "Settings → Installed → " + displayName
 	}
-	if hasSettingsPage {
-		return "设置 → 已安装 → " + displayName
-	}
-	return "设置 → 应用商店 → " + displayName
+	return "设置 → 已安装 → " + displayName
 }
 
 // mcpReplyInstructionWithOptions is the single source of the final-reply length
@@ -1159,7 +1153,7 @@ func (s *Supervisor) toolInstallDevPlugin(rawArgs json.RawMessage, opts PluginTo
 	}
 	summary := strings.TrimSpace(staged.Manifest.Summary.Resolve(locale))
 	hasSettingsPage := staged.Manifest.HasSurface(SurfaceSettingsPage)
-	settingsPath := formatPluginSettingsPath(locale, displayName, hasSettingsPage)
+	settingsPath := formatPluginSettingsPath(locale, displayName)
 	replyInstruction := mcpReplyInstructionWithOptions(locale, opts.SuppressOpenSettings)
 	shouldOpenSettings := !staged.IsUpdate
 	if args.OpenSettings != nil {
@@ -1379,7 +1373,7 @@ func (s *Supervisor) toolOpenPluginSettings(rawArgs json.RawMessage) (string, bo
 		return "id is required", true
 	}
 	inst, ok := s.GetInstalled(pluginID)
-	if !ok {
+	if !ok || !inst.UserInstalled() {
 		return fmt.Sprintf("plugin %q is not installed", pluginID), true
 	}
 	locale := s.Locale()
@@ -1388,7 +1382,7 @@ func (s *Supervisor) toolOpenPluginSettings(rawArgs json.RawMessage) (string, bo
 		displayName = inst.Manifest.ID
 	}
 	hasSettingsPage := inst.Manifest.HasSurface(SurfaceSettingsPage)
-	settingsPath := formatPluginSettingsPath(locale, displayName, hasSettingsPage)
+	settingsPath := formatPluginSettingsPath(locale, displayName)
 	opened := s.notifyPluginAutoInstalled(inst.Manifest.ID, true)
 	return marshalPrettyJSON(map[string]any{
 		"ok":                true,

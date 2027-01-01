@@ -57,7 +57,7 @@
 | `name` | 是 | `LocalizedText`（`zh` 与 `en` 均非空，禁 Emoji） |
 | `author` | 是 | 非空字符串，禁 Emoji |
 | `summary` | 是 | `LocalizedText`（`zh <= 80` 字符，`en <= 140` 字符，禁 Emoji）；说大白话描述解决什么问题，禁写内部实现或免责声明 |
-| `category` | 推荐（语言包必填） | 商店 5 个展示分类：`"appearance"`（外观）、`"edit"`（编辑）、`"organize"`（整理）、`"ai"`（AI）、`"tools"`（工具，未填默认）；另有 `"language"`（代码高亮，仅搜索或已安装时可见）。已停用的 `"sync"` / `"publish"` 归入 `"tools"`，官方插件须显式填写现行分类 |
+| `category` | 推荐（语言包必填） | 商店 5 个展示分类：`"appearance"`（外观）、`"edit"`（编辑）、`"organize"`（整理）、`"ai"`（AI）、`"tools"`（工具，未填默认）；另有 `"language"`（代码高亮，在商店搜索中可见，安装后到「设置 → 已安装」管理）。已停用的 `"sync"` / `"publish"` 归入 `"tools"`，官方插件须显式填写现行分类 |
 | `entry` | 非纯声明式必填 | `{"js": "main.js"}`（`.js`/`.mjs`，内置 `quickjs-ng` ES module + `/runtime/block-sdk.js`）或 `{"wasm": "plugin.wasm"}`（WASI Preview 1，`.wasm <= 32 MiB`），二选一。**已废弃并拒绝 `entry.command`（含 `null`）**。路径须插件内相对路径、无首尾空白、无任意 `..` 子串、无 `\`/`:`/符号链接。仅声明 AI 引用、独立转换模块、原生内容块、语言扩展、离线或表格 `file_viewers` 与独立代码块渲染器时可省略（`themes` 必填 `entry`） |
 | `surfaces` | 否 | 仅允许 `["settings_page"]` 或 `[]`（省略等同 `[]`）；其余表面由 `contributes` 自动派生 |
 | `permissions` | 否 | 去重字符串数组，共 **31 项**合法权限（见 §1.2） |

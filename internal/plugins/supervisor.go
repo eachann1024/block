@@ -1202,6 +1202,12 @@ func (s *Supervisor) Catalog() *StoreIndex {
 	return s.catalog
 }
 
+// UserInstalled excludes the internal diagnostics entry from management surfaces.
+// Call on entries from the installed snapshot, never on development sources.
+func (a InstalledApp) UserInstalled() bool {
+	return a.Manifest.ID != "" && a.Manifest.ID != DiagnosticsPluginID
+}
+
 func (s *Supervisor) Installed() []InstalledApp {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -2525,6 +2531,16 @@ func viewMatchesCachedSnap(vs *PluginViewState) bool {
 		vs.LastActionID == snap.LastActionID &&
 		len(vs.failedSaves) == vs.cachedFailedLen &&
 		(vs.Error == snap.Error || snap.RetryKind == RetryKindNoteSaved)
+}
+
+// SettingsPageStarting reads existing state without starting a plugin just
+// because its name appears in the Settings sidebar.
+func (s *Supervisor) SettingsPageStarting(pluginID string) bool {
+	key := viewKey{pluginID, s.NotebookRoot(), SurfaceSettingsPage}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v := s.views[key]
+	return v != nil && v.Loading && v.Page == nil
 }
 
 // EnsurePluginView returns the current non-blocking UI snapshot and lazily starts/renders the plugin if needed.

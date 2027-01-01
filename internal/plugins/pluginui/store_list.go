@@ -56,7 +56,6 @@ func renderStoreRow(
 	entry := card.entry
 	name := entry.Name.Resolve(locale)
 	busy := ctrl.sup.IsInstalling(entry.ID)
-	hasSettings := card.isInstalled && card.installed.Manifest.HasSettingsPage() && entry.ID != plugins.DiagnosticsPluginID
 
 	id := "app-store-card-" + entry.ID
 	row := ui.ButtonBase(c.Key(id)).FillWidth().MinWidth(0).
@@ -113,7 +112,7 @@ func renderStoreRow(
 			})
 			renderStoreRowMeta(c, card, locale, rowBG)
 		})
-		actionHandled, actionHovered = renderStoreCardAction(c, ctrl, card, busy, hasSettings, installingID, onSelectTab)
+		actionHandled, actionHovered = renderStoreCardAction(c, ctrl, card, busy, installingID, onSelectTab)
 	})
 	bui.Probe(row, id)
 	if !actionHandled && !actionHovered && row.Clicked() {

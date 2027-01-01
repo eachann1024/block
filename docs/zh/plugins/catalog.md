@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 查本页 | `get_plugin_guide` 传 `{"topic":"catalog","locale":"zh"}` | 也可读取 MCP Resource `block://docs/zh/catalog.md` 或[原始 Markdown](https://docs.block.cooool.top/zh/plugins/catalog.md) |
 | 查已知插件 | `get_plugin_status` 传 `{"id":"block-sync"}` | 先看 `installed`、`enabled`、`dev`。按需启动的插件和纯声明包可以没有运行中的沙盒。`list_dev_plugins` 只扫描 `apps-dev/`，查全部安装项用 `list_installed_plugins` |
-| 打开设置 | `open_plugin_settings` 传 `{"id":"block-sync"}` | 核对 `settings_opened` 和 `settings_path`。没有 `settings_page` 时看商店详情。同步仍需用户配置并点击「立即同步」 |
+| 打开设置 | `open_plugin_settings` 传 `{"id":"block-sync"}` | 核对 `settings_opened` 和 `settings_path`。没有 `settings_page` 时，「设置 → 已安装」打开宿主管理页。同步仍需用户配置并点击「立即同步」 |
 | 查实现 | `get_plugin_guide` 传 `{"topic":"commands,plugin.command,host.clipboard.write","locale":"zh"}` | 返回最小示例、宿主回调和接口字段。也可单查 `panels`、`file_viewers`、`UIPage` 或 `types` |
 | 开发和排错 | `install_dev_plugin` 传 `id` 与相对路径到文本的 `files` 映射，修改后可 `reload_plugin` 传 `id` | 安装看 `errors`、`recent_webview_errors`，状态看 `manifest_error`、`view_error`、`background_errors`、`webview_errors`、`recent_logs`。开发版可能接管同 ID 商店版，创建独立插件用新 ID |
 

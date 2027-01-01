@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"block/internal/icons"
-	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
 	storedata "block/store"
@@ -125,8 +124,7 @@ func renderStoreFeaturedCard(c *ui.Context, ctrl *Controller, slides []storeCard
 						FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine()
 				}
 				ui.Box(c).Grow(1)
-				hasSettings := card.isInstalled && card.installed.Manifest.HasSettingsPage() && entry.ID != plugins.DiagnosticsPluginID
-				handled, actionHovered = renderStoreCardAction(c, ctrl, card, ctrl.sup.IsInstalling(entry.ID), hasSettings,
+				handled, actionHovered = renderStoreCardAction(c, ctrl, card, ctrl.sup.IsInstalling(entry.ID),
 					installingID, onSelectTab, "app-store-featured-")
 			})
 		})

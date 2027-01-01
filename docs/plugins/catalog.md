@@ -8,7 +8,7 @@ To use a feature, look up its plugin ID and trigger below. To build something si
 | --- | --- | --- |
 | Retrieve this page | `get_plugin_guide` with `{"topic":"catalog","locale":"en"}` | Also available as MCP Resource `block://docs/en/catalog.md` and [raw Markdown](https://docs.block.cooool.top/plugins/catalog.md) |
 | Inspect a known ID | `get_plugin_status` with `{"id":"block-sync"}` | Check `installed`, `enabled` and `dev`. Lazy and declarative plugins can have no running sandbox. `list_dev_plugins` covers only `apps-dev/`. Use `list_installed_plugins` for all installations |
-| Open settings | `open_plugin_settings` with `{"id":"block-sync"}` | Check `settings_opened` and `settings_path`. Plugins without `settings_page` use store details. For sync the user still configures a target and clicks Sync Now |
+| Open settings | `open_plugin_settings` with `{"id":"block-sync"}` | Check `settings_opened` and `settings_path`. Settings → Installed opens host controls when the plugin has no `settings_page`. For sync the user still configures a target and clicks Sync Now |
 | Look up implementation details | `get_plugin_guide` with `{"topic":"commands,plugin.command,host.clipboard.write","locale":"en"}` | Get a recipe, host callbacks and method fields. Individual topics include `panels`, `file_viewers`, `UIPage` and `types` |
 | Develop and diagnose | `install_dev_plugin` takes `id` and `files` mapping relative paths to text. Use `reload_plugin` with `id` after edits | Installation returns `errors` and `recent_webview_errors`. Status can include `manifest_error`, `view_error`, `background_errors`, `webview_errors` and `recent_logs`. A dev copy can take over a store ID. Use a fresh ID for independent work |
 

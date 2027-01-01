@@ -595,7 +595,7 @@ func renderStoreDetail(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab
 		if preview.activeTab == storeDetailTabChangelog {
 			renderStoreDetailChangelog(c, ctrl, preview, entry, installedApp, isInstalled, locale, pageW)
 		} else {
-			renderStoreDetailReadme(c, ctrl, preview, entry, installedApp, pageW)
+			renderReadme(c, preview, pageW, func() { ctrl.loadStoreReadme(entry, installedApp) })
 		}
 	})
 
@@ -729,14 +729,56 @@ func renderStoreDetailLightbox(c *ui.Context, preview *storeReadmePreview) {
 	bui.RenderLightbox(c, "store-media-lightbox", &preview.lightbox, items, cb)
 }
 
-func renderStoreDetailReadme(
-	c *ui.Context,
-	ctrl *Controller,
-	preview *storeReadmePreview,
-	entry plugins.StoreAppEntry,
-	installed plugins.InstalledApp,
-	width float32,
-) {
+func (ctrl *Controller) closeLocalReadme() {
+	releaseStoreReadmePreview(ctrl.localReadme)
+	ctrl.localReadme = nil
+}
+
+func (ctrl *Controller) openLocalReadme(app plugins.InstalledApp) {
+	ctrl.closeLocalReadme()
+	ctx, cancel := context.WithCancel(context.Background())
+	locale, dark := readmeLocaleKey(ctrl.sup.Locale()), theme.IsDark()
+	result := make(chan readmeResult, 1)
+	ctrl.localReadme = &storeReadmePreview{installed: app, locale: locale, dark: dark, ctx: ctx, cancel: cancel, pending: result}
+	go func() {
+		doc, err := app.LocalReadme(locale)
+		reply := readmeResult{doc: doc, err: err}
+		if err == nil && ctx.Err() == nil {
+			reply.blocks = parseReadmeBlocks(doc.Text, dark)
+		}
+		result <- reply
+		if ctx.Err() == nil {
+			ctrl.sup.NotifyRedraw()
+		}
+	}()
+}
+
+func (ctrl *Controller) renderLocalReadme(c *ui.Context, app plugins.InstalledApp) {
+	p := ctrl.localReadme
+	if p.locale != readmeLocaleKey(ctrl.sup.Locale()) || p.dark != theme.IsDark() || p.installed.InstallDir != app.InstallDir || p.installed.Manifest.Version != app.Manifest.Version || !p.installed.InstalledAt.Equal(app.InstalledAt) {
+		ctrl.openLocalReadme(app)
+		p = ctrl.localReadme
+	}
+	ctrl.pollStoreReadme(c, p)
+	page := ui.Column(c.Key("plugin-local-readme")).FillWidth().MinWidth(0).Gap(theme.Space12)
+	page.Children(func() {
+		back := bui.BtnBack(c, "plugin-readme-back", bui.PresetOptions{})
+		if back.Clicked() || (!p.lightbox.Open && !ctrl.titlebarMenuOpen && c.Shortcut(0, ui.KeyEscape)) {
+			ctrl.closeLocalReadme()
+			c.Invalidate()
+			return
+		}
+		width := page.Bounds().W
+		if width <= 0 {
+			width = theme.SettingsContentMaxWidth
+			c.Invalidate()
+		}
+		renderReadme(c, p, width, func() { ctrl.openLocalReadme(app) })
+	})
+	renderStoreDetailLightbox(c, ctrl.localReadme)
+}
+
+func renderReadme(c *ui.Context, preview *storeReadmePreview, width float32, reload func()) {
 	pal := theme.Ocean()
 
 	ui.Column(c.Key("app-store-detail-readme")).FillWidth().MinWidth(0).Children(func() {
@@ -766,7 +808,7 @@ func renderStoreDetailReadme(
 				refIc := icons.Refresh
 				retry := bui.ActionButton(c, "app-store-readme-retry", theme.Tr("重试", "Retry"), &refIc, bui.ButtonSecondary, false)
 				if retry.Clicked() {
-					ctrl.loadStoreReadme(entry, installed)
+					reload()
 				}
 			}
 		})

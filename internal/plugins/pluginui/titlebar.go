@@ -131,7 +131,7 @@ func (c *Controller) RenderTitlebarTrailing(ctx *ui.Context, tab string, onSelec
 		return
 	}
 	inst, found := c.sup.GetInstalled(pluginID)
-	if !found {
+	if !found || !inst.UserInstalled() {
 		return
 	}
 	c.renderPluginTitlebarTrailing(ctx, pluginID, inst, onSelectTab)
@@ -148,7 +148,7 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 	row := ui.Row(ctx.Key("store-detail-tb-actions-" + entry.ID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0)
 	hasUpdate := isInstalled && storeEntryHasUpdate(entry, installedApp)
 	if glass {
-		if isInstalled && (installedApp.Manifest.HasSettingsPage() || installedApp.NeedsUpdate || hasUpdate || entry.ID == plugins.DiagnosticsPluginID) {
+		if isInstalled {
 			row.PaddingX(theme.Space4)
 			pad = theme.Space8
 		} else {
@@ -232,43 +232,14 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 			}
 		}
 
-		if installedApp.Manifest.HasSettingsPage() {
-			opts := titlebarIconOptions("app-store-detail-open", theme.Tr("打开设置", "Open settings"))
-			openBtn := bui.IconButton(ctx, icons.Sliders, opts)
-			if openBtn.Clicked() && onSelectTab != nil {
-				c.CloseTitlebarOverlays()
-				c.closeStoreReadme()
-				onSelectTab(modals.TabPluginPrefix + entry.ID)
-			}
-		}
-		if installedApp.Manifest.HasSettingsPage() || hasNotebookAccessSettings(installedApp.Manifest) {
-			target := storeDetailMenuTargetPrefix + entry.ID
-			c.renderMoreMenuTrigger(ctx, "store-detail-more-"+entry.ID, target, c.sup.StoreBusy())
-			return
-		}
-
-		uninstBusy := c.sup.IsPluginUninstalling(entry.ID)
-		uninstLbl := theme.Tr("卸载", "Uninstall")
-		if uninstBusy {
-			uninstLbl = theme.Tr("卸载中…", "Uninstalling…")
-		}
-		trashIc := icons.Trash
-		uninstDisabled := c.sup.StoreBusy() || uninstBusy || pluginBusy
-		uninstBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
-			ID:        "app-store-detail-uninstall",
-			Label:     uninstLbl,
-			Leading:   &trashIc,
-			Style:     bui.ButtonDanger,
-			Height:    actionH,
-			PaddingX:  pad,
-			InCapsule: glass,
-			Disabled:  uninstDisabled,
-			Loading:   uninstBusy,
-		})
-		if uninstBtn.Clicked() && !uninstDisabled {
+		opts := titlebarIconOptions("app-store-detail-open", theme.Tr("打开设置", "Open settings"))
+		if bui.IconButton(ctx, icons.Sliders, opts).Clicked() && onSelectTab != nil {
 			c.CloseTitlebarOverlays()
-			c.uninstallPlugin(entry.ID, nil)
+			c.closeStoreReadme()
+			onSelectTab(modals.TabPluginPrefix + entry.ID)
 		}
+		target := storeDetailMenuTargetPrefix + entry.ID
+		c.renderMoreMenuTrigger(ctx, "store-detail-more-"+entry.ID, target, c.sup.StoreBusy())
 	})
 }
 
@@ -1266,25 +1237,33 @@ func (c *Controller) buildPluginMoreMenuItems(
 	if pluginID != plugins.DiagnosticsPluginID && hasNotebookAccessSettings(inst.Manifest) {
 		items = append(items, c.notebookAccessItem(pluginID))
 	}
-	// 3. View in App Store detail (with mono version hint).
-	verHint := ""
-	if v := strings.TrimSpace(inst.Manifest.Version); v != "" {
-		verHint = "v" + strings.TrimPrefix(v, "v")
-	}
-	pkgIc := icons.Package
-	items = append(items, bui.MenuItemSpec{
-		ID:    "plugin-menu-store-" + pluginID,
-		Label: theme.Tr("在商店查看", "View in store"),
-		Hint:  verHint,
-		Icon:  &pkgIc,
-		OnClick: func() {
+	// Only catalog entries have a store destination.
+	if entry := c.findCatalogEntry(pluginID); entry != nil {
+		verHint := ""
+		if v := strings.TrimSpace(inst.Manifest.Version); v != "" {
+			verHint = "v" + strings.TrimPrefix(v, "v")
+		}
+		pkgIc := icons.Package
+		items = append(items, bui.MenuItemSpec{
+			ID:    "plugin-menu-store-" + pluginID,
+			Label: theme.Tr("在商店查看", "View in store"),
+			Hint:  verHint,
+			Icon:  &pkgIc,
+			OnClick: func() {
+				c.CloseTitlebarOverlays()
+				c.openStoreReadme(*entry, inst)
+				if onSelectTab != nil {
+					onSelectTab(modals.TabAppStore)
+				}
+			},
+		})
+	} else {
+		book := icons.FileBook
+		items = append(items, bui.MenuItemSpec{ID: "plugin-menu-readme-" + pluginID, Label: theme.Tr("查看本地说明", "View local README"), Icon: &book, OnClick: func() {
 			c.CloseTitlebarOverlays()
-			c.openInstalledPluginReadme(inst)
-			if onSelectTab != nil {
-				onSelectTab(modals.TabAppStore)
-			}
-		},
-	})
+			c.openLocalReadme(inst)
+		}})
+	}
 
 	// 4. Restart the sandbox of an enabled runtime plugin.
 	if inst.Enabled && !declarative {
@@ -1555,25 +1534,4 @@ func (c *Controller) findCatalogEntry(pluginID string) *plugins.StoreAppEntry {
 		}
 	}
 	return nil
-}
-
-func (c *Controller) openInstalledPluginReadme(inst plugins.InstalledApp) {
-	if entry := c.findCatalogEntry(inst.Manifest.ID); entry != nil {
-		c.openStoreReadme(*entry, inst)
-		return
-	}
-	synthetic := plugins.StoreAppEntry{
-		ID:                inst.Manifest.ID,
-		Category:          inst.Manifest.EffectiveCategory(),
-		Name:              inst.Manifest.Name,
-		Summary:           inst.Manifest.Summary,
-		Version:           inst.Manifest.Version,
-		Author:            inst.Manifest.Author,
-		Repo:              inst.Manifest.Repo,
-		Beta:              inst.Manifest.Beta,
-		Permissions:       inst.Manifest.Permissions,
-		PermissionReasons: plugins.ClonePermissionReasons(inst.Manifest.PermissionReasons),
-		Icon:              inst.Manifest.Icon,
-	}
-	c.openStoreReadme(synthetic, inst)
 }

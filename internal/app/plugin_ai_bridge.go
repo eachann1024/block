@@ -116,12 +116,6 @@ func (b *workspacePluginBridge) OpenPluginSettings(pluginID string) {
 		b.w.OpenSettings(modals.TabAppStore)
 		return
 	}
-	if sup := b.w.Plugins(); sup != nil {
-		if snap := sup.PluginCardSnapshot(id); snap.Installed && !snap.HasSettingsPage {
-			b.w.OpenSettings(modals.TabAppStore)
-			return
-		}
-	}
 	b.w.OpenSettings(modals.TabPluginPrefix + id)
 }
 

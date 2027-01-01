@@ -67,6 +67,9 @@ func (m Manifest) validateAI() error {
 func (s *Supervisor) installedPluginIndex() string {
 	items := make([]map[string]any, 0)
 	for _, a := range s.Installed() {
+		if !a.UserInstalled() {
+			continue
+		}
 		m := a.Manifest
 		item := map[string]any{"id": m.ID, "name": m.Name.Resolve(s.Locale()), "summary": m.Summary.Resolve(s.Locale()), "version": m.Version, "enabled": a.Enabled, "dev": a.Dev, "has_settings_page": m.HasSettingsPage(), "needs_update": a.NeedsUpdate}
 		if m.AI != nil {
@@ -82,7 +85,7 @@ func (s *Supervisor) describePlugin(a InstalledApp, out map[string]any) {
 	out["name"] = m.Name.Resolve(s.Locale())
 	out["has_settings_page"] = m.HasSettingsPage()
 	out["needs_update"] = a.NeedsUpdate
-	out["settings_visible"] = m.HasSettingsPage() && s.SettingsEntryVisible(m.ID)
+	out["settings_visible"] = a.UserInstalled()
 	out["permissions"] = m.Permissions
 	out["surfaces"] = m.Surfaces
 	out["contributes"] = m.Contributes
@@ -98,7 +101,7 @@ func (s *Supervisor) describePlugin(a InstalledApp, out map[string]any) {
 	out["events"] = events
 	hidden := []string{}
 	for key, hide := range s.displayPrefs().Hidden {
-		if hide && strings.HasPrefix(key, m.ID+"/") {
+		if hide && key != displayKey(m.ID, "settings_nav", "*") && strings.HasPrefix(key, m.ID+"/") {
 			hidden = append(hidden, strings.TrimPrefix(key, m.ID+"/"))
 		}
 	}

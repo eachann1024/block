@@ -3859,9 +3859,6 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		return map[string]any{"ok": true}, nil, true
 
 	case "host.ui.open_settings":
-		if !s.SettingsEntryVisible(m.ID) {
-			return nil, rpcErr(-32007, "plugin settings entry hidden"), true
-		}
 		if !m.HasSettingsPage() {
 			return nil, rpcErr(-32602, "plugin declares no settings_page"), true
 		}

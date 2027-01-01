@@ -81,7 +81,7 @@ https://docs.block.cooool.top/zh/plugins/reference/install-debug-and-store.md
 https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md
 
 ## 6. 安装结果
-遵循 reply_instruction。检查 installed、enabled、approval_status、errors。待确认时请用户查看 Block 的权限请求，确认后再查状态。同 ID 更新保留原启停状态。settings_opened 仅表示已请求打开界面。has_settings_page 为 false 时打开的是商店详情，需说明实际挂载点。纯 block_types 在空行输入 / 选择块。没有实际安装时只给操作步骤。
+遵循 reply_instruction。检查 installed、enabled、approval_status、errors。待确认时请用户查看 Block 的权限请求，确认后再查状态。同 ID 更新保留原启停状态。settings_opened 仅表示已请求打开界面。has_settings_page 为 false 时打开「设置 → 已安装」中的宿主管理页，需说明实际挂载点。纯 block_types 在空行输入 / 选择块。没有实际安装时只给操作步骤。
 
 需求：`
 
@@ -150,6 +150,6 @@ https://docs.block.cooool.top/plugins/reference/install-debug-and-store.md
 https://docs.block.cooool.top/plugins/templates/06-contributes-recipes.md
 
 ## 6. Installation result
-Follow reply_instruction. Inspect installed, enabled, approval_status and errors. If pending, ask the user to review the permission request in Block and recheck the status afterward. Updates preserve the enabled state. settings_opened records a request to open the UI. If has_settings_page is false, this is the store detail page. Explain how to use the actual contribution. For block_types type / on a blank line. If installation has not been verified, give instructions only.
+Follow reply_instruction. Inspect installed, enabled, approval_status and errors. If pending, ask the user to review the permission request in Block and recheck the status afterward. Updates preserve the enabled state. settings_opened records a request to open the UI. If has_settings_page is false, this opens host controls under Settings → Installed. Explain how to use the actual contribution. For block_types type / on a blank line. If installation has not been verified, give instructions only.
 
 Idea: `

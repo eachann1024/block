@@ -32,6 +32,7 @@ type Controller struct {
 
 	sup         *plugins.Supervisor
 	storeReadme *storeReadmePreview
+	localReadme *storeReadmePreview
 	logMedia    *logMediaStore
 
 	mu                       sync.Mutex
@@ -213,6 +214,7 @@ func (c *Controller) OpenStoreSource(source string) {
 // SettingsTabChanged follows settings navigation. Opening or closing a detail
 // stays within the store tab and therefore does not reload the catalog.
 func (c *Controller) SettingsTabChanged(previous, current string) {
+	c.closeLocalReadme()
 	c.activeSettingsTab = current
 	if c.sup == nil {
 		return
@@ -266,7 +268,7 @@ func (c *Controller) IsStoreLightboxOpen() bool {
 	c.mu.Lock()
 	preview := c.storeReadme
 	c.mu.Unlock()
-	return preview != nil && preview.lightbox.Open
+	return (preview != nil && preview.lightbox.Open) || (c.localReadme != nil && c.localReadme.lightbox.Open)
 }
 
 func (c *Controller) closeStoreMenus() {
@@ -280,14 +282,14 @@ func (c *Controller) closeStoreMenus() {
 	c.storeClipFallbackOpen = false
 }
 
-// InstalledCount returns the number of installed plugins that provide a Settings page.
+// InstalledCount returns the number of user-installed plugins.
 func (c *Controller) InstalledCount() int {
 	if c.sup == nil {
 		return 0
 	}
 	n := 0
 	for _, inst := range c.sup.Installed() {
-		if inst.Manifest.ID == plugins.DiagnosticsPluginID || !inst.Manifest.HasSettingsPage() || !c.sup.SettingsEntryVisible(inst.Manifest.ID) {
+		if !inst.UserInstalled() {
 			continue
 		}
 		n++
@@ -352,7 +354,7 @@ func (c *Controller) CommandShortcuts(pluginID string) []modals.PluginCommandSho
 	return out
 }
 
-// NavEntries returns the lower-partition Settings sidebar entries: App Store followed by installed plugins with Settings pages.
+// NavEntries returns the lower-partition Settings sidebar entries: App Store followed by all user-installed plugins.
 func (c *Controller) NavEntries() []modals.PluginNavEntry {
 	storeSpec := plugins.AppStoreIconSpec()
 	var installed []plugins.InstalledApp
@@ -374,13 +376,13 @@ func (c *Controller) NavEntries() []modals.PluginNavEntry {
 	}
 	locale := c.sup.Locale()
 	for _, inst := range installed {
-		if inst.Manifest.ID == plugins.DiagnosticsPluginID || !inst.Manifest.HasSettingsPage() || !c.sup.SettingsEntryVisible(inst.Manifest.ID) {
+		if !inst.UserInstalled() {
 			continue
 		}
 		app := inst
 		hasErr := c.sup.HasPluginError(app.Manifest.ID)
 		lit := app.Enabled && !hasErr
-		_, starting, _, _ := c.pluginVisualState(app.Manifest.ID, app)
+		starting := app.Enabled && app.Manifest.HasSettingsPage() && c.sup.SettingsPageStarting(app.Manifest.ID)
 		disabledLabel := ""
 		if app.NeedsUpdate {
 			disabledLabel = pluginUpdateRequiredLabel()
@@ -426,7 +428,7 @@ func (c *Controller) TabTitle(tab string) string {
 // pluginVisualState resolves the master switch and header icon states for one installed plugin.
 func (c *Controller) pluginVisualState(pluginID string, inst plugins.InstalledApp) (vs plugins.PluginViewState, starting, failed, live bool) {
 	declarative := inst.Manifest.IsDeclarativeOnly()
-	if inst.Enabled && !declarative {
+	if inst.Enabled && !declarative && inst.Manifest.HasSettingsPage() {
 		vs = c.sup.EnsurePluginView(pluginID)
 	}
 	starting = inst.Enabled && !declarative && vs.Loading && vs.Page == nil
@@ -484,7 +486,8 @@ func (c *Controller) RenderTabBody(ctx *ui.Context, tab string, onSelectTab func
 		return
 	}
 	inst, isInstalled := c.sup.GetInstalled(pluginID)
-	if !isInstalled {
+	if !isInstalled || !inst.UserInstalled() {
+		c.closeLocalReadme()
 		pal := theme.Ocean()
 		ctx.Key("plugin-not-installed-" + pluginID)
 		bui.SettingsSection(ctx, func() {
@@ -500,18 +503,13 @@ func (c *Controller) RenderTabBody(ctx *ui.Context, tab string, onSelectTab func
 		})
 		return
 	}
-	delisted := storedata.Blocklisted(inst.Manifest.ID, inst.Manifest.Repo)
-	if !inst.Manifest.HasSettingsPage() {
-		if onSelectTab != nil {
-			c.openInstalledPluginReadme(inst)
-			onSelectTab(modals.TabAppStore)
-			return
-		}
-		renderPluginDormantOverview(ctx, c, inst, onSelectTab)
+	if c.localReadme != nil {
+		c.renderLocalReadme(ctx, inst)
 		return
 	}
-	if !inst.Enabled {
-		renderPluginDormantOverview(ctx, c, inst, onSelectTab)
+	delisted := storedata.Blocklisted(inst.Manifest.ID, inst.Manifest.Repo)
+	if !inst.Enabled || !inst.Manifest.HasSettingsPage() {
+		renderPluginOverview(ctx, c, inst, onSelectTab)
 		return
 	}
 
@@ -523,7 +521,7 @@ func (c *Controller) RenderTabBody(ctx *ui.Context, tab string, onSelectTab func
 	}
 	ui.Column(ctx.Key("plugin-tab-body-" + pluginID)).FillWidth().MinWidth(0).Gap(tabGap).Children(func() {
 		if vs.Page == nil {
-			renderPluginDormantOverview(ctx, c, inst, onSelectTab)
+			renderPluginOverview(ctx, c, inst, onSelectTab)
 			return
 		}
 		if delisted {
@@ -603,7 +601,7 @@ func renderPluginUpdateRequired(ctx *ui.Context) {
 		TextColor(theme.Ocean().Warning).SingleLine().Shrink(0)
 }
 
-func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins.InstalledApp, onSelectTab func(nextTab string)) {
+func renderPluginOverview(ctx *ui.Context, ctrl *Controller, inst plugins.InstalledApp, onSelectTab func(nextTab string)) {
 	pal := theme.Ocean()
 	locale := ctrl.sup.Locale()
 	summary := strings.TrimSpace(inst.Manifest.Summary.Resolve(locale))
@@ -659,7 +657,7 @@ func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins
 					if entry != nil && storeEntryHasUpdate(*entry, inst) {
 						_, installingID, _, _ := ctrl.sup.StoreStatus()
 						renderStoreCardAction(ctx, ctrl, storeCard{entry: *entry, installed: inst, isInstalled: true},
-							ctrl.sup.IsInstalling(entry.ID), false, installingID, nil)
+							ctrl.sup.IsInstalling(entry.ID), installingID, nil)
 					}
 					return
 				}
