@@ -156,7 +156,7 @@ func renderTooltipMetaBadge(c *ui.Context, pal theme.Palette, label string, tone
 				FontFeatures(append(theme.UIFontFeatures(), "tnum")...)
 		} else {
 			txt.FontWeight(theme.WeightControl)
-			centerBadgeText(txt, label, MenuScale())
+			ApplyOpticalTextCenter(txt, label, MenuPx(theme.FontSmall))
 		}
 	})
 }

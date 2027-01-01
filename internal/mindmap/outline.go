@@ -408,8 +408,11 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 							}
 							addBtn.Children(func() {
 								icons.DrawAnimated(c, icons.Plus, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), addBtn.Hovered())
-								ui.Text(c, theme.Tr("点击此处或在标题按 ↵ 添加分支", "Click or press Enter in the title to add a branch")).
-									FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+								bui.ShortcutLabel(c, theme.Tr("点击此处或在标题按 ↵ 添加分支", "Click or press Enter in the title to add a branch"), bui.ShortcutLabelStyle{
+									FontSize:   theme.FontSmall,
+									LineHeight: theme.LineSmall,
+									Color:      pal.TextSecondary,
+								})
 							})
 							if addBtn.Clicked() {
 								st.pushUndo()
@@ -523,7 +526,7 @@ func (st *BlockState) renderOutlineBreadcrumb(c *ui.Context, id string, activeRo
 				label = theme.Tr("无标题", "Untitled")
 			}
 			if idx > 0 {
-				ui.Text(c, "›").FontSize(theme.FontSmall).TextColor(pal.TextSecondary.Alpha(0.55)).SingleLine().Shrink(0)
+				icons.Draw(c, icons.TbChevronRight, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary.Alpha(0.55)))
 			}
 			if idx < len(path)-1 {
 				btn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-crumb-%s-%d", id, node.ID))).

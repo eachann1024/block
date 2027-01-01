@@ -269,8 +269,8 @@ type iconLayers struct {
 }
 
 // strokeBucket selects optical stroke compensation for small 24-grid icons
-// (authored at 1.5 primary / 1.0 detail stroke) so 14–16px icons render with
-// ~1.28–1.33px primary stroke instead of thinning out to <=1.0px.
+// authored at 1.5 primary / 1.0 detail stroke (currently the inline mindmap/pin
+// glyphs and ai-assistant.line.svg; newer asset SVGs bake in heavier strokes).
 type strokeBucket uint8
 
 const (

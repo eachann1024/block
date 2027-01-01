@@ -516,6 +516,7 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 			txt.MinWidth(0).Shrink(1).TextAlign(ui.Center)
 		} else {
 			txt.SingleLine()
+			ApplyOpticalTextCenter(txt, opts.Label, fontSize)
 		}
 		if opts.TabularLabelWidth > 0 {
 			ApplyUIFontFeatures(txt.Width(opts.TabularLabelWidth).TextAlign(ui.End).Shrink(0), "tnum")
@@ -889,6 +890,7 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 		}
 		label := HighlightedFadeText(c.Key("menu-label"), item.Label, item.LabelMarks, MenuPx(theme.FontBody), 0, fg, pal.SearchHighlight).
 			FixedLineHeight(MenuPx(theme.LineBody)).MinWidth(0)
+		ApplyOpticalTextCenter(label, item.Label, MenuPx(theme.FontBody))
 		if item.Hint == "" || !item.HintFlex {
 			label.Grow(1).MinWidth(0)
 		}
@@ -1033,6 +1035,7 @@ func renderMenuRowWithSwitch(
 			}
 			label = HighlightedFadeText(c.Key("menu-label"), item.Label, item.LabelMarks, MenuPx(theme.FontBody), 0, fg, pal.SearchHighlight).
 				FixedLineHeight(MenuPx(theme.LineBody)).MinWidth(0)
+			ApplyOpticalTextCenter(label, item.Label, MenuPx(theme.FontBody))
 			if item.Hint == "" || !item.HintFlex {
 				label.Grow(1).MinWidth(0)
 			}

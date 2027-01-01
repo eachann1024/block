@@ -1904,8 +1904,7 @@ func renderLogEntries(
 				row.Children(func() {
 					ui.Text(c, e.Title).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 						TextColor(pal.TextSecondary).Grow(1).Basis(0).MinWidth(0).SingleLine().Ellipsis("…")
-					ui.Text(c, "→").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-						TextColor(pal.Accent).Shrink(0).SingleLine()
+					icons.Draw(c, icons.ArrowRight, theme.IconMicro, pal.MonoIconColors(pal.Accent))
 					ui.Row(c).Grow(1).Basis(0).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, e.Time).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 							TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")

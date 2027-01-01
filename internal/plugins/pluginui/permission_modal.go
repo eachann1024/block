@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"block/internal/icons"
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
@@ -560,9 +561,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 								ui.Row(ctx).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 									bui.MetaBadge(ctx, fromVer)
 								})
-								ui.Text(ctx, "→").
-									FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+								icons.Draw(ctx, icons.ArrowRight, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary))
 							}
 							ui.Row(ctx).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 								bui.MetaBadge(ctx, toVer)

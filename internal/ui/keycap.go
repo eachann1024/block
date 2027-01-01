@@ -111,13 +111,13 @@ func keyGlyphMetrics(glyph icons.Icon, fontSize float32) (svgSize, inkW float32)
 	const targetInkEm float32 = 0.75
 	switch glyph {
 	case icons.ArrowUp, icons.ArrowDown:
-		// Vertical arrow icons span 16.75 / 24 tall and 13.0 / 24 wide.
-		svgSize = fontSize * (targetInkEm / (16.75 / 24.0))
-		inkW = svgSize * (13.0 / 24.0)
+		// Vertical arrow icons span 18.28 / 24 tall and 15.48 / 24 wide (stroke 1.885).
+		svgSize = fontSize * (targetInkEm / (18.28 / 24.0))
+		inkW = svgSize * (15.48 / 24.0)
 	case icons.ArrowLeft, icons.ArrowRight:
-		// Horizontal arrow icons span 16.75 / 24 wide and 13.0 / 24 tall.
+		// Horizontal arrow icons span 18.28 / 24 wide and 15.48 / 24 tall (stroke 1.885).
 		inkW = fontSize * targetInkEm
-		svgSize = inkW / (16.75 / 24.0)
+		svgSize = inkW / (18.28 / 24.0)
 	default:
 		// Keep the compact modifier slot while centering the larger SVG inside it.
 		// Plus stays at the same SVG size as modifiers (16.105 vs ⌘'s 20 units) so
@@ -138,25 +138,8 @@ func shortcutTokenGap(fontSize float32) float32 {
 	return g
 }
 
-func needsLatinCapNudge(s string) bool {
-	hasAlnum := false
-	for _, r := range s {
-		if r >= 0x2E80 {
-			return false
-		}
-		switch r {
-		case 'g', 'j', 'p', 'q', 'y', 'Q', ',', ';', '(', ')', '[', ']', '{', '}', '|', '_':
-			return false
-		}
-		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			hasAlnum = true
-		}
-	}
-	return hasAlnum
-}
-
 // ShortcutLabel renders text with embedded keycap glyphs (`⌘`, `⌥`, `↩`, `⇧`, `⌃`, `⌫`, `↑`, `↓`, `←`, `→`, `+`)
-// as centered vector icons sharing one vertical center with surrounding text (thinkly-fast ui/shortcut_label.rs).
+// as centered vector icons sharing one optical vertical center with surrounding text (thinkly-fast ui/shortcut_label.rs).
 func ShortcutLabel(c *ui.Context, text string, style ShortcutLabelStyle) ui.Element {
 	lineH := style.LineHeight
 	if lineH <= 0 {
@@ -171,9 +154,7 @@ func ShortcutLabel(c *ui.Context, text string, style ShortcutLabelStyle) ui.Elem
 		if style.FontWeight > 0 {
 			t.FontWeight(style.FontWeight)
 		}
-		if style.IsShortcut && needsLatinCapNudge(text) {
-			t.Translate(0, -0.5)
-		}
+		ApplyOpticalTextCenter(t, text, style.FontSize)
 		return t
 	}
 	pal := theme.Ocean()
@@ -207,9 +188,7 @@ func ShortcutLabel(c *ui.Context, text string, style ShortcutLabelStyle) ui.Elem
 			if style.FontWeight > 0 {
 				t.FontWeight(style.FontWeight)
 			}
-			if style.IsShortcut && needsLatinCapNudge(seg.text) {
-				t.Translate(0, -0.5)
-			}
+			ApplyOpticalTextCenter(t, seg.text, style.FontSize)
 		}
 	})
 	return row

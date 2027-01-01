@@ -66,9 +66,12 @@ func Chip(c *ui.Context, opts ChipOptions) ui.Element {
 	}
 	btn.Children(func() {
 		label := ui.Text(c, opts.Label).FontSize(theme.FontMeta).FontWeight(weight).TextColor(fg).SingleLine()
+		labelSize := theme.FontMeta
 		if glassMode {
+			labelSize = theme.FontSmall
 			label.FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall)
 		}
+		ApplyOpticalTextCenter(label, opts.Label, labelSize)
 		if opts.Hint != "" {
 			ShortcutLabel(c, opts.Hint, ShortcutLabelStyle{
 				Font:       "monospace",
@@ -225,14 +228,6 @@ func FileExtBadge(c *ui.Context, ext string, active bool) {
 	})
 }
 
-// Center the ink of short Latin labels like Low within the line box.
-// Keep the normal baseline for descenders, CJK and monospaced counters.
-func centerBadgeText(text ui.Element, label string, scale float32) {
-	if needsLatinCapNudge(label) {
-		text.Translate(0, -0.5*scale)
-	}
-}
-
 // MetaBadge renders an Ocean Paper compact metadata pill (e.g. HTML, UTF-8, version tags)
 // using the default UI font stack. It sizes to its content and middle-truncates only when
 // constrained by its parent row.
@@ -253,7 +248,7 @@ func MetaBadge(c *ui.Context, label string) {
 			SingleLine().
 			Ellipsis("…").
 			TruncateMiddle()
-		centerBadgeText(txt, label, 1)
+		ApplyOpticalTextCenter(txt, label, theme.FontSmall)
 	})
 }
 
@@ -373,7 +368,7 @@ func SemanticTag(c *ui.Context, opts TagOptions) ui.Element {
 			if opts.Mono {
 				txt.Font("monospace").FontFeatures(append(theme.UIFontFeatures(), "tnum")...)
 			} else {
-				centerBadgeText(txt, opts.Label, 1)
+				ApplyOpticalTextCenter(txt, opts.Label, theme.FontSmall)
 			}
 			if opts.Truncate {
 				txt.MinWidth(0).Shrink(1).Ellipsis("…")
