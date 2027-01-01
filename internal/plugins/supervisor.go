@@ -167,6 +167,7 @@ type SupervisorConfig struct {
 // Supervisor coordinates StoreManager, lazy plugin Runtime subprocesses, async form actions,
 // and non-blocking note-saved event dispatch without ever stalling the 60fps UI render thread.
 type Supervisor struct {
+	simulations              devSimulations
 	rpcLocks                 sync.Map // plugin ID -> *sync.Mutex, serializes notebook-scoped RPCs
 	store                    *StoreManager
 	cfg                      SupervisorConfig

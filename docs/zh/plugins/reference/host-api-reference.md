@@ -68,7 +68,7 @@
 | `host.notes.write` | `notes:write` | 创建或更新笔记本内的 Markdown 笔记。 | [详情](#host-notes-write) |
 | `host.perf.snapshot` | `notes:read`（检查 `host_perf`） | 获取宿主 CPU、内存占用与 7 类磁盘空间快照。 | [详情](#host-perf-snapshot) |
 | `host.scheduler.list` | `events:system` | 列出当前插件已注册的全部后台定时任务。 | [详情](#host-scheduler-list) |
-| `host.scheduler.register` | `events:system` | 注册或更新周期、唤醒、联网或聚焦触发的后台任务。 | [详情](#host-scheduler-register) |
+| `host.scheduler.register` | `events:system` | 注册、更新或暂停间隔、日历和系统事件任务。 | [详情](#host-scheduler-register) |
 | `host.scheduler.unregister` | `events:system` | 注销指定的后台定时任务。 | [详情](#host-scheduler-unregister) |
 | `host.secrets.delete` | `system:secrets` | 从系统凭据库删除一条插件专属凭据。 | [详情](#host-secrets-delete) |
 | `host.secrets.get` | `system:secrets` | 从系统凭据库读取一条插件专属凭据。 | [详情](#host-secrets-get) |
@@ -170,6 +170,7 @@
    - 返回（均可选）：`{"ok", "tone", "status", "body", "action", "show_plugin_icon", "copy_text"}`。
 5. **`plugin.event`**
    - `events:note_saved`（默认 45s 超时；若插件持有 `network` 或 `system:fs` 则为 135s，含 15s 启动 + 120s 事件；不含 `system:exec`）：`note.saved` / `note.deleted`（`{"event", "notebook_root", "path", "folder"?, "timestamp"}`，目录删改时 `path` 为 `""`、`folder` 为斜杠相对路径；不含插件自身写入，源码编辑器保存不触发）。
+   - `note.renamed` 沿用 `events:note_saved` 的权限和超时，参数为 `{"event", "notebook_root", "old_path", "new_path", "path", "updated_backlinks"?, "timestamp"}`。新旧路径都相对笔记本根目录，用正斜杠分隔。`path` 等于 `new_path`。仅在更新反向链接时附带 `updated_backlinks`，列出受影响笔记的相对路径。发起重命名的插件不会收到该事件。
    - `events:system`（15s 启动 + 45s 事件，持 `network`/`system:fs`/`system:exec` 时事件 120s）：`system.wake`、`network.changed`、`app.focus`、`scheduler.tick`（及自定义事件名）、`notebook.renamed`（`{"id","old_path","new_path"}`）、`notebook.removed`（`{"id","path"}`）。注意 `notebook.renamed`/`notebook.removed` 除了 `events:system` 外，还必须同时持有 `notes:read`、`notes:write` 或 `events:note_saved` 之一才会投递。
    - `events:workspace`（仅投递已运行沙盒，5s 超时）：`note.opened`（`{"path"}`）、`theme.changed`（`{"theme"}`）、`locale.changed`（`{"locale"}`）。
    - 保存和删除事件返回 `{"handled":true,"outcome":"pending_confirm"}` 时，插件接管确认流程，宿主清掉该路径此前的失败。`outcome: "skipped"` 或未处理且无结果时保留旧失败。其他正常处理结果清掉该路径的失败。需要宿主提供重试入口时返回 JSON-RPC `error`。见 `runtime.go` 的 `NotifyNoteEventResult` 和 `save_events.go`。
@@ -1349,7 +1350,7 @@ const snap = callHost("host.perf.snapshot", { refresh_disk: false });
 
 参数：无（传 `{}`）
 
-返回：`{ jobs: Array<{ id: string; interval_sec: number; event: string; require_network?: boolean; run_on_wake?: boolean; run_on_network_restore?: boolean; run_on_focus?: boolean; registered_at?: string; last_run_at?: string }> }`
+返回：`{ jobs: Array<{ id: string; interval_sec: number; calendar?: { time: string; timezone: string; weekday?: number }; missed?: 'skip' \| 'once'; paused?: boolean; event: string; require_network?: boolean; run_on_wake?: boolean; run_on_network_restore?: boolean; run_on_focus?: boolean; registered_at?: string; last_run_at?: string }> }`
 
 - 无任务时返回 { jobs: [] }。
 
@@ -1359,7 +1360,7 @@ const { jobs } = callHost("host.scheduler.list", {});
 
 #### `host.scheduler.register`
 
-注册或更新周期、唤醒、联网或聚焦触发的后台任务。
+注册、更新或暂停间隔、日历和系统事件任务。
 
 权限与前置条件：`events:system`
 
@@ -1368,9 +1369,12 @@ const { jobs } = callHost("host.scheduler.list", {});
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `string` | ✓ | 匹配 ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$；同 ID 覆盖更新；最多 32 个任务。 |
-| `interval_sec` | `number` |  | 轮询间隔秒数，自动钳制在 60..86400（省略或 < 60 按 60 秒）。 |
+| `calendar` | `{ time: string; timezone: string; weekday?: number }` |  | 按 IANA 时区的 HH:MM 每天执行。指定 weekday 后每周执行，0 为周日，6 为周六。省略 interval_sec。夏令时跳过不存在的时间，重复时刻只执行一次。 |
+| `missed` | `'skip' \| 'once'` |  | 仅日历任务。默认 skip 只在到期分钟触发。once 在恢复巡检且满足联网要求后补最近一次，trigger 为 calendar。 |
+| `paused` | `boolean` |  | 用同一 ID 和完整规则传 true 暂停所有触发，false 从当前时间恢复，不补暂停期间的任务。省略时保留暂停状态。 |
+| `interval_sec` | `number` |  | 无 calendar 时的轮询间隔秒数，自动钳制在 60..86400（省略或 < 60 按 60 秒）。 |
 | `event` | `string` |  | 投递给 plugin.event 的事件名（同 id 正则）；省略默认 "scheduler.tick"。 |
-| `require_network` | `boolean` |  | 为 true 时仅在宿主机在线时触发定时/唤醒/聚焦任务。 |
+| `require_network` | `boolean` |  | 为 true 时仅在宿主机在线时触发间隔、日历、唤醒和聚焦任务。 |
 | `run_on_wake` | `boolean` |  | 系统从休眠唤醒时触发一次（trigger: "wake"）。 |
 | `run_on_network_restore` | `boolean` |  | 网络恢复在线时触发一次（trigger: "network"）。 |
 | `run_on_focus` | `boolean` |  | Block 窗口重新聚焦时触发一次（trigger: "focus"）。 |
@@ -1381,7 +1385,7 @@ const { jobs } = callHost("host.scheduler.list", {});
 - 持久保存在 data_dir/scheduler.json（上限 256 KiB），停用或卸载插件时自动清除。
 
 ```js
-callHost("host.scheduler.register", { id: "sync", interval_sec: 900, require_network: true });
+callHost("host.scheduler.register", { id: "weekly", calendar: { time: "17:00", timezone: "Asia/Singapore", weekday: 5 }, missed: "once" });
 ```
 
 #### `host.scheduler.unregister`

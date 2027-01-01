@@ -992,7 +992,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Change the active sheet layout, record an undo step and return a fresh snapshot. Permission: editor:write. */
+    /** Change the active sheet layout, record an undo step and return a fresh snapshot. Requires `editor:read` + `editor:write` + foreground user action. */
     "host.mindmap.layout": {
       params: {
         /** Pass selection_token from the last mind map call. Read again if the session, revision, map, sheet or selection changes. */
@@ -1001,7 +1001,7 @@ declare namespace BlockPlugin {
       };
       result: { note: string; block: number; sheet: number; layout: "both" | "right" | "left" | "timeline" | "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> };
     };
-    /** Update the active canvas selection and return a fresh snapshot without changing the file. Permission: editor:write. */
+    /** Update the active canvas selection and return a fresh snapshot without changing the file. Requires `editor:read` + `editor:write` + foreground user action. */
     "host.mindmap.select": {
       params: {
         /** Pass selection_token from the last mind map call. Read again if the session, revision, map, sheet or selection changes. */
@@ -1133,18 +1133,24 @@ declare namespace BlockPlugin {
     /** List all registered scheduled jobs for this plugin. Permission: events:system. */
     "host.scheduler.list": {
       params: {};
-      result: { jobs: Array<{ id: string; interval_sec: number; event: string; require_network?: boolean; run_on_wake?: boolean; run_on_network_restore?: boolean; run_on_focus?: boolean; registered_at?: string; last_run_at?: string }> };
+      result: { jobs: Array<{ id: string; interval_sec: number; calendar?: { time: string; timezone: string; weekday?: number }; missed?: 'skip' | 'once'; paused?: boolean; event: string; require_network?: boolean; run_on_wake?: boolean; run_on_network_restore?: boolean; run_on_focus?: boolean; registered_at?: string; last_run_at?: string }> };
     };
-    /** Register or update a periodic, wake, network-restore, or focus background job. Permission: events:system. */
+    /** Register, update or pause interval, calendar and system event jobs. Permission: events:system. */
     "host.scheduler.register": {
       params: {
         /** Matches ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$; updates existing ID; max 32 jobs per plugin. */
         id: string;
-        /** Interval in seconds, clamped to 60..86400 (omitted or < 60 becomes 60). */
+        /** Daily at HH:MM in an IANA timezone. Set weekday for weekly runs (Sunday 0 through Saturday 6). Omit interval_sec. DST gaps are skipped and repeated times run once. */
+        calendar?: { time: string; timezone: string; weekday?: number };
+        /** Calendar only. Default skip runs only within the scheduled minute. once catches up the latest slot when checks resume and network requirements are met. Trigger is calendar. */
+        missed?: 'skip' | 'once';
+        /** Resubmit the full rule and ID with true to pause all triggers or false to resume from now without replay. Omit to preserve pause state. */
+        paused?: boolean;
+        /** Without calendar, interval in seconds, clamped to 60..86400 (omitted or < 60 becomes 60). */
         interval_sec?: number;
         /** Event name sent to plugin.event (same regex as id); defaults to "scheduler.tick". */
         event?: string;
-        /** When true, interval/wake/focus triggers run only while online. */
+        /** When true, interval, calendar, wake and focus triggers run only while online. */
         require_network?: boolean;
         /** Fire on OS wake from sleep (trigger: "wake"). */
         run_on_wake?: boolean;
@@ -1452,7 +1458,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Set a range or insert or delete one row or column and save. Permission: table:write. */
+    /** Set a range or insert or delete one row or column and save. Requires `table:read` + `table:write` + foreground user action. */
     "host.table.edit": {
       params: {
         /** Insert before the given row or column. Use the current count plus one to append. */

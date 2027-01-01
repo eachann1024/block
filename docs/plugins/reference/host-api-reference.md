@@ -68,7 +68,7 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.notes.write` | `notes:write` | Create or update a Markdown note in a notebook. | [Details](#host-notes-write) |
 | `host.perf.snapshot` | `notes:read` (check `host_perf`) | Read a snapshot of host CPU, RSS memory, and 7 disk usage categories. | [Details](#host-perf-snapshot) |
 | `host.scheduler.list` | `events:system` | List all registered scheduled jobs for this plugin. | [Details](#host-scheduler-list) |
-| `host.scheduler.register` | `events:system` | Register or update a periodic, wake, network-restore, or focus background job. | [Details](#host-scheduler-register) |
+| `host.scheduler.register` | `events:system` | Register, update or pause interval, calendar and system event jobs. | [Details](#host-scheduler-register) |
 | `host.scheduler.unregister` | `events:system` | Unregister a scheduled background job. | [Details](#host-scheduler-unregister) |
 | `host.secrets.delete` | `system:secrets` | Delete a plugin-isolated credential from the OS keychain. | [Details](#host-secrets-delete) |
 | `host.secrets.get` | `system:secrets` | Read a plugin-isolated credential from the OS keychain. | [Details](#host-secrets-get) |
@@ -170,6 +170,7 @@ The table below is generated and verified automatically by `bun run docs:sync` v
    - Result (all optional): `{"ok", "tone", "status", "body", "action", "show_plugin_icon", "copy_text"}`.
 5. **`plugin.event`**
    - `events:note_saved` (`45s` timeout, or `135s` = `15s` boot + `120s` event when holding `network` or `system:fs`; excludes `system:exec`): `note.saved` / `note.deleted` (`{"event", "notebook_root", "path", "folder"?, "timestamp"}`; directory deletes set `path: ""` and `folder`; excludes plugin's own writes and raw source saves).
+   - Under the same `events:note_saved` permission and timeouts, `note.renamed` sends `{"event", "notebook_root", "old_path", "new_path", "path", "updated_backlinks"?, "timestamp"}`. Both paths are relative to the notebook root and use forward slashes. `path` equals `new_path`. Block includes `updated_backlinks` only when it rewrites links, listing the relative paths of the affected notes. The plugin that requested the rename receives no echo.
    - `events:system` (`15s` boot + `45s` event, or `120s` with `network`/`system:fs`/`system:exec`): `system.wake`, `network.changed`, `app.focus`, `scheduler.tick` (or custom job event), `notebook.renamed` (`{"id","old_path","new_path"}`), `notebook.removed` (`{"id","path"}`). Note: `notebook.renamed` and `notebook.removed` require **both** `events:system` and at least one note permission (`notes:read`, `notes:write`, or `events:note_saved`).
    - `events:workspace` (running sandboxes only, `5s` timeout): `note.opened` (`{"path"}`), `theme.changed` (`{"theme"}`), `locale.changed` (`{"locale"}`).
    - For saves and deletes, `{"handled":true,"outcome":"pending_confirm"}` transfers confirmation to the plugin and clears any previous failure for that path. `outcome: "skipped"` or an unhandled event with no outcome retains it. Other handled results clear it. Return a JSON-RPC `error` to surface a retry. See `NotifyNoteEventResult` in `runtime.go` and `save_events.go`.
@@ -1349,7 +1350,7 @@ Permission / preconditions: `events:system`
 
 Params: none (`{}`)
 
-Returns: `{ jobs: Array<{ id: string; interval_sec: number; event: string; require_network?: boolean; run_on_wake?: boolean; run_on_network_restore?: boolean; run_on_focus?: boolean; registered_at?: string; last_run_at?: string }> }`
+Returns: `{ jobs: Array<{ id: string; interval_sec: number; calendar?: { time: string; timezone: string; weekday?: number }; missed?: 'skip' \| 'once'; paused?: boolean; event: string; require_network?: boolean; run_on_wake?: boolean; run_on_network_restore?: boolean; run_on_focus?: boolean; registered_at?: string; last_run_at?: string }> }`
 
 - Returns { jobs: [] } when no jobs are registered.
 
@@ -1359,7 +1360,7 @@ const { jobs } = callHost("host.scheduler.list", {});
 
 #### `host.scheduler.register`
 
-Register or update a periodic, wake, network-restore, or focus background job.
+Register, update or pause interval, calendar and system event jobs.
 
 Permission / preconditions: `events:system`
 
@@ -1368,9 +1369,12 @@ Params:
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `id` | `string` | ✓ | Matches ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$; updates existing ID; max 32 jobs per plugin. |
-| `interval_sec` | `number` |  | Interval in seconds, clamped to 60..86400 (omitted or < 60 becomes 60). |
+| `calendar` | `{ time: string; timezone: string; weekday?: number }` |  | Daily at HH:MM in an IANA timezone. Set weekday for weekly runs (Sunday 0 through Saturday 6). Omit interval_sec. DST gaps are skipped and repeated times run once. |
+| `missed` | `'skip' \| 'once'` |  | Calendar only. Default skip runs only within the scheduled minute. once catches up the latest slot when checks resume and network requirements are met. Trigger is calendar. |
+| `paused` | `boolean` |  | Resubmit the full rule and ID with true to pause all triggers or false to resume from now without replay. Omit to preserve pause state. |
+| `interval_sec` | `number` |  | Without calendar, interval in seconds, clamped to 60..86400 (omitted or < 60 becomes 60). |
 | `event` | `string` |  | Event name sent to plugin.event (same regex as id); defaults to "scheduler.tick". |
-| `require_network` | `boolean` |  | When true, interval/wake/focus triggers run only while online. |
+| `require_network` | `boolean` |  | When true, interval, calendar, wake and focus triggers run only while online. |
 | `run_on_wake` | `boolean` |  | Fire on OS wake from sleep (trigger: "wake"). |
 | `run_on_network_restore` | `boolean` |  | Fire when network connectivity returns (trigger: "network"). |
 | `run_on_focus` | `boolean` |  | Fire when Block regains window focus (trigger: "focus"). |
@@ -1381,7 +1385,7 @@ Returns: `{ ok: true; id: string }`
 - Persisted in data_dir/scheduler.json (256 KiB cap) and cleared when the plugin is disabled or uninstalled.
 
 ```js
-callHost("host.scheduler.register", { id: "sync", interval_sec: 900, require_network: true });
+callHost("host.scheduler.register", { id: "weekly", calendar: { time: "17:00", timezone: "Asia/Singapore", weekday: 5 }, missed: "once" });
 ```
 
 #### `host.scheduler.unregister`

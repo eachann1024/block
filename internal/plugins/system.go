@@ -1138,6 +1138,14 @@ func (s *Supervisor) deliverSystemEvent(pluginID string, params map[string]any) 
 	if needsNotePerm && !hasNotebookSystemEventPermission(installed.Manifest) {
 		return
 	}
+	// A pause followed by resume creates a new registration. Discard old queued
+	// work before starting the guest, then recheck after plugin.initialize.
+	jobID, scheduled := params["job_id"].(string)
+	registeredAt, _ := params["_job_registered_at"].(string)
+	delete(params, "_job_registered_at")
+	if scheduled && !scheduledJobActive(installed.DataDir, jobID, eventName, registeredAt) {
+		return
+	}
 	startCtx, finishStart := context.WithTimeout(context.Background(), 15*time.Second)
 	rt, err := s.ensureRuntime(startCtx, pluginID, root)
 	if err == nil && rt != nil {
@@ -1184,6 +1192,9 @@ func (s *Supervisor) deliverSystemEvent(pluginID string, params map[string]any) 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	if scheduled && !scheduledJobActive(installed.DataDir, jobID, eventName, registeredAt) {
+		return
+	}
 	if err := rt.call(ctx, "plugin.event", params, &res); err != nil {
 		return
 	}

@@ -640,7 +640,7 @@ func RenderPluginDTS() string {
 	}
 	sb.WriteString("  /** callHost(method, params) signatures: params in, result out (synchronous). */\n  interface HostMethods {\n")
 	for _, h := range allHostMethodSpecs() {
-		writeDTSDoc(&sb, "    ", h.Summary.En+permDoc(h.Permission))
+		writeDTSDoc(&sb, "    ", h.Summary.En+permDoc(h))
 		fmt.Fprintf(&sb, "    %q: {\n      params: {", h.Method)
 		if len(h.Params) == 0 {
 			sb.WriteString("};\n")
@@ -657,11 +657,15 @@ func RenderPluginDTS() string {
 	return sb.String()
 }
 
-func permDoc(p string) string {
-	if p == "" {
+func permDoc(h HostMethodSpec) string {
+	switch h.Method {
+	case "host.mindmap.layout", "host.mindmap.select", "host.table.edit":
+		return " Requires " + hostMethodConditions[h.Method].En + "."
+	}
+	if h.Permission == "" {
 		return ""
 	}
-	return " Permission: " + p + "."
+	return " Permission: " + h.Permission + "."
 }
 
 func writeDTSDoc(sb *strings.Builder, indent, text string) {

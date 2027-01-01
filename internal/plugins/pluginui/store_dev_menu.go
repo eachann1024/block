@@ -53,6 +53,7 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller, hm storeHeaderMetrics)
 	renderStoreLinkDialog(c, ctrl, installingID)
 	renderStoreLocalImportDialog(c, ctrl, installingID)
 	renderStoreDevErrorDialog(c, ctrl)
+	ctrl.storeSimulation.render(c)
 	renderStoreClipboardFallbackDialog(c, ctrl)
 }
 
@@ -100,6 +101,19 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 					ctrl.RequestDevInstall(dp.Dir, ctrl.clearPluginState)
 				},
 			})
+			if app, ok := ctrl.sup.GetInstalled(dp.ID); ok && dp.State == plugins.DevPluginSynced && app.CanSimulateNoteSaved() {
+				items = append(items, bui.MenuItemSpec{
+					ID:       "app-store-simulate-" + dp.ID,
+					Label:    theme.Tr("模拟保存", "Simulate save"),
+					Hint:     name,
+					HintFlex: true,
+					Disabled: busy,
+					OnClick: func() {
+						ctrl.storeDevMenuOpen = false
+						ctrl.storeSimulation.start(ctrl.sup, dp.ID)
+					},
+				})
+			}
 		}
 		items = append(items, bui.MenuItemSpec{Separator: true})
 	}

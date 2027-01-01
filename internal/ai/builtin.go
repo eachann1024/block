@@ -2231,6 +2231,8 @@ func processToolTitles(name string) (zh, en string) {
 		return "查阅插件参考", "Read plugin guide"
 	case "install_dev_plugin":
 		return "构建并安装插件", "Build & install plugin"
+	case "simulate_plugin_event":
+		return "模拟保存笔记", "Simulate note save"
 	case "get_plugin_status":
 		return "自检插件状态", "Check plugin status"
 	case "reload_plugin":
@@ -2350,7 +2352,7 @@ func processStepForTool(name string, args map[string]any) model.ProcessStep {
 			ToolName: name,
 			Done:     true,
 		}
-	case "reload_plugin":
+	case "reload_plugin", "simulate_plugin_event":
 		id, _ := args["id"].(string)
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,15 +32,18 @@ var (
 
 // ScheduledJob defines one persisted plugin background schedule entry stored in scheduler.json.
 type ScheduledJob struct {
-	ID                  string `json:"id"`
-	IntervalSec         int    `json:"interval_sec"`
-	Event               string `json:"event"`
-	RequireNetwork      bool   `json:"require_network,omitempty"`
-	RunOnWake           bool   `json:"run_on_wake,omitempty"`
-	RunOnNetworkRestore bool   `json:"run_on_network_restore,omitempty"`
-	RunOnFocus          bool   `json:"run_on_focus,omitempty"`
-	RegisteredAt        string `json:"registered_at,omitempty"`
-	LastRunAt           string `json:"last_run_at,omitempty"`
+	Calendar            *SchedulerCalendar `json:"calendar,omitempty"`
+	Missed              string             `json:"missed,omitempty"`
+	Paused              bool               `json:"paused,omitempty"`
+	ID                  string             `json:"id"`
+	IntervalSec         int                `json:"interval_sec"`
+	Event               string             `json:"event"`
+	RequireNetwork      bool               `json:"require_network,omitempty"`
+	RunOnWake           bool               `json:"run_on_wake,omitempty"`
+	RunOnNetworkRestore bool               `json:"run_on_network_restore,omitempty"`
+	RunOnFocus          bool               `json:"run_on_focus,omitempty"`
+	RegisteredAt        string             `json:"registered_at,omitempty"`
+	LastRunAt           string             `json:"last_run_at,omitempty"`
 }
 
 func schedulerLock(dataDir string) *sync.Mutex {
@@ -118,13 +122,16 @@ func (rt *Runtime) dispatchSchedulerHostMethod(method string, params json.RawMes
 	switch method {
 	case "host.scheduler.register":
 		var p struct {
-			ID                  string `json:"id"`
-			IntervalSec         int    `json:"interval_sec"`
-			Event               string `json:"event"`
-			RequireNetwork      bool   `json:"require_network"`
-			RunOnWake           bool   `json:"run_on_wake"`
-			RunOnNetworkRestore bool   `json:"run_on_network_restore"`
-			RunOnFocus          bool   `json:"run_on_focus"`
+			Calendar            *SchedulerCalendar `json:"calendar"`
+			Missed              string             `json:"missed"`
+			Paused              *bool              `json:"paused"`
+			ID                  string             `json:"id"`
+			IntervalSec         int                `json:"interval_sec"`
+			Event               string             `json:"event"`
+			RequireNetwork      bool               `json:"require_network"`
+			RunOnWake           bool               `json:"run_on_wake"`
+			RunOnNetworkRestore bool               `json:"run_on_network_restore"`
+			RunOnFocus          bool               `json:"run_on_focus"`
 		}
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, rpcErr(-32602, "invalid host.scheduler.register params: "+err.Error())
@@ -140,6 +147,23 @@ func (rt *Runtime) dispatchSchedulerHostMethod(method string, params json.RawMes
 			return nil, rpcErr(-32602, "invalid scheduler event name")
 		}
 		interval := clampSchedulerInterval(p.IntervalSec)
+		if p.Calendar != nil {
+			if p.IntervalSec != 0 {
+				return nil, rpcErr(-32602, "choose calendar or interval_sec")
+			}
+			if _, _, err := p.Calendar.parse(); err != nil {
+				return nil, rpcErr(-32602, err.Error())
+			}
+			interval = 0
+			if p.Missed == "" {
+				p.Missed = "skip"
+			}
+			if p.Missed != "skip" && p.Missed != "once" {
+				return nil, rpcErr(-32602, "missed must be skip or once")
+			}
+		} else if p.Missed != "" {
+			return nil, rpcErr(-32602, "missed requires calendar")
+		}
 		nowStr := time.Now().UTC().Format(time.RFC3339Nano)
 
 		mu := schedulerLock(rt.cfg.DataDir)
@@ -151,6 +175,8 @@ func (rt *Runtime) dispatchSchedulerHostMethod(method string, params json.RawMes
 		}
 		idx := slices.IndexFunc(jobs, func(j ScheduledJob) bool { return j.ID == id })
 		entry := ScheduledJob{
+			Calendar:            p.Calendar,
+			Missed:              p.Missed,
 			ID:                  id,
 			IntervalSec:         interval,
 			Event:               ev,
@@ -160,11 +186,18 @@ func (rt *Runtime) dispatchSchedulerHostMethod(method string, params json.RawMes
 			RunOnFocus:          p.RunOnFocus,
 			RegisteredAt:        nowStr,
 		}
+		if p.Paused != nil {
+			entry.Paused = *p.Paused
+		} else if idx >= 0 {
+			entry.Paused = jobs[idx].Paused
+		}
 		if idx >= 0 {
-			if jobs[idx].RegisteredAt != "" {
-				entry.RegisteredAt = jobs[idx].RegisteredAt
+			if reflect.DeepEqual(entry.Calendar, jobs[idx].Calendar) && !(jobs[idx].Paused && !entry.Paused) {
+				if jobs[idx].RegisteredAt != "" {
+					entry.RegisteredAt = jobs[idx].RegisteredAt
+				}
+				entry.LastRunAt = jobs[idx].LastRunAt
 			}
-			entry.LastRunAt = jobs[idx].LastRunAt
 			jobs[idx] = entry
 		} else {
 			if len(jobs) >= maxScheduledJobsPerPlugin {
@@ -308,12 +341,7 @@ func (s *Supervisor) TickScheduledJobs(now time.Time) {
 					if job.RequireNetwork && !online {
 						continue
 					}
-					interval := time.Duration(clampSchedulerInterval(job.IntervalSec)) * time.Second
-					anchor := parseScheduledTime(job.LastRunAt)
-					if anchor.IsZero() {
-						anchor = parseScheduledTime(job.RegisteredAt)
-					}
-					if !anchor.IsZero() && now.Sub(anchor) < interval {
+					if !job.due(now) {
 						continue
 					}
 					job.LastRunAt = now.UTC().Format(time.RFC3339Nano)
@@ -321,7 +349,9 @@ func (s *Supervisor) TickScheduledJobs(now time.Time) {
 					due = append(due, *job)
 				}
 				if dirty {
-					_ = saveScheduledJobsToRoot(root, jobs)
+					if err := saveScheduledJobsToRoot(root, jobs); err != nil {
+						due = nil
+					}
 				}
 			}
 			_ = root.Close()
@@ -329,17 +359,11 @@ func (s *Supervisor) TickScheduledJobs(now time.Time) {
 		mu.Unlock()
 
 		for _, job := range due {
-			ev := job.Event
-			if ev == "" {
-				ev = defaultSchedulerEvent
+			trigger := "interval"
+			if job.Calendar != nil {
+				trigger = "calendar"
 			}
-			s.queueSystemEvent(manifest.ID, "job:"+job.ID+":interval", map[string]any{
-				"event":     ev,
-				"job_id":    job.ID,
-				"trigger":   "interval",
-				"timestamp": now.UTC().Format(time.RFC3339),
-				"online":    online,
-			})
+			s.queueScheduledJob(manifest.ID, job, trigger, now, online)
 		}
 	}
 }
@@ -380,6 +404,9 @@ func (s *Supervisor) dispatchScheduledJobsForTrigger(eventName string, online bo
 			continue
 		}
 		for _, job := range jobs {
+			if job.Paused {
+				continue
+			}
 			switch trigger {
 			case "wake":
 				if !job.RunOnWake || (job.RequireNetwork && !effectiveOnline) {
@@ -394,17 +421,22 @@ func (s *Supervisor) dispatchScheduledJobsForTrigger(eventName string, online bo
 					continue
 				}
 			}
-			ev := job.Event
-			if ev == "" {
-				ev = defaultSchedulerEvent
-			}
-			s.queueSystemEvent(manifest.ID, "job:"+job.ID+":"+trigger, map[string]any{
-				"event":     ev,
-				"job_id":    job.ID,
-				"trigger":   trigger,
-				"timestamp": now.Format(time.RFC3339),
-				"online":    effectiveOnline,
-			})
+			s.queueScheduledJob(manifest.ID, job, trigger, now, effectiveOnline)
 		}
 	}
+}
+
+func (s *Supervisor) queueScheduledJob(pluginID string, job ScheduledJob, trigger string, now time.Time, online bool) {
+	event := job.Event
+	if event == "" {
+		event = defaultSchedulerEvent
+	}
+	s.queueSystemEvent(pluginID, "job:"+job.ID+":"+trigger, map[string]any{
+		"event":              event,
+		"job_id":             job.ID,
+		"trigger":            trigger,
+		"timestamp":          now.UTC().Format(time.RFC3339),
+		"online":             online,
+		"_job_registered_at": job.RegisteredAt,
+	})
 }

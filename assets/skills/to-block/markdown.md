@@ -18,6 +18,14 @@
 - 内置 AI 用 `readPage` 读取笔记。用 `executeBatchPlan` 的 `edit` 整篇修改已有笔记时，无论长短都传入该页的 `expectedRevision`，值取自 `readPage` 返回的 `revision`。局部修改优先用 `search_replace` 指明原文。预检发现围栏未闭合或 HTML 表格破损时，先核实原文再修正计划。
 - 若保存失败或批量写入被中断，按实际路径重新读回每篇笔记。“已保存冲突副本”只说明副本已保留。按提示路径核对副本和目标笔记，再决定如何合并。不要重放整个计划或在出错说明中暴露凭据。
 
+## 用虚拟笔记测试插件
+
+- 先确认 Block 桌面端正在运行。内置 AI 在插件工坊查看本轮工具，外部 Agent 查看 Block 桌面端本机 MCP 的工具列表。`--to-block`（含 `stdio`）和 `notes.py` 不提供插件模拟。缺少工具时说明限制，不要保存真实笔记来触发测试。
+- 用 `get_plugin_status` 核对目标 ID、开发版身份、启用状态和 `events:note_saved` 权限。仅支持已安装、可运行的开发插件。调用 `simulate_plugin_event`，例如 `{"id":"sample-test","event":"note.saved"}`，将示例 ID 换成目标 ID。只支持这个事件，不传真实路径或正文。
+- 独立沙盒中的虚拟笔记 `Sample.md` 以 `# Sample` 开头。插件有 `notes:read` 权限时可调用 `host.notes.read`，参数为 `{"path":"Sample.md"}`。初始化和事件处理合计限时 10 秒。其他宿主调用均被拦截，包括写入、联网、发送和注册定时任务。
+- 核对返回的 `status`、`sample_reads` 和 `blocked_calls`。本次应用运行期间，可用同一 ID 查 `get_plugin_status` 的 `last_simulation`。`completed` 只表示回调完成，不能据此确认真实保存、通知或同步成功。
+- 日历调度由获准使用 `events:system` 的插件调用 `host.scheduler.register`，Agent 不能用模拟工具执行。每周五新加坡时间 17 点的规则示例为 `{"id":"weekly","calendar":{"time":"17:00","timezone":"Asia/Singapore","weekday":5},"missed":"once"}`。省略 `weekday` 则每天执行。Block 退出期间不执行，恢复巡检后 `once` 最多补最近一次，默认 `skip` 跳过错过的时段。用原 ID 和完整规则传 `paused:true` 暂停，传 `paused:false` 恢复，不补暂停期间的任务。
+
 ## Block 特有内容
 
 - 在内嵌或全屏导图的「更多操作 → 导入 XMind 等文件」中选择 .xmind（新版或 XMind 8）。首张画布替换当前画布，后续画布追加到末尾，可整次撤销。关系线、外框、概要、浮动主题、图片及富文本备注等可能无法转换，请保留原文件并核对导入提示。Agent 读写使用下方原生格式，不能将 .xmind 压缩包直接当作 Markdown。

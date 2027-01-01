@@ -57,6 +57,7 @@ type Controller struct {
 	storeCreateBtnMinW       float32
 	storeErrorCopiedAt       time.Time
 	storeLocalImportOpen     bool
+	storeSimulation          simulationDialog
 	storeDevErrDialogOpen    bool
 	storeDevErrPlugin        plugins.DevPlugin
 	storeDevErrCopiedAt      time.Time
@@ -274,6 +275,7 @@ func (c *Controller) closeStoreMenus() {
 	c.storeLinkDialogOpen = false
 	c.storeLocalImportOpen = false
 	c.storeDevErrDialogOpen = false
+	c.storeSimulation.open = false
 	c.storeClipFallbackOpen = false
 }
 

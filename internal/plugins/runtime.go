@@ -118,6 +118,7 @@ type HostConfig struct {
 	AI                AIHost
 	SystemIntegration bool
 	LocalDev          bool
+	sample            *sampleHost
 	credentialScope   string
 	wasmEngine        *wasmrt.Engine
 }
@@ -476,8 +477,10 @@ func StartRuntime(ctx context.Context, m Manifest, cfg HostConfig) (*Runtime, er
 		if ownedEng != nil {
 			_ = ownedEng.Close(context.Background())
 		}
-		files.LogErrorf("plugin start failed: id=%s version=%s entry=%s err=%v stderr=%s",
-			m.ID, m.Version, entryLabel, err, truncatePluginStderr(stderr.String()))
+		if cfg.sample == nil {
+			files.LogErrorf("plugin start failed: id=%s version=%s entry=%s err=%v stderr=%s",
+				m.ID, m.Version, entryLabel, err, truncatePluginStderr(stderr.String()))
+		}
 		return nil, fmt.Errorf("start wasm plugin %s: %w", entryLabel, err)
 	}
 
@@ -509,8 +512,10 @@ func StartRuntime(ctx context.Context, m Manifest, cfg HostConfig) (*Runtime, er
 
 	// Idle runtimes are evicted and restarted on demand all day; only the
 	// first start of each version per run is worth a log line.
-	if _, seen := pluginStartLogged.LoadOrStore(m.ID+"@"+m.Version, struct{}{}); !seen {
-		files.LogInfof("plugin started: id=%s version=%s", m.ID, m.Version)
+	if cfg.sample == nil {
+		if _, seen := pluginStartLogged.LoadOrStore(m.ID+"@"+m.Version, struct{}{}); !seen {
+			files.LogInfof("plugin started: id=%s version=%s", m.ID, m.Version)
+		}
 	}
 	started = true
 
@@ -524,7 +529,7 @@ func StartRuntime(ctx context.Context, m Manifest, cfg HostConfig) (*Runtime, er
 		if ownedEng != nil {
 			_ = ownedEng.Close(context.Background())
 		}
-		if !rt.shuttingDown.Load() && ctx.Err() == nil {
+		if cfg.sample == nil && !rt.shuttingDown.Load() && ctx.Err() == nil {
 			files.LogErrorf("plugin exited unexpectedly: id=%s entry=%s err=%v stderr=%s",
 				rt.manifest.ID, entryLabel, waitErr, truncatePluginStderr(rt.Stderr()))
 		}
@@ -1566,6 +1571,9 @@ func parseHex4(b []byte) (uint16, bool) {
 }
 
 func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, action *systemAction, reqID json.RawMessage) (any, *rpcError) {
+	if rt.cfg.sample != nil {
+		return rt.cfg.sample.call(rt, method, params)
+	}
 	if len(params) > 0 && (!utf8.Valid(params) || hasUnpairedSurrogateEscape(params)) {
 		return nil, &rpcError{Code: -32602, Message: "params must be valid UTF-8"}
 	}

@@ -650,6 +650,11 @@ func mcpToolDefinitions() []map[string]any {
 			},
 		},
 		{
+			"name":        "simulate_plugin_event",
+			"description": "Run note.saved on Sample.md in a fresh enabled development plugin sandbox. No real host calls. Returns status and blocked call count.",
+			"inputSchema": map[string]any{"type": "object", "required": []string{"id", "event"}, "properties": map[string]any{"id": map[string]any{"type": "string"}, "event": map[string]any{"type": "string", "enum": []string{"note.saved"}}}},
+		},
+		{
 			"name":        "get_plugin_status",
 			"description": "Get detailed runtime status, capabilities, available_commands, hidden_entries, permissions, events, plugin-supplied untrusted metadata, errors and recent logs.",
 			"inputSchema": map[string]any{
@@ -748,6 +753,19 @@ func (s *Supervisor) callPluginTool(name string, rawArgs json.RawMessage, opts P
 		}
 		text, isErr := s.toolInstallDevPlugin(rawArgs, opts)
 		return text, isErr, true
+	case "simulate_plugin_event":
+		var p struct {
+			ID    string `json:"id"`
+			Event string `json:"event"`
+		}
+		if s == nil || json.Unmarshal(rawArgs, &p) != nil || p.Event != "note.saved" {
+			return "expected id and note.saved", true, true
+		}
+		result, err := s.SimulateNoteSaved(p.ID)
+		if err != nil {
+			return err.Error(), true, true
+		}
+		return marshalPrettyJSON(result), result.Status != "completed" && result.Status != "skipped", true
 	case "get_plugin_status":
 		if s == nil || s.store == nil {
 			return "plugin supervisor is unavailable", true, true
@@ -1573,6 +1591,9 @@ func (s *Supervisor) collectPluginStatus(pluginID string) map[string]any {
 		"recent_logs":     ReadRecentLogTail(pluginID, 30, 4096),
 	}
 	if installed {
+		if sample, ok := s.simulations.latest.Load(pluginID); app.Dev && ok {
+			res["last_simulation"] = sample
+		}
 		s.describePlugin(app, res)
 		res["version"] = app.Manifest.Version
 		res["install_dir"] = app.InstallDir

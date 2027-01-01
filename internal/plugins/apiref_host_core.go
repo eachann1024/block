@@ -629,12 +629,15 @@ if (sel.text && sel.selection_token) {
 	{
 		Method:     "host.scheduler.register",
 		Permission: "events:system",
-		Summary:    APIText{Zh: "注册或更新周期、唤醒、联网或聚焦触发的后台任务。", En: "Register or update a periodic, wake, network-restore, or focus background job."},
+		Summary:    APIText{Zh: "注册、更新或暂停间隔、日历和系统事件任务。", En: "Register, update or pause interval, calendar and system event jobs."},
 		Params: []APIFieldSpec{
 			{Name: "id", Type: "string", Required: true, Note: APIText{Zh: "匹配 ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$；同 ID 覆盖更新；最多 32 个任务。", En: "Matches ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$; updates existing ID; max 32 jobs per plugin."}},
-			{Name: "interval_sec", Type: "number", Note: APIText{Zh: "轮询间隔秒数，自动钳制在 60..86400（省略或 < 60 按 60 秒）。", En: "Interval in seconds, clamped to 60..86400 (omitted or < 60 becomes 60)."}},
+			{Name: "calendar", Type: "{ time: string; timezone: string; weekday?: number }", Note: APIText{Zh: "按 IANA 时区的 HH:MM 每天执行。指定 weekday 后每周执行，0 为周日，6 为周六。省略 interval_sec。夏令时跳过不存在的时间，重复时刻只执行一次。", En: "Daily at HH:MM in an IANA timezone. Set weekday for weekly runs (Sunday 0 through Saturday 6). Omit interval_sec. DST gaps are skipped and repeated times run once."}},
+			{Name: "missed", Type: "'skip' | 'once'", Note: APIText{Zh: "仅日历任务。默认 skip 只在到期分钟触发。once 在恢复巡检且满足联网要求后补最近一次，trigger 为 calendar。", En: "Calendar only. Default skip runs only within the scheduled minute. once catches up the latest slot when checks resume and network requirements are met. Trigger is calendar."}},
+			{Name: "paused", Type: "boolean", Note: APIText{Zh: "用同一 ID 和完整规则传 true 暂停所有触发，false 从当前时间恢复，不补暂停期间的任务。省略时保留暂停状态。", En: "Resubmit the full rule and ID with true to pause all triggers or false to resume from now without replay. Omit to preserve pause state."}},
+			{Name: "interval_sec", Type: "number", Note: APIText{Zh: "无 calendar 时的轮询间隔秒数，自动钳制在 60..86400（省略或 < 60 按 60 秒）。", En: "Without calendar, interval in seconds, clamped to 60..86400 (omitted or < 60 becomes 60)."}},
 			{Name: "event", Type: "string", Note: APIText{Zh: "投递给 plugin.event 的事件名（同 id 正则）；省略默认 \"scheduler.tick\"。", En: "Event name sent to plugin.event (same regex as id); defaults to \"scheduler.tick\"."}},
-			{Name: "require_network", Type: "boolean", Note: APIText{Zh: "为 true 时仅在宿主机在线时触发定时/唤醒/聚焦任务。", En: "When true, interval/wake/focus triggers run only while online."}},
+			{Name: "require_network", Type: "boolean", Note: APIText{Zh: "为 true 时仅在宿主机在线时触发间隔、日历、唤醒和聚焦任务。", En: "When true, interval, calendar, wake and focus triggers run only while online."}},
 			{Name: "run_on_wake", Type: "boolean", Note: APIText{Zh: "系统从休眠唤醒时触发一次（trigger: \"wake\"）。", En: "Fire on OS wake from sleep (trigger: \"wake\")."}},
 			{Name: "run_on_network_restore", Type: "boolean", Note: APIText{Zh: "网络恢复在线时触发一次（trigger: \"network\"）。", En: "Fire when network connectivity returns (trigger: \"network\")."}},
 			{Name: "run_on_focus", Type: "boolean", Note: APIText{Zh: "Block 窗口重新聚焦时触发一次（trigger: \"focus\"）。", En: "Fire when Block regains window focus (trigger: \"focus\")."}},
@@ -644,7 +647,7 @@ if (sel.text && sel.selection_token) {
 			{Zh: "宿主运行时约每分钟巡检一次，退出后不执行，休眠期间不保证准时。恢复后核对最后成功时间，按需补做。回调为 plugin.event({ event, job_id, trigger, timestamp, online })。", En: "Block checks roughly once a minute while running. Jobs stop on exit and may be delayed during sleep. Reconcile the last successful run on resume. Callback: plugin.event({ event, job_id, trigger, timestamp, online })."},
 			{Zh: "持久保存在 data_dir/scheduler.json（上限 256 KiB），停用或卸载插件时自动清除。", En: "Persisted in data_dir/scheduler.json (256 KiB cap) and cleared when the plugin is disabled or uninstalled."},
 		},
-		Example: `callHost("host.scheduler.register", { id: "sync", interval_sec: 900, require_network: true });`,
+		Example: `callHost("host.scheduler.register", { id: "weekly", calendar: { time: "17:00", timezone: "Asia/Singapore", weekday: 5 }, missed: "once" });`,
 	},
 	{
 		Method:     "host.scheduler.unregister",
@@ -663,7 +666,7 @@ if (sel.text && sel.selection_token) {
 		Method:     "host.scheduler.list",
 		Permission: "events:system",
 		Summary:    APIText{Zh: "列出当前插件已注册的全部后台定时任务。", En: "List all registered scheduled jobs for this plugin."},
-		Returns:    "{ jobs: Array<{ id: string; interval_sec: number; event: string; require_network?: boolean; run_on_wake?: boolean; run_on_network_restore?: boolean; run_on_focus?: boolean; registered_at?: string; last_run_at?: string }> }",
+		Returns:    "{ jobs: Array<{ id: string; interval_sec: number; calendar?: { time: string; timezone: string; weekday?: number }; missed?: 'skip' | 'once'; paused?: boolean; event: string; require_network?: boolean; run_on_wake?: boolean; run_on_network_restore?: boolean; run_on_focus?: boolean; registered_at?: string; last_run_at?: string }> }",
 		Notes: []APIText{
 			{Zh: "无任务时返回 { jobs: [] }。", En: "Returns { jobs: [] } when no jobs are registered."},
 		},

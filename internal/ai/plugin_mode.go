@@ -68,6 +68,7 @@ var pluginMCPToolNames = []string{
 	"list_dev_plugins",
 	"install_dev_plugin",
 	"get_plugin_status",
+	"simulate_plugin_event",
 	"reload_plugin",
 	"open_plugin_settings",
 }

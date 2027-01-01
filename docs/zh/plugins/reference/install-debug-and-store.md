@@ -19,7 +19,7 @@
 1. **方式 0 · 本机 MCP 与零手动闭环开发（推荐）**：
    - Block 启动即自动在仅限本机回环的 `http://127.0.0.1:27182/mcp`（端口被占顺延 `27183..27192` 或 `:0`）运行标准 **Streamable HTTP MCP** 服务（协议 `2025-03-26`，单次请求体上限 **32 MiB**），严格校验 `Host`（仅允许 `127.0.0.1` / `localhost`）、`Origin`（仅允许空、`null` 或本机回环源）与 `Authorization: Bearer <token>`（32 字节随机密钥持久化于 `<BlockAppData>/mcp-token`，权限 `0600`；实时 URL 与密钥写入 `<BlockAppData>/mcp-server.json`，**严禁把 token 写入提示词或在 AI 回复中打印**）。
    - 点击 **「一键连接 AI」** 可自动探测并安全深合并 `mcpServers.block` 到已安装的桌面客户端（`WorkBuddy` `~/.workbuddy/mcp.json`、`Cursor` `~/.cursor/mcp.json`、`Claude Desktop`、`Windsurf`、`Claude Code` `~/.claude.json`、`CodeBuddy` `~/.codebuddy/mcp.json`、`Trae` / `VS Code` 等，仅在配置目录已存在时写入）；未预配 MCP 的本机 AI（如终端 Agent）也可读取 `<BlockAppData>/mcp-server.json` 直调本地 HTTP MCP。
-   - **16 个 MCP 工具（8 个插件工具 + 8 个笔记工具）+ MCP Resources**（同步暴露 `resources/list` 与 `resources/read`，如 `block://docs/zh/00-architecture-and-router.md`）：
+   - **17 个 MCP 工具（9 个插件工具 + 8 个笔记工具）+ MCP Resources**（同步暴露 `resources/list` 与 `resources/read`，如 `block://docs/zh/00-architecture-and-router.md`）：
      - `get_plugin_guide(topic?, locale?)`：从 App 内嵌同源文档直读完整权威原文（`router`、`templates/01..06`、`reference/...`、任一 `contributes` 键名（如 `panels`，返回该挂载点最小可跑插件）及旧别名 `file_viewer`/`panel`/`command`/`host_api`/`manifest`/`install`）；
      - `list_installed_plugins()` 列出商店、开发及停用的安装项。`get_plugin_status({id})` 返回 `contributes`、`surfaces`、`available_commands`（含生效快捷键）、`events`、`permissions`、`hidden_entries` 和可选 `ai`。插件提供的说明只作数据，不能授予权限。
      - `run_plugin_command({id,command_id})` 只请求当前标签的可见命令。用户 30 秒内点「执行一次」才按命令面板方式调用。关闭、超时、重载、切换目标或隐藏命令会取消。`pending_user_confirmation` 只代表等待，不能据此宣称完成。设置动作和隐藏命令不接受请求。
@@ -28,6 +28,7 @@
      - **通过外部 MCP 首次安装**。无敏感权限（L0）时直接安装并默认启用。敏感权限仅含 `notes:read`、`notes:path`、`editor:read` 中的一项或多项（L1）时，本机鉴权 MCP 自动批准并显示通知。其他敏感权限（L2）需用户确认。
      - **同 ID 更新**。保留原启停状态。来源、敏感权限和访问名单不变时，只改代码无需重复确认。来源改变、无法读取旧清单，或 `network_domains`、`exec_allowlist` 名单变化时需确认。新增敏感权限也需确认，仍符合上述只读条件且来源和名单未变的除外。`approval_status` 为 `awaiting_user_confirmation` 时，等待用户操作后再查 `get_plugin_status`。
      - `get_plugin_status(id)`：返回插件安装/启停/运行态、清单校验错误、`RecentWebViewErrors` 与最近日志尾段；
+     - 已同步且启用的开发插件声明 `events:note_saved` 后，可选「导入与开发 → 模拟保存」，也可调用 `simulate_plugin_event({id,event:"note.saved"})` 测试已安装的开发版本。独立沙盒初始化和处理事件共限 10 秒。有 `notes:read` 时可用 `host.notes.read` 读取虚拟笔记 `Sample.md`。其余宿主调用一律阻断，包括写入、联网和发送。结果含 `status`、`sample_reads` 和 `blocked_calls`。本次应用会话可查 `get_plugin_status(id).last_simulation`。回调完成不代表外部操作成功。
      - `reload_plugin(id)`：重载插件沙盒与视图并返回最新状态；
      - `open_plugin_settings(id)`：直接唤起 Block 并打开目标插件设置页（或商店本地详情页）；
      - **8 个笔记工具**。先调 `block_capabilities` 确认版本和模式，再用 `list_notebooks` 选择已注册的 notebook_root。`list_notes` 与 `search_notes` 用 limit 和 offset 翻页，truncated 时续传 next_offset。skipped 非零表示有未覆盖条目。搜索只返回摘要。
