@@ -242,7 +242,7 @@ func accentTiles(c *ui.Context, id, label string, active *int, options []bui.Seg
 	bui.Probe(track, id)
 	track.Children(func() {
 		for i, opt := range options {
-			item := seg.Segment(i).Width(accentTileWidth).Height(theme.SettingsRowHeight).Center().Padding(0, 0, 0, theme.Space8).
+			item := seg.Segment(i).Width(accentTileWidth).Height(theme.SettingsRowHeight).Center().
 				Radius(theme.RadiusLG).Label(opt.Label).Cursor(ui.CursorPointer)
 			bui.Probe(item, opt.ID)
 			selected, hovered := i == *active, item.Hovered()

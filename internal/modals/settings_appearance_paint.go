@@ -252,7 +252,7 @@ func paintAccentTile(p *ui.Painter, r ui.Rect, scene model.AccentColor, ink, pap
 	p.Clip(r, theme.RadiusMD, func() {
 		t := ui.Scaling(r.W/accentTileWidth, r.H/theme.HeightLarge).Then(ui.Translation(r.X, r.Y))
 		p.Transform(t, 0, 0, func() {
-			var far, near, sun ui.Path
+			var far, near ui.Path
 			switch scene {
 			case model.AccentBlue:
 				far.MoveTo(0, 19).QuadTo(11, 11, 24, 22).QuadTo(37, 33, 52, 26).QuadTo(67, 19, 81, 27).LineTo(100, 18)
@@ -264,8 +264,6 @@ func paintAccentTile(p *ui.Painter, r ui.Rect, scene model.AccentColor, ink, pap
 				far.MoveTo(0, 23).QuadTo(24, 9, 39, 25).QuadTo(54, 41, 100, 19)
 				near.MoveTo(0, 17).QuadTo(12, 19, 22, 27).QuadTo(32, 35, 63, 31).QuadTo(82, 23, 100, 29)
 			}
-			sun.Circle(16, 10, 4)
-			p.FillPath(&sun, theme.OceanLight.Paper)
 			p.FillPath(far.LineTo(100, 36).LineTo(0, 36).Close(), relief.Alpha(.22))
 			p.FillPath(near.LineTo(100, 36).LineTo(0, 36).Close(), relief.Alpha(.45))
 		})
