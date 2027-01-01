@@ -2845,32 +2845,6 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							},
 						})
 					}
-					if hasNestedSubdir(p.Entries, targetPath) {
-						expNow := p.State.ExpandedDirs[targetPath]
-						if expNow {
-							icFold := icons.FoldAll
-							items = append(items, bui.MenuItemSpec{
-								ID:    "tree-collapse-subtree",
-								Label: theme.Tr("折叠子文件夹", "Collapse subfolders"),
-								Icon:  &icFold,
-								OnClick: func() {
-									p.State.ClosePopups()
-									p.State.SetSubtreeExpanded(p.Entries, targetPath, false)
-								},
-							})
-						} else {
-							icUnfold := icons.UnfoldAll
-							items = append(items, bui.MenuItemSpec{
-								ID:    "tree-expand-subtree",
-								Label: theme.Tr("展开子文件夹", "Expand subfolders"),
-								Icon:  &icUnfold,
-								OnClick: func() {
-									p.State.ClosePopups()
-									p.State.SetSubtreeExpanded(p.Entries, targetPath, true)
-								},
-							})
-						}
-					}
 					folderShared := p.CollabFolderActive != nil && p.CollabFolderActive(targetPath)
 					if folderShared {
 						if p.CollabFolderCanCopy != nil && p.CollabFolderCanCopy(targetPath) && p.OnCopyCollabFolderLink != nil {

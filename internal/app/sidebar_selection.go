@@ -548,19 +548,6 @@ func findFileEntryByPath(entries []model.FileEntry, targetPath string) *model.Fi
 	return walk(entries)
 }
 
-func hasNestedSubdir(entries []model.FileEntry, dirPath string) bool {
-	e := findFileEntryByPath(entries, dirPath)
-	if e == nil || !e.IsDir {
-		return false
-	}
-	for i := range e.Children {
-		if e.Children[i].IsDir {
-			return true
-		}
-	}
-	return false
-}
-
 // SetSubtreeExpanded expands or collapses dirPath together with all of its
 // descendant folders.
 func (s *SidebarUIState) SetSubtreeExpanded(entries []model.FileEntry, dirPath string, expand bool) {
