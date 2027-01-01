@@ -106,32 +106,6 @@ func PaintEditorialGlyph(p *ui.Painter, r ui.Rect, kind string, fg ui.Color) {
 		x1, y1 = pt(10.2, 4)
 		x2, y2 = pt(10.2, 12)
 		p.Line(x1, y1, x2, y2, sw, fg)
-	case "wind":
-		var w1 ui.Path
-		x, y := pt(2, 6)
-		w1.MoveTo(x, y)
-		x, y = pt(9.8, 6)
-		w1.LineTo(x, y)
-		cx, cy := pt(12.2, 6)
-		px, py := pt(10.6, 3.8)
-		w1.QuadTo(cx, cy, px, py)
-		p.StrokePath(&w1, sw, fg)
-		var w2 ui.Path
-		x, y = pt(2, 9.5)
-		w2.MoveTo(x, y)
-		x, y = pt(12.4, 9.5)
-		w2.LineTo(x, y)
-		cx, cy = pt(14.4, 9.5)
-		px, py = pt(12.4, 12.2)
-		w2.QuadTo(cx, cy, px, py)
-		p.StrokePath(&w2, sw, fg)
-		x1, y1 := pt(2, 12.5)
-		x2, y2 := pt(7.2, 12.5)
-		p.Line(x1, y1, x2, y2, sw, fg)
-	case "glass":
-		p.Stroke(rc(2.2, 3, 8.2, 7), fg, s*0.1, sw)
-		p.Fill(rc(5.6, 6, 8.2, 7), fg.Alpha(0.18), s*0.1)
-		p.Stroke(rc(5.6, 6, 8.2, 7), fg, s*0.1, sw)
 	case "globe":
 		p.Stroke(rc(2.5, 2.5, 11, 11), fg, s*0.4, sw)
 		p.Stroke(rc(5.6, 2.5, 4.8, 11), fg, s*0.4, sw*0.88)
@@ -144,35 +118,6 @@ func PaintEditorialGlyph(p *ui.Painter, r ui.Rect, kind string, fg ui.Color) {
 		for _, dot := range [][2]float32{{5.6, 7.2}, {8, 5.4}, {10.4, 7.2}} {
 			p.Fill(rc(dot[0]-0.9, dot[1]-0.9, 1.8, 1.8), fg, s*0.1)
 		}
-	case "lh":
-		for _, ly := range [3]float32{4.2, 8, 11.8} {
-			x1, y1 := pt(6.8, ly)
-			x2, y2 := pt(13.4, ly)
-			p.Line(x1, y1, x2, y2, sw, fg)
-		}
-		x1, y1 := pt(3.5, 3.2)
-		x2, y2 := pt(3.5, 12.8)
-		p.Line(x1, y1, x2, y2, sw, fg)
-		xa, ya := pt(2.2, 4.6)
-		xb, yb := pt(4.8, 4.6)
-		p.Line(xa, ya, x1, y1, sw*0.9, fg)
-		p.Line(xb, yb, x1, y1, sw*0.9, fg)
-		xc, yc := pt(2.2, 11.4)
-		xd, yd := pt(4.8, 11.4)
-		p.Line(xc, yc, x2, y2, sw*0.9, fg)
-		p.Line(xd, yd, x2, y2, sw*0.9, fg)
-	case "expand":
-		x1, y1 := pt(2.4, 8)
-		x2, y2 := pt(13.6, 8)
-		p.Line(x1, y1, x2, y2, sw, fg)
-		xa, ya := pt(4.9, 5.4)
-		xb, yb := pt(4.9, 10.6)
-		p.Line(xa, ya, x1, y1, sw, fg)
-		p.Line(xb, yb, x1, y1, sw, fg)
-		xc, yc := pt(11.1, 5.4)
-		xd, yd := pt(11.1, 10.6)
-		p.Line(xc, yc, x2, y2, sw, fg)
-		p.Line(xd, yd, x2, y2, sw, fg)
 	case "branch":
 		p.Stroke(rc(2.8, 2.4, 3.6, 3.6), fg, 1.8*s/16, sw)
 		p.Stroke(rc(9.6, 4.2, 3.6, 3.6), fg, 1.8*s/16, sw)

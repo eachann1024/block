@@ -113,12 +113,12 @@ func (m *Manager) appearanceTypography(c *ui.Context, width float32, st model.Ap
 			FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).SingleLine()
 	}, theme.Tr("排版", "Typography"), nil, func() {
 		appearanceIconRow(c, width, func() {
-			icons.Draw(c, icons.TbType, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
+			icons.Draw(c, icons.SettingsFont, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 		}, theme.Tr("字体", "Font"), func() {
 			m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay)
 		})
 		appearanceIconRow(c, width, func() {
-			icons.Draw(c, icons.Code, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
+			icons.Draw(c, icons.SettingsMonospace, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 		}, theme.Tr("等宽字体", "Monospace font"), func() {
 			m.fontPickerTrigger(c, "settings-code-font-trigger", "code", cdDisplay)
 		})
@@ -129,7 +129,7 @@ func (m *Manager) appearanceTypography(c *ui.Context, width float32, st model.Ap
 			lhIdx = 1
 		}
 		if m.appearanceIconChoice(c, width, func() {
-			bui.EditorialGlyphBox(c, "lh", theme.IconAction, pal.TextSecondary)
+			icons.Draw(c, icons.SettingsLineHeight, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 		}, theme.Tr("行高", "Line height"), "settings-lh-seg", &lhIdx, []bui.SegmentOption{
 			{ID: "settings-lh-tight", Label: theme.Tr("紧凑", "Compact"), Leading: func(c *ui.Context, fg ui.Color) {
 				ui.Box(c).Size(theme.IconMicro, theme.IconMicro).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) { bui.PaintLineHeightBars(p, r, 0, fg) })
@@ -149,7 +149,7 @@ func (m *Manager) appearanceTypography(c *ui.Context, width float32, st model.Ap
 		fullWidth := st.FullWidth
 		fullWidthLabel := theme.Tr("全宽正文", "Full width")
 		bui.SettingsIconRow(c, func() {
-			bui.EditorialGlyphBox(c, "expand", theme.IconAction, pal.TextSecondary)
+			icons.Draw(c, icons.SettingsFullWidth, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 		}, fullWidthLabel, func() {
 			if bui.Switch(c, "settings-full-width", fullWidthLabel, &fullWidth) {
 				on := fullWidth
@@ -162,7 +162,7 @@ func (m *Manager) appearanceTypography(c *ui.Context, width float32, st model.Ap
 		showTitleLabel := theme.Tr("显示标题", "Show title")
 		bui.WrappingSettingsRow(ui.Row(c)).Children(func() {
 			ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-				icons.Draw(c, icons.Heading, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
+				icons.Draw(c, icons.SettingsNoteTitle, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 				ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
 					bui.ControlText(c, showTitleLabel, theme.FontBody, theme.LineBody, theme.WeightRegular).
 						TextColor(pal.Text).MinWidth(0).Shrink(1)
@@ -214,7 +214,7 @@ func (m *Manager) appearanceEffects(c *ui.Context, width float32, st model.AppSt
 		motion = minimal
 	}
 	if m.appearanceIconChoice(c, width, func() {
-		bui.EditorialGlyphBox(c, "wind", theme.IconAction, pal.TextSecondary)
+		icons.Draw(c, icons.SettingsSidebarMotion, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 	}, theme.Tr("侧栏动画", "Sidebar motion"), "settings-brand-deco", &motion, []bui.SegmentOption{
 		{ID: "settings-brand-deco-off", Label: theme.Tr("关闭", "Off"), Leading: func(c *ui.Context, fg ui.Color) { bui.EditorialGlyphBox(c, "pause", theme.IconMicro, fg) }},
 		{ID: "settings-brand-deco-minimal", Label: theme.Tr("简约", "Minimal"), Leading: func(c *ui.Context, fg ui.Color) { bui.EditorialGlyphBox(c, "dot", theme.IconMicro, fg) }},
@@ -238,7 +238,7 @@ func (m *Manager) appearanceEffects(c *ui.Context, width float32, st model.AppSt
 
 	label := theme.Tr("窗口透明", "Translucency")
 	appearanceIconRow(c, width, func() {
-		bui.EditorialGlyphBox(c, "glass", theme.IconAction, pal.TextSecondary)
+		icons.Draw(c, icons.SettingsTranslucency, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
 	}, label, func() {
 		if !theme.WindowGlassSupported() {
 			ui.Text(c, theme.Tr("暂不支持", "Unavailable")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)

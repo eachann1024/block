@@ -237,6 +237,15 @@ const (
 	SettingsShortcuts  Icon = "settings-shortcuts"
 	SettingsInstalled  Icon = "settings-installed"
 
+	// Appearance and typography settings rows.
+	SettingsSidebarMotion Icon = "settings-sidebar-motion"
+	SettingsTranslucency  Icon = "settings-translucency"
+	SettingsFont          Icon = "settings-font"
+	SettingsMonospace     Icon = "settings-monospace"
+	SettingsLineHeight    Icon = "settings-line-height"
+	SettingsFullWidth     Icon = "settings-full-width"
+	SettingsNoteTitle     Icon = "settings-note-title"
+
 	// MindMap canvas toolbar and context menu icons.
 	MapHand     Icon = "map-hand"
 	MapMouse    Icon = "map-mouse"
