@@ -657,6 +657,8 @@ func pickerTooltipBody(hint string) string {
 	return strings.TrimRight(string(runes[:maxRunes]), " ，,。.;；") + "…"
 }
 
+const solidComposerBorderWidth float32 = 1
+
 func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, fullscreen bool, panelW float32, centered bool) {
 	c.mu.Lock()
 	current := c.composerContextLocked()
@@ -729,13 +731,24 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	ais := pal.AISurface()
 	var deckAnchor ui.Element
 	outer.Children(func() {
-		shell := ui.Column(cUI.Key("ai-composer-shell")).FillWidth().Padding(theme.Space12).Gap(theme.Space8)
-		if glassShell {
-			bui.GlassAIInputSurface(shell, shell.FocusWithin())
-		} else {
-			shell.Radius(theme.RadiusXL).Background(ais.ComposerBG)
-		}
+		shell := ui.Column(cUI.Key("ai-composer-shell")).FillWidth().Gap(theme.Space8)
 		dragOver := shell.FileDragOver()
+		if glassShell {
+			bui.GlassAIInputSurface(shell.Padding(theme.Space12), shell.FocusWithin())
+		} else {
+			border := ais.ComposerBorder
+			switch {
+			case dragOver:
+				border = pal.Accent
+			case shell.FocusWithin():
+				border = ais.ComposerFocusBorder
+			case shell.Hovered():
+				border = pal.BtnBorder
+			}
+			shell.Padding(theme.Space12-solidComposerBorderWidth).Radius(theme.RadiusXL).
+				Background(ais.ComposerBG).Border(solidComposerBorderWidth, border)
+			bui.Elevate(shell, theme.ElevationCard)
+		}
 		var chipOrActionPressed bool
 		shell.Children(func() {
 			if pluginMode {

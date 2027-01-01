@@ -298,7 +298,7 @@ func applyComposerStreamingRim(cUI *ui.Context, shell ui.Element, pal theme.Pale
 	changing := cache.panelWidth > 0 && cache.panelWidth != panelWidth
 	cache.panelWidth = panelWidth
 	if changing {
-		inset := float32(0)
+		inset := -solidComposerBorderWidth
 		if glass {
 			inset = -theme.GlassBorderWidth
 		}
