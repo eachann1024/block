@@ -34,8 +34,17 @@ func (w *Workspace) blockDecoratorsForNote(path string) []editor.BlockDecorator 
 
 func (wc *workspaceCollab) provideBlocks(rc *collab.RoomClient, s *editor.Session) {
 	sup := wc.w.Plugins()
-	source := s.ShareBlocks(sup.BlockRenderers, func() []blockview.Decoration { return pluginDecorations(sup) })
-	rc.SetPreviewProvider(source.Resolve)
+	source := s.ShareBlocks(func() map[string]blockview.Renderer {
+		return sup.SharedBlockRenderers(rc.PreviewSource())
+	}, func() []blockview.Decoration { return pluginDecorations(sup) })
+	rc.SetPreviewProvider(func(ctx context.Context, key, markdown string) []byte {
+		revision := sup.ContributionRevision()
+		raw := source.Resolve(ctx, key, markdown)
+		if revision != sup.ContributionRevision() {
+			return nil
+		}
+		return raw
+	})
 }
 
 func (wc *workspaceCollab) fetchCatalog(n *collabNote, reconnected bool) {

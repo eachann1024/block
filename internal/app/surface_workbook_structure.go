@@ -42,7 +42,7 @@ func (s *TabSurface) changeWorkbookStructure(op, target string, index int) error
 	return s.changeWorkbookStructureAt(op, target, index, 0)
 }
 
-func (s *TabSurface) changeWorkbookStructureAt(op, target string, index, from int) error {
+func (s *TabSurface) changeWorkbookStructureAt(op, target string, index, from int, additionalRows ...int) error {
 	b := s.book
 	tab := op == "create" || op == "delete" || op == "rename"
 	if b == nil || tab && b.locked || op != "create" && (s.Source.ReadOnly || b.current().readOnly || tab && b.current().guard != nil || !tab && !b.current().axisAllowed(op, index)) {
@@ -107,7 +107,7 @@ func (s *TabSurface) changeWorkbookStructureAt(op, target string, index, from in
 			}
 			defer f.Close()
 		}
-		if err = s.editWorksheetAxis(f, op, index, from); err != nil {
+		if err = s.editWorksheetAxis(f, op, index, from, additionalRows); err != nil {
 			return err
 		}
 	}
@@ -177,7 +177,7 @@ func (s *TabSurface) changeWorkbookStructureAt(op, target string, index, from in
 	return s.replaceWorkbook(next.book, false, true)
 }
 
-func (s *TabSurface) editWorksheetAxis(f *excelize.File, op string, index, from int) error {
+func (s *TabSurface) editWorksheetAxis(f *excelize.File, op string, index, from int, additionalRows []int) error {
 	b := s.book
 	sheet := b.current().saved
 	height, width := len(sheet.rows), 0
@@ -209,6 +209,23 @@ func (s *TabSurface) editWorksheetAxis(f *excelize.File, op string, index, from 
 		err = f.InsertRows(b.active, index, 1)
 		height++
 	case "delete_row":
+		// Multiple removals share one save and history checkpoint. A single
+		// reference adjustment plan is only sufficient for a plain worksheet.
+		if len(additionalRows) != 0 {
+			if len(plan.formulas)+len(plan.rules)+len(plan.names) != 0 {
+				return unsafeWorksheetAxis()
+			}
+			for i := len(additionalRows) - 1; i >= 0; i-- {
+				r := additionalRows[i]
+				if r <= index || r > height || !b.current().axisAllowed(op, r) {
+					return unsafeWorksheetAxis()
+				}
+				if err := f.RemoveRow(b.active, r); err != nil {
+					return err
+				}
+				height--
+			}
+		}
 		err = f.RemoveRow(b.active, index)
 		height--
 	case "insert_column":

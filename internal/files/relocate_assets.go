@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 
+	"block/internal/markdown/syntax"
+
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -247,7 +249,12 @@ func relocateAssets(moved []MovedPath, notebookRoots []string, assetsFolder stri
 			continue
 		}
 		var edits []mdTextEdit
-		for _, ref := range scanMarkdownLocalRefs(text) {
+		refs, ok := scanAssetProse(text, nil)
+		if !ok {
+			// Confirmed references can still be rewritten, but keep originals.
+			complete = false
+		}
+		for _, ref := range refs {
 			oldAbs, origPathPart, suffix, ok := resolveLocalStaticRef(oldDir, oldNB, ref)
 			if !ok {
 				continue
@@ -542,15 +549,25 @@ func scanAssetReferences(
 				complete = false
 				return nil
 			}
-			// Raw filename matches miss mixed URL escapes such as 图%201.png.
-			// Only skip text without any Markdown or HTML link opener.
-			if !strings.ContainsAny(text, "[<") {
-				return nil
-			}
 			dir := filepath.Dir(p)
 			nb := findContainingRoot(p, cleanRoots)
 			var edits []mdTextEdit
-			for _, ref := range scanMarkdownLocalRefs(text) {
+			var keep func(string)
+			if len(pending) != 0 {
+				keep = func(raw string) {
+					if raw != "" {
+						if abs, _, _, ok := resolveLocalStaticRef(dir, nb, mdRefSpan{raw: raw}); ok {
+							delete(pending, assetRemovalKey(abs))
+						}
+					}
+				}
+			}
+			refs, ok := scanAssetProse(text, keep)
+			if !ok {
+				// Confirmed references can still be rewritten, but keep originals.
+				complete = false
+			}
+			for _, ref := range refs {
 				oldAbs, origPathPart, suffix, ok := resolveLocalStaticRef(dir, nb, ref)
 				if !ok {
 					continue
@@ -699,7 +716,50 @@ func pruneEmptyAssetDirs(dir, stopDir string, roots []string, assetsName string)
 	}
 }
 
+// NotebookAssetPath resolves the same references that are rewritten on
+// move. The caller must check visibility and attachment type before opening.
+func NotebookAssetPath(root, noteDir, ref string) (string, bool) {
+	if root == "" || strings.Contains(ref, "\\") || strings.Contains(strings.ToLower(ref), "%5c") {
+		return "", false
+	}
+	target, _, _, ok := resolveLocalStaticRef(noteDir, root, mdRefSpan{raw: ref})
+	if !ok {
+		return "", false
+	}
+	rel, err := filepath.Rel(root, target)
+	return filepath.ToSlash(rel), err == nil && filepath.IsLocal(rel)
+}
+
+// OpenNotebookAsset walks from the notebook root without following symlinks.
+func OpenNotebookAsset(root, rel string) (*os.File, os.FileInfo, error) {
+	p := filepath.Join(root, filepath.FromSlash(rel))
+	parent, err := openAssetParent(root, p, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer parent.Close()
+	name := filepath.Base(p)
+	before, err := parent.Lstat(name)
+	if err != nil || !before.Mode().IsRegular() || isSymlinkOrReparseInfo(before) {
+		return nil, nil, os.ErrInvalid
+	}
+	f, info, err := OpenRootRegularNonBlockNoFollow(parent, name)
+	if err == nil && !os.SameFile(before, info) {
+		f.Close()
+		return nil, nil, os.ErrInvalid
+	}
+	return f, info, err
+}
+
 func resolveLocalStaticRef(noteDir, nbRoot string, ref mdRefSpan) (absPath, pathPart, suffix string, ok bool) {
+	absPath, pathPart, suffix, ok = resolveLocalFileRef(noteDir, nbRoot, ref)
+	if IsMarkdown(absPath) {
+		return "", "", "", false
+	}
+	return
+}
+
+func resolveLocalFileRef(noteDir, nbRoot string, ref mdRefSpan) (absPath, pathPart, suffix string, ok bool) {
 	trimmed := strings.TrimSpace(ref.raw)
 	if ref.kind == mdRefHTMLAttr {
 		trimmed = html.UnescapeString(trimmed)
@@ -751,10 +811,6 @@ func resolveLocalStaticRef(noteDir, nbRoot string, ref mdRefSpan) (absPath, path
 		return "", "", "", false
 	}
 
-	// Markdown notes are cross-note links, not static assets to relocate.
-	if IsMarkdown(candidate) {
-		return "", "", "", false
-	}
 	return candidate, pathPart, suffix, true
 }
 
@@ -884,54 +940,38 @@ type mdRefSpan struct {
 }
 
 func scanMarkdownLocalRefs(text string) []mdRefSpan {
-	n := len(text)
-	if n == 0 {
-		return nil
-	}
+	refs, _ := scanAssetProse(text, nil)
+	return refs
+}
+
+func scanAssetProse(text string, keep func(string)) ([]mdRefSpan, bool) {
 	var refs []mdRefSpan
-	body := strings.TrimPrefix(text, "\uFEFF")
-	i := len(text) - len(body) + skipYAMLFrontmatter(body)
+	ranges, ok := markdownProseRanges(text, keep)
+	for _, r := range ranges {
+		start, end := r.start, r.end
+		first := len(refs)
+		refs = r.scanLocalProse(text[start:end], refs)
+		for j := first; j < len(refs); j++ {
+			refs[j].start += start
+			refs[j].end += start
+		}
+	}
+	return refs, ok
+}
 
-	inFence := false
-	var fenceChar byte
-	fenceLen := 0
-
+func (r proseRange) scanLocalProse(text string, refs []mdRefSpan) []mdRefSpan {
+	if r.targets != nil {
+		for _, t := range r.targets {
+			if t.Wiki == "" {
+				refs = append(refs, t.span(text))
+			}
+		}
+		return refs
+	}
+	n := len(text)
 	atLineStart := true
-
-	for i < n {
+	for i := 0; i < n; {
 		if atLineStart {
-			lineEnd := i
-			for lineEnd < n && text[lineEnd] != '\n' {
-				lineEnd++
-			}
-			line := text[i:lineEnd]
-			trimmed := strings.TrimRight(line, "\r")
-
-			if fc, fl, ok := parseFenceLine(trimmed); ok {
-				if !inFence {
-					inFence = true
-					fenceChar = fc
-					fenceLen = fl
-				} else if fc == fenceChar && fl >= fenceLen && strings.TrimSpace(strings.TrimLeft(strings.TrimLeft(trimmed, " "), string(fc))) == "" {
-					inFence = false
-				}
-				i = lineEnd
-				if i < n && text[i] == '\n' {
-					i++
-				}
-				atLineStart = true
-				continue
-			}
-
-			if inFence {
-				i = lineEnd
-				if i < n && text[i] == '\n' {
-					i++
-				}
-				atLineStart = true
-				continue
-			}
-
 			if span, nextPos, ok := parseMarkdownRefDef(text, i); ok {
 				refs = append(refs, span)
 				i = nextPos
@@ -947,7 +987,7 @@ func scanMarkdownLocalRefs(text string) []mdRefSpan {
 			i++
 			atLineStart = true
 		case '\\':
-			if i+1 < n {
+			if i+1 < n && text[i+1] != '\n' {
 				i += 2
 			} else {
 				i++
@@ -976,7 +1016,9 @@ func scanMarkdownLocalRefs(text string) []mdRefSpan {
 		case '[':
 			if span, labelStart, labelEnd, nextPos, ok := parseMarkdownInlineLink(text, i); ok {
 				if labelEnd > labelStart {
-					inner := scanMarkdownLocalRefs(text[labelStart:labelEnd])
+					child := r
+					child.start += labelStart
+					inner := child.scanLocalProse(text[labelStart:labelEnd], nil)
 					for _, in := range inner {
 						in.start += labelStart
 						in.end += labelStart
@@ -989,7 +1031,15 @@ func scanMarkdownLocalRefs(text string) []mdRefSpan {
 			}
 			i++
 		case '<':
-			if attrSpans, nextPos, ok := parseHTMLMediaTag(text, i); ok {
+			if strings.HasPrefix(text[i:], "<!--") {
+				endRel := strings.Index(text[i+4:], "-->")
+				if endRel < 0 {
+					return refs
+				}
+				i += 4 + endRel + 3
+				continue
+			}
+			if attrSpans, nextPos, ok := r.parseHTMLMediaTag(text, i); ok {
 				refs = append(refs, attrSpans...)
 				i = nextPos
 				continue
@@ -1002,52 +1052,34 @@ func scanMarkdownLocalRefs(text string) []mdRefSpan {
 	return refs
 }
 
-func skipYAMLFrontmatter(text string) int {
-	if !strings.HasPrefix(text, "---\n") && !strings.HasPrefix(text, "---\r\n") {
-		return 0
-	}
-	pos := strings.IndexByte(text, '\n') + 1
-	for pos < len(text) {
-		end := pos
-		for end < len(text) && text[end] != '\n' {
-			end++
-		}
-		line := strings.TrimRight(text[pos:end], "\r")
-		if line == "---" || line == "..." {
-			if end < len(text) {
-				return end + 1
-			}
-			return end
-		}
-		if end < len(text) {
-			pos = end + 1
-		} else {
-			break
-		}
-	}
-	return 0
+// Keep byte offsets relative to the original text even when the first
+// logical line starts after a UTF-8 BOM.
+func markdownBodyStart(text string) int {
+	body := strings.TrimPrefix(text, "\uFEFF")
+	return len(text) - len(body) + skipYAMLFrontmatter(body)
 }
 
-func parseFenceLine(line string) (byte, int, bool) {
-	i := 0
-	for i < len(line) && i < 3 && line[i] == ' ' {
-		i++
+func skipYAMLFrontmatter(text string) int {
+	if !strings.HasPrefix(text, "---") {
+		return 0
 	}
-	if i >= len(line) || (line[i] != '`' && line[i] != '~') {
-		return 0, 0, false
+	open, rest, ok := strings.Cut(text, "\n")
+	if !ok || !syntax.IsFrontmatterOpen(open) {
+		return 0
 	}
-	ch := line[i]
-	count := 0
-	for i+count < len(line) && line[i+count] == ch {
-		count++
+	// Relocation also protects the legacy YAML end marker. Check the body
+	// in both cases: horizontal rules alone do not make prose metadata.
+	offset := 0
+	for line := range strings.Lines(rest) {
+		if syntax.IsFrontmatterClose(line) || strings.TrimRight(line, " \t\r\n") == "..." {
+			if !syntax.LooksLikeFrontmatter(strings.Lines(rest[:offset])) {
+				return 0
+			}
+			return len(text) - len(rest) + offset + len(line)
+		}
+		offset += len(line)
 	}
-	if count < 3 {
-		return 0, 0, false
-	}
-	if ch == '`' && strings.IndexByte(line[i+count:], '`') >= 0 {
-		return 0, 0, false
-	}
-	return ch, count, true
+	return 0
 }
 
 func findClosingBackticks(text string, start, ticks int) int {
@@ -1309,40 +1341,84 @@ func parseMarkdownRefDef(text string, lineStart int) (mdRefSpan, int, bool) {
 	}, endLine, true
 }
 
-// parseHTMLMediaTag parses HTML tags like <img src="..."> or <video src="..." poster="...">.
-func parseHTMLMediaTag(text string, lt int) ([]mdRefSpan, int, bool) {
+// Only skip quote prefixes the editor consumed. A literal '>' on a
+// following line still closes the tag. Offsets always refer to raw bytes.
+func (r proseRange) htmlSpace(text string, i int) int {
+	for i < len(text) {
+		switch text[i] {
+		case ' ', '\t', '\r':
+			i++
+		case '\n':
+			i++
+			if start := r.quotes[r.start+i] - r.start; start > i && start <= len(text) {
+				i = start
+			}
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+func hasHTMLMediaTag(text string) bool {
+	for {
+		lt := strings.IndexByte(text, '<')
+		if lt < 0 {
+			return false
+		}
+		if name, _ := htmlMediaName(text, lt); name != "" {
+			return true
+		}
+		text = text[lt+1:]
+	}
+}
+
+func htmlMediaName(text string, lt int) (string, int) {
 	n := len(text)
 	i := lt + 1
 	if i >= n {
-		return nil, 0, false
+		return "", 0
 	}
 	tagStart := i
 	for i < n && ((text[i] >= 'a' && text[i] <= 'z') || (text[i] >= 'A' && text[i] <= 'Z')) {
 		i++
 	}
 	if i == tagStart || i >= n || !(text[i] == ' ' || text[i] == '\t' || text[i] == '\n' || text[i] == '\r') {
-		return nil, 0, false
+		return "", 0
 	}
 	tag := strings.ToLower(text[tagStart:i])
 	switch tag {
 	case "img", "video", "audio", "source", "a", "embed", "object":
+		return tag, i
 	default:
+		return "", 0
+	}
+}
+
+// parseHTMLMediaTag parses HTML tags like <img src="..."> or <video src="..." poster="...">.
+func (r proseRange) parseHTMLMediaTag(text string, lt int) ([]mdRefSpan, int, bool) {
+	n := len(text)
+	tag, i := htmlMediaName(text, lt)
+	if tag == "" {
 		return nil, 0, false
 	}
-
 	var spans []mdRefSpan
 	for i < n {
-		for i < n && (text[i] == ' ' || text[i] == '\t' || text[i] == '\n' || text[i] == '\r') {
-			i++
-		}
+		i = r.htmlSpace(text, i)
 		if i >= n {
 			return nil, 0, false
 		}
 		if text[i] == '>' {
-			return spans, i + 1, len(spans) > 0
+			// An opening anchor alone at the end of an independent
+			// inline parse cannot attach its href to the next block.
+			if tag == "a" && strings.TrimSpace(text[i+1:]) == "" {
+				return nil, i + 1, true
+			}
+			// Even without a URL, alt and title are attribute text.
+			return spans, i + 1, true
 		}
 		if text[i] == '/' && i+1 < n && text[i+1] == '>' {
-			return spans, i + 2, len(spans) > 0
+			return spans, i + 2, true
 		}
 
 		attrStart := i
@@ -1350,31 +1426,29 @@ func parseHTMLMediaTag(text string, lt int) ([]mdRefSpan, int, bool) {
 			i++
 		}
 		attrName := strings.ToLower(text[attrStart:i])
-		for i < n && (text[i] == ' ' || text[i] == '\t') {
-			i++
-		}
+		i = r.htmlSpace(text, i)
 		if i >= n || text[i] != '=' {
 			continue
 		}
 		i++ // skip '='
-		for i < n && (text[i] == ' ' || text[i] == '\t') {
-			i++
-		}
+		i = r.htmlSpace(text, i)
 		if i >= n {
 			return nil, 0, false
 		}
 		var valStart, valEnd int
 		if text[i] == '"' || text[i] == '\'' {
 			quote := text[i]
-			i++
-			valStart = i
+			// Keep padding and container prefixes outside the replacement.
+			i = r.htmlSpace(text, i+1)
+			valStart, valEnd = i, i
 			for i < n && text[i] != quote {
 				i++
+				valEnd = i
+				i = r.htmlSpace(text, i)
 			}
 			if i >= n {
 				return nil, 0, false
 			}
-			valEnd = i
 			i++ // skip closing quote
 		} else {
 			valStart = i

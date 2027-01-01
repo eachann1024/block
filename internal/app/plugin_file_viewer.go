@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -85,7 +86,8 @@ const pluginFileViewerPreloadScript = `(() => {
     }
   };
   // MyGo decodes calls concurrently, so stamp edits before sending their payloads.
-  let editRev = 0;
+  let editRev = 0, draftKey = "";
+  window.mygo.on("block:viewer-draft", key => { draftKey = key; });
   window.blockView = Object.freeze({
     invoke: (action, payload) => window.mygo.call("blockFileViewer.Invoke",action,payload ?? {}),
     onEvent: fn => window.mygo.on("block:stage-event", fn),
@@ -93,8 +95,8 @@ const pluginFileViewerPreloadScript = `(() => {
     readText: () => window.mygo.call("blockFileViewer.ReadText"),
     readBase64: () => window.mygo.call("blockFileViewer.ReadBase64"),
     getFileUrl: () => window.mygo.call("blockFileViewer.GetFileURL"),
-    markDirty: (dirty) => window.mygo.call("blockFileViewer.MarkDirty", !!dirty, ++editRev),
-    save: (content) => window.mygo.call("blockFileViewer.Save", content, ++editRev),
+    markDirty: (dirty) => window.mygo.call("blockFileViewer.MarkDirty", !!dirty, ++editRev, draftKey),
+    save: (content) => window.mygo.call("blockFileViewer.Save", content, ++editRev, draftKey),
     openWithDefaultApp: () => window.mygo.call("blockFileViewer.OpenWithDefaultApp"),
     revealInFolder: () => window.mygo.call("blockFileViewer.RevealInFolder"),
     reportError: (detail) => window.mygo.call("blockFileViewer.ReportError", String(detail ?? "")),
@@ -108,12 +110,15 @@ const pluginFileViewerPreloadScript = `(() => {
 })();`
 
 type pluginViewerThemePayload struct {
-	Theme  string `json:"theme"`
-	Dark   bool   `json:"dark"`
-	Bg     string `json:"bg"`
-	Fg     string `json:"fg"`
-	CardBg string `json:"cardBg"`
-	Border string `json:"border"`
+	Theme              string `json:"theme"`
+	Dark               bool   `json:"dark"`
+	Bg                 string `json:"bg"`
+	Fg                 string `json:"fg"`
+	CardBg             string `json:"cardBg"`
+	Border             string `json:"border"`
+	Glass              bool   `json:"glass"`
+	HighContrast       bool   `json:"highContrast"`
+	ReduceTransparency bool   `json:"reduceTransparency"`
 }
 
 func pluginViewerThemeFromPalette(pal theme.Palette) pluginViewerThemePayload {
@@ -121,13 +126,20 @@ func pluginViewerThemeFromPalette(pal theme.Palette) pluginViewerThemePayload {
 	if pal.Dark {
 		mode = "dark"
 	}
+	var prefs mygo.ThemePreferences
+	if mygo.App.IsReady() {
+		prefs = mygo.Theme.Preferences()
+	}
 	return pluginViewerThemePayload{
-		Theme:  mode,
-		Dark:   pal.Dark,
-		Bg:     stagePaletteHex(pal.Paper),
-		Fg:     stagePaletteHex(pal.Text),
-		CardBg: stagePaletteHex(pal.Card),
-		Border: stagePaletteHex(pal.Hairline),
+		Glass:              theme.GlassShellEnabled(),
+		HighContrast:       prefs.HighContrast,
+		ReduceTransparency: prefs.ReduceTransparency,
+		Theme:              mode,
+		Dark:               pal.Dark,
+		Bg:                 stagePaletteHex(pal.Paper),
+		Fg:                 stagePaletteHex(pal.Text),
+		CardBg:             stagePaletteHex(pal.Card),
+		Border:             stagePaletteHex(pal.Hairline),
 	}
 }
 
@@ -143,9 +155,12 @@ var (
 	pluginFileViewerRuntimeOnce sync.Once
 	pluginFileViewerRuntimeErr  error
 	pluginFileViewerThemeEv     *mygo.Event[pluginViewerThemePayload]
+	pluginFileViewerDraftEv     *mygo.Event[string]
 )
 
 type pluginFileViewerPageBinding struct {
+	allowed    func() bool
+	current    func() bool
 	channel    *viewChannel
 	workspace  *Workspace
 	pluginID   string
@@ -172,6 +187,7 @@ func registerPluginFileViewerPage(page *mygo.Page, b pluginFileViewerPageBinding
 	}
 	if b.workspace != nil {
 		sup := b.workspace.Plugins()
+		b.allowed, b.current = sup.BindFileAccess(b.pluginID, b.filePath)
 		if grant, ok := sup.ViewerGrant(b.pluginID, b.viewerID, b.pluginRoot, b.entry); ok {
 			b.channel = newViewChannel(sup, grant, page)
 		}
@@ -216,6 +232,7 @@ func RegisterPluginFileViewerRuntime() error {
 		}
 		mygo.BindAs("blockFileViewer", &pluginFileViewerBridge{})
 		pluginFileViewerThemeEv = mygo.NewEvent[pluginViewerThemePayload](pluginFileViewerThemeEvent)
+		pluginFileViewerDraftEv = mygo.NewEvent[string]("block:viewer-draft")
 	})
 	return pluginFileViewerRuntimeErr
 }
@@ -265,6 +282,10 @@ func handlePluginFileViewerProtocolRequest(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, pluginStageAssetPrefix) {
+		if b.allowed != nil && !b.allowed() {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		var sup *plugins.Supervisor
 		if b.workspace != nil {
 			sup = b.workspace.Plugins()
@@ -304,6 +325,9 @@ func handlePluginFileViewerProtocolRequest(w http.ResponseWriter, r *http.Reques
 }
 
 func openVerifiedBoundFile(b pluginFileViewerPageBinding) (*os.File, os.FileInfo, error) {
+	if b.allowed != nil && !b.allowed() {
+		return nil, nil, os.ErrPermission
+	}
 	cleanPath := filepath.Clean(b.filePath)
 	if strings.TrimSpace(b.filePath) == "" {
 		return nil, nil, errors.New("bound file path unavailable")
@@ -404,7 +428,7 @@ func servePluginFileViewerBoundFile(w http.ResponseWriter, r *http.Request, b pl
 
 	name := filepath.Base(b.filePath)
 	w.Header().Set("Content-Type", stageContentType(name))
-	http.ServeContent(w, r, name, info.ModTime(), f)
+	http.ServeContent(w, r, name, info.ModTime(), pluginAccessReader{f, b.current})
 }
 
 func controlledViewerDisplayPath(w *Workspace, filePath string) string {
@@ -435,18 +459,35 @@ func controlledViewerDisplayPath(w *Workspace, filePath string) string {
 type pluginFileViewerBridge struct{}
 
 func resolveBridgeFileViewer(ctx context.Context) (pluginFileViewerPageBinding, *TabSurface, plugins.PluginFileViewerInfo, error) {
+	return resolveViewerCall(ctx, "")
+}
+
+// Only edit calls carry a draft key. Do not change the registered page binding:
+// reads, file URLs, commands and calls sent before reauthorization stay expired.
+func resolveViewerCall(ctx context.Context, draftKey string) (pluginFileViewerPageBinding, *TabSurface, plugins.PluginFileViewerInfo, error) {
 	page := mygo.CallerPage(ctx)
 	b, ok := lookupPluginFileViewerPage(page)
-	if !ok || b.workspace == nil || b.filePath == "" {
+	if !ok || b.workspace == nil || b.filePath == "" || b.surf == nil {
+		return pluginFileViewerPageBinding{}, nil, plugins.PluginFileViewerInfo{}, errors.New("file viewer page is not registered")
+	}
+	surf := b.surf.Load()
+	if draftKey != "" {
+		c := b.workspace.pluginViewerCtrl
+		c.mu.Lock()
+		entry := c.boundEntryLocked(b, surf)
+		if entry == nil || !entry.dirty() || entry.draft.key != draftKey {
+			c.mu.Unlock()
+			return pluginFileViewerPageBinding{}, nil, plugins.PluginFileViewerInfo{}, os.ErrPermission
+		}
+		b.allowed, b.current = entry.draft.allowed, entry.draft.current
+		c.mu.Unlock()
+	}
+	if b.allowed == nil || !b.allowed() {
 		return pluginFileViewerPageBinding{}, nil, plugins.PluginFileViewerInfo{}, errors.New("file viewer page is not registered")
 	}
 	info, active := plugins.ResolvePluginFileViewer(b.pluginID, b.viewerID)
 	if !active {
 		return pluginFileViewerPageBinding{}, nil, plugins.PluginFileViewerInfo{}, errors.New("plugin file viewer is no longer active")
-	}
-	var surf *TabSurface
-	if b.surf != nil {
-		surf = b.surf.Load()
 	}
 	return b, surf, info, nil
 }
@@ -478,6 +519,9 @@ func (s *pluginFileViewerBridge) GetFileInfo(ctx context.Context) (map[string]an
 	}
 	pal := theme.Ocean()
 	tp := pluginViewerThemeFromPalette(pal)
+	if b.current != nil && !b.current() {
+		return nil, os.ErrPermission
+	}
 	canWrite := info.Editable && info.CanWrite
 	name := filepath.Base(b.filePath)
 	ext := strings.ToLower(filepath.Ext(name))
@@ -503,7 +547,7 @@ func readVerifiedBoundFileBytes(b pluginFileViewerPageBinding) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(f)
+	data, err := io.ReadAll(pluginAccessReader{f, b.current})
 	if err != nil {
 		return nil, err
 	}
@@ -649,21 +693,20 @@ func (c *pluginFileViewerController) boundEntryLocked(b pluginFileViewerPageBind
 	return entry
 }
 
-// MyGo replaces the page context on navigation. A fresh preload restarts its
-// sequence, while calls without a stamp follow the order accepted here.
-func (e *pluginFileViewerEntry) editRevLocked(ctx context.Context, seq []uint64) uint64 {
+// MyGo replaces the page context on navigation. A fresh preload restarts its sequence.
+func (e *pluginFileViewerEntry) editRevLocked(ctx context.Context, seq uint64) uint64 {
 	if e.pageDone != ctx.Done() {
 		e.pageDone = ctx.Done()
 		e.dirtyRev, e.saveRev = 0, 0
 	}
-	if len(seq) != 0 && seq[0] != 0 {
-		return seq[0]
+	if seq != 0 {
+		return seq
 	}
 	return e.dirtyRev + 1
 }
 
-func (s *pluginFileViewerBridge) MarkDirty(ctx context.Context, dirty bool, seq ...uint64) (map[string]any, error) {
-	b, surf, info, err := resolveBridgeFileViewer(ctx)
+func (s *pluginFileViewerBridge) MarkDirty(ctx context.Context, dirty bool, seq uint64, draftKey string) (map[string]any, error) {
+	b, surf, info, err := resolveViewerCall(ctx, draftKey)
 	if err != nil {
 		return nil, err
 	}
@@ -673,7 +716,7 @@ func (s *pluginFileViewerBridge) MarkDirty(ctx context.Context, dirty bool, seq 
 	c := b.workspace.pluginViewerCtrl
 	c.mu.Lock()
 	entry := c.boundEntryLocked(b, surf)
-	if entry == nil || ctx.Err() != nil {
+	if entry == nil || ctx.Err() != nil || !b.current() || (draftKey != "" && !entry.dirty()) {
 		c.mu.Unlock()
 		return nil, errors.New("file viewer page is no longer current")
 	}
@@ -687,8 +730,8 @@ func (s *pluginFileViewerBridge) MarkDirty(ctx context.Context, dirty bool, seq 
 	return map[string]any{"ok": true, "dirty": dirty}, nil
 }
 
-func (s *pluginFileViewerBridge) Save(ctx context.Context, content any, seq ...uint64) (map[string]any, error) {
-	b, surf, info, err := resolveBridgeFileViewer(ctx)
+func (s *pluginFileViewerBridge) Save(ctx context.Context, content any, seq uint64, draftKey string) (map[string]any, error) {
+	b, surf, info, err := resolveViewerCall(ctx, draftKey)
 	if err != nil {
 		return nil, err
 	}
@@ -699,7 +742,7 @@ func (s *pluginFileViewerBridge) Save(ctx context.Context, content any, seq ...u
 	c := b.workspace.pluginViewerCtrl
 	c.mu.Lock()
 	entry := c.boundEntryLocked(b, surf)
-	if entry == nil || ctx.Err() != nil {
+	if entry == nil || ctx.Err() != nil || !b.current() || (draftKey != "" && !entry.dirty()) {
 		c.mu.Unlock()
 		return nil, errors.New("file viewer page is no longer current")
 	}
@@ -776,7 +819,7 @@ func (s *pluginFileViewerBridge) Save(ctx context.Context, content any, seq ...u
 	c.mu.Lock()
 	current := c.boundEntryLocked(b, surf) == entry && ctx.Err() == nil
 	c.mu.Unlock()
-	if !current {
+	if !current || b.allowed != nil && !b.allowed() {
 		return nil, errors.New("file viewer page is no longer current")
 	}
 	if info, ok := plugins.ResolvePluginFileViewer(b.pluginID, b.viewerID); !ok || !info.Editable || !info.CanWrite {
@@ -811,6 +854,13 @@ func (s *pluginFileViewerBridge) Save(ctx context.Context, content any, seq ...u
 	return map[string]any{"ok": true, "size": len(data)}, nil
 }
 
+// A draft stays in its original WebView. Its new grant covers edits to the
+// pinned file only, and shares the original optimistic concurrency baseline.
+type viewerDraftGrant struct {
+	key              string
+	allowed, current func() bool
+}
+
 type pluginFileViewerEntry struct {
 	path       string
 	pluginID   string
@@ -825,10 +875,11 @@ type pluginFileViewerEntry struct {
 	lastRev    uint64
 	lastUsed   uint64
 	pageZoom   float64
-	lastDark   bool
+	lastTheme  pluginViewerThemePayload
 	lastLocale string
 
-	// Edit ordering is guarded by controller.mu.
+	// Edit ordering and draft authorization are guarded by controller.mu.
+	draft          viewerDraftGrant
 	pageDone       <-chan struct{}
 	dirtyRev       uint64
 	saveRev        uint64
@@ -912,7 +963,7 @@ func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Pal
 	}
 	curGen := plugins.FileViewerGeneration()
 	locale := string(theme.Language())
-	dark := pal.Dark
+	tp := pluginViewerThemeFromPalette(pal)
 
 	c.mu.Lock()
 	if win == nil || win.IsDestroyed() {
@@ -938,27 +989,59 @@ func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Pal
 	}
 	if existing := previous; existing != nil {
 		dirty := existing.dirty()
-		if existing.wv != nil && !existing.wv.IsDestroyed() && existing.win == win &&
+		binding, bound := lookupPluginFileViewerPage(existing.page)
+		same := bound && existing.wv != nil && existing.win == win &&
 			existing.pluginID == info.PluginID && existing.viewerID == info.ViewerID &&
-			existing.entryPath == info.Entry && (existing.viewerGen == curGen || dirty) &&
-			(!dirty || existing.surf.Load() == surf) {
+			existing.entryPath == info.Entry && binding.pluginRoot == info.PluginRoot &&
+			(existing.viewerGen == curGen || dirty) && (!dirty || existing.surf.Load() == surf)
+		usable := same && (binding.current == nil || binding.current())
+		var notifyDraft string
+		if same && !usable && dirty && binding.editable && binding.canWrite && info.Editable && info.CanWrite {
+			if existing.draft.current == nil || !existing.draft.current() {
+				// Check a changed scope once, outside the controller lock. Save
+				// verifies the live scope again before writing to disk.
+				c.mu.Unlock()
+				allowed, current := c.w.Plugins().BindFileAccess(info.PluginID, cleanPath)
+				if allowed() {
+					notifyDraft = rand.Text()
+				}
+				c.mu.Lock()
+				if c.boundEntryLocked(binding, surf) != existing || !existing.dirty() || !current() {
+					c.mu.Unlock()
+					return nil, "", true
+				}
+				existing.draft = viewerDraftGrant{key: notifyDraft, allowed: allowed, current: current}
+			}
+			usable = existing.draft.key != ""
+		}
+		// Only a clean page can be replaced. Render checks native liveness
+		// again before attaching any retained draft.
+		if usable && (dirty || !existing.wv.IsDestroyed()) {
 			c.useClock++
 			existing.lastUsed = c.useClock
 			existing.surf.Store(surf)
-			themeChanged := existing.lastDark != dark
-			existing.lastDark = dark
+			themeChanged := existing.lastTheme != tp
+			existing.lastTheme = tp
 			existing.lastLocale = locale
 			page := existing.page
 			wv := existing.wv
 			c.mu.Unlock()
+			if notifyDraft != "" && pluginFileViewerDraftEv != nil {
+				if err := pluginFileViewerDraftEv.EmitPage(page, notifyDraft); err != nil {
+					c.mu.Lock()
+					existing.draft = viewerDraftGrant{}
+					c.mu.Unlock()
+					return nil, theme.Tr("草稿恢复失败，请切换到其他标签后再回来。", "Could not restore the draft. Return to this tab to retry."), false
+				}
+			}
 			if themeChanged && page != nil {
-				pushPluginViewerTheme(wv, page, pal)
+				pushPluginViewerTheme(wv, page, tp)
 			}
 			return existing, "", false
 		}
 		if dirty {
 			c.mu.Unlock()
-			return nil, theme.Tr("原查看器有未保存修改，请恢复后保存。", "Restore the original viewer to save pending edits."), false
+			return nil, theme.Tr("未保存的修改已保留，请在插件设置中恢复此笔记本的访问权限。", "Unsaved edits are preserved. Restore notebook access in plugin settings."), false
 		}
 	} else if len(c.entries) >= pluginFileViewerMaxCached && c.oldestCleanLocked() == nil {
 		c.mu.Unlock()
@@ -1029,7 +1112,7 @@ func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Pal
 		wv:         wv,
 		page:       page,
 		pageZoom:   1.0,
-		lastDark:   dark,
+		lastTheme:  tp,
 		lastLocale: locale,
 	}
 	entry.surf.Store(surf)
@@ -1105,8 +1188,7 @@ func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Pal
 	return entry, "", false
 }
 
-func pushPluginViewerTheme(wv *mygo.WebView, page *mygo.Page, pal theme.Palette) {
-	tp := pluginViewerThemeFromPalette(pal)
+func pushPluginViewerTheme(wv *mygo.WebView, page *mygo.Page, tp pluginViewerThemePayload) {
 	if wv != nil && !wv.IsDestroyed() {
 		_ = wv.SetBackgroundColor(tp.Bg)
 	}
@@ -1136,17 +1218,18 @@ func (c *pluginFileViewerController) NotifyThemeChanged(pal theme.Palette) {
 		wv   *mygo.WebView
 		page *mygo.Page
 	}
+	tp := pluginViewerThemeFromPalette(pal)
 	c.mu.Lock()
 	targets := make([]target, 0, len(c.entries))
 	for _, entry := range c.entries {
 		if entry != nil && entry.wv != nil && !entry.wv.IsDestroyed() {
-			entry.lastDark = pal.Dark
+			entry.lastTheme = tp
 			targets = append(targets, target{wv: entry.wv, page: entry.page})
 		}
 	}
 	c.mu.Unlock()
 	for _, t := range targets {
-		pushPluginViewerTheme(t.wv, t.page, pal)
+		pushPluginViewerTheme(t.wv, t.page, tp)
 	}
 }
 
@@ -1239,10 +1322,10 @@ func (c *pluginFileViewerController) renderPlaceholder(uiCtx *ui.Context, pal th
 	bui.Probe(wrap, "plugin-file-viewer-stage")
 	wrap.Children(func() {
 		card := ui.Column(uiCtx.Key("plugin-file-viewer-placeholder")).
-			Width(pluginFileViewerCardW).MaxWidth(pluginFileViewerCardW).MinWidth(0).
+			FillWidth().MaxWidth(pluginFileViewerCardW).MinWidth(0).
 			Padding(theme.Space24).Gap(theme.Space12)
 		if glassShell {
-			bui.GroupCardSurface(card.FillWidth())
+			bui.GroupCardSurface(card)
 		} else {
 			bui.Elevate(card.Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG), theme.ElevationCard)
 		}
@@ -1254,13 +1337,10 @@ func (c *pluginFileViewerController) renderPlaceholder(uiCtx *ui.Context, pal th
 					FontWeight(theme.WeightTitle).TextColor(pal.Text)
 			}
 			if strings.TrimSpace(errMsg) != "" {
-				msg := ui.Text(uiCtx, errMsg).
-					FillWidth().MinWidth(0).
+				ui.Text(uiCtx, errMsg).
+					FillWidth().MinWidth(0).Wrap().
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					TextColor(pal.Danger)
-				if glassShell {
-					msg.Wrap()
-				}
 			}
 			if onOpenExternal != nil {
 				actions := ui.Row(uiCtx.Key("plugin-file-viewer-placeholder-actions")).

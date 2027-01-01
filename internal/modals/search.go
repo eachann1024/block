@@ -84,6 +84,7 @@ type searchHitMeta struct {
 }
 
 type searchPaletteState struct {
+	sources           searchSources
 	ignoredDirs       map[string]struct{}
 	folders           []string
 	scopeFolder       string // "" = All Folders
@@ -686,6 +687,7 @@ func (m *Manager) CloseSearch() {
 	}
 	st.listResizing = false
 	st.scopeMenuOpen = false
+	st.clearSources(&m.searchHits, &m.searchSelected, true)
 	st.markClosed(searchNow())
 	st.cancelPreviewWork()
 	if st.preview.doc != nil {
@@ -927,7 +929,7 @@ func (st *searchPaletteState) stepScopeMenu(down bool) bool {
 	if !st.scopeMenuOpen {
 		return false
 	}
-	count := 1 + len(st.folders)
+	count := 1 + len(st.folders) + len(st.sources.choices)
 	cur := st.scopeCursor
 	if cur < 0 || cur >= count {
 		if down {
@@ -948,6 +950,9 @@ func (st *searchPaletteState) stepScopeMenu(down bool) bool {
 }
 
 func (st *searchPaletteState) selectScopeIndex(idx int) bool {
+	if idx > len(st.folders) {
+		return st.sources.toggle(idx - 1 - len(st.folders))
+	}
 	var next string
 	if idx > 0 && idx-1 < len(st.folders) {
 		next = st.folders[idx-1]
@@ -964,11 +969,7 @@ func (st *searchPaletteState) acceptScopeCursor() bool {
 	if !st.scopeMenuOpen || st.scopeCursor < 0 {
 		return false
 	}
-	idx := st.scopeCursor
-	if idx > len(st.folders) {
-		idx = len(st.folders)
-	}
-	return st.selectScopeIndex(idx)
+	return st.selectScopeIndex(st.scopeCursor)
 }
 
 func (st *searchPaletteState) toggleScope(active string) bool {
@@ -1190,6 +1191,7 @@ func (m *Manager) runSearchWithDelay(delay time.Duration) {
 
 	gen := st.searchGen.Add(1)
 	st.cancelSearch()
+	st.clearSources(&m.searchHits, &m.searchSelected, false)
 	st.clearAsync()
 
 	if strings.TrimSpace(m.searchQuery) == "" {
@@ -1259,6 +1261,7 @@ func (m *Manager) ensureFreshSearchHits() {
 	st.syncFolders(folders)
 	gen := st.searchGen.Add(1)
 	st.cancelSearch()
+	st.clearSources(&m.searchHits, &m.searchSelected, false)
 	st.clearAsync()
 	if strings.TrimSpace(m.searchQuery) == "" {
 		st.appliedGen = gen
@@ -1321,6 +1324,10 @@ func (m *Manager) openSearchHit(idx int) {
 		return
 	}
 	hit := m.searchHits[idx]
+	if !m.searchState().sources.canOpen(hit) {
+		m.runSearch()
+		return
+	}
 	m.CloseSearch()
 	if fn := m.onOpenSearchHit; fn != nil {
 		fn(hit)
@@ -1347,6 +1354,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 	if (st.syncFolders(m.notebookFolders()) || ignoredDirsChanged) && strings.TrimSpace(m.searchQuery) != "" {
 		m.runSearch()
 	}
+	st.syncSources(m.host, m.searchQuery, m.searchScanOptions(), &m.searchHits, &m.searchSelected, m.requestRedraw)
 	wasScopeOpen := st.scopeMenuOpen
 
 	vpW, vpH := c.Size()
@@ -1686,6 +1694,12 @@ func renderSearchHeaderView(
 	}
 	scopeRow := func() {
 		scopeLabel := st.scopeLabel()
+		if len(st.sources.choices) > 0 {
+			scopeLabel += theme.Tr(" / 搜索来源", " / Sources")
+			if n := len(st.sources.enabled); n > 0 {
+				scopeLabel += fmt.Sprintf(" (%d)", n)
+			}
+		}
 		folderIc := icons.Folder
 		scopeTrigger = bui.DropdownTrigger(c, bui.DropdownTriggerOptions{
 			ID:         "search-scope-trigger",
@@ -1694,6 +1708,7 @@ func renderSearchHeaderView(
 			Open:       st.scopeMenuOpen,
 			Borderless: true,
 		}).FillWidth().Shrink(0).TabStop(false)
+		bui.Probe(scopeTrigger, "search-scope-trigger")
 		// Tab 能换范围，提示收进悬停气泡，不占界面。
 		if !st.scopeMenuOpen {
 			tabHint := ""
@@ -1732,7 +1747,7 @@ func renderScopeMenuPopoverView(
 	if !st.scopeMenuOpen {
 		return
 	}
-	estH := min(searchScopeMenuH, float32(len(st.folders)+1)*32+theme.MenuPadding*2+12)
+	estH := min(searchScopeMenuH, float32(len(st.folders)+1+len(st.sources.choices))*32+sourceHeadingHeight(st)+theme.MenuPadding*2+12)
 	spec := bui.PlaceBelow(trigger.Bounds()).WithAlignX(bui.AlignX{Kind: bui.AlignLeft})
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID:           "search-scope-menu",
@@ -1792,6 +1807,7 @@ func renderScopeMenuPopoverView(
 								},
 							}, st.scopeCursor == idx).TabStop(false)
 						}
+						st.sources.renderMenu(c, st, inputHandle, onPickScope)
 					})
 				})
 		})
@@ -1928,7 +1944,9 @@ func renderSearchBodyView(c *ui.Context, pal theme.Palette, st *searchPaletteSta
 		}
 		bui.Probe(paper, "search-preview")
 		paper.Children(func() {
-			if len(hits) > 0 {
+			if len(hits) > 0 && hits[selected].Source != "" {
+				renderSourcePreview(c, hits[selected])
+			} else if len(hits) > 0 {
 				renderSearchPreview(c, st, hits, selected, *opts.query, cardW-listW-searchPanelPad, opts.onPreviewReady)
 			}
 		})
@@ -1952,7 +1970,7 @@ func renderSearchResults(
 	case errMsg != "":
 		renderSearchNotice(c, "search-error", errMsg, pal.Danger)
 		return
-	case len(hits) > 0:
+	case len(hits) > 0 || query != "" && len(st.sources.enabled) > 0:
 	case len(st.folders) == 0 && (query == "" || !opts.allowEmptyFoldersSearch):
 		renderSearchNotice(c, "search-empty", theme.Tr("先在主窗打开文件夹", "Open a folder in the main window"), pal.TextSecondary)
 		return
@@ -1977,7 +1995,34 @@ func renderSearchResults(
 		scroll.Children(func() {
 			// 结果已按「标题命中在前、正文命中在后」排好，直接往下画。
 			for ix := range hits {
+				if hits[ix].Source != "" {
+					break
+				}
 				renderSearchHitRowView(c, pal, st, ix, hits[ix], hitMetaAt(st, ix, hits[ix], query), ix == selected, onSelectHit, opts.onOpenHit)
+			}
+			if query != "" {
+				for _, src := range st.sources.choices {
+					g := st.sources.enabled[src.Key]
+					if g == nil {
+						continue
+					}
+					label := src.Label
+					switch {
+					case g.pending:
+						label += theme.Tr(" 搜索中…", " Searching…")
+					case g.failed:
+						label += theme.Tr(" 暂不可用", " Unavailable")
+					case len(g.result.Hits) == 0:
+						label += theme.Tr(" 无结果", " No results")
+					}
+					renderSearchNotice(c, "search-group-"+src.Key, label, pal.TextSecondary)
+					for ix, h := range hits {
+						if h.Source != src.Key {
+							continue
+						}
+						renderSearchHitRowView(c, pal, st, ix, h, hitMetaAt(st, ix, h, query), ix == selected, onSelectHit, opts.onOpenHit)
+					}
+				}
 			}
 		})
 		renderGlassScrollEdges(c, "search-results-edge", &st.resultsScroll, edgeBG)
@@ -2143,6 +2188,9 @@ func renderSearchHitRowView(
 		})
 		if selected {
 			tip := theme.Tr("打开笔记", "Open note")
+			if hit.Page > 0 {
+				tip = theme.Tr("打开附件", "Open attachment")
+			}
 			if onSelectHit != nil {
 				tip = theme.Tr("双击或回车打开", "Double-click or press Enter to open")
 			}
@@ -2179,7 +2227,7 @@ func hitMetaAt(st *searchPaletteState, idx int, hit model.SearchHit, query strin
 		return st.hitMeta[idx]
 	}
 	q := strings.TrimSpace(query)
-	isTitleMatch := hit.TitleMatch || hit.Line == 0
+	isTitleMatch := hit.TitleMatch || hit.Line == 0 && hit.Source == ""
 	var titleMarks [][2]int
 	if isTitleMatch {
 		titleMarks = files.FindTitleHighlights(hit.Title, q)

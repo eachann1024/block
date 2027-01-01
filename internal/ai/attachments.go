@@ -200,7 +200,7 @@ func (c *Controller) removeDraftAttachment(att model.Attachment) {
 		delete(c.recentlyRemovedAtts, tok)
 		caret := utf8.RuneCountInString(c.draftText)
 		if c.composerSelValid {
-			caret = c.composerSelStart
+			caret = min(c.composerSelStart, c.composerSelEnd)
 		}
 		if next, nextCaret, removed := removeInlineAttachmentToken(c.draftText, tok, caret); removed {
 			c.draftText = next

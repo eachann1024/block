@@ -24,7 +24,7 @@ type InlineChoice struct {
 type inlineHost interface {
 	InlineViewsReady() bool
 	InlineChoices(host, language string) []InlineChoice
-	NewInlinePreview(link, language, code, key, state string, save func(string)) WebPreview
+	NewInlinePreview(link, language, code, key, state string, layout InlineLayout, save func(string)) WebPreview
 }
 
 func (s *Session) inlineChoices(t webTarget) []InlineChoice {
@@ -35,6 +35,9 @@ func (s *Session) inlineChoices(t webTarget) []InlineChoice {
 }
 
 func (s *Session) canEmbedTarget(t webTarget) bool {
+	if s.blockViews.remote != nil {
+		return false
+	}
 	if t.language == "" {
 		return s.canEmbedWeb(t.link)
 	}

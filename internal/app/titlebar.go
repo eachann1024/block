@@ -395,6 +395,7 @@ type TitlebarProps struct {
 	OnReorderPluginButton      func(slotID, targetSlotID string, after, targetPinned bool) bool
 	OnSetPluginToolbarPosition func(pos string) bool
 	OnPluginButton             func(plugins.ResolvedTitlebarButton)
+	OnRestoreLayout            func()
 	PluginPageMenu             []plugins.ResolvedMenuItem
 	OnPluginMenuItem           func(plugins.ResolvedMenuItem)
 	PluginTabMenu              []plugins.ResolvedMenuItem
@@ -1893,6 +1894,9 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		return false
 	}
 	appendPluginPageItems := func(items []bui.MenuItemSpec) []bui.MenuItemSpec {
+		if p.OnRestoreLayout != nil {
+			items = append(appendSep(items), item("restore-workspace-layout", theme.Tr("恢复原布局", "Restore layout"), "", nil, p.OnRestoreLayout))
+		}
 		if len(p.PluginPageMenu) == 0 {
 			return items
 		}

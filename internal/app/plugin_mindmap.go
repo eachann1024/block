@@ -30,17 +30,27 @@ func (h *pluginHostUI) MindMap(req plugins.MindMapRequest, valid func() bool) (p
 			out.err = errors.New("no active mind map editor")
 			return
 		}
-		write := req.Layout != "" || req.NodeIDs != nil
+		write := req.Layout != "" || req.NodeIDs != nil || req.Edits != nil
 		block, st, err := sess.ActiveMindMapCanvas(write)
 		if err != nil {
 			out.err = err
 			return
 		}
-		if write && req.ExpectedSelection != mindMapToken(sess, block, st) {
+		if (write || req.ExpectedSelection != "") && req.ExpectedSelection != mindMapToken(sess, block, st) {
 			out.err = plugins.ErrNoteConflict
 			return
 		}
 		switch {
+		case req.Edits != nil:
+			edits := make([]mindmap.CanvasEdit, len(req.Edits))
+			for i, e := range req.Edits {
+				edits[i] = mindmap.CanvasEdit{NodeID: e.NodeID, ParentID: e.ParentID, Text: e.Text}
+			}
+			out.rollback, out.err = sess.EditMindMapNodes(edits)
+			if out.err != nil {
+				return
+			}
+			out.activeTab, out.sess = tab, sess
 		case req.NodeIDs != nil:
 			if !st.SelectCanvasNodes(req.NodeIDs) {
 				out.err = plugins.ErrInvalidMindMapSelection

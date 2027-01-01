@@ -56,7 +56,7 @@ func (s *Session) embedLink(b *model.Block) string {
 		return ""
 	}
 	path, err := url.PathUnescape(raw)
-	if err != nil || (!files.IsHTMLPath(path) && !files.IsPDFPath(path)) {
+	if err != nil || (!files.IsPDFPath(path) && (s.blockViews.remote != nil || !files.IsHTMLPath(path))) {
 		return ""
 	}
 	if _, ok := s.host.(fileEmbedHost); !ok {

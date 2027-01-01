@@ -213,7 +213,11 @@ func RelocateNoteBacklinks(opts RelocateNoteBacklinksOptions) RelocateNoteBackli
 			continue
 		}
 		if len(needles) > 0 && !containsAnyNeedleFold(raw, needles) {
-			continue
+			// In an HTML list a displayed Wiki filename may contain decoded
+			// entities or escapes. Let the parser check its actual target.
+			if !bytes.Contains(raw, []byte("[[")) || !bytes.ContainsAny(raw, "&\\") || !bytes.ContainsRune(raw, '<') {
+				continue
+			}
 		}
 		text := string(raw)
 		refs := scanMarkdownNoteRefs(text)
@@ -226,6 +230,7 @@ func RelocateNoteBacklinks(opts RelocateNoteBacklinksOptions) RelocateNoteBackli
 			if ref.kind == noteRefWiki {
 				nextRaw, changed := rewriteWikiLinkRef(ref.raw, entry.dirAbs, &ctx)
 				if changed && nextRaw != ref.raw {
+					nextRaw = ref.wikiSpelling(text, nextRaw)
 					edits = append(edits, mdTextEdit{start: ref.start, end: ref.end, val: nextRaw})
 				}
 				continue
@@ -687,6 +692,24 @@ type noteRefSpan struct {
 	kind  noteRefKind
 }
 
+// The list parser verified one source component per decoded component.
+// Resolve a Wiki path by its displayed name, but keep the source spelling
+// of each unchanged directory and filename (entities, backslash escapes).
+func (r noteRefSpan) wikiSpelling(text, next string) string {
+	src := text[r.start:r.end]
+	if src == r.raw || next == "" {
+		return next
+	}
+	raw, old, dst := strings.Split(src, "/"), strings.Split(r.raw, "/"), strings.Split(next, "/")
+	for i := 0; i < len(old) && i < len(dst) && old[i] == dst[i]; i++ {
+		dst[i] = raw[i]
+	}
+	for i, j := len(old)-1, len(dst)-1; i >= 0 && j >= 0 && old[i] == dst[j]; i, j = i-1, j-1 {
+		dst[j] = raw[i]
+	}
+	return strings.Join(dst, "/")
+}
+
 func mapMDRefKind(k mdRefKind) noteRefKind {
 	switch k {
 	case mdRefInlineAngle:
@@ -703,53 +726,36 @@ func mapMDRefKind(k mdRefKind) noteRefKind {
 }
 
 func scanMarkdownNoteRefs(text string) []noteRefSpan {
-	n := len(text)
-	if n == 0 {
-		return nil
-	}
 	var refs []noteRefSpan
-	i := skipYAMLFrontmatter(text)
+	ranges, _ := markdownProseRanges(text, nil)
+	for _, r := range ranges {
+		start, end := r.start, r.end
+		first := len(refs)
+		refs = r.scanNoteProse(text[start:end], refs)
+		for j := first; j < len(refs); j++ {
+			refs[j].start += start
+			refs[j].end += start
+		}
+	}
+	return refs
+}
 
-	inFence := false
-	var fenceChar byte
-	fenceLen := 0
-
-	atLineStart := i == 0 || text[i-1] == '\n'
-
-	for i < n {
+func (r proseRange) scanNoteProse(text string, refs []noteRefSpan) []noteRefSpan {
+	if r.targets != nil {
+		for _, t := range r.targets {
+			if t.Wiki != "" {
+				refs = append(refs, noteRefSpan{start: t.Start, end: t.End, raw: t.Wiki, kind: noteRefWiki})
+				continue
+			}
+			ref := t.span(text)
+			refs = append(refs, noteRefSpan{start: ref.start, end: ref.end, raw: ref.raw, kind: mapMDRefKind(ref.kind)})
+		}
+		return refs
+	}
+	n := len(text)
+	atLineStart := true
+	for i := 0; i < n; {
 		if atLineStart {
-			lineEnd := i
-			for lineEnd < n && text[lineEnd] != '\n' {
-				lineEnd++
-			}
-			line := text[i:lineEnd]
-			trimmed := strings.TrimRight(line, "\r")
-
-			if fc, fl, ok := parseFenceLine(trimmed); ok {
-				if !inFence {
-					inFence = true
-					fenceChar = fc
-					fenceLen = fl
-				} else if fc == fenceChar && fl >= fenceLen && strings.TrimSpace(strings.TrimLeft(strings.TrimLeft(trimmed, " "), string(fc))) == "" {
-					inFence = false
-				}
-				i = lineEnd
-				if i < n && text[i] == '\n' {
-					i++
-				}
-				atLineStart = true
-				continue
-			}
-
-			if inFence {
-				i = lineEnd
-				if i < n && text[i] == '\n' {
-					i++
-				}
-				atLineStart = true
-				continue
-			}
-
 			if span, nextPos, ok := parseMarkdownRefDef(text, i); ok {
 				refs = append(refs, noteRefSpan{
 					start: span.start,
@@ -770,7 +776,7 @@ func scanMarkdownNoteRefs(text string) []noteRefSpan {
 			i++
 			atLineStart = true
 		case '\\':
-			if i+1 < n {
+			if i+1 < n && text[i+1] != '\n' {
 				i += 2
 			} else {
 				i++
@@ -817,7 +823,9 @@ func scanMarkdownNoteRefs(text string) []noteRefSpan {
 			}
 			if span, labelStart, labelEnd, nextPos, ok := parseMarkdownInlineLink(text, i); ok {
 				if labelEnd > labelStart {
-					inner := scanMarkdownNoteRefs(text[labelStart:labelEnd])
+					child := r
+					child.start += labelStart
+					inner := child.scanNoteProse(text[labelStart:labelEnd], nil)
 					for _, in := range inner {
 						in.start += labelStart
 						in.end += labelStart
@@ -843,7 +851,7 @@ func scanMarkdownNoteRefs(text string) []noteRefSpan {
 				i = i + 4 + endRel + 3
 				continue
 			}
-			if attrSpans, nextPos, ok := parseHTMLMediaTag(text, i); ok {
+			if attrSpans, nextPos, ok := r.parseHTMLMediaTag(text, i); ok {
 				for _, span := range attrSpans {
 					refs = append(refs, noteRefSpan{
 						start: span.start,
@@ -861,6 +869,38 @@ func scanMarkdownNoteRefs(text string) []noteRefSpan {
 		}
 	}
 	return refs
+}
+
+// WalkWikiLinks visits complete, non-nested Wiki links in one literal
+// inline run. Include both delimiters when mapping back to source bytes.
+func WalkWikiLinks(text string, visit func(start, end int)) {
+	depth := 0
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case '\n', '\r':
+			depth = 0
+		case '[':
+			if i+1 < len(text) && text[i+1] == '[' {
+				if depth == 0 {
+					if _, next, ok := parseWikiLink(text, i); ok {
+						visit(i, next)
+						i = next - 1
+						continue
+					}
+				}
+				depth++
+				i++
+			}
+		case ']':
+			if depth > 0 && i+1 < len(text) && text[i+1] == ']' {
+				depth--
+				i++
+			} else {
+				// A stray closing bracket invalidates this candidate.
+				depth = 0
+			}
+		}
+	}
 }
 
 // parseWikiLink parses Obsidian-style [[target]] / [[target#anchor|alias]] starting at the first '['.

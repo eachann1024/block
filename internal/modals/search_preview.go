@@ -361,7 +361,7 @@ func (st *searchPaletteState) schedulePreviewPrefetch(hits []model.SearchHit, se
 	var targets []model.SearchHit
 	for _, off := range offsets {
 		idx := selected + off
-		if idx >= 0 && idx < len(hits) {
+		if idx >= 0 && idx < len(hits) && hits[idx].Source == "" {
 			targets = append(targets, hits[idx])
 		}
 	}

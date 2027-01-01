@@ -46,21 +46,32 @@ func (e *webEmbed) close() {
 }
 
 func (s *Session) WebEmbedFocused(c *ui.Context) bool {
+	return s.focusedWebPage(c) != nil
+}
+
+// Inline pages route unhandled Esc through their own document. A native
+// fallback key must not also dismiss a drawer or a note overlay.
+func (s *Session) InlineEscapeOwner(c *ui.Context) bool {
+	_, ok := s.focusedWebPage(c).(interactivePage)
+	return ok
+}
+
+func (s *Session) focusedWebPage(c *ui.Context) WebPreview {
 	if s != nil {
 		for _, embeds := range s.webEmbeds {
 			for _, e := range embeds {
 				if e.page != nil && e.page.Focused(c) {
-					return true
+					return e.page
 				}
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 func (s *Session) canEmbedWeb(raw string) bool {
 	_, ok := s.host.(webEmbedHost)
-	return ok && !s.minimal && !s.notePreview && !s.embedded && s.previewMedia == nil && media.ReaderHost(raw) != ""
+	return ok && s.blockViews.remote == nil && !s.minimal && !s.notePreview && !s.embedded && s.previewMedia == nil && media.ReaderHost(raw) != ""
 }
 
 func (s *Session) standaloneWebLink(b *model.Block) (webTarget, bool) {
@@ -229,11 +240,11 @@ func (s *Session) toggleWebEmbed(t webTarget) {
 	s.requestRedraw()
 }
 
-func (s *Session) loadWebPage(e *webEmbed) {
+func (s *Session) loadWebPage(e *webEmbed, layout InlineLayout) {
 	e.close()
 	if e.inline != nil {
 		if h, ok := s.host.(inlineHost); ok {
-			e.page = h.NewInlinePreview(e.link, e.language, e.code, e.inline.Key, e.inline.state(), s.inlineSaver(e))
+			e.page = h.NewInlinePreview(e.link, e.language, e.code, e.inline.Key, e.inline.state(), layout, s.inlineSaver(e))
 		}
 		return
 	}
@@ -288,7 +299,14 @@ func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed, mode string) bool {
 			return bui.IconButton(c, icon, bui.IconButtonOptions{ID: key, Label: label, Tooltip: label, Size: theme.HeightCompact}).KeepFocus().Clicked()
 		}
 		load := false
-		ui.Row(c.Key("web-title")).FillWidth().Height(embedTitleHeight).Padding(0, theme.Space8, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+		header := ui.Row(c.Key("web-title")).FillWidth().Padding(0, theme.Space8, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space8)
+		if e.inline != nil && !e.preview {
+			// A link can have six actions, including the button to close it.
+			header.MinHeight(embedTitleHeight).PaddingY(theme.Space8).Wrap()
+		} else {
+			header.Height(embedTitleHeight)
+		}
+		header.Children(func() {
 			title := webTitle(e.link)
 			if e.inline != nil {
 				source := e.language
@@ -297,7 +315,10 @@ func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed, mode string) bool {
 				}
 				title = source + " — " + e.inline.Title
 			}
-			bui.FadeText(c.Key("address"), title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).Shrink(1)
+			address := bui.FadeText(c.Key("address"), title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).Shrink(1)
+			if e.inline != nil && !e.preview {
+				address.MinWidth(3 * theme.HeightCompact)
+			}
 			if e.inline != nil {
 				s.viewPlacementButtons(c, e, mode, button)
 				if mode != "" && button("restore", icons.ArrowLeft, theme.Tr("放回正文", "Return to note")) {
@@ -357,18 +378,18 @@ func (s *Session) renderWebBody(c *ui.Context, e *webEmbed, mode string, load bo
 		body.Height(s.scale(e.height))
 	}
 	r, vp := body.Bounds(), s.scrollRect
-	if r.W <= 0 || (mode == "" && vp.H <= 0) {
+	if r.W <= 0 || r.H <= 0 || (mode == "" && vp.H <= 0) {
 		c.Invalidate()
 		// Keep the same live page attached while its new parent measures.
 		if e.page != nil && e.inline != nil {
-			body.Children(func() { e.page.Render(c) })
+			body.Children(func() { s.renderMountedPage(c, e, mode, r) })
 		}
 	} else if mode != "" || load || (r.Y+r.H >= vp.Y && r.Y <= vp.Y+vp.H) {
 		if (load || e.page == nil) && s.host.(webEmbedHost).WebNoteActive(s) {
-			s.loadWebPage(e)
+			s.loadWebPage(e, s.inlineLayout(c, mode, r))
 		}
 		if e.page != nil {
-			body.Children(func() { e.page.Render(c) })
+			body.Children(func() { s.renderMountedPage(c, e, mode, r) })
 		} else if e.inline != nil {
 			body.Children(func() {
 				ui.Text(c, theme.Tr("正在载入卡片…", "Loading card…")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)

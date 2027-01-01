@@ -859,9 +859,12 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 			atts = append(atts[:0], c.draftAttachments...)
 			pendingInsert := c.pendingInlineInsert
 			c.pendingInlineInsert = nil
-			hasPendingCaret := c.composerHasPendingCaret
-			pendingCaret := c.composerPendingCaret
-			c.composerHasPendingCaret = false
+			// A tab click can hide AI in the header before this last composer frame.
+			hasPendingCaret := c.open && c.composerHasPendingCaret
+			pendingStart, pendingCaret := c.composerSelStart, c.composerPendingCaret
+			if hasPendingCaret {
+				c.composerHasPendingCaret = false
+			}
 			selectEnd = c.composerSelectEnd
 			c.mu.Unlock()
 
@@ -969,6 +972,9 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 						k.SetText(labels.display(next))
 					}
 					return true
+				case k.Key == ui.KeyEnter && c.referenceMenu != nil:
+					c.mu.Unlock()
+					return true
 				case k.Key == ui.KeyEnter && k.Mods == 0:
 					if open && len(items) == 0 && (c.pickerScan != nil || (strings.HasPrefix(tok, "@") && !c.pickerInjected && c.pickerRefreshed.IsZero())) {
 						c.mu.Unlock()
@@ -1021,9 +1027,12 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 			} else if hasPendingCaret {
 				if len(labels) > 0 {
 					raw := labels.source(draft)
-					pendingCaret = utf8.RuneCountInString(labels.display(raw[:runeOffsetToByteOffset(raw, pendingCaret)]))
+					displayOffset := func(offset int) int {
+						return utf8.RuneCountInString(labels.display(raw[:runeOffsetToByteOffset(raw, offset)]))
+					}
+					pendingStart, pendingCaret = displayOffset(pendingStart), displayOffset(pendingCaret)
 				}
-				inputEl.SetTextSelection(pendingCaret, pendingCaret)
+				inputEl.SetTextSelection(pendingStart, pendingCaret)
 			}
 
 			if inputEl.Changed() || composingNow != c.composerComposing {
@@ -1070,15 +1079,19 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 			atts = append(atts[:0], c.draftAttachments...)
 			c.mu.RUnlock()
 			c.styleComposerAttachments(inputEl, draft, atts, labels, pal, composingNow)
-			caretA, caretB = inputEl.TextSelection()
+			// Keep the active end when restoring a backward selection across panels.
+			caretA, caretB = inputEl.TextAnchorCaret()
 			c.mu.Lock()
-			c.composerSelStart, c.composerSelEnd = labels.sourceOffset(draft, caretA), labels.sourceOffset(draft, caretB)
-			c.composerSelValid = true
+			if c.open && !c.composerHasPendingCaret {
+				c.composerSelStart, c.composerSelEnd = labels.sourceOffset(draft, caretA), labels.sourceOffset(draft, caretB)
+				c.composerSelValid = true
+			}
 			c.mu.Unlock()
 
 			actionsRow := ui.Row(cUI.Key("ai-composer-actions")).FillWidth().AlignItems(ui.Center).Gap(theme.Space4)
 			bui.Probe(actionsRow, "ai-composer-actions")
 			actionsRow.Children(func() {
+				c.renderReferenceMenu(cUI, pal, busy, refs)
 				if onPickAttachments != nil {
 					attachTip := theme.Tr("添加文件", "Attach files")
 					attachBtn := bui.IconButton(cUI, icons.Paperclip, bui.IconButtonOptions{
@@ -1284,13 +1297,20 @@ func composerChipLabel(cUI *ui.Context, pal theme.Palette, ic icons.Icon, label 
 func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id string, isRef bool, name string, fullscreen bool) {
 	label := name
 	ic := icons.Note
-	if isRef {
+	ref, plugin := pluginReference(name)
+	if isRef && plugin {
+		label = ref.Title
+		ic = icons.Quote
+	} else if isRef {
 		label = filepath.Base(name)
 	} else {
 		label = "/" + name
 		ic = icons.Sparkles
 	}
 	chip := c.composerChip(cUI, pal, id, theme.Space4)
+	if isRef && plugin {
+		bui.WrappedTooltip(cUI, chip, ref.PluginID+"/"+ref.ID+"\n"+ref.Preview)
+	}
 	chip.Children(func() {
 		composerChipLabel(cUI, pal, ic, label, chip.Hovered(), fullscreen)
 		xBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{

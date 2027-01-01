@@ -790,6 +790,15 @@ func (rt *Runtime) resolveFSScopeOpts(rawPath string, write bool, followLeafSyml
 	if err != nil {
 		return nil, rpcErr(-32602, err.Error())
 	}
+	if rt.cfg.accessPath != "" && write {
+		// Even a user-selected parent directory cannot delegate policy edits.
+		if _, ok := pathWithinDir(resolveActualPath(rt.cfg.accessPath), resolveActualPath(canon)); ok {
+			return nil, rpcErr(-32001, "cannot modify notebook permissions")
+		}
+	}
+	if !rt.cfg.scope.permitsPath(canon) {
+		return nil, rpcErr(-32001, errNotebookAccess.Error())
+	}
 	scopes, err := rt.collectFSScopes()
 	if err != nil {
 		return nil, rpcErr(-32004, err.Error())
@@ -985,6 +994,15 @@ func (rt *Runtime) fsListGrants() (any, *rpcError) {
 	grants, err := ListFSGrants(rt.cfg.DataDir)
 	if err != nil {
 		return nil, rpcErr(-32004, err.Error())
+	}
+	if rt.cfg.scope != nil {
+		visible := grants[:0]
+		for _, grant := range grants {
+			if rt.cfg.scope.permitsPath(grant.Path) {
+				visible = append(visible, grant)
+			}
+		}
+		grants = visible
 	}
 	dataDir := ""
 	if strings.TrimSpace(rt.cfg.DataDir) != "" {
@@ -1574,6 +1592,9 @@ func (rt *Runtime) fsSaveDownload(params json.RawMessage, action *systemAction) 
 	dlDir := rt.resolveDownloadsDir()
 	if dlDir == "" {
 		return nil, rpcErr(-32004, "downloads directory unavailable")
+	}
+	if !rt.cfg.scope.permitsPath(filepath.Join(dlDir, relSlash)) {
+		return nil, rpcErr(-32001, errNotebookAccess.Error())
 	}
 	if err := os.MkdirAll(dlDir, 0o755); err != nil {
 		return nil, rpcErr(-32004, err.Error())

@@ -152,10 +152,14 @@ func (s *Supervisor) DisplayEntries() []DisplayEntry {
 			for _, menu := range []struct {
 				kind    string
 				entries []MenuContrib
-			}{{"page_menu", c.PageMenu}, {"editor_menu", c.EditorMenu}, {"slash_menu", c.SlashMenu}, {"sidebar_menu", c.SidebarMenu}, {"tab_menu", c.TabMenu}} {
+			}{{"page_menu", c.PageMenu}, {"editor_menu", c.EditorMenu}, {"slash_menu", c.SlashMenu}, {"sidebar_menu", c.SidebarMenu}, {"tab_menu", c.TabMenu},
+				{"table_column_menu", c.TableColumnMenu}, {"mindmap_node_menu", c.MindMapNodeMenu}} {
 				for _, v := range menu.entries {
 					add(menu.kind, v.ID, v.Title.Resolve(loc))
 				}
+			}
+			for _, v := range c.AIReferences {
+				add("ai_references", v.ID, v.Title.Resolve(loc))
 			}
 			for _, v := range c.Panels {
 				add("panels", v.ID, v.Title.Resolve(loc))
@@ -199,6 +203,12 @@ func (s *Supervisor) DisplayEntries() []DisplayEntry {
 			}
 			for _, v := range c.FileViewers {
 				add("viewers", v.ID, v.Title.Resolve(loc)+" ("+strings.Join(v.Extensions, ", ")+")")
+			}
+			for _, v := range c.SearchSources {
+				add("search_sources", v.ID, v.Title.Resolve(loc))
+			}
+			for _, v := range c.Converters {
+				add("converters", v.ID, v.Title.Resolve(loc))
 			}
 			for _, v := range c.URIHandlers {
 				add("uri_handlers", v.Action, v.Title.Resolve(loc))
@@ -482,9 +492,13 @@ func (p *displayPreferences) visibleContributions(plugin string, src *Contribute
 	c.EditorMenu = visibleItems(p, plugin, "editor_menu", c.EditorMenu, menuID)
 	c.SlashMenu = visibleItems(p, plugin, "slash_menu", c.SlashMenu, menuID)
 	c.SidebarMenu = visibleItems(p, plugin, "sidebar_menu", c.SidebarMenu, menuID)
+	c.TableColumnMenu = visibleItems(p, plugin, "table_column_menu", c.TableColumnMenu, menuID)
+	c.MindMapNodeMenu = visibleItems(p, plugin, "mindmap_node_menu", c.MindMapNodeMenu, menuID)
 	c.TabMenu = visibleItems(p, plugin, "tab_menu", c.TabMenu, menuID)
+	c.AIReferences = visibleItems(p, plugin, "ai_references", c.AIReferences, func(v AIReferenceContrib) string { return v.ID })
 	c.Panels = visibleItems(p, plugin, "panels", c.Panels, func(v PanelContrib) string { return v.ID })
 	c.MenubarItems = visibleItems(p, plugin, "menubar", c.MenubarItems, func(v MenubarItemContrib) string { return v.ID })
+	c.SearchSources = visibleItems(p, plugin, "search_sources", c.SearchSources, func(v SearchSourceContrib) string { return v.ID })
 	c.URIHandlers = visibleItems(p, plugin, "uri_handlers", c.URIHandlers, func(v URIHandlerContrib) string { return v.Action })
 	if p.Hidden[displayKey(plugin, "backdrops", "*")] {
 		c.Backdrops = nil

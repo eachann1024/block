@@ -876,7 +876,10 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	outlineInputFocused := s.outlineInputHandle.Focused(c)
 	mindMapOwnsEsc := s.HasMindMapEscapeOwner(c)
 	outlineOwnsEsc := s.outlinePanelCapturesNav(c) || (s.HasOutlinePanelOpen() && (s.isAnyInputComposing() || s.frameCodeComposing))
-	if !overlayInputFocused && !outlineInputFocused && !mindMapOwnsEsc && !outlineOwnsEsc && !inlineTitleFocused && !s.searchPickerFocused(c) && c.Shortcut(0, ui.KeyEscape) {
+	// Registering a window shortcut consumes the key before the focused
+	// multi-block input can collapse its selection.
+	selectionOwnsEsc := s.detachedFocus.Focused(c) && s.hasNonEmptySelection() && !s.hasBlockingOverlay() && s.dragBlockID == 0 && !s.isTableExtending()
+	if !selectionOwnsEsc && !s.InlineEscapeOwner(c) && !overlayInputFocused && !outlineInputFocused && !mindMapOwnsEsc && !outlineOwnsEsc && !inlineTitleFocused && !s.searchPickerFocused(c) && c.Shortcut(0, ui.KeyEscape) {
 		if s.dragBlockID != 0 {
 			s.cancelBlockDrag()
 		} else if s.isTableExtending() {
@@ -1918,6 +1921,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 			}
 		}
 		s.finishDisplayText(rt, b.ID, pathCursor)
+		s.renderPluginHints(c, rt, idx, b)
 		if runs.render == nil || runs.hasImage {
 			s.renderInlineSpanImages(c, b, readOnly)
 		}
@@ -2464,6 +2468,9 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 		}
 
 		s.recordBlockTextLayoutBounds(b.ID, in)
+		if !st.Composing() {
+			s.renderPluginHints(c, in, idx, b)
+		}
 		_ = s.updateFocusedRichInputDrag(c, s.frameRoot, st, idx)
 
 		if s.focusPending {
@@ -3103,6 +3110,11 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 	// floats only a Copy button over its top-right corner on hover.
 	frontmatter := isFrontmatterBlock(idx, b)
 	padTop, padBottom := s.scale(codeHeaderPad), s.scale(10)
+	if key != "" {
+		// Keep the plugin toolbar in flow so returning to a narrow note can
+		// wrap the placement controls without covering Source or the page.
+		padTop = s.scale(theme.Space6)
+	}
 	if frontmatter {
 		padTop, padBottom = s.scale(12), s.scale(12)
 	}
@@ -3148,8 +3160,12 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 			hdrRight = s.scale(theme.Space12)
 			buttonH, iconButtonRadius = s.scale(theme.HeightMicro), theme.RadiusPill
 		}
-		hdr := ui.Row(c.Key("code-hdr")).Absolute().Top(s.scale(theme.Space6)).Left(s.scale(theme.Space12)).Right(hdrRight).Height(s.scale(theme.HeightMicro)).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(s.scale(theme.Space8))
+		hdr := ui.Row(c.Key("code-hdr")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(s.scale(theme.Space8))
+		if key != "" {
+			hdr.FillWidth().Wrap()
+		} else {
+			hdr.Absolute().Top(s.scale(theme.Space6)).Left(s.scale(theme.Space12)).Right(hdrRight).Height(s.scale(theme.HeightMicro))
+		}
 		bui.DisableContextMenu(hdr)
 		hdr.Children(func() {
 			left := ui.Row(c.Key("code-hdr-left")).AlignItems(ui.Center).Gap(theme.Space6)
@@ -3191,7 +3207,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				interactive = s.blockPreviewEmbed(b, key, previewOnly)
 			}
 			right := ui.Row(c.Key("code-hdr-right")).AlignItems(ui.Center).Gap(theme.Space4)
-			if glassShell {
+			if key != "" {
+				right.MinWidth(0).Shrink(1).Wrap()
+			} else if glassShell {
 				right.MinWidth(0).Shrink(1)
 			}
 			right.Children(func() {

@@ -121,12 +121,12 @@ func contribPermissionDescription(p Permission, en bool) (string, bool) {
 			"Render custom vector watermarks or tiled patterns behind the editor canvas with safe opacity limits.",
 		},
 		PermEditorRead: {
-			"读取当前笔记、源码或表格中的选区与光标位置，以及导图选区和布局。",
-			"Read the active selection and cursor context in the current editor, and mind map selections and layouts.",
+			"读取当前选区和光标、点选的正文块、斜杠查询，以及导图选区和布局。",
+			"Read the current selection and cursor, the chosen text block, slash queries and mind map selections and layouts.",
 		},
 		PermEditorEdit: {
-			"在当前笔记、源码或表格选区插入或替换内容，调整导图选区和布局。",
-			"Insert or replace content in notes, source or tables, and change mind map selections and layouts.",
+			"编辑笔记、源码或表格选区，转换点选的正文块，调整导图选区、布局和节点结构。",
+			"Edit selections in notes, source or tables, convert the chosen block and change mind map selections, layouts and node structure.",
 		},
 		PermTableRead:  {"读取当前表格中的可见单元格和公式。", "Read visible cells and formulas in the active table."},
 		PermTableWrite: {"改写当前表格的单元格，插入或删除行列。", "Change cells and insert or delete rows and columns in the active table."},
@@ -174,6 +174,7 @@ var SettingsSectionTabs = []string{"ai", "appearance", "folders", "shortcuts"}
 
 // Contributes declares where a plugin places UI or language extensions in the host.
 type Contributes struct {
+	SearchSources    []SearchSourceContrib    `json:"search_sources,omitempty"`
 	TitlebarButtons  []TitlebarButtonContrib  `json:"titlebar_buttons,omitempty"`
 	SettingsSections []SettingsSectionContrib `json:"settings_sections,omitempty"`
 	Commands         []CommandContrib         `json:"commands,omitempty"`
@@ -181,7 +182,10 @@ type Contributes struct {
 	EditorMenu       []MenuContrib            `json:"editor_menu,omitempty"`
 	SlashMenu        []MenuContrib            `json:"slash_menu,omitempty"`
 	SidebarMenu      []MenuContrib            `json:"sidebar_menu,omitempty"`
+	TableColumnMenu  []MenuContrib            `json:"table_column_menu,omitempty"`
+	MindMapNodeMenu  []MenuContrib            `json:"mindmap_node_menu,omitempty"`
 	TabMenu          []MenuContrib            `json:"tab_menu,omitempty"`
+	AIReferences     []AIReferenceContrib     `json:"ai_references,omitempty"`
 	Panels           []PanelContrib           `json:"panels,omitempty"`
 	SidebarSections  []SidebarSectionContrib  `json:"sidebar_sections,omitempty"`
 	FileBadges       []FileBadgeContrib       `json:"file_badges,omitempty"`
@@ -197,6 +201,7 @@ type Contributes struct {
 	Dialogs          []DialogContrib          `json:"dialogs,omitempty"`
 	MenubarItems     []MenubarItemContrib     `json:"menubar_items,omitempty"`
 	Languages        []LanguageContrib        `json:"languages,omitempty"`
+	Converters       []ConverterContrib       `json:"converters,omitempty"`
 	FileViewers      []FileViewerContrib      `json:"file_viewers,omitempty"`
 	URIHandlers      []URIHandlerContrib      `json:"uri_handlers,omitempty"`
 }
@@ -250,13 +255,21 @@ type MenuContrib struct {
 	Icon    *DuoIconSpec  `json:"icon,omitempty"`
 	// Targets limits sidebar_menu items to "note" and/or "folder" rows.
 	// Empty means ["note"]. Other menu kinds must leave it empty.
-	Targets []string `json:"targets,omitempty"`
+	Targets     []string `json:"targets,omitempty"`
+	MultiSelect bool     `json:"multi_select,omitempty"`
 	// Only slash_menu supports search aliases and placement before built-ins.
-	Order    int      `json:"order,omitempty"`
-	Keywords []string `json:"keywords,omitempty"`
+	Order      int      `json:"order,omitempty"`
+	Keywords   []string `json:"keywords,omitempty"`
+	Placement  string   `json:"placement,omitempty"`
+	When       string   `json:"when,omitempty"`
+	BlockTypes []string `json:"block_types,omitempty"`
+	Suggest    bool     `json:"suggest,omitempty"`
 }
 
 func (it MenuContrib) validateSlashOptions(kind string) error {
+	if it.MultiSelect && kind != "sidebar_menu" {
+		return fmt.Errorf("multi_select is only allowed in sidebar_menu")
+	}
 	if kind != "slash_menu" && kind != "block_types" && (it.Order != 0 || it.Keywords != nil) {
 		return fmt.Errorf("contributes.%s %q: order and keywords are only allowed in slash_menu or block_types", kind, it.ID)
 	}
@@ -379,15 +392,16 @@ type ThemeSkinState struct {
 }
 
 func (c *Contributes) hasRuntimeContributions() bool {
-	return c != nil && (len(c.TitlebarButtons) > 0 || len(c.SettingsSections) > 0 || len(c.Commands) > 0 ||
+	return c != nil && (len(c.SearchSources) > 0 || len(c.TitlebarButtons) > 0 || len(c.SettingsSections) > 0 || len(c.Commands) > 0 ||
 		len(c.PageMenu) > 0 || len(c.EditorMenu) > 0 || len(c.SlashMenu) > 0 || len(c.SidebarMenu) > 0 || len(c.TabMenu) > 0 ||
+		len(c.TableColumnMenu) > 0 || len(c.MindMapNodeMenu) > 0 ||
 		len(c.Panels) > 0 || len(c.SidebarSections) > 0 || len(c.FileBadges) > 0 || len(c.FileIcons) > 0 ||
 		len(c.Backdrops) > 0 || len(c.BlockDecorators) > 0 || len(c.Themes) > 0 || len(c.Stages) > 0 || len(c.InlineViews) > 0 ||
 		len(c.StatusItems) > 0 || len(c.Dialogs) > 0 || len(c.MenubarItems) > 0 || len(c.URIHandlers) > 0)
 }
 
 func (c *Contributes) empty() bool {
-	return c == nil || (!c.hasRuntimeContributions() && len(c.Languages) == 0 && len(c.FileViewers) == 0 && len(c.BlockTypes) == 0)
+	return c == nil || (!c.hasRuntimeContributions() && len(c.Languages) == 0 && len(c.FileViewers) == 0 && len(c.BlockTypes) == 0 && len(c.Converters) == 0 && len(c.AIReferences) == 0)
 }
 
 func (c *Contributes) hasURIHandler(action string) bool {
@@ -721,7 +735,10 @@ var contribLimits = []struct {
 	{"editor_menu", 16, func(c Contributes) int { return len(c.EditorMenu) }},
 	{"slash_menu", 16, func(c Contributes) int { return len(c.SlashMenu) }},
 	{"sidebar_menu", 16, func(c Contributes) int { return len(c.SidebarMenu) }},
+	{"table_column_menu", 8, func(c Contributes) int { return len(c.TableColumnMenu) }},
+	{"mindmap_node_menu", 8, func(c Contributes) int { return len(c.MindMapNodeMenu) }},
 	{"tab_menu", 16, func(c Contributes) int { return len(c.TabMenu) }},
+	{"ai_references", 32, func(c Contributes) int { return len(c.AIReferences) }},
 	{"panels", 8, func(c Contributes) int { return len(c.Panels) }},
 	{"sidebar_sections", 4, func(c Contributes) int { return len(c.SidebarSections) }},
 	{"file_badges", 4, func(c Contributes) int { return len(c.FileBadges) }},
@@ -735,6 +752,8 @@ var contribLimits = []struct {
 	{"status_items", 4, func(c Contributes) int { return len(c.StatusItems) }},
 	{"dialogs", 16, func(c Contributes) int { return len(c.Dialogs) }},
 	{"languages", 16, func(c Contributes) int { return len(c.Languages) }},
+	{"converters", 16, func(c Contributes) int { return len(c.Converters) }},
+	{"search_sources", 8, func(c Contributes) int { return len(c.SearchSources) }},
 	{"file_viewers", 16, func(c Contributes) int { return len(c.FileViewers) }},
 	{"uri_handlers", 16, func(c Contributes) int { return len(c.URIHandlers) }},
 }
@@ -772,6 +791,17 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 	for _, lim := range contribLimits {
 		if lim.n(*c) > lim.max {
 			return warnings, fmt.Errorf("contributes.%s allows at most %d entries", lim.kind, lim.max)
+		}
+	}
+	for _, src := range c.SearchSources {
+		if err := id("search_sources", src.ID); err != nil {
+			return warnings, err
+		}
+		if err := checkText("contributes.search_sources.title", src.Title); err != nil {
+			return warnings, err
+		}
+		if err := src.validate(m); err != nil {
+			return warnings, err
 		}
 	}
 	if len(c.TitlebarButtons) > 3 {
@@ -862,7 +892,16 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 			}
 		}
 	}
+	if len(c.TableColumnMenu) > 0 && !m.HasPermission(PermTableRead) {
+		return warnings, errors.New("table_column_menu requires table:read")
+	}
+	if len(c.MindMapNodeMenu) > 0 && !m.HasPermission(PermEditorRead) {
+		return warnings, errors.New("mindmap_node_menu requires editor:read")
+	}
 	for kind, items := range map[string][]MenuContrib{
+		"table_column_menu": c.TableColumnMenu,
+		"mindmap_node_menu": c.MindMapNodeMenu,
+
 		"page_menu":    c.PageMenu,
 		"editor_menu":  c.EditorMenu,
 		"slash_menu":   c.SlashMenu,
@@ -887,6 +926,9 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 			if len(it.Targets) > 0 && kind != "sidebar_menu" {
 				return warnings, fmt.Errorf("contributes.%s %q: targets is only allowed in sidebar_menu", kind, it.ID)
 			}
+			if err := it.validateEditorOptions(kind, m); err != nil {
+				return warnings, err
+			}
 			if err := it.validateSlashOptions(kind); err != nil {
 				return warnings, err
 			}
@@ -900,6 +942,14 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 				}
 				seenTarget[t] = true
 			}
+		}
+	}
+	for _, ref := range c.AIReferences {
+		if err := id("ai_references", ref.ID); err != nil {
+			return warnings, err
+		}
+		if err := ref.validate(checkText); err != nil {
+			return warnings, err
 		}
 	}
 	for _, p := range c.Panels {
@@ -991,6 +1041,14 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 			return v.ID == bt.PreviewView && v.Source == "" && slices.Contains(v.Languages, bt.Language)
 		}) {
 			return warnings, fmt.Errorf("block_types %q preview_view requires a local inline view for %q", bt.ID, bt.Language)
+		}
+		if bt.SnapshotRenderer != "" {
+			if bt.PreviewView == "" {
+				return warnings, fmt.Errorf("block_types %q snapshot_renderer requires preview_view", bt.ID)
+			}
+			if _, err := wasmrt.ValidateEntryPath(bt.SnapshotRenderer, ".js", ".mjs"); err != nil {
+				return warnings, fmt.Errorf("block_types %q snapshot_renderer: %w", bt.ID, err)
+			}
 		}
 		renderers[bt.Language] = true
 	}
@@ -1122,6 +1180,20 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 			return warnings, err
 		}
 		if _, err := validateStageEntryPath(st.Entry); err != nil {
+			return warnings, err
+		}
+	}
+	for _, v := range c.Converters {
+		if !m.HasDeclaredPermission(PermConvert) {
+			return warnings, fmt.Errorf("converters require %q", PermConvert)
+		}
+		if err := id("converters", v.ID); err != nil {
+			return warnings, err
+		}
+		if err := checkText("contributes.converters.title", v.Title); err != nil {
+			return warnings, err
+		}
+		if err := v.validate(); err != nil {
 			return warnings, err
 		}
 	}
@@ -2295,18 +2367,24 @@ type ResolvedCommand struct {
 }
 
 type ResolvedMenuItem struct {
-	PluginName string
-	PluginID   string
-	ID         string
-	Title      string
-	Command    string
-	Shortcut   string
-	Icon       DuoIconSpec
-	Block      *blockview.Fence // slash action owned by the host
-	OnNote     bool             // sidebar_menu: shown on note rows
-	OnFolder   bool             // sidebar_menu: shown on folder rows
-	Order      int
-	Keywords   string
+	Revision    uint64
+	Placement   string
+	When        string
+	BlockTypes  []string
+	Suggest     bool
+	PluginName  string
+	PluginID    string
+	ID          string
+	Title       string
+	Command     string
+	Shortcut    string
+	Icon        DuoIconSpec
+	Block       *blockview.Fence // slash action owned by the host
+	OnNote      bool             // sidebar_menu: shown on note rows
+	OnFolder    bool             // sidebar_menu: shown on folder rows
+	Order       int
+	Keywords    string
+	MultiSelect bool
 }
 
 type ResolvedPanel struct {
@@ -2628,7 +2706,11 @@ func (s *Supervisor) Commands() []ResolvedCommand {
 func (s *Supervisor) menuItems(pick func(*Contributes) []MenuContrib) []ResolvedMenuItem {
 	loc := s.Locale()
 	var out []ResolvedMenuItem
+	rev := s.ContributionRevision()
 	for _, a := range s.enabledContribs(func(c *Contributes) bool { return len(pick(c)) > 0 }) {
+		if !s.activeNoteSelected(a.Manifest.ID) {
+			continue
+		}
 		cmdShortcuts := make(map[string]string, len(a.Manifest.Contributes.Commands))
 		for _, cmd := range a.Manifest.Contributes.Commands {
 			if cmd.Shortcut != "" {
@@ -2637,17 +2719,22 @@ func (s *Supervisor) menuItems(pick func(*Contributes) []MenuContrib) []Resolved
 		}
 		for _, it := range pick(a.Manifest.Contributes) {
 			out = append(out, ResolvedMenuItem{
-				PluginName: a.Manifest.Name.Resolve(loc),
-				PluginID:   a.Manifest.ID,
-				ID:         it.ID,
-				Title:      it.Title.Resolve(loc),
-				Command:    it.Command,
-				Shortcut:   cmdShortcuts[it.Command],
-				Icon:       resolveContribIcon(it.Icon, a.Manifest.Icon),
-				OnNote:     it.showsOn(false),
-				OnFolder:   it.showsOn(true),
-				Order:      it.Order,
-				Keywords:   strings.Join(it.Keywords, " "),
+				Revision: rev, PluginName: a.Manifest.Name.Resolve(loc),
+				PluginID:    a.Manifest.ID,
+				ID:          it.ID,
+				Title:       it.Title.Resolve(loc),
+				Command:     it.Command,
+				Shortcut:    cmdShortcuts[it.Command],
+				Icon:        resolveContribIcon(it.Icon, a.Manifest.Icon),
+				OnNote:      it.showsOn(false),
+				OnFolder:    it.showsOn(true),
+				Order:       it.Order,
+				Keywords:    strings.Join(it.Keywords, " "),
+				Placement:   it.Placement,
+				When:        it.When,
+				BlockTypes:  it.BlockTypes,
+				Suggest:     it.Suggest,
+				MultiSelect: it.MultiSelect && a.Manifest.HasPermission(PermNotesRead),
 			})
 		}
 	}
@@ -2661,7 +2748,7 @@ func (s *Supervisor) PageMenuItems() []ResolvedMenuItem {
 
 // EditorMenuItems returns plugin items for the editor context menu.
 func (s *Supervisor) EditorMenuItems() []ResolvedMenuItem {
-	return s.menuItems(func(c *Contributes) []MenuContrib { return c.EditorMenu })
+	return s.EditorItemsAt("")
 }
 
 // SlashMenuItems preserves install and manifest order for equal ranks.
@@ -2669,7 +2756,11 @@ func (s *Supervisor) SlashMenuItems() []ResolvedMenuItem {
 	items := s.menuItems(func(c *Contributes) []MenuContrib { return c.SlashMenu })
 	loc := s.Locale()
 	for app, bt := range s.activeBlockTypes {
+		if !s.activeNoteSelected(app.Manifest.ID) {
+			continue
+		}
 		items = append(items, ResolvedMenuItem{
+			Revision: s.ContributionRevision(),
 			PluginID: app.Manifest.ID, PluginName: app.Manifest.Name.Resolve(loc),
 			ID: "block:" + bt.ID + ":" + bt.Language, Title: bt.Title.Resolve(loc),
 			Icon: resolveContribIcon(bt.Icon, app.Manifest.Icon), Order: bt.Order,
@@ -2774,6 +2865,9 @@ func (s *Supervisor) Panels() []ResolvedPanel {
 	loc := s.Locale()
 	var out []ResolvedPanel
 	for _, a := range s.enabledContribs(func(c *Contributes) bool { return len(c.Panels) > 0 }) {
+		if !s.activeNoteSelected(a.Manifest.ID) {
+			continue
+		}
 		for _, p := range a.Manifest.Contributes.Panels {
 			out = append(out, ResolvedPanel{PluginID: a.Manifest.ID, ID: p.ID, Title: p.Title.Resolve(loc), Icon: p.Icon, Surface: PanelSurface(p.ID)})
 		}
@@ -2868,6 +2962,15 @@ func (s *Supervisor) StatusItems() []ResolvedStatusItem {
 
 // CommandContext is sent with plugin.command.
 type CommandContext struct {
+	TableColumn *TableColumnContext `json:"table_column,omitempty"`
+	MindMapNode *MindMapNodeContext `json:"mindmap_node,omitempty"`
+
+	Block *CommandBlock `json:"block,omitempty"`
+	// Recheck the captured editor before disclosing text and before applying a reply.
+	EditorTarget func(*BlockResult, func() bool) error `json:"-"`
+
+	SidebarSelection []SidebarItem `json:"sidebar_selection,omitempty"`
+
 	Note           string `json:"note,omitempty"`
 	Folder         string `json:"folder,omitempty"` // sidebar_menu on a folder row: notebook-relative folder path
 	File           string `json:"file,omitempty"`   // absolute path of the target file or folder; only sent with notes:path
@@ -2887,6 +2990,7 @@ type CommandContext struct {
 
 // CommandResult extends ActionResult with command-specific toast presentation fields.
 type CommandResult struct {
+	BlockResult    *BlockResult
 	OK             *bool
 	Tone           string
 	Status         string
@@ -2902,6 +3006,7 @@ func (rt *Runtime) Command(ctx context.Context, commandID string, cc CommandCont
 		return nil, fmt.Errorf("command %q not declared in manifest", commandID)
 	}
 	var res struct {
+		BlockResult    *BlockResult `json:"block_result,omitempty"`
 		OK             *bool        `json:"ok,omitempty"`
 		Tone           string       `json:"tone,omitempty"`
 		Status         string       `json:"status,omitempty"`
@@ -2914,6 +3019,7 @@ func (rt *Runtime) Command(ctx context.Context, commandID string, cc CommandCont
 		return nil, err
 	}
 	return &CommandResult{
+		BlockResult:    res.BlockResult,
 		OK:             res.OK,
 		Tone:           strings.TrimSpace(res.Tone),
 		Status:         strings.TrimSpace(res.Status),
@@ -2935,7 +3041,19 @@ func (s *Supervisor) runCommandAsync(pluginID, commandID string, cc CommandConte
 	// still queued after a notebook switch must not run against another one.
 	nbRoot := s.NotebookRoot()
 	notebookEpoch := s.notebookEpoch.Load()
+	s.mu.RLock()
+	grant := s.installEpoch[pluginID]
+	s.mu.RUnlock()
+	currentGrant := func() bool {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		return grant == s.installEpoch[pluginID]
+	}
 	switch cc.Source {
+	case "selection_toolbar", "block_menu":
+		if cc.EditorTarget == nil {
+			return
+		}
 	case "sidebar_menu":
 		if cc.Note == "" && cc.Folder == "" {
 			return
@@ -2987,8 +3105,37 @@ func (s *Supervisor) runCommandAsync(pluginID, commandID string, cc CommandConte
 			report(err.Error(), "", "error", "", nil, nil, nil)
 			return
 		}
+		// A queued command belongs to the grant at the time of the click.
+		// Revoking and granting again must not revive its old selection.
+		if !currentGrant() {
+			report(LocalizedText{Zh: "插件权限已变更，请重新执行命令", En: "Plugin access changed. Run the command again."}.Resolve(s.Locale()), "", "warning", "", nil, nil, nil)
+			return
+		}
 		if approval != nil && !approval.valid(s) {
 			report(approval.expired, "", "warning", "", nil, nil, nil)
+			return
+		}
+		if !rt.currentNotebookAllowed() || !rt.cfg.scope.permitsCommandFiles(cc) {
+			report(LocalizedText{Zh: "插件未获此笔记本的访问权限", En: "Plugin cannot access this notebook"}.Resolve(s.Locale()), "", "warning", "", nil, nil, nil)
+			return
+		}
+		if !s.structuredCommandAllowed(rt, commandID, cc) {
+			return
+		}
+		validTarget := func() bool {
+			s.mu.RLock()
+			active := s.isRuntimeActiveLocked(pluginID, rt)
+			s.mu.RUnlock()
+			return active && s.notebookEpoch.Load() == notebookEpoch && s.NotebookRoot() == nbRoot && ctx.Err() == nil
+		}
+		if cc.EditorTarget != nil && (!rt.manifest.HasPermission(PermEditorRead) || cc.EditorTarget(nil, validTarget) != nil) {
+			return
+		}
+		if len(cc.SidebarSelection) > 0 && (cc.Source != "sidebar_menu" || !rt.validSidebarSelection(nbRoot, cc.SidebarSelection)) {
+			report(LocalizedText{Zh: "所选项目已变化或未获授权，请重新选择", En: "Selection changed or unavailable. Select the items again."}.Resolve(s.Locale()), "", "warning", "", nil, nil, nil)
+			return
+		}
+		if !validTarget() || !rt.currentNotebookAllowed() {
 			return
 		}
 		commandFile := cc.File
@@ -3017,13 +3164,29 @@ func (s *Supervisor) runCommandAsync(pluginID, commandID string, cc CommandConte
 				}
 				s.mu.Unlock()
 			}()
-			scope := systemAction{notebookRoot: nbRoot, epoch: notebookEpoch, insertSelection: cc.InsertSelection, commandFile: commandFile}
+			scope := systemAction{notebookRoot: nbRoot, epoch: notebookEpoch, insertSelection: cc.InsertSelection, commandFile: commandFile, blockCommand: cc.Block != nil, sidebar: cc.SidebarSelection}
+			scope.column, scope.node = cc.TableColumn, cc.MindMapNode
 			cmdCtx := context.WithValue(ctx, systemActionKey{}, scope)
 			return rt.Command(cmdCtx, commandID, cc)
 		}()
+		// Revocation deliberately stops the runtime. Drop its late result,
+		// including any copy request or shutdown error, and clear busy UI.
+		if !currentGrant() || s.notebookEpoch.Load() != notebookEpoch || s.NotebookRoot() != nbRoot {
+			if fromMenubar {
+				report("", "", "", "", nil, nil, nil)
+			}
+			return
+		}
 		if err != nil {
 			report(err.Error(), "", "error", "", nil, nil, nil)
 			return
+		}
+		if cc.Block != nil && cc.EditorTarget != nil && res != nil && res.BlockResult != nil && (res.OK == nil || *res.OK) {
+			r := res.BlockResult
+			if r.ID != cc.Block.ID || r.Version != cc.Block.Version || (r.Kind != "" && !rt.manifest.HasPermission(PermEditorEdit)) || cc.EditorTarget(r, validTarget) != nil {
+				report(LocalizedText{Zh: "块已变化或操作不可用，未应用结果", En: "Block changed or action unavailable. No changes applied."}.Resolve(s.Locale()), "", "warning", "", nil, nil, nil)
+				return
+			}
 		}
 		if res != nil && (res.Status != "" || res.CopyText != "") {
 			tone := normalizeTone(res.Tone)
@@ -3195,7 +3358,14 @@ func (s *Supervisor) TriggerToastActionAsync(pluginID, actionID string, payload 
 // EmitWorkspaceEvent delivers note.opened / theme.changed / locale.changed to
 // already-running plugins that hold events:workspace. It never starts a plugin.
 func (s *Supervisor) EmitWorkspaceEvent(event string, data map[string]any) {
-	s.emitWorkspaceEvent(event, data, "")
+	if s != nil {
+		s.emitWorkspaceEvent(event, data, "", s.rawActiveNote())
+	}
+}
+
+// The absolute path is used only to authorize delivery. Never serialize it.
+func (s *Supervisor) EmitCollabEnded(path string) {
+	s.emitWorkspaceEvent("collab.ended", nil, "", path)
 }
 
 // NotifyFileSaved only reports committed saves, without document contents
@@ -3207,10 +3377,10 @@ func (s *Supervisor) NotifyFileSaved(source, path, kind string) {
 			data["path"] = filepath.ToSlash(rel)
 		}
 	}
-	s.emitWorkspaceEvent("file.saved", data, source)
+	s.emitWorkspaceEvent("file.saved", data, source, path)
 }
 
-func (s *Supervisor) emitWorkspaceEvent(event string, data map[string]any, source string) {
+func (s *Supervisor) emitWorkspaceEvent(event string, data map[string]any, source, path string) {
 	if s == nil {
 		return
 	}
@@ -3228,16 +3398,30 @@ func (s *Supervisor) emitWorkspaceEvent(event string, data map[string]any, sourc
 	if len(targets) == 0 {
 		return
 	}
-	params := map[string]any{"event": event, "timestamp": time.Now().UTC().Format(time.RFC3339)}
-	for k, v := range data {
-		params[k] = v
+	params := map[string]any{"event": event}
+	if event != "collab.ended" {
+		params["timestamp"] = time.Now().UTC().Format(time.RFC3339)
+		for k, v := range data {
+			params[k] = v
+		}
 	}
 	for _, rt := range targets {
 		go func(rt *Runtime) {
+			if event == "collab.ended" {
+				s.mu.RLock()
+				active := s.isRuntimeActiveLocked(rt.manifest.ID, rt)
+				s.mu.RUnlock()
+				if !active {
+					return
+				}
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			var res struct {
 				Handled bool `json:"handled"`
+			}
+			if (event == "note.opened" || event == "file.saved" || event == "collab.ended") && !rt.cfg.scope.allowsNote(path) {
+				return
 			}
 			_ = rt.call(ctx, "plugin.event", params, &res)
 		}(rt)
@@ -3308,7 +3492,8 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 	}
 	ui := s.cfg.UI
 	defer func() {
-		if rerr == nil {
+		// Refresh notifies when a render actually starts. Hidden requests stay quiet.
+		if rerr == nil && method != "host.ui.refresh" {
 			s.notifyRedraw()
 		}
 	}()
@@ -3725,7 +3910,7 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		}
 		// Only surfaces the user has opened in this notebook scope are re-rendered;
 		// unopened ones load fresh when they are first shown.
-		if s.surfaceViewOpenedForNotebook(m.ID, nbRoot, surf) {
+		if s.shouldRefreshSurface(m.ID, nbRoot, surf) {
 			go s.reloadSurfaceViewForNotebookAsync(m.ID, nbRoot, surf)
 		}
 		return map[string]any{"ok": true}, nil, true
@@ -4123,6 +4308,9 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		return sel, nil, true
 
 	case "host.editor.insert":
+		if action != nil && action.blockCommand {
+			return nil, rpcErr(-32007, "return a versioned block_result instead"), true
+		}
 		if !m.HasPermission(PermEditorEdit) {
 			return nil, missingPerm(PermEditorEdit), true
 		}

@@ -376,6 +376,7 @@ func (s *Supervisor) queueFolderDeleted(pluginID, root, cleanDir, relFolder stri
 func (s *Supervisor) dispatchNoteEvent(key viewKey, queueKey, relSlash string, request *noteSaveRequest) {
 	defer s.lockPluginRPCBackground(key.pluginID)()
 	inst, installed := s.GetInstalled(key.pluginID)
+	allowed := s.PluginNotebookAllowed(key.pluginID, key.notebookRoot)
 	longRunning := installed && (inst.Manifest.HasPermission(PermNetwork) || inst.Manifest.HasPermission(PermSystemFS))
 	s.mu.Lock()
 	original := s.views[key]
@@ -383,7 +384,7 @@ func (s *Supervisor) dispatchNoteEvent(key viewKey, queueKey, relSlash string, r
 		s.mu.Unlock()
 		return
 	}
-	if request.superseded {
+	if request.superseded || !allowed {
 		delete(original.queuedSaves, queueKey)
 		if original.BusyAction == "__retry_note_saved__" && (original.retrySavePath == "" || original.retrySavePath == queueKey) {
 			original.BusyAction = ""
@@ -588,7 +589,7 @@ func (s *Supervisor) drainNoteRenames(key viewKey, original *PluginViewState) {
 func (s *Supervisor) deliverOneNoteRename(key viewKey, original *PluginViewState, req noteRenameRequest) {
 	defer s.lockPluginRPCBackground(key.pluginID)()
 	inst, installed := s.GetInstalled(key.pluginID)
-	if !installed || !inst.Enabled || !inst.Manifest.HasPermission(PermEventNoteSaved) {
+	if !installed || !inst.Enabled || !inst.Manifest.HasPermission(PermEventNoteSaved) || !s.PluginNotebookAllowed(key.pluginID, key.notebookRoot) {
 		return
 	}
 	longRunning := inst.Manifest.HasPermission(PermNetwork) || inst.Manifest.HasPermission(PermSystemFS)

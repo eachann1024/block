@@ -33,6 +33,8 @@ const (
 )
 
 type IconButtonOptions struct {
+	CustomIcon func(*ui.Context, float32, theme.IconColors)
+
 	ID           string
 	Label        string
 	Tooltip      string
@@ -207,6 +209,10 @@ func IconButton(c *ui.Context, glyph icons.Icon, opts IconButtonOptions) ui.Elem
 			ic = pal.DuoIconColors(opts.RestColor)
 		default:
 			ic = pal.DuoIconColors(pal.TextSecondary)
+		}
+		if opts.CustomIcon != nil {
+			opts.CustomIcon(c, glyphSize, ic)
+			return
 		}
 		glyphEl := icons.DrawAnimated(c, glyph, glyphSize, ic, lit)
 		if iconTurn != 0 {

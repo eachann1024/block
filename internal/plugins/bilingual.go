@@ -113,6 +113,14 @@ func ValidateManifestEnglish(m *Manifest) error {
 			return err
 		}
 	}
+	for i, ref := range m.Contributes.AIReferences {
+		if err := check(fmt.Sprintf("manifest.contributes.ai_references[%d].title.en", i), ref.Title.En); err != nil {
+			return err
+		}
+		if err := check(fmt.Sprintf("manifest.contributes.ai_references[%d].preview.en", i), ref.Preview.En); err != nil {
+			return err
+		}
+	}
 	for i, p := range m.Contributes.Panels {
 		if err := check(fmt.Sprintf("manifest.contributes.panels[%d].title.en", i), p.Title.En); err != nil {
 			return err
@@ -161,6 +169,13 @@ func ValidateManifestEnglish(m *Manifest) error {
 			return err
 		}
 	}
+	for key, items := range map[string][]MenuContrib{"table_column_menu": m.Contributes.TableColumnMenu, "mindmap_node_menu": m.Contributes.MindMapNodeMenu} {
+		for i, item := range items {
+			if err := check(fmt.Sprintf("manifest.contributes.%s[%d].title.en", key, i), item.Title.En); err != nil {
+				return err
+			}
+		}
+	}
 	for i, item := range m.Contributes.TabMenu {
 		if err := check(fmt.Sprintf("manifest.contributes.tab_menu[%d].title.en", i), item.Title.En); err != nil {
 			return err
@@ -201,6 +216,16 @@ func ValidateManifestEnglish(m *Manifest) error {
 	}
 	for i, st := range m.Contributes.Stages {
 		if err := check(fmt.Sprintf("manifest.contributes.stages[%d].title.en", i), st.Title.En); err != nil {
+			return err
+		}
+	}
+	for i, v := range m.Contributes.Converters {
+		if err := check(fmt.Sprintf("manifest.contributes.converters[%d].title.en", i), v.Title.En); err != nil {
+			return err
+		}
+	}
+	for i, src := range m.Contributes.SearchSources {
+		if err := check(fmt.Sprintf("manifest.contributes.search_sources[%d].title.en", i), src.Title.En); err != nil {
 			return err
 		}
 	}

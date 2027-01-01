@@ -9,10 +9,16 @@ import (
 )
 
 func (h *pluginHostUI) PluginTable(id string, req plugins.TableRequest, valid func() bool) (any, error) {
+	if req.Header != nil && req.Op != "" {
+		confirmed, err := h.confirmTableEdit(id, req, valid)
+		if err != nil || !confirmed {
+			return map[string]bool{"ok": false}, err
+		}
+	}
 	var result any
 	var err error
 	if e := h.onMainWait(func() {
-		if !valid() {
+		if !valid() || req.Header != nil && !h.pluginWorkspaceAvailable() {
 			err = plugins.ErrNoteConflict
 			return
 		}
@@ -153,6 +159,9 @@ func (t pluginFileTarget) setTableCells(id string, rows, cols []int, data [][]st
 
 func (t pluginFileTarget) editTable(id string, req plugins.TableRequest) error {
 	s, g := t.surf, t.grid
+	if req.Op == "delete_rows" {
+		return t.deletePluginRows(id, req)
+	}
 	if req.Op == "set" {
 		if len(req.Values) == 0 || len(req.Values[0]) == 0 {
 			return errors.New("expected cell values")

@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -77,7 +78,7 @@ func (s *Supervisor) dispatchCommandMethod(rt *Runtime, method string, params js
 				if m.ID == rt.manifest.ID || app.NeedsUpdate {
 					continue
 				}
-				reason := sharedCommandRestriction(&rt.manifest, m)
+				reason := s.sharedCommandRestriction(&rt.manifest, m)
 				if reason == "" && s.commandTargetBusy(m.ID) {
 					reason = "target plugin is busy"
 				}
@@ -101,7 +102,14 @@ func (s *Supervisor) dispatchCommandMethod(rt *Runtime, method string, params js
 
 // File grants, secrets, executables and network scopes are plugin-specific.
 // Matching the permission name alone would still let a caller borrow access.
-func sharedCommandRestriction(caller, target *Manifest) string {
+func (s *Supervisor) sharedCommandRestriction(caller, target *Manifest) string {
+	ids, _ := s.NotebookAccess(caller.ID)
+	if ids != nil {
+		targetIDs, _ := s.NotebookAccess(target.ID)
+		if targetIDs == nil || !slices.Equal(ids, targetIDs) {
+			return "notebook access differs"
+		}
+	}
 	for _, p := range target.Permissions {
 		if !IsSensitivePermission(p) {
 			continue
@@ -119,7 +127,7 @@ func sharedCommandRestriction(caller, target *Manifest) string {
 }
 
 func (s *Supervisor) sharedCommandAllowed(caller, target *Manifest, id string) bool {
-	if target.Contributes == nil || s.hidden(target.ID, "commands", id) || sharedCommandRestriction(caller, target) != "" {
+	if target.Contributes == nil || s.hidden(target.ID, "commands", id) || s.sharedCommandRestriction(caller, target) != "" {
 		return false
 	}
 	for _, cmd := range target.Contributes.Commands {

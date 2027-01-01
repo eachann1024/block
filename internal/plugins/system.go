@@ -264,12 +264,21 @@ type systemBadge struct {
 
 type systemEventQueue struct {
 	pending map[string]map[string]any
-	ordered []map[string]any
+	ordered []notebookEvent
+}
+
+type notebookEvent struct {
+	grant  uint64
+	params map[string]any
 }
 
 type systemActionKey struct{}
 
 type systemAction struct {
+	column          *TableColumnContext
+	node            *MindMapNodeContext
+	blockCommand    bool
+	sidebar         []SidebarItem
 	insertSelection string
 	commandFile     string // Host-only target, including tabs outside the notebook.
 	background      bool
@@ -302,10 +311,13 @@ type systemParams struct {
 
 func (s *Supervisor) dispatchExtensionHostMethod(rt *Runtime, method string, params json.RawMessage, action *systemAction) (any, *rpcError, bool) {
 	switch method {
+	case "host.workspace.tabs", "host.workspace.activate_tab", "host.workspace.request_layout", "host.workspace.move_selection":
+		res, err := s.dispatchWorkspaceMethod(rt, method, params, action)
+		return res, err, true
 	case "host.commands.list", "host.commands.execute":
 		res, err := s.dispatchCommandMethod(rt, method, params, action)
 		return res, err, true
-	case "host.mindmap.selection", "host.mindmap.select", "host.mindmap.layout":
+	case "host.mindmap.selection", "host.mindmap.select", "host.mindmap.layout", "host.mindmap.edit":
 		res, err := s.dispatchMindMapMethod(rt, method, params, action)
 		return res, err, true
 	}
@@ -631,6 +643,11 @@ func (s *Supervisor) dispatchSystemMethod(rt *Runtime, method string, params jso
 		}
 		paths, pickErr := host.Pick(action.ctx, save, p.Directory, p.Multiple, systemText(p.Title, 80), p.DefaultPath, p.Extensions, allowed)
 		if pickErr == nil {
+			for _, chosen := range paths {
+				if !allowed() || !rt.cfg.scope.permitsPath(chosen) {
+					return nil, rpcErr(-32001, errNotebookAccess.Error())
+				}
+			}
 			if paths == nil {
 				paths = []string{}
 			}
@@ -1064,16 +1081,19 @@ func (s *Supervisor) queueSystemEvent(pluginID, name string, params map[string]a
 }
 
 func (s *Supervisor) queueOrderedSystemEvent(pluginID string, params map[string]any) {
+	s.mu.RLock()
+	event := notebookEvent{grant: s.installEpoch[pluginID], params: params}
+	s.mu.RUnlock()
 	s.system.mu.Lock()
 	if s.system.events == nil {
 		s.system.events = make(map[string]*systemEventQueue)
 	}
 	if queue := s.system.events[pluginID]; queue != nil {
-		queue.ordered = append(queue.ordered, params)
+		queue.ordered = append(queue.ordered, event)
 		s.system.mu.Unlock()
 		return
 	}
-	queue := &systemEventQueue{ordered: []map[string]any{params}}
+	queue := &systemEventQueue{ordered: []notebookEvent{event}}
 	s.system.events[pluginID] = queue
 	s.system.mu.Unlock()
 	go s.dispatchSystemEvents(pluginID, queue)
@@ -1090,6 +1110,7 @@ func (s *Supervisor) dispatchSystemEvents(pluginID string, queue *systemEventQue
 			return
 		}
 		var params map[string]any
+		var ordered *notebookEvent
 		for _, name := range []string{"system.wake", "network.changed", "app.focus"} {
 			if params = queue.pending[name]; params != nil {
 				delete(queue.pending, name)
@@ -1097,7 +1118,8 @@ func (s *Supervisor) dispatchSystemEvents(pluginID string, queue *systemEventQue
 			}
 		}
 		if params == nil && len(queue.ordered) > 0 {
-			params = queue.ordered[0]
+			ordered = &queue.ordered[0]
+			params = ordered.params
 			queue.ordered = queue.ordered[1:]
 		}
 		if params == nil {
@@ -1118,7 +1140,11 @@ func (s *Supervisor) dispatchSystemEvents(pluginID string, queue *systemEventQue
 			return
 		}
 		s.system.mu.Unlock()
-		s.deliverSystemEvent(pluginID, params)
+		if d, ok := params["workspaceDelivery"].(workspaceDelivery); ok {
+			s.deliverWorkspaceEvent(d)
+		} else {
+			s.deliverSystemEvent(pluginID, params, ordered)
+		}
 		unlock()
 	}
 }
@@ -1127,7 +1153,7 @@ func hasNotebookSystemEventPermission(m Manifest) bool {
 	return m.HasPermission(PermNotesRead) || m.HasPermission(PermNotesWrite) || m.HasPermission(PermEventNoteSaved)
 }
 
-func (s *Supervisor) deliverSystemEvent(pluginID string, params map[string]any) {
+func (s *Supervisor) deliverSystemEvent(pluginID string, params map[string]any, ordered *notebookEvent) {
 	root := s.NotebookRoot()
 	eventName, _ := params["event"].(string)
 	needsNotePerm := eventName == "notebook.renamed" || eventName == "notebook.removed"
@@ -1161,11 +1187,19 @@ func (s *Supervisor) deliverSystemEvent(pluginID string, params map[string]any) 
 	if !rt.manifest.HasPermission(PermEventsSystem) {
 		return
 	}
+	// A removed notebook may no longer have a registry entry. Match the
+	// host-supplied durable ID, never the currently focused notebook.
+	if sc := rt.cfg.scope; needsNotePerm && sc != nil {
+		id, _ := params["id"].(string)
+		if !slices.Contains(sc.ids, id) {
+			return
+		}
+	}
 	if needsNotePerm && !hasNotebookSystemEventPermission(rt.manifest) {
 		return
 	}
 	s.mu.Lock()
-	if !s.isRuntimeActiveLocked(pluginID, rt) {
+	if !s.isRuntimeActiveLocked(pluginID, rt) || ordered != nil && ordered.grant != s.installEpoch[pluginID] {
 		s.mu.Unlock()
 		return
 	}
@@ -1180,7 +1214,10 @@ func (s *Supervisor) deliverSystemEvent(pluginID string, params map[string]any) 
 		s.mu.Unlock()
 	}()
 	if rt.manifest.HasPermission(PermNotesRead) || rt.manifest.HasPermission(PermNotesWrite) || rt.manifest.HasPermission(PermEventNoteSaved) {
-		params["notebook_root"] = root
+		params["notebook_root"] = ""
+		if rt.cfg.scope.allows(root) {
+			params["notebook_root"] = root
+		}
 	}
 	var res struct {
 		Outcome         string   `json:"outcome"`

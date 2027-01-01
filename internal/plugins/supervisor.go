@@ -110,6 +110,7 @@ type PluginViewState struct {
 	errorFromBg        bool
 	initialLoadStarted bool
 	pendingReload      bool
+	panelDirty         bool
 	seededFromCache    bool
 	primedAt           time.Time
 	actionCancel       context.CancelFunc
@@ -168,7 +169,8 @@ type SupervisorConfig struct {
 // and non-blocking note-saved event dispatch without ever stalling the 60fps UI render thread.
 type Supervisor struct {
 	simulations              devSimulations
-	rpcLocks                 sync.Map // plugin ID -> *sync.Mutex, serializes notebook-scoped RPCs
+	access                   notebookAccess // protected by mu
+	rpcLocks                 sync.Map       // plugin ID -> *sync.Mutex, serializes notebook-scoped RPCs
 	store                    *StoreManager
 	cfg                      SupervisorConfig
 	contrib                  *contribRegistry
@@ -199,6 +201,9 @@ type Supervisor struct {
 	viewEpoch          atomic.Uint64
 	contributionEpoch  atomic.Uint64 // installed manifests, enabled state and visibility
 	notebookEpoch      atomic.Uint64
+	localWork          context.Context // standalone search and conversion sandboxes
+	cancelLocalWork    context.CancelFunc
+	workspaceResidents map[string]uint64 // initialized subscribers awaiting a permitted switch
 	catalog            *StoreIndex
 	display            atomic.Pointer[displayPreferences]
 	installed          []InstalledApp
@@ -217,6 +222,7 @@ type Supervisor struct {
 	activeSettingsTab  string
 	stageMu            sync.RWMutex
 	activeStage        *ActiveStage
+	visiblePanel       surfaceKey
 	views              map[viewKey]*PluginViewState
 	lastViewRoot       map[surfaceKey]string
 	formVersions       map[surfaceKey]uint64
@@ -317,6 +323,7 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	s := &Supervisor{
 		notePages:                &notePaging{},
 		store:                    sm,
+		access:                   loadNotebookAccess(cfg.AppDataDir),
 		cfg:                      cfg,
 		contrib:                  registry,
 		wasmCtx:                  wasmCtx,
@@ -552,7 +559,7 @@ func hasHydrateVisibleChrome(installed []InstalledApp, hadStartupIcons bool) boo
 			continue
 		}
 		c := a.Manifest.Contributes
-		if len(c.TitlebarButtons) > 0 || len(c.StatusItems) > 0 ||
+		if len(c.TitlebarButtons) > 0 || len(c.StatusItems) > 0 || len(c.AIReferences) > 0 ||
 			len(c.SidebarSections) > 0 || len(c.FileBadges) > 0 ||
 			len(c.Backdrops) > 0 || len(c.BlockDecorators) > 0 || len(c.BlockTypes) > 0 || len(c.SlashMenu) > 0 ||
 			len(c.InlineViews) > 0 || len(c.Languages) > 0 || (!hadStartupIcons && len(c.FileIcons) > 0) {
@@ -672,7 +679,10 @@ func (s *Supervisor) Notebooks() []string {
 // from the published snapshot and performs a lightweight live identity check
 // on each directory before returning without mutating notebooks.json.
 func (s *Supervisor) NotebookInfos() []NotebookInfo {
-	nbs := s.Notebooks()
+	return s.notebookInfos(s.Notebooks())
+}
+
+func (s *Supervisor) notebookInfos(nbs []string) []NotebookInfo {
 	if len(nbs) == 0 {
 		return []NotebookInfo{}
 	}
@@ -829,7 +839,7 @@ func (s *Supervisor) PickSurfaceFileForControl(pluginID string, surface Surface,
 		current = nbRoot
 	}
 	s.cfg.PickFile(title, current, extensions, func(p string) {
-		if p == "" || s.NotebookRoot() != nbRoot {
+		if p == "" || s.NotebookRoot() != nbRoot || !s.acceptPickedPath(key, view, p) {
 			return
 		}
 		s.updateSurfaceControlValue(pluginID, nbRoot, surface, controlID, p, true)
@@ -859,7 +869,7 @@ func (s *Supervisor) PickSurfaceDirectoryForControl(pluginID string, surface Sur
 		current = nbRoot
 	}
 	s.pickDirectory(title, current, func(p string) {
-		if s.NotebookRoot() != nbRoot {
+		if s.NotebookRoot() != nbRoot || !s.acceptPickedPath(key, view, p) {
 			return
 		}
 		_ = s.GrantFSPath(pluginID, p, "picker:"+string(surface)+":"+controlID)
@@ -890,10 +900,16 @@ func (s *Supervisor) PickChecklistFolderForControl(pluginID string, surface Surf
 		if err != nil {
 			return
 		}
+		if !s.acceptPickedPath(key, view, abs) {
+			return
+		}
 		if s.cfg.AddNotebook != nil {
 			if err := s.cfg.AddNotebook(abs); err != nil {
 				return
 			}
+		}
+		if !s.acceptPickedPath(key, view, abs) {
+			return
 		}
 		_ = s.GrantFSPath(pluginID, abs, "checklist:"+string(surface)+":"+controlID)
 		s.mu.RLock()
@@ -1372,7 +1388,42 @@ func (s *Supervisor) OnNotebookSwitched() {
 	if s == nil {
 		return
 	}
+	s.mu.Lock()
 	s.notebookEpoch.Add(1)
+	s.invalidateLocalWorkLocked()
+	for key, view := range s.views {
+		if strings.HasPrefix(string(key.surface), SurfacePrefixPanel) {
+			if view.actionCancel != nil {
+				view.actionCancel()
+			}
+			s.stopFeedbackTimerLocked(key)
+			s.stopLiveTimerLocked(surfaceKey{pluginID: key.pluginID, surface: key.surface})
+			delete(s.views, key)
+		}
+	}
+	s.visiblePanel = surfaceKey{}
+	var stale []*Runtime
+	for plugin, rt := range s.runtimes {
+		if rt != nil && rt.cfg.scope != nil && rt.accessExpired() {
+			if rt.initialized.Load() && !rt.closed.Load() && rt.manifest.HasPermission(PermEventsUI) {
+				if s.workspaceResidents == nil {
+					s.workspaceResidents = make(map[string]uint64)
+				}
+				s.workspaceResidents[plugin] = s.installEpoch[plugin]
+			}
+			rt.shuttingDown.Store(true)
+			rt.closed.Store(true)
+			delete(s.runtimes, plugin)
+			stale = append(stale, rt)
+		}
+	}
+	for plugin := range s.access {
+		s.revokePluginAssets(plugin)
+	}
+	s.mu.Unlock()
+	for _, rt := range stale {
+		rt.abort()
+	}
 	if s.cfg.UI != nil {
 		s.cfg.UI.CloseDialog("", "")
 	}
@@ -2521,6 +2572,9 @@ func (s *Supervisor) ensureSurfaceView(pluginID string, surface Surface) PluginV
 	if !ok || !inst.Enabled {
 		return PluginViewState{Values: map[string]any{}}
 	}
+	if strings.HasPrefix(string(surface), SurfacePrefixPanel) && !s.activeNoteSelected(pluginID) {
+		return PluginViewState{Values: map[string]any{}}
+	}
 	isDialog := strings.HasPrefix(string(surface), SurfacePrefixDialog)
 	curDialogToken := ""
 	if isDialog && s.cfg.UI != nil {
@@ -2544,7 +2598,7 @@ func (s *Supervisor) ensureSurfaceView(pluginID string, surface Surface) PluginV
 	s.lastViewRoot[sKey] = nbRoot
 	if vs, ok := s.views[key]; ok &&
 		s.replacingID != pluginID &&
-		!rootChanged &&
+		!rootChanged && !vs.panelDirty &&
 		(!isDialog || vs.dialogToken == curDialogToken) &&
 		vs.lastLocale == curLocale &&
 		vs.formVersion == s.formVersions[sKey] &&
@@ -2603,10 +2657,11 @@ func (s *Supervisor) ensureSurfaceView(pluginID string, surface Surface) PluginV
 			return snap
 		}
 		needWorkspaceSync := !vs.Loading && vs.BusyAction == "" &&
-			((vs.Page != nil && (rootChanged || vs.lastLocale != curLocale || vs.formVersion != s.formVersions[sKey] ||
+			(vs.panelDirty || (vs.Page != nil && (rootChanged || vs.lastLocale != curLocale || vs.formVersion != s.formVersions[sKey] ||
 				vs.lastActiveNote != activeNote || vs.lastNotebooksKey != nbKey)) ||
 				(vs.Page == nil && vs.lastLocale != curLocale))
 		if needWorkspaceSync {
+			vs.panelDirty = false
 			vs.lastNotebookRoot = nbRoot
 			vs.lastActiveNote = activeNote
 			vs.lastNotebooksKey = nbKey
@@ -2628,13 +2683,16 @@ func (s *Supervisor) ensureSurfaceView(pluginID string, surface Surface) PluginV
 	}
 	var cachedPage *UIPage
 	var cachedVals map[string]any
-	if surface == SurfaceSettingsPage && !inst.Dev {
+	if surface == SurfaceSettingsPage && !inst.Dev && s.access != nil && s.access[pluginID] == nil {
 		s.mu.Unlock()
 		if p, vals, hit := s.loadCachedSettingsView(pluginID, inst.Manifest.Version, nbRoot, curLocale); hit {
 			cachedPage = p
 			cachedVals = vals
 		}
 		s.mu.Lock()
+		if s.access == nil || s.access[pluginID] != nil {
+			cachedPage, cachedVals = nil, nil
+		}
 		if existing, exists := s.views[key]; exists && existing != nil && (!isDialog || existing.dialogToken == curDialogToken) {
 			snap := s.snapshotViewLocked(key, existing)
 			s.recordCachedViewLocked(existing, snap, epoch, rawActive, rawNBs)
@@ -2700,6 +2758,10 @@ func (s *Supervisor) reloadSurfaceViewForNotebookAsync(pluginID, nbRoot string, 
 
 	s.mu.Lock()
 	vs, ok := s.views[key]
+	if s.deferPanelRefreshLocked(key, vs) {
+		s.mu.Unlock()
+		return
+	}
 	if !ok {
 		vs = &PluginViewState{Values: map[string]any{}, lastNotebookRoot: nbRoot, dialogToken: curDialogToken}
 		s.views[key] = vs
@@ -2746,6 +2808,14 @@ func (s *Supervisor) loadAndRenderSurfaceOnce(pluginID, nbRoot string, surface S
 	startEpoch := s.installEpoch[pluginID]
 	s.mu.RUnlock()
 	defer s.lockPluginRPC(pluginID)()
+	if strings.HasPrefix(string(surface), SurfacePrefixPanel) {
+		s.mu.RLock()
+		same := origin != nil && s.views[key] == origin && s.installEpoch[pluginID] == startEpoch
+		s.mu.RUnlock()
+		if !same || !s.PluginNotebookAllowed(pluginID, nbRoot) {
+			return
+		}
+	}
 	// If warmup or system-event pre-render already produced a fresh live page
 	// for this exact view while we waited for the RPC lock, skip duplicating it.
 	if surface == SurfaceSettingsPage {
@@ -3253,10 +3323,13 @@ func (s *Supervisor) ensureRuntimeWithLocale(ctx context.Context, pluginID, nbRo
 	curEpoch := s.notebookEpoch.Load()
 	s.mu.RLock()
 	existing := s.runtimes[pluginID]
+	installEpoch := s.installEpoch[pluginID]
+	ids, restricted := s.access[pluginID]
+	restricted = restricted || s.access == nil
 	s.mu.RUnlock()
 	if existing != nil && !existing.closed.Load() {
 		epochFresh := !needsTransientUISync(inst.Manifest) || existing.syncedEpoch.Load() == curEpoch
-		if existing.notebookRoot() == nbRoot && existing.locale() == wantLocale && epochFresh {
+		if !existing.accessExpired() && existing.notebookRoot() == nbRoot && existing.locale() == wantLocale && epochFresh {
 			select {
 			case <-existing.exited:
 			default:
@@ -3325,11 +3398,36 @@ func (s *Supervisor) ensureRuntimeWithLocale(ctx context.Context, pluginID, nbRo
 		AllowPresentation:  s.allowPresentation,
 		ContribHost:        s.dispatchExtensionHostMethod,
 		RevealSystemPath:   s.revealSystemPath,
-		RegisterAsset:      s.RegisterPluginAsset,
 		AI:                 s.cfg.AI,
 		SystemIntegration:  s.cfg.System != nil,
 		LocalDev:           inst.Dev || hasLocalTrackMarker(inst.InstallDir),
 		wasmEngine:         s.wasmEngine,
+	}
+	if restricted {
+		cfg.scope = &notebookScope{host: s, ids: ids, epoch: curEpoch}
+		cfg.GetNotebookInfos = cfg.scope.infos
+		cfg.EnsureNotebookInfo = nil
+		cfg.GetNotebooks = func() []string {
+			var out []string
+			for _, info := range cfg.scope.infos() {
+				out = append(out, info.Path)
+			}
+			return out
+		}
+	}
+	cfg.accessValid = func() bool {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		return s.installEpoch[pluginID] == installEpoch && !s.stopping
+	}
+	cfg.accessPath = notebookAccessPath(s.cfg.AppDataDir)
+	cfg.RegisterAsset = func(id, path, name, mime string) (string, error) {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if s.installEpoch[id] != installEpoch || !s.isRuntimeActiveLocked(id, rtPtr.Load()) {
+			return "", errNotebookAccess
+		}
+		return s.RegisterPluginAsset(id, path, name, mime)
 	}
 	if cfg.SystemIntegration && inst.Manifest.HasPermission(PermSystemSecrets) {
 		cfg.credentialScope = inst.credentialScope()
@@ -3349,6 +3447,11 @@ func (s *Supervisor) ensureRuntimeWithLocale(ctx context.Context, pluginID, nbRo
 		s.mu.Unlock()
 		rt.abort()
 		return nil, attemptedLocale, err
+	}
+	if s.installEpoch[pluginID] != installEpoch || rt.accessExpired() {
+		s.mu.Unlock()
+		rt.abort()
+		return nil, attemptedLocale, errNotebookAccess
 	}
 	prev := s.runtimes[pluginID]
 	rt.syncedEpoch.Store(curEpoch)
@@ -4359,6 +4462,7 @@ func (s *Supervisor) ShutdownAll() {
 	}
 	s.mu.Lock()
 	s.stopping = true
+	s.invalidateLocalWorkLocked()
 	if s.idleTimer != nil {
 		s.idleTimer.Stop()
 		s.idleSweepArmed = false

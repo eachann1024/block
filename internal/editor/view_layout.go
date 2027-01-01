@@ -12,6 +12,7 @@ type viewLayout struct {
 	selected, current *webEmbed
 	mode              string
 	width             float32
+	stacked           bool
 }
 
 func (s *Session) present(c *ui.Context, e *webEmbed, mode string) {
@@ -65,7 +66,8 @@ func (s *Session) renderWithView(c *ui.Context, w float32, readOnly bool) {
 			ui.Column(c.Key("floating")).Absolute().Top(top).Right(margin).Width(min(520, max(1, w-2*margin))).Height(min(400, max(1, root.Bounds().H-top-margin))).ZIndex(2).Children(draw)
 			return
 		}
-		if w < 600 {
+		v.stacked = w < 600
+		if v.stacked {
 			ui.Column(c.Key("stack")).Fill().Children(func() {
 				ui.Column(c.Key("note")).Grow(1).MinHeight(0).FillWidth().Clip().Children(func() { s.render(c, w, readOnly) })
 				ui.Column(c.Key("preview")).Height(max(1, root.Bounds().H*0.46)).FillWidth().Children(draw)

@@ -12,7 +12,7 @@ Exhaustive field-by-field reference for `manifest.json`, local-dev vs public-sto
 
 ## 1. Directory Layout & Complete `manifest.json` Schema
 
-Place `manifest.json` at the plugin root alongside the entry file or static assets (pure `block_types`, `languages` packs, offline `file_viewers` and standalone `block_decorators` with `block_kind: "code"` may omit `entry`; **`themes` plugins require `entry`**; single-file tools may embed `/* @block-plugin {...} */` at the top of `main.js` for paste installation).
+Place `manifest.json` at the plugin root alongside the entry file or static assets (standalone `converters`, pure `ai_references`, `block_types`, `languages` packs, offline `file_viewers` and standalone `block_decorators` with `block_kind: "code"` may omit `entry`; **`themes` plugins require `entry`**; single-file tools may embed `/* @block-plugin {...} */` at the top of `main.js` for paste installation).
 
 ```json
 {
@@ -58,7 +58,7 @@ Place `manifest.json` at the plugin root alongside the entry file or static asse
 | `author` | Yes | Non-empty string, zero Emoji |
 | `summary` | Yes | `LocalizedText` (`zh <= 80` runes, `en <= 140` runes, zero Emoji); plain user-facing copy, no internal implementation details or disclaimers |
 | `category` | Recommended (required for language) | 5 display tabs: `"appearance"`, `"edit"`, `"organize"`, `"ai"`, `"tools"` (default if omitted); plus `"language"` (hidden from main tabs, shown in search/installed). Retired `"sync"` / `"publish"` map to `"tools"`; official plugins must specify a current category |
-| `entry` | Yes unless pure declarative | Exclusively `{"js": "main.js"}` (`.js`/`.mjs`, ES module in embedded `quickjs-ng` + `/runtime/block-sdk.js`) or `{"wasm": "plugin.wasm"}` (WASI Preview 1, `.wasm <= 32 MiB`). **`entry.command` is retired and rejected (including `null`)**. Relative path inside plugin dir, no whitespace, no `..` substring anywhere, no `\`/`:`/symlinks. Pure `block_types`, `languages`, offline `file_viewers` and standalone code renderers may omit it (`themes` requires `entry`) |
+| `entry` | Yes unless pure declarative | Exclusively `{"js": "main.js"}` (`.js`/`.mjs`, ES module in embedded `quickjs-ng` + `/runtime/block-sdk.js`) or `{"wasm": "plugin.wasm"}` (WASI Preview 1, `.wasm <= 32 MiB`). **`entry.command` is retired and rejected (including `null`)**. Relative path inside plugin dir, no whitespace, no `..` substring anywhere, no `\`/`:`/symlinks. Standalone `converters`, pure `ai_references`, `block_types`, `languages`, offline `file_viewers` and standalone code renderers may omit it (`themes` requires `entry`) |
 | `surfaces` | No | Only `["settings_page"]` or `[]` (other surfaces derive automatically from `contributes`) |
 | `permissions` | No | Deduplicated array of **31 valid permissions** across 3 tiers (see §1.2) |
 | `network_domains` | No | `<= 64` entries (case-insensitive dedup) restricting `host.http.request` targets and redirects: exact host (`"api.example.com"`), explicit host:port (`"127.0.0.1:8080"`), or `"*.example.com"` matching one or more subdomain levels, excluding the apex. Hostnames without ports allow any port. No scheme/path/whitespace. Runtime always blocks unspecified, link-local, and `0.0.0.0/8`; when set, non-literal/non-`localhost` domains resolving to private/loopback IPs are also blocked |
@@ -77,18 +77,18 @@ Place `manifest.json` at the plugin root alongside the entry file or static asse
 
 Top-level `ai.capabilities` accepts 1–32 entries. Unique IDs and up to 16 optional `side_effects` labels match `^[a-z][a-z0-9_-]{0,31}$`. Use a nonblank single-line `description` of up to 240 characters. `entry` accepts `settings` with `settings_page` and no command, or `command` with `command` pointing to a declared non-hidden command. `requires_configuration` is an optional boolean. Metadata cannot register actions or grant permission. Omit `ai` for older strict hosts that reject the field.
 
-### 1.2 All 34 Permissions Across 3 Tiers
+### 1.2 All 36 Permissions Across 3 Tiers
 
-1. **5 Sensitive Groups (19 permissions — prompt user on first install or escalation)**:
-   - **Notes & Editor (7)**: `table:read` (read grids), `table:write` (edit cells and axes), `notes:read`, `notes:write`, `notes:path` (host absolute path in `plugin.command` `context.file`), `editor:read`, `editor:write`
+1. **5 Sensitive Groups (21 permissions — prompt user on first install or escalation)**:
+   - **Notes & Editor (8)**: `search:attachments` (local attachment search), `table:read` (read grids), `table:write` (edit cells and axes), `notes:read`, `notes:write`, `notes:path` (host absolute path in `plugin.command` `context.file`), `editor:read`, `editor:write`
    - **System Credentials (1)**: `system:secrets` (per-plugin OS keychain / credential store)
    - **Clipboard (2)**: `system:clipboard_read`, `system:clipboard_write`
-   - **System Files & External Actions (8)**: `commands:execute` (invoke built-in or shared commands), `system:trash`, `system:open` (open URLs, reveal files, or open safe allowlisted docs externally), `system:dialogs`, `system:fs` (`host.fs.*` & `create_asset_url`), `system:exec`, `ai:complete`, `events:uri` (inbound `blockmd://plugin/<id>/<action>` deep links delivered to `plugin.uri`)
+   - **System Files & External Actions (9)**: `files:convert` (isolated import, export, image processing and thumbnails), `commands:execute` (invoke built-in or shared commands), `system:trash`, `system:open` (open URLs, reveal files, or open safe allowlisted docs externally), `system:dialogs`, `system:fs` (`host.fs.*` & `create_asset_url`), `system:exec`, `ai:complete`, `events:uri` (inbound `blockmd://plugin/<id>/<action>` deep links delivered to `plugin.uri`)
    - **Network (1)**: `network` (`host.http.request`, optionally restrict hosts via `network_domains`)
 2. **Silent Event Subscriptions (3 permissions — no consent prompt)**:
    - `events:note_saved` (`note.saved` / `note.deleted` / `note.renamed`)
    - `events:system` (`system.wake`, `network.changed`, `app.focus`, `notebook.renamed`, `notebook.removed`, and `host.scheduler.*`)
-   - `events:workspace` (`file.saved`, `note.opened`, `theme.changed`, `locale.changed`; delivered only to already-running sandboxes)
+   - `events:workspace` (`tab.active_changed`, `tab.closed`, `notebook.switched`, `workspace.moved`, `file.saved`, `note.opened`, `theme.changed`, `locale.changed`; delivered only to already-running sandboxes)
 3. **Default-Allowed Permissions (12 permissions — uniformly exempted from explicit declaration)**:
    - `storage`, `system:notify`, `system:badge`, and all 9 `ui:*` permissions (`ui:titlebar`, `ui:settings`, `ui:commands`, `ui:panels`, `ui:status`, `ui:notify`, `ui:sidebar`, `ui:appearance`, `ui:menubar`).
    - **Uniform exemption**: All `ui:*` permissions (including `stages`, `themes`, `ignored_dirs`, and `block_decorators`) are uniformly auto-allowed without requiring explicit declaration in `manifest.permissions` (existing declarations remain valid; remove matching `permission_reasons` keys if removing redundant permissions). Pure language extensions require `permissions: []`.
@@ -910,9 +910,9 @@ No other fields are valid for this kind.
 
 - Surface identifiers: `"settings_page"` (from `manifest.surfaces`), `"settings_section:<id>"`, `"panel:<id>"`, `"sidebar_section:<id>"`, `"dialog:<id>"`. Isolated per `(plugin_id, notebook_root, surface)`.
 - Contribution `id` must match `^[a-z][a-z0-9_-]{0,31}$` and be unique within its category.
-- Category caps: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `slash_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `ignored_dirs` 32, `backdrops` 8, `block_types` 8, `block_decorators` 8, `themes` 8, `inline_views` 8, `stages` 8, `file_viewers` 16, `status_items` 4, `dialogs` 16, `menubar_items` 2, `languages` 16, `uri_handlers` 16.
+- Category caps: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `slash_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `ai_references` 32, `table_column_menu` 8, `mindmap_node_menu` 8, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `ignored_dirs` 32, `backdrops` 8, `block_types` 8, `block_decorators` 8, `themes` 8, `inline_views` 8, `stages` 8, `file_viewers` 16, `status_items` 4, `dialogs` 16, `menubar_items` 2, `languages` 16, `converters` 16, `search_sources` 8, `uri_handlers` 16.
 
-### 4.2 All 25 `contributes` Types
+### 4.2 `contributes` Types
 
 > Every kind has a minimal installable plugin: see [Template 06 · Mount-Point Recipes](../templates/06-contributes-recipes.md), or fetch just one kind with MCP `get_plugin_guide("<key>")`.
 
@@ -926,10 +926,13 @@ The page, editor, file tree and tab menus each show three plugin actions inline 
 | `settings_sections` | `id`, `title`, `tab` (`"ai"`\|`"appearance"`\|`"folders"`\|`"shortcuts"`), optional `icon`; surface `settings_section:<id>` (prefer dedicated `settings_page` for normal settings) |
 | `commands` | Set `allow_plugin_calls: true` on a visible command to opt into calls from other plugins. `id`, `title`, optional `icon`, `shortcut` (e.g. `"cmd-alt-p"`, host-reserved wins), `hidden` (`true` forbids `shortcut` and hides from palette/shortcut settings). Visible commands auto-appear in **Settings → Shortcuts** |
 | `page_menu` | Top-right `…` page menu (all page types): `id`, `title`, `command`, optional `icon` (deduped by plugin and command against visible titlebar buttons) |
-| `editor_menu` | Context menu for Markdown, source editors and table cells. Supply `id`, `title`, `command` and optionally `icon`. |
-| `slash_menu` | In an empty Markdown paragraph, type `/` or `、` or click the plus button. Supply `id`, `title` and a `command` declared by the same plugin. Optional fields are `icon`, `keywords` (up to 24 nonblank single-line strings, 64 bytes each) and integer `order` (−1000 to 1000, default 0). Negative values precede built-ins. The rest follow them. Lower values come first, with ties in plugin and manifest order. Search ranks matches by relevance and preserves order for equal scores. |
-| `sidebar_menu` | File tree context menu (**active notebook paths only**): `id`, `title`, `command`, optional `icon`, `targets` (subset of `["note", "folder"]`, default `["note"]`) |
+| `editor_menu` | Context menu for Markdown, source editors and table cells. Supply `id`, `title`, `command` and optionally `icon`. Markdown also supports `placement` and display conditions. See [text commands](#text-commands). |
+| `slash_menu` | In an empty Markdown paragraph, type `/` or `、` or click the plus button. Supply `id`, `title` and a `command` declared by the same plugin. Optional fields are `icon`, `keywords` (up to 24 nonblank single-line strings, 64 bytes each) and integer `order` (−1000 to 1000, default 0). Negative values precede built-ins. The rest follow them. Lower values come first, with ties in plugin and manifest order. Search ranks matches by relevance and preserves order for equal scores. Add `suggest:true` for dynamic suggestions. |
+| `sidebar_menu` | File tree context menu (**active notebook paths only**): `id`, `title`, `command`, optional `icon`, `targets` (subset of `["note", "folder"]`, default `["note"]`). Multi-selection requires `multi_select: true` and `notes:read`. |
+| `table_column_menu` | Right-click an editable native grid header. Supply `id`, `title`, `command` and permission `table:read`. |
+| `mindmap_node_menu` | Right-click a node on an inline or fullscreen canvas. Supply `id`, `title`, `command`, optional `icon` and permission `editor:read`. |
 | `tab_menu` | Tab bar right-click menu (works on out-of-notebook file tabs too): `id`, `title`, `command`, optional `icon` |
+| `ai_references` | Static candidates with a unique `id` and localized single-line plain text `title` (48 characters) and `preview` (256 characters). The user picks a preview for the draft and sends that exact text. No entry point or permissions needed on its own. |
 | `panels` | Right sidebar panel: `id`, `title`, `icon`; surface `panel:<id>` toggled via `host.ui.open_panel`/`toggle_panel` |
 | `sidebar_sections` | Collapsible card under the file tree: `id`, `title`, `icon`, optional `collapsible`/`default_collapsed` (user toggle state persists per notebook across restarts); surface `sidebar_section:<id>` |
 | `file_badges` | Trailing file tree badges (two slots per row, `<= 512`/scope, `text <= 4`, `tooltip <= 120`, zero Emoji): `id`, `icon`, optional `tooltip`; updated via `host.sidebar.set_badges` |
@@ -939,13 +942,15 @@ The page, editor, file tree and tab menus each show three plugin actions inline 
 | `status_items` | Bottom status bar (`text <= 40` no Emoji, `tooltip <= 200`, empty `text` hides; no custom multi-element SVG layouts): `id`, optional `text` (`LocalizedText`), `command`, `icon`; updated via `host.status.set` |
 | `dialogs` | Modal dialog: `id`, `title`, optional `width` (`320`–`720`, default `460`), `icon`; surface `dialog:<id>`, opened via `host.ui.open_dialog` returning `dialog_token` |
 | `menubar_items` | OS menu bar icon (**renders `stroke_paths`/`accent_paths` only—`fill_paths` alone will be invisible!**): `id`, `icon`, `tooltip`, plus `command`/`menu` (mutually exclusive, `menu <= 16`, supports `separator: true` & `input: "clipboard"` needing `system:clipboard_read`; dynamic `host.menubar.set <= 20`, `title <= 16`, `payload <= 4096B`, in-memory) or `drop` (`command`, `accept`, `extensions <= 32`; **macOS only**). Shows `…` while running and `status` for **4s** (OS notification when backgrounded; bare macOS binaries cannot post notifications) |
-| `block_types` | Up to 8 native blocks. Declare `id`, `language`, `title`. Optional `preview_view`, `style`, `template`, `icon`, `keywords` and `order`. [Checklist example](../templates/06-contributes-recipes.md#block-types-meeting-checklist). `style` accepts `card` (default), `checklist` or `fields`. |
+| `block_types` | Up to 8 native blocks. Declare `id`, `language`, `title`. Optional `preview_view`, `snapshot_renderer`, `style`, `template`, `icon`, `keywords` and `order`. [Checklist example](../templates/06-contributes-recipes.md#block-types-meeting-checklist). `style` accepts `card` (default), `checklist` or `fields`. |
 | `block_decorators` | `block_kind: "code"` takes `id`, `language` and `renderer` as described below. Comment-based decorators use `id`, `signature_prefix` (`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`), `default_callout` (`note`\|`tip`\|`important`\|`warning`\|`caution`), optional `block_kind` (`quote`\|`paragraph`\|`callout`), `legacy_tag_prefix`, `callout_by_kind`, `empty_placeholder` |
 | `themes` | External JSON skin (**must pair with `entry`**, globally single-active): `id`, `title`, `file` (relative `.json <= 512 KiB`, always strict; see §4.5); switched via `host.ui.set_theme_skin` |
 | `inline_views` | Require `id`, localized `title`, positive integer `state_version` and a matcher. Optional `default_height` is 180–1600, default 480. See the [recipe](../templates/06-contributes-recipes.md#inline-views). |
 | `stages` | Offline WebView stage (globally single-active, independent of `appZoom`, `Esc` closes): `id`, `title`, `entry` (relative path under `web/`), `full_window` (`true` injects `--stage-titlebar-height`, `--stage-inset-left`, `--stage-inset-right` on `:root`; style top bar with `--app-region: drag`, buttons `no-drag`) |
 | `file_viewers` | For native tables use `renderer: "table"` and `separator` without `entry`. See [template 04](../templates/04-large-file-viewer.md). The following applies to web mode. Per-tab offline WebView viewer/editor (LRU cache of 6, independent zoom `0.25..4.0`; zero `main.js` & zero perms for read-only; the file tree respects the user's non-Markdown visibility setting): `id`, `title`, `extensions` (1–32), `entry` (inside `web/`), optional `icon`, `editable` (`true` needs `notes:write`/`system:fs` for `markDirty`/`save`), `os_assoc` (default `true`), `priority` (`-1000`..`1000`, default `85`, capped at `85` for automatic selection) |
 | `languages` | Zero-process, zero-permission syntax highlighting (`category: "language"`, `permissions: []`), `15ms`/line regex cap; see §6 |
+| `converters` | [Local conversion](../templates/06-contributes-recipes.md#converters) requires `files:convert`. Each item supplies `id`, localized `title`, `kind`, `extension` and a standalone JS `entry`. Converter-only plugins can omit the top-level `entry`. |
+| `search_sources` | [Global search sources](#search-sources), each with a unique `id` and localized `title` (160 bytes per language). Add nonempty `extensions` for an attachment source. |
 | `uri_handlers` | Inbound `block://plugin/<id>/<action>?...` and `blockmd://plugin/<id>/<action>?...` routes (cap: 16; requires sensitive permission `events:uri`): `action` (`^[a-z0-9][a-z0-9_-]{0,47}$`, unique per plugin), `title` (`LocalizedText`), optional `description` (`LocalizedText`). Host rejects userinfo, URLs > 32 KiB, NULs, and undeclared actions, and delivers `{action, raw_url, path, query, query_all, fragment, timestamp}` to `plugin.uri` (optional return: `message`/`status`, `body`, `tone`, `open_path`, `reveal_path`) |
 
 ### One renderer for desktop, web and mobile collaboration
@@ -964,34 +969,56 @@ export default function render({code, language}) {
 - Return `title`, `rows` (up to 256 entries) and optionally one image. Use `image` for raw base64 PNG or `svg` for static SVG text. Use basic shapes, paths, text and color attributes. Omit scripts, styles, events and external references.
 - A row displays `label` and optional `value`. Set `line` to the one-based source line inside the fence to bind edits. `task: true` requires a Markdown task mark such as `- [ ] Pack camera` on that line. Block handles updates, undo, permissions and sync.
 - The host sends encrypted previews to guests, who only display the results. Missing or failed renderers and oversized blocks fall back to source.
+- For interactive blocks, set `"preview_view":"plot","snapshot_renderer":"snapshot.js"` on the same `block_types` entry. Once the host enables **Share chart snapshots** for the current note session, Block checks the plugin’s access to the shared note’s notebook before running this local script under the renderer limits above. Only a validated static SVG or PNG travels to guests. Rows and titles are discarded. See `examples/block-web/snapshot.js`. Snapshots use fence source. The desktop page, slider state and scripts stay local. Sharing starts off. Turning it off stops future sends and cannot recall received images. Failures preserve the native preview or source.
+
+### Search sources {#search-sources}
+
+The scope menu in global search lists sources for the current notebook. Each window starts with all sources off. Selecting up to four sources enables them for the current input and later queries. Closing search, switching notebooks or revoking access clears temporary indexes and results. Each group shows up to 20 hits. Block opens the target on activation. Each source runs in a separate local read-only sandbox with no network, AI or write access. Note search continues if a source fails or times out.
+
+- Declare `notes:read` for a [note source](../templates/06-contributes-recipes.md). `plugin.search` receives `{source_id,query,limit}` with a 1024-byte query limit and a 1.5-second timeout. Only `host.notes.list`, `host.notes.read` and `host.storage.get` are available. Return `{"items":[{"path":"Project.md","line":3,"title":"Task","snippet":"Archive"}]}`. Use a visible Markdown path relative to the current notebook. Lines start at 1. Omit the line to open the file. Title and snippet limits are 256 and 1024 bytes.
+- Declare `search:attachments` for an attachment source such as `{"id":"scan","title":{"zh":"扫描件","en":"Scans"},"extensions":["pdf","png"]}`. Supported extensions are `pdf`, `png`, `jpg`, `jpeg` and `webp`. Block includes the assets folder and skips hidden entries, ignored folders and symlinks. Each file can be up to 8 MiB. Each pass allows 6 seconds and caches up to 128 files, 4096 pages and 8 MiB of text.
+- `plugin.extract_pages` receives `{source_id,path,version,base64}`. It receives no query and has no host API access. Use a bundled local extractor and echo the file version, e.g. `return {version:p.version,pages:[{page:2,text:"Invoice AX-123"}]}`. Each file allows 512 pages and 1 MiB of text, up to 256 KiB per page. Use unique one-based page numbers and page 1 for images. Block rejects stale versions, matches pages locally, opens the matching PDF page and invalidates results when files change or disappear.
 
 ### 4.3 `plugin.command` `context` Fields
 
 | Field | When Present | Description |
 | --- | --- | --- |
-| `source` | Always | `"palette"` \| `"shortcut"` \| `"titlebar"` \| `"page_menu"` \| `"editor_menu"` \| `"slash_menu"` \| `"sidebar_menu"` \| `"tab_menu"` \| `"status"` \| `"menubar"` \| `"menubar_drop"` \| `"plugin"` |
+| `source` | Always | `"palette"` \| `"shortcut"` \| `"titlebar"` \| `"page_menu"` \| `"editor_menu"` \| `"selection_toolbar"` \| `"block_menu"` \| `"slash_menu"` \| `"sidebar_menu"` \| `"tab_menu"` \| `"table_column_menu"` \| `"mindmap_node_menu"` \| `"status"` \| `"menubar"` \| `"menubar_drop"` \| `"plugin"` |
+| `table_column` | `table_column_menu` | `{selection_token, column, row, rows}` gives a one-based file column, first data row and count excluding the header. Calls are limited to `host.table.read`, `host.table.edit` (requires `table:write`), logging and private storage reads. |
+| `mindmap_node` | `mindmap_node_menu` | `{selection_token, node_id}` identifies the primary selection and revision. Calls are limited to `host.mindmap.selection`, `host.mindmap.edit` (requires `editor:write`), logging and private storage reads. |
 | `caller_plugin_id` | `source` is `plugin` | Calling plugin ID. Cross-plugin calls include only these two context fields. |
 | `note` | Active or right-clicked notebook file | Notebook-relative `/` path (empty for folders or files outside the notebook) |
+| `sidebar_selection` | Multiple tree rows | Read-only snapshot of up to 256 entries with relative `path` and boolean `folder`. Non-Markdown files also require `notes:path`. See [tree selection and workspace events](../templates/03-file-tree-and-open.md). |
 | `folder` | `sidebar_menu` on a folder row | Notebook-relative folder path (`note` is empty) |
 | `file` | Requires `"notes:path"` | Host absolute path (includes non-Markdown and out-of-notebook files; empty if no tab) |
 | `selection` | Requires `"editor:read"` | Current editor selection text |
+| `block` | `block_menu` | The chosen block’s `id`, `version`, `kind` and plain `text`, all strings |
 | `menubar_item` | Menubar source | Triggered `menubar_items[].id` |
-| `payload` | Dynamic menubar item click | String payload from `host.menubar.set` (`<= 4096` bytes) |
+| `payload` | Dynamic menubar or slash item click | String payload from `host.menubar.set` (`<= 4096` bytes). Also carries the ID of a chosen slash suggestion. |
 | `kind` | Menubar drop or `input: "clipboard"` | `"files"` \| `"image"` \| `"text"` (one kind per trigger; priority: files > image > text) |
 | `files` | `kind` is `"files"` or `"image"` | Host absolute paths (`<= 50`; clipboard images saved as temporary PNGs cleaned after 24h) |
 | `text` | `kind` is `"text"` | Text payload (`<= 64 KiB`) |
 
-`plugin.command` optional result fields: `ok`, `tone`, `status` (shows Toast or OS notification when backgrounded, plus 4s menubar label), `body`, `action`, `show_plugin_icon`, `copy_text` (requires `system:clipboard_write`; works even when Block is in the background).
+`plugin.command` optional result fields: `block_result`, `ok`, `tone`, `status` (shows Toast or OS notification when backgrounded, plus 4s menubar label), `body`, `action`, `show_plugin_icon`, `copy_text` (requires `system:clipboard_write`; works even when Block is in the background).
 
 Choosing a slash command clears the trigger text and sends `source: "slash_menu"`. During this command `host.editor.insert` checks the original insertion point and refuses to write if the note, content or caret has changed. Send multiple blocks in one insert.
+
+#### Text commands {#text-commands}
+
+Reuse an ID from `commands`. These extensions require `editor:read`. Editing a selection or converting a block also requires `editor:write`. Omit `placement` for the existing context menu.
+
+- In `editor_menu`, declare `{"id":"translate","title":{"zh":"翻译","en":"Translate"},"command":"translate","placement":"toolbar","when":"single_block"}`. The default `when:"selection"` allows text across blocks. Use `single_block` for one block. Clicking sends only `source:"selection_toolbar"` and `selection`. A change to the selection or content invalidates writes through `host.editor.insert`.
+- For the left handle menu, add `"placement":"block","block_types":["paragraph"]` to an `editor_menu` item. Supported types are `paragraph`, `heading`, `bullet`, `numbered`, `todo` and `quote`. A click sends only `source:"block_menu"` and `block`. Echo its `id` and `version` in the reply, e.g. `return {block_result:{id,version,kind:"todo"}}`. Converting to a heading creates H1. Block preserves inline formatting and supports one undo. It rejects stale results and calls to `host.editor.insert` from block commands.
+- To underline a term, return `{block_result:{id,version,hints:[{start:0,end:2,tip:"Definition"}]}}`. Use zero-based Unicode code points with an exclusive end. Supply up to eight sorted disjoint ranges of up to 128 code points each, outside links, images and inline code. A single-line tip holds up to 96 code points. Only the latest set is shown per editor. Edits invalidate hints. Hide them in the handle menu. Markdown stays unchanged.
+- Set `"suggest":true` on a `slash_menu` item. Typing `/daily` sends only the item ID and query fragment to `plugin.slash_suggest`, e.g. `{"id":"daily","query":"daily"}`. Queries allow up to 256 bytes without spaces. Only `host.storage.get` is available. Return `{"items":[{"id":"recent","title":"Recent template"}]}`. Use contribution IDs and single-line titles of up to 64 code points. The host shows up to six results overall and keeps static matches after the 500 ms query budget. Picking a suggestion invokes the original command with `context.payload` set to `"recent"`.
 
 ### 4.4 Unified Menus, Zoom Host Boundaries & Reserved Shortcuts
 
 - **Host-managed menus & zoom scaling**:
-  - Native UI and all 6 in-app menus (`editor_menu`, `slash_menu`, `page_menu`, `sidebar_menu`, `tab_menu`, `titlebar_buttons[].menu`) are rendered by the host and **scale automatically with `appZoom` (`70%–130%`)**.
+  - Native UI and in-app menus (`editor_menu`, `slash_menu`, `page_menu`, `sidebar_menu`, `tab_menu`, `table_column_menu`, `mindmap_node_menu`, `titlebar_buttons[].menu`) are rendered by the host and **scale automatically with `appZoom` (`70%–130%`)**.
   - When editor zoom (`70%–130%`) changes, **`editor_menu` and `slash_menu` scale automatically with the editor**, requiring zero plugin adaptation.
   - **3 Zoom Exceptions**: (1) `stages` WebView (independent of `appZoom`; `full_window: true` injects DIP CSS variables); (2) `file_viewers` WebView (per-tab `0.25..4.0` zoom + `PinchZoom`); (3) `menubar_items` (OS native menu).
-  - **In-app menu limits**: No submenus, dividers (only `menubar_items` supports `separator: true`), disabled states, or custom styles/colors/fonts; `page_menu`/`editor_menu`/`slash_menu`/`sidebar_menu`/`tab_menu` **hide command shortcuts** (`titlebar_buttons[].menu` actions can display shortcuts).
+  - **In-app menu limits**: No submenus, dividers (only `menubar_items` supports `separator: true`), disabled states, or custom styles/colors/fonts; `page_menu`/`editor_menu`/`slash_menu`/`sidebar_menu`/`tab_menu`/`table_column_menu`/`mindmap_node_menu` **hide command shortcuts** (`titlebar_buttons[].menu` actions can display shortcuts).
   - For multi-step choices open `dialogs` from a menu command. Put recurring actions in `panels` or use `stages` for custom layouts.
 - **Host-reserved shortcut blacklist** (`commands[].shortcut` matching these is silently ignored at runtime):
   - App-wide: `cmd-,`/`o`/`q`/`s`/`w`, `cmd-shift-p`/`t`, macOS `cmd-alt-f`, non-mac `cmd-h`/`ctrl-f4`;
@@ -1062,13 +1089,13 @@ Both `file_viewers` (isolated per tab, LRU cache of 6, **also supports `/__asset
   - For online data in a Stage, route `window.blockView.invoke` to `plugin.stage_action` and call `host.http.request` with `network` in the entry. File viewers with `invoke:true` use the same `invoke` and `onEvent` via `plugin.viewer_action`. A focused user action can open a browser using `system:open` and `host.system.open_url`. See the [network example](workflows.md#network) (`patterns/network`).
   - Same-origin streams (`/__block_file__`, `web/*`, `/__asset/<token>/<name>`) use `http.ServeContent` with native HTTP `Range` support and never send `Content-Disposition: attachment`;
   - Captures `window.onerror`, `unhandledrejection`, and `console.error` (up to 30/page) into the host for "Copy Error for AI"; `apps-dev` plugins automatically enable DevTools.
-  - For `stages` with `full_window: true`, the host injects `--stage-titlebar-height`, `--stage-inset-left`, and `--stage-inset-right` CSS vars on `:root` (`--app-region: drag` / `no-drag`), and `Esc` closes the stage when no modal is open. Note `stages` does not auto-inject `palette` or `dataset.theme`; listen via `getInitState()` + `onEvent("theme.changed")`.
+  - For `stages` with `full_window: true`, the host injects `--stage-titlebar-height`, `--stage-inset-left`, and `--stage-inset-right` CSS vars on `:root` (`--app-region: drag` / `no-drag`), and `Esc` closes the stage when no modal is open. Stages leave `dataset.theme` to the page. Read `palette` from `getInitState()` and subscribe with `onEvent(fn)`.
 
 ### 5.1 Complete `window.blockView` Method Table
 
 | Method | Surface | Signature | Notes |
 | --- | --- | --- | --- |
-| `getFileInfo()` | `file_viewers` | `() => Promise<{ plugin_id, viewer_id, path, name, ext, size, editable, readonly, theme, dark, locale, palette }>` | `path` is notebook-relative inside a notebook, or basename only otherwise; `palette` has `{ theme, dark, bg, fg, cardBg, border }` |
+| `getFileInfo()` | `file_viewers` | `() => Promise<{ plugin_id, viewer_id, path, name, ext, size, editable, readonly, theme, dark, locale, palette }>` | `path` is notebook-relative inside a notebook, or basename only otherwise; `palette` has `{ theme, dark, bg, fg, cardBg, border, glass, highContrast, reduceTransparency }` |
 | `getFileUrl()` | `file_viewers` | `() => Promise<string>` | **Async Promise (must `await`)** returning same-origin Range stream URL (`"/__block_file__?v=<rev>"`); preferred for large files/PDFs/media |
 | `readText()` | `file_viewers` | `() => Promise<string>` | Reads bound file as UTF-8 text (artificial 16 MiB cap removed; still prefer `getFileUrl()` for huge files) |
 | `readBase64()` | `file_viewers` | `() => Promise<string>` | Reads bound file as Base64 (artificial 32 MiB cap removed; still prefer `getFileUrl()` for large binaries) |
@@ -1077,12 +1104,14 @@ Both `file_viewers` (isolated per tab, LRU cache of 6, **also supports `/__asset
 | `openWithDefaultApp()` | `file_viewers` | `() => Promise<{ ok: true }>` | Opens the bound file in OS default app while focused (blocks executables/scripts; in `stages`, call `host.system.open_file` via `invoke`) |
 | `revealInFolder()` | `file_viewers` | `() => Promise<{ ok: true }>` | Highlights the bound file in Finder / Explorer while focused (in `stages`, call `host.system.reveal` via `invoke`) |
 | `reportError(detail)` | `file_viewers` / `stages` | `(detail: string) => Promise<void>` | Reports a frontend error string to the host (returns `Promise<void>`; preload auto-captures up to 30/page) |
-| `onThemeChange(fn)` | `file_viewers` | `(fn: (palette) => void) => unsub` | Fires on light/dark switches; also invokes `window.__blockSetTheme(mode, palette)` and sets `document.documentElement.dataset.theme` |
+| `onThemeChange(fn)` | `file_viewers` | `(fn: (palette) => void) => unsub` | Fires on palette and contrast changes. It also invokes `window.__blockSetTheme(mode, palette)` and sets `document.documentElement.dataset.theme` |
 | `getInitState()` | `inline_views` | `() => Promise<object>` | Local source, instance and saved state. See the fields below. |
+| `requestPlacement(target)` | `inline_views` | `(target: "side" \| "float" \| "full") => Promise<boolean>` | Request a declared placement during a click in this page. The result indicates queuing. Observe the actual layout via events. |
+| `reportError(category, suggestion?)` | `inline_views` | `(category: "input" \| "load" \| "render", suggestion?: "retry" \| "source") => Promise<void>` | End this preview with a category and optional suggestion. Omit source, URLs, messages and stack traces. |
 | `saveState(value)` | `inline_views` | `(value: unknown) => Promise<void>` | Save up to 32 KiB of local JSON state. |
 | `invoke(action, payload)` | `inline_views`, `file_viewers` | `(action: string, payload?: unknown) => Promise<unknown>` | Local views and opted-in viewers dispatch `plugin.inline_action` and `plugin.viewer_action` respectively. |
-| `onEvent(fn)` | `inline_views`, `file_viewers` | `(fn: (ev) => void) => unsub` | Receive only events sent via `host.inline.emit` during this instance’s call. |
-| `getInitState()` | `stages` | `() => Promise<{ plugin_id, stage_id, route, locale, dark, ...stateFields }>` | **Flattens `host.stage.open` `state` keys onto the top level** (non-objects use `value`), adding `plugin_id`, `stage_id`, `route`, `locale`, `dark` (**no `state` wrapper, no `theme` key**) |
+| `onEvent(fn)` | `inline_views`, `file_viewers` | `(fn: (ev) => void) => unsub` | Receive `host.inline.emit` events for this instance. Inline pages also receive host theme and layout events. |
+| `getInitState()` | `stages` | `() => Promise<{ plugin_id, stage_id, route, locale, dark, palette, ...stateFields }>` | **Flattens `host.stage.open` `state` keys onto the top level** (non-objects use `value`), adding `plugin_id`, `stage_id`, `route`, `locale`, `dark`, `palette` when absent (**no `state` wrapper, no `theme` key**) |
 | `invoke(action, payload)` | `stages` | `(action: string, payload?: any) => Promise<any>` | Invokes `plugin.stage_action` in `main.js` and resolves with its return value |
 | `onEvent(fn)` | `stages` | `(fn: (ev) => void) => unsub` | Receives `"stage.state"`, `"theme.changed"`, `"locale.changed"`, and `host.stage.emit` payloads |
 | `close()` | `stages` | `() => Promise<void>` | Requests the host to close the stage WebView |
@@ -1099,7 +1128,11 @@ Both `file_viewers` (isolated per tab, LRU cache of 6, **also supports `/__asset
 
 Each visible card uses its own ephemeral browser session. Closing or unmounting a card cancels its request. Disabling the plugin or hiding the view invalidates the instance. Once enabled, refresh or reopen the card. A different installation or state version requires selecting the provider again.
 
-- `getInitState()` returns `{view_id,instance_id,url,language,code,state,state_version,dark,locale}`. Use `saveState(value)` for up to 32 KiB of JSON. Keep credentials and raw links out of state.
+- `getInitState()` returns `{view_id,instance_id,url,language,code,state,state_version,dark,locale,palette,layout,placements}`. Use `saveState(value)` for up to 32 KiB of JSON. Keep credentials and raw links out of state.
+- Inline pages and stages receive `theme.changed` via `onEvent(({event,payload}) => …)`. File viewers receive the same palette through `onThemeChange(fn)`. Redraw using `dark`, paper color `bg`, text color `fg` and `highContrast`. Style only your own content.
+- Both `layout` and the `layout.changed` payload contain `{placement,stacked,width,height,available:{x,y,width,height}}`. Placement is `inline`, `side`, `float` or `full`. The available area uses logical pixels relative to the page origin, excluding scroll clipping and toolbar overlap. Drag updates coalesce over 50 ms. Placement changes arrive immediately.
+- Use `button.onclick = () => window.blockView.requestPlacement("full")`. The host may decline. Use the host buttons when the method is missing. Menus handle Esc first with `preventDefault()` in their own `keydown` handler. Only an unhandled, non-repeated Esc requests a return to the note. No other page is monitored.
+- For example, `await window.blockView.reportError("input","source")` offers Retry and, for fences, View source. Link views cannot suggest `source`. On older hosts, show a short message inside the page.
 - `invoke(action,payload)` dispatches `plugin.inline_action` with `{view_id,instance_id,action,payload}` and no user gesture privileges. One request per instance at a time, starts at least 100 ms apart, 15 s timeout. Action and event names match `^[a-z0-9][a-z0-9_-]{0,47}$`.
 - `onEvent(fn)` receives `{event,payload}` from `host.inline.emit` during this call. Request payload, response and event are limited to 64 KiB each. For HTTP use `host.http.request` in the entry with approved `network` and nonempty `network_domains`. Redirects are checked too.
 

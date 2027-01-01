@@ -51,6 +51,7 @@ func NewManager(dataDir, version string, callbacks RoomClientCallbacks) *Manager
 		guests:        make(map[string]GuestRecord),
 	}
 	m.callbacks = RoomClientCallbacks{
+		OnConsentedEnd:   callbacks.OnConsentedEnd,
 		OnRemoteMarkdown: callbacks.OnRemoteMarkdown,
 		OnStateChanged:   callbacks.OnStateChanged,
 		OnAwareness:      callbacks.OnAwareness,
@@ -313,10 +314,7 @@ func (m *Manager) StopNoteCollab(notePath string) {
 	m.mu.Unlock()
 
 	if c != nil {
-		if c.mode == ModePlan1Host && srv != nil {
-			srv.EndRoom(c.roomID)
-		}
-		c.Close()
+		c.endNote(srv)
 	}
 	if stopServer {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)

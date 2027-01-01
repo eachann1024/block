@@ -214,6 +214,15 @@ function send(type, fields = {}) {
     socket.send(JSON.stringify({ type, roomId: room, peerId, keyEpoch: epoch, ...fields }))
 }
 
+const endConsent = byId('end-consent')
+endConsent.onchange = () => {
+  const consent = endConsent.checked
+  endConsent.checked = !consent
+  if (!online || byId('end-consent-row').hidden || socket?.readyState !== WebSocket.OPEN) return
+  endConsent.disabled = true
+  send('end_consent', { consent })
+}
+
 function sendFolder(type, fields = {}) {
   if (folderSocket?.readyState === WebSocket.OPEN)
     folderSocket.send(JSON.stringify({ type, roomId: rootRoom, peerId, keyEpoch: folderEpoch, ...fields }))
@@ -391,6 +400,8 @@ function closeNoteSocket() {
   socket = null
   old?.close()
   online = false
+  byId('end-consent-row').hidden = true
+  endConsent.checked = false
   noteWritable = false
   updateAccess()
   previews.pause()
@@ -515,6 +526,9 @@ function joined(ack) {
     )
   }
   online = true
+  endConsent.checked = false
+  endConsent.disabled = false
+  byId('end-consent-row').hidden = !ack.endConsent || isFolderMode
   updateAccess(true)
   previews.resume(room, key, role)
   retries = 0
@@ -530,6 +544,10 @@ function receive(frame) {
     return
   }
   switch (frame.type) {
+    case 'end_consent':
+      endConsent.checked = frame.consent === true
+      endConsent.disabled = false
+      break
     case 'sync_update':
     case 'sync_step2':
       apply(frame.cipherPayload)
@@ -596,6 +614,7 @@ function connect(silent = false) {
         protocolMin: '1.3',
         protocolMax: '1.3',
         clientVersion: 'web',
+        endConsent: !isFolderMode,
         roomId: room,
         peerId,
         guestId: device.guestId,

@@ -70,6 +70,7 @@ type pluginDialogRef struct {
 }
 
 type pluginPanelRef struct {
+	current  func() bool
 	PluginID string
 	PanelID  string
 }
@@ -78,7 +79,8 @@ type pluginHostUI struct {
 	systemReveal func()
 	w            *Workspace
 
-	noticeChecked   bool // UI thread only
+	tableReview     *tableReview // UI thread only
+	noticeChecked   bool         // UI thread only
 	mu              sync.Mutex
 	nextToastID     uint64
 	nextDialogID    uint64
@@ -87,6 +89,9 @@ type pluginHostUI struct {
 	activeDialog    *pluginDialogRef
 	activePanel     *pluginPanelRef
 	lastPanel       *pluginPanelRef
+	panelTab        *pluginPanelRef
+	panelFocus      ui.Handle
+	renderedPanel   *pluginPanelRef
 	panelWidthVal   float32
 	editorHasFocus  bool
 	editorFocusNote string
@@ -303,7 +308,7 @@ func (h *pluginHostUI) CanPresentPluginUI(pluginID, method string) bool {
 		if w.modals.IsSettingsOpen() && (method == "host.ai.open_with_prompt" || method == "host.editor.insert") {
 			return
 		}
-		if h.hasDialog() && method != "host.editor.insert" {
+		if h.tableReview != nil || h.hasDialog() && method != "host.editor.insert" {
 			return
 		}
 		allowed = true

@@ -5931,6 +5931,9 @@ func (s *Session) slashMenuEntries() []blockMenuItem {
 			}
 			items = append([]blockMenuItem{{Kind: cmdEmbedToggle, Label: label}, {Kind: cmdEmbedTab, Label: theme.Tr("在标签页打开", "Open in tab")}, {Separator: true}}, items...)
 		}
+		if len(s.blockMenu.extensions) > 0 {
+			items = trimMenuSeparators(mergeSlashExtensions(items, s.blockMenu.extensions))
+		}
 		return items
 	}
 	all := slices.DeleteFunc(allSlashItems(), func(it blockMenuItem) bool {
@@ -5980,6 +5983,17 @@ func (s *Session) slashMenuEntries() []blockMenuItem {
 	for i, s := range scored {
 		hits[i] = s.item
 	}
+	if len(s.blockMenu.query.items) > 0 {
+		hits = trimMenuSeparators(mergeSlashExtensions(hits, s.blockMenu.query.items))
+	} else if len(hits) == 0 && s.blockMenu.query.requested {
+		// A partial query may have no matches. Keep accepting input until
+		// dismissal so a longer query can still match a dynamic suggestion.
+		label := theme.Tr("无匹配项", "No matches")
+		if q := s.blockMenu.query; !q.after.IsZero() || q.result != nil {
+			label = theme.Tr("搜索中…", "Searching…")
+		}
+		hits = append(hits, blockMenuItem{Label: label, Disabled: true})
+	}
 	return hits
 }
 
@@ -6021,8 +6035,16 @@ func (s *Session) openHandleMenu(idx int, triggerRect ui.Rect) {
 	s.blockMenu = &blockMenuState{
 		BlockIdx:    idx,
 		Mode:        menuHandle,
+		blockRev:    s.docRev,
 		ActiveIndex: -1,
 		TriggerRect: triggerRect,
+	}
+	if s.doc != nil && idx >= 0 && idx < len(s.doc.Blocks) {
+		s.blockMenu.slashBlock = s.doc.Blocks[idx].ID
+		if s.SlashMenuRevision != nil {
+			s.blockMenu.slashRevision = s.SlashMenuRevision()
+		}
+		s.blockMenu.extensions = s.handleExtensions(idx)
 	}
 }
 
@@ -6048,8 +6070,10 @@ func (s *Session) syncSlashMenuText(idx int, text string) {
 		return
 	}
 	s.blockMenu.slashText = text
+	s.blockMenu.blockRev = s.docRev
 	if s.blockMenu.Filter != filter {
 		s.blockMenu.Filter = filter
+		s.queueSlashQuery(s.blockMenu)
 		s.blockMenu.ActiveIndex = 0
 		s.blockMenu.slashRestore = ""
 		s.blockMenu.PointerActive = false
@@ -6136,7 +6160,7 @@ func (s *Session) activateSlashMenu(svc ui.Services) bool {
 		return false
 	}
 	if entries[idx].Kind == cmdExtension {
-		s.executeSlashExtension(s.blockMenu, entries[idx].Extension.ID, s.blockMenu.TriggerRect)
+		s.executeMenuExtension(s.blockMenu, entries[idx].Extension.ID, s.blockMenu.TriggerRect)
 		return true
 	}
 	s.executeBlockCmd(svc, s.blockMenu.BlockIdx, s.blockMenu.Mode, entries[idx].Kind)

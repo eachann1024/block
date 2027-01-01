@@ -52,6 +52,18 @@ callHost("host.commands.execute", { plugin_id: "my-tool", command_id: "refresh" 
 callHost("host.mindmap.select", { expected_selection: map.selection_token, node_ids: [map.nodes[0].id] });`,
 	},
 	{
+		Method: "host.mindmap.edit", Permission: "editor:write",
+		Summary: APIText{Zh: "从节点菜单添加子节点或移动所选分支。整批保存，一次撤销。", En: "Add children or move selected branches from the node menu in one undoable change."},
+		Params:  []APIFieldSpec{mindMapExpected, {Name: "edits", Type: "Array<{ parent_id: number; text: string } | { node_id: number; parent_id: number }>", Required: true, Note: APIText{Zh: "向选中节点追加单行纯文本子节点（每项最多 4096 字节），或把选中的非中心节点移到新的父节点下。", En: "Append a single-line plain title (up to 4096 bytes) under a selected node, or move a selected non-central node to a new parent."}}},
+		Returns: mindMapSelectionResult,
+		Notes: []APIText{
+			{Zh: "仅限 mindmap_node_menu。传回 context.mindmap_node.selection_token。按顺序提交 1–64 项，请求上限 64 KiB。仅引用原快照中的可见节点。循环、重复移动、折叠的目标、深度超过 256 或无法无损回读的源码会整批拒绝。", En: "Only during mindmap_node_menu. Pass context.mindmap_node.selection_token. Submit 1–64 ordered edits within 64 KiB using visible IDs from the original snapshot. Cycles, repeated moves, folded destinations, depth above 256 or lossy source round trips reject the batch."},
+		},
+		Example: `const node = context.mindmap_node;
+callHost("host.mindmap.edit", {expected_selection: node.selection_token,
+  edits: ["Plan", "Build", "Review"].map(text => ({parent_id: node.node_id, text}))});`,
+	},
+	{
 		Method: "host.mindmap.layout", Permission: "editor:write",
 		Summary: APIText{Zh: "更改当前画布页的布局，记录撤销并返回新快照。", En: "Change the active sheet layout, record an undo step and return a fresh snapshot."},
 		Params:  []APIFieldSpec{mindMapExpected, {Name: "layout", Type: `"both" | "right" | "left" | "timeline" | "org"`, Required: true}},

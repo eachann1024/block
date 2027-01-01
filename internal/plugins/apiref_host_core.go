@@ -66,9 +66,13 @@ var hostMethodSpecsCore = []HostMethodSpec{
 	{
 		Method:     "host.notebooks.list",
 		Permission: "notes:read",
-		Summary:    APIText{Zh: "列举已知笔记本的 ID、路径、根身份与激活状态。", En: "List known notebooks with IDs, paths, root identities, and active state."},
+		Summary:    APIText{Zh: "列出已授权笔记本的 ID、路径、根身份与激活状态。", En: "List authorized notebooks with IDs, paths, root identities, and active state."},
 		Returns:    "{ notebooks: Array<{ id: string; path: string; name: string; active: boolean; previous_paths: string[]; identity_verified: boolean; root_identity?: string }> }",
 		Notes: []APIText{
+			{Zh: "在设置的插件页或应用商店已安装插件详情中，点「更多 → 笔记本访问权限」。默认沿用原权限。周报插件只需声明 notes:read，用户勾选「工作」即可限定范围，也可多选或选「不允许访问」。选择所有笔记本会包含以后添加的笔记本。", En: "Open More → Notebook access on the plugin settings page or its installed App Store detail page. Existing grants apply by default. A weekly report plugin can declare just notes:read. Users may select Work alone, multiple notebooks, no notebooks, or all including future ones."},
+			{Zh: "更改范围立即中止旧实例。重新初始化后再次列举，列表可能为空。当前笔记本未获授权时 notebook_root 为空，省略根目录的读取会被拒绝。不要改用缓存路径重试。撤销不能收回已交给插件的副本。", En: "Changing access stops the old runtime immediately. List again after initialization and handle an empty list. When the current notebook is outside the grant, notebook_root is empty and implicit reads are denied. Do not retry cached paths. Revocation cannot recall copies already delivered."},
+			{Zh: "笔记本范围也适用于行内视图、表格与导图命令、协同快照和事件。后台协同按共享笔记所属的笔记本校验。撤权后，旧页面和排队中的命令即使重新授权也会失效。", En: "Notebook access also covers inline views, table and mind map commands, collaboration snapshots and events. Background shares use the shared note’s notebook. Regranting access does not revive old pages or queued commands."},
+			{Zh: "搜索、附件索引、转换器、工作区事件和命令、斜杠候选、AI 引用和面板都受当前笔记本授权限制。切换笔记本或更改授权会中止在途搜索和转换。重新授权后须重新选择来源和发起操作，已主动加入草稿的引用快照保留。", En: "The current notebook grant covers search, attachment indexes, converters, workspace events and commands, slash suggestions, AI references and panels. Switching notebooks or changing access cancels pending searches and conversions. Select sources again and start fresh actions after regranting access. Reference snapshots already chosen for a draft are kept."},
 			{Zh: "root_identity 为 \"dev:ino\" 字符串（不可用时省略），可传给 host.notes.write/trash 的 expected_root_identity。", En: "root_identity (\"dev:ino\", omitted if unavailable) can be passed as expected_root_identity to write/trash calls."},
 		},
 		Example: `const { notebooks } = callHost("host.notebooks.list", {});`,
@@ -619,6 +623,7 @@ if (sel.text && sel.selection_token) {
 		Returns: "{ exit_code: number; stdout: string; stderr: string; stdout_truncated: boolean; stderr_truncated: boolean; timed_out: boolean }",
 		Notes: []APIText{
 			{Zh: "非零退出码或超时都会正常返回对象（超时时 timed_out: true, exit_code: -1），仅找不到程序或启动失败报 -32005。", En: "Non-zero exit codes and timeouts return normally (timed_out: true, exit_code: -1); -32005 only occurs on lookup/spawn failure."},
+			{Zh: "限制笔记本范围后，宿主拒绝运行外部程序，因为工作目录无法限制程序能读取哪些文件。", En: "When notebook access is restricted, Block refuses external commands because a working directory cannot confine a program’s file access."},
 			{Zh: "exec_allowlist 禁止 Shell 与脚本解释器（sh、bash、zsh、cmd、powershell、python*、node、perl、ruby、osascript）；子进程仅继承宿主的 PATH/HOME/LANG/LC_ALL 与允许的 env 覆盖项。", En: "exec_allowlist forbids shells and script interpreters (sh, bash, zsh, cmd, powershell, python*, node, perl, ruby, osascript); child processes inherit only host PATH/HOME/LANG/LC_ALL plus allowlisted env overrides."},
 		},
 		Example: `const out = callHost("host.exec.run", { program: "git", args: ["status", "--short"], cwd: repoDir });`,

@@ -23,6 +23,7 @@ import (
 // PanelRenderOptions customizes how RenderPanelWithOptions draws the AI panel
 // when hosted inside a floating glass overlay (e.g. over fullscreen MindMap).
 type PanelRenderOptions struct {
+	RenderTabs    func(title string) bool
 	FloatingGlass bool   // render translucent glass chrome even when the outer shell is solid
 	OnClose       func() // overlays supply their own close action and omit fullscreen
 	CloseShortcut string // optional tooltip shortcut for the close button
@@ -270,11 +271,13 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 		}
 	}
 	header.Children(func() {
-		if pluginMode {
-			icons.Draw(cUI.Key("ai-header-plugin-icon"), icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.Accent)).Shrink(0)
+		if fullscreen || opts.RenderTabs == nil || !opts.RenderTabs(title) {
+			if pluginMode {
+				icons.Draw(cUI.Key("ai-header-plugin-icon"), icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.Accent)).Shrink(0)
+			}
+			bui.DockTitle(cUI.Key("ai-header-title"), title, fullscreen)
+			ui.Spacer(cUI.Key("ai-header-spacer"))
 		}
-		bui.DockTitle(cUI.Key("ai-header-title"), title, fullscreen)
-		ui.Spacer(cUI.Key("ai-header-spacer"))
 
 		if glassShell {
 			capRow := bui.GlassCapsuleSurface(

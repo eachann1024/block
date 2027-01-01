@@ -526,7 +526,13 @@ type noteJump struct {
 
 func (j noteJump) apply(sess *editor.Session, surf *TabSurface) {
 	if j.hit != nil {
-		if sess != nil {
+		if surf != nil && surf.IsPDF && j.hit.Page > 0 {
+			// Page sizes may still be loading. The first PDF layout consumes this jump.
+			surf.pdf.hasRestoreScroll, surf.pdf.hasPendingPg = false, false
+			surf.pdf.restorePage, surf.pdf.hasRestorePage = j.hit.Page-1, true
+		} else if sess != nil && j.hit.Source != "" && j.hit.Line > 0 {
+			sess.JumpToSourcePos(j.hit.Line, j.hit.Column+1)
+		} else if sess != nil {
 			sess.OpenSearchHit(*j.hit)
 		} else if surf != nil && j.hit.Line > 0 {
 			surf.jumpToSourceLine(j.hit.Line, j.hit.Column, true)

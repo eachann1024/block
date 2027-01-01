@@ -13,15 +13,16 @@ import (
 // BlockTypeContrib binds a portable Markdown fence to an insertion template
 // and native controls. An optional offline view replaces the local preview.
 type BlockTypeContrib struct {
-	ID          string        `json:"id"`
-	Language    string        `json:"language"`
-	Title       LocalizedText `json:"title"`
-	Template    LocalizedText `json:"template,omitempty"`
-	PreviewView string        `json:"preview_view,omitempty"`
-	Style       string        `json:"style,omitempty"`
-	Icon        *DuoIconSpec  `json:"icon,omitempty"`
-	Order       int           `json:"order,omitempty"`
-	Keywords    []string      `json:"keywords,omitempty"`
+	ID               string        `json:"id"`
+	Language         string        `json:"language"`
+	Title            LocalizedText `json:"title"`
+	Template         LocalizedText `json:"template,omitempty"`
+	PreviewView      string        `json:"preview_view,omitempty"`
+	SnapshotRenderer string        `json:"snapshot_renderer,omitempty"`
+	Style            string        `json:"style,omitempty"`
+	Icon             *DuoIconSpec  `json:"icon,omitempty"`
+	Order            int           `json:"order,omitempty"`
+	Keywords         []string      `json:"keywords,omitempty"`
 }
 
 func (t BlockTypeContrib) validate(used map[string]bool, checkText func(string, LocalizedText) error) error {

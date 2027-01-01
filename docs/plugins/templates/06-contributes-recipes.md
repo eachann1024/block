@@ -6,7 +6,7 @@
 ---
 <!-- ai-guide:skip-end -->
 
-Match what the user asks for below, then copy that section as a minimal runnable plugin. All 25 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Declarative `block_types`, read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
+Match what the user asks for below, then copy that section as a minimal runnable plugin. All `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Declarative `ai_references`, `block_types`, read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
 
 | What Users Say | Mount Point | Host API to Push Data / Control | Required Permissions |
 | --- | --- | --- | --- |
@@ -17,7 +17,10 @@ Match what the user asks for below, then copy that section as a minimal runnable
 | Place a template before built-in slash commands | `slash_menu` | `plugin.command`, `host.editor.insert` | Inserting text requires `editor:write` |
 | Right-click note/folder | `sidebar_menu` | `plugin.command` (`note`/`folder`) | Copy requires `system:clipboard_write` |
 | Right-click tab (incl. external) | `tab_menu` | `plugin.command` (`file`) | `notes:path`, `system:clipboard_write` |
+| Remove duplicate rows | `table_column_menu` | `host.table.read`, `host.table.edit` | `table:read`, `table:write` |
+| Split a mind map node | `mindmap_node_menu` | `host.mindmap.edit` | `editor:read`, `editor:write` |
 | OS menu bar icon & drop | `menubar_items` | `host.menubar.set` | Clipboard example requires `system:clipboard_read`, `system:clipboard_write` |
+| Reference a glossary entry in chat | `ai_references` | Declarative previews | None |
 | Slide open right-side panel | `panels` | `ui.open_panel`/`toggle_panel` | Exempt (`ui:panels`) |
 | Collapsible card under tree | `sidebar_sections` | `host.ui.refresh` (`sidebar_section:`) | Example requires `notes:read`, `events:workspace` |
 | Centered form/confirm modal | `dialogs` | `ui.open_dialog`/`close_dialog` | Exempt (`ui:notify`) |
@@ -26,6 +29,7 @@ Match what the user asks for below, then copy that section as a minimal runnable
 | Trailing badge on tree notes | `file_badges` | `sidebar.set_badges` | Example requires `notes:read`, `events:note_saved` |
 | Custom icon pack & picker | `file_icons` | `sidebar.set_file_icons` | Exempt (`ui:sidebar`) |
 | Hide folder names in tree/search | `ignored_dirs` | `sidebar.set_ignored_dirs` | Exempt (`ui:sidebar`) |
+| Import, export, image processing, attachment thumbnails | [`converters`](#converters) | Isolated JS streams | `files:convert` |
 | Open custom format in tab | `file_viewers` | `blockView` (`readText`/`getFileUrl`) | Zero perms & no `main.js` |
 | Full-window custom HTML stage | `stages` | `stage.open`/`emit`/`close` | Exempt (`ui:commands`) |
 | Interactive link and fence views | `inline_views` | `plugin.inline_action`, `host.inline.emit` | HTTP requires `network` and allowed domains |
@@ -35,6 +39,7 @@ Match what the user asks for below, then copy that section as a minimal runnable
 | Editable checklists and forms | `block_types` | Native blocks and slash menu | None |
 | Code blocks and comment-tagged callouts | `block_decorators` | Renderer or comment signature | Insertion requires `editor:write` |
 | Inbound `blockmd://plugin/<id>/<action>` link | `uri_handlers` | `plugin.uri` | Sensitive permission `events:uri` |
+| Search tasks or attachment pages | `search_sources` | `plugin.search`, `plugin.extract_pages` | `notes:read` or `search:attachments` by source |
 
 <!-- recipe:start commands -->
 ## `commands` · Commands & Shortcuts
@@ -278,6 +283,78 @@ return{ok:true};
 ```
 <!-- recipe:end tab_menu -->
 
+<!-- recipe:start table_column_menu -->
+## `table_column_menu` Remove duplicates
+
+Keep the first occurrence of each nonempty value in file order. Check the list before deleting entire rows. Cancel to keep the original table.
+
+File: `manifest.json`
+```json
+{"app":"blockmd","schema_version":1,"id":"recipe-dedup","category":"edit","version":"1.0.0","author":"Block","name":{"zh":"按此列去重","en":"Remove duplicates"},"summary":{"zh":"按此列去重","en":"Remove duplicates"},
+"entry":{"js":"main.js"},"permissions":["table:read","table:write"],
+"contributes":{"commands":[{"id":"dedup","title":{"zh":"按此列去重","en":"Remove duplicates"},"hidden":true}],"table_column_menu":[{"id":"dedup","title":{"zh":"按此列去重","en":"Remove duplicates"},"command":"dedup"}]},
+"icon":{"view_box":"0 0 24 24","stroke_paths":["M6 3h9l4 4v14H6z"]}}
+```
+
+File: `main.js`
+```js
+import {serve, callHost} from "/runtime/block-sdk.js";
+let en = false;
+serve((m,p) => {
+  if (m === "plugin.initialize") {
+    en = /^en/i.test(p.locale || "");
+    return {ready:true};
+  }
+  if (m !== "plugin.command" || p.context?.source !== "table_column_menu") return {ok:true};
+  const {row, rows, column, selection_token} = p.context.table_column;
+  const seen = new Set(), row_numbers = [];
+  for (let i = 0; i < rows; i += 4096) {
+    const {values} = callHost("host.table.read", {column, row: row+i,
+      rows: Math.min(4096, rows-i), expected_selection: selection_token});
+    values.forEach(([v], j) => {
+      if (v && seen.has(v)) row_numbers.push(row+i+j);
+      seen.add(v);
+    });
+    if (row_numbers.length > 256) return {ok:false, status:en?"Too many duplicates":"重复行超过 256 行"};
+  }
+  if (!row_numbers.length) return {ok:true, status:en?"No duplicates":"没有重复行"};
+  return callHost("host.table.edit", {op:"delete_rows", row_numbers, expected_selection:selection_token});
+});
+```
+<!-- recipe:end table_column_menu -->
+
+<!-- recipe:start mindmap_node_menu -->
+## `mindmap_node_menu` Add three children
+
+Keep the original node and append three children. Undo once to restore the map.
+
+File: `manifest.json`
+```json
+{"app":"blockmd","schema_version":1,"id":"recipe-split","category":"edit","version":"1.0.0","author":"Block","name":{"zh":"拆成三个子节点","en":"Add three children"},"summary":{"zh":"拆成三个子节点","en":"Add three children"},
+"entry":{"js":"main.js"},"permissions":["editor:read","editor:write"],
+"contributes":{"commands":[{"id":"split","title":{"zh":"拆成三个子节点","en":"Add three children"},"hidden":true}],"mindmap_node_menu":[{"id":"split","title":{"zh":"拆成三个子节点","en":"Add three children"},"command":"split"}]},
+"icon":{"view_box":"0 0 24 24","stroke_paths":["M6 3h9l4 4v14H6z"]}}
+```
+
+File: `main.js`
+```js
+import {serve, callHost} from "/runtime/block-sdk.js";
+let en = false;
+serve((m,p) => {
+  if (m === "plugin.initialize") {
+    en = /^en/i.test(p.locale || "");
+    return {ready:true};
+  }
+  if (m !== "plugin.command" || p.context?.source !== "mindmap_node_menu") return {ok:true};
+  const {node_id, selection_token} = p.context.mindmap_node;
+  const names = en ? ["Plan", "Build", "Review"] : ["计划", "实施", "复核"];
+  callHost("host.mindmap.edit", {expected_selection:selection_token,
+    edits:names.map(text => ({parent_id:node_id, text}))});
+  return {ok:true};
+});
+```
+<!-- recipe:end mindmap_node_menu -->
+
 <!-- recipe:start menubar_items -->
 ## `menubar_items` · System Menu Bar Items
 **Users say**: "Put a macOS menu bar icon to capture clipboard or dropped text."
@@ -316,10 +393,29 @@ return{ok:true};
 ```
 <!-- recipe:end menubar_items -->
 
+<!-- recipe:start ai_references -->
+## `ai_references` for a project glossary
+
+Choose Reference in the AI composer to see the plugin ID, entry ID and preview. Selecting an entry adds a snapshot to the current draft. Remove it with × or send it with your message. This contribution cannot read the draft or send a message. Disabling the plugin removes its candidates and leaves selected snapshots under user control.
+
+File: `manifest.json`
+```json
+{
+"app":"blockmd","schema_version":1,"id":"project-glossary","category":"tools","version":"1.0.0","author":"Block",
+"name":{"zh":"项目词典","en":"Project glossary"},"summary":{"zh":"在对话中引用项目术语。","en":"Reference project terms in chat."},
+"permissions":[],
+"contributes":{"ai_references":[{"id":"release","title":{"zh":"候选版本","en":"Release candidate"},"preview":{"zh":"候选版本需要通过离屏验收。","en":"Release candidates need an offscreen test."}}]},
+"icon":{"view_box":"0 0 24 24","stroke_paths":["M4 5h16v14H4z","M9 5v14"]}
+}
+```
+<!-- recipe:end ai_references -->
+
 <!-- recipe:start panels -->
 ## `panels` · Right-Side Panels
 **Users say**: "Slide open a right-side scratchpad panel while writing."
 **Key points**: Surface `panel:<id>` (cap: 8); open via `host.ui.toggle_panel` or `titlebar_buttons.panel`. Call `host.ui.refresh({ surface: "panel:pad" })` to update; `ui:panels`/`storage` are exempt.
+
+When AI is enabled, switch between AI and the most recent plugin panel in the right dock. The conversation and draft stay intact. Refresh requests made while hidden are combined on return.
 
 File: `manifest.json`
 ```json
@@ -637,6 +733,46 @@ return{ok:true};
 });
 ```
 <!-- recipe:end ignored_dirs -->
+
+<!-- recipe:start converters -->
+## `converters` {#converters}
+
+Declare the sensitive permission `files:convert`. Register up to 16 entries. Use a lowercase alphanumeric extension of 1–16 characters without a dot. Each call runs the synchronous default export of a JS module in a fresh read-only sandbox without network or host APIs.
+
+Inputs include `kind`, `extension` and `files:[{name,size}]`. Call `read()` until it returns `null`. Each chunk contains `{index,data}` in file order with a zero-based index and up to 48 KiB of raw bytes encoded as Base64. Return binary output as Base64. Inputs total at most 32 MiB and 64 files. The JS heap limit is 64 MiB. Default limits are 10 seconds and 8 MiB of result JSON.
+
+| kind | Native action and result |
+| --- | --- |
+| `import` | Right-click blank space in the file tree and select a file. Return the list below with leaf names in the current notebook root, up to 128 documents and attachments combined, and 32 warnings. Block creates files after confirmation, skips collisions and keeps completed items on cancellation |
+| `export` | Pick the full note or selection in Export, then click the plugin format. Receive the `markdown` snapshot (up to 4 MiB) and streams for referenced local media and `assets/` attachments. Return `{data}`. The user chooses a new file in the system dialog. The destination stays private |
+| `image` | Process one dropped or pasted bitmap by detected format, e.g. `jpg`. Return `{data}` for a smaller PNG, JPEG or WebP without increasing either dimension. The batch has 750 ms. Failure keeps the original |
+| `thumbnail` | A visible file tree attachment provides `version` and `size` (64 pixels). Return `{data}` with a static PNG or JPEG within both dimensions. Limits are one second and 128 KiB of JSON. Failure restores the default icon |
+
+File: `manifest.json`
+```json
+{
+"app":"blockmd","schema_version":1,"id":"recipe-converters","category":"tools","version":"1.0.0","author":"Block",
+"name":{"zh":"图片笔记","en":"Picture Note"},"summary":{"zh":"从一张 PNG 新建带图笔记。","en":"Import a PNG into a new note."},
+"permissions":["files:convert"],
+"contributes":{"converters":[{"id":"picture","title":{"zh":"图片笔记","en":"Picture Note"},"kind":"import","extension":"png","entry":"convert.js"}]},
+"icon":{"view_box":"0 0 24 24","stroke_paths":["M6 3h9l4 4v14H6z"]}
+}
+```
+
+File: `convert.js`
+```js
+export default function convert(request, read) {
+  let part, data = "";
+  while ((part = read()) !== null) data += part.data;
+  const stem = request.files[0].name.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const name = stem + ".png";
+  return {
+    documents: [{name: stem + ".md", markdown: "![PNG](./" + name + ")"}],
+    attachments: [{name, data}], warnings: []
+  };
+}
+```
+<!-- recipe:end converters -->
 
 <!-- recipe:start file_viewers -->
 ## `file_viewers` · Custom File Viewers
@@ -963,6 +1099,45 @@ return{ok:true};
 });
 ```
 <!-- recipe:end block_decorators -->
+
+<!-- recipe:start search_sources -->
+## `search_sources` Search tasks
+
+Enable Tasks in the global search scope menu. Search for “Archive” to find `- [ ] Archive` and press Enter to open its line. This sample checks only the first 40 notes, skipping files over 64 KiB. See the [source protocol](../reference/manifest-and-ui-schema.md#search-sources) for attachment extraction.
+
+File: `manifest.json`
+```json
+{
+  "app":"blockmd","schema_version":1,"id":"recipe-search","category":"tools","version":"1.0.0","author":"Block",
+  "name":{"zh":"待办检索","en":"Task search"},"summary":{"zh":"搜索未完成的待办。","en":"Find open tasks."},
+  "entry":{"js":"main.js"},"permissions":["notes:read"],
+  "contributes":{"search_sources":[{"id":"tasks","title":{"zh":"待办","en":"Tasks"}}]},
+  "icon":{"view_box":"0 0 24 24","stroke_paths":["M6 3h9l4 4v14H6z"]}
+}
+```
+
+File: `main.js`
+```js
+import { serve, callHost } from "/runtime/block-sdk.js";
+serve((method, p) => {
+  if (method === "plugin.initialize") return {ready:true};
+  if (method !== "plugin.search" || p.source_id !== "tasks") return {};
+  const items = [];
+  for (const {path, size} of callHost("host.notes.list", {}).notes.slice(0, 40)) {
+    if (size > 65536) continue;
+    let content;
+    try { content = callHost("host.notes.read", {path}).content; } catch { continue; }
+    for (const [i, text] of content.split("\n").entries()) {
+      if (/^\s*[-*] \[ \]/.test(text) && text.includes(p.query)) {
+        items.push({path, line:i+1, snippet:[...text].slice(0,160).join("")});
+        if (items.length === p.limit) return {items};
+      }
+    }
+  }
+  return {items};
+});
+```
+<!-- recipe:end search_sources -->
 
 <!-- recipe:start uri_handlers -->
 ## `uri_handlers` · Inbound URI Handlers

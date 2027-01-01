@@ -42,7 +42,9 @@ import (
 // full-window 12-theme Export stage, full-window Page History, AI Assistant panel,
 // Settings & Modal dialogs, Quick Note floating window, shortcuts, and file watching.
 type Workspace struct {
-	mu sync.RWMutex
+	workspaceTabs   pluginTabState
+	workspaceLayout *plugins.WorkspaceLayout
+	mu              sync.RWMutex
 
 	dataDir string
 	win     *mygo.Window
@@ -106,10 +108,12 @@ type Workspace struct {
 	recentTabDropPaths []string
 	recentTabDropAt    time.Time
 
-	tabMenu   *TabMenuState
-	guideNote *editor.Session
-	sidebarUI *SidebarUIState
-	edgeFloat EdgeFloatController
+	tabMenu    *TabMenuState
+	guideNote  *editor.Session
+	sidebarUI  *SidebarUIState
+	conversion *conversionJob
+	thumbnails thumbnailCache
+	edgeFloat  EdgeFloatController
 
 	exportCtrl   *export.Controller
 	historyView  *PageHistoryView
@@ -728,6 +732,7 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 		}
 	}
 	w.lastNotifiedNote = w.State().ActiveTab
+	w.syncPluginTabs(false)
 	return w
 }
 
@@ -894,9 +899,11 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 	sess.SetInlineAIStreamResponder(w.inlineAIStreamRespond)
 	sess.SetAnnotationAIResponder(w.annotationAIRespond)
 	w.configureInlineTitle(sess, showNoteTitle)
+	sess.PrepareImage = w.convertImage
 	sess.OnPickImages = func(blockID model.BlockID, replace bool) {
 		w.pickImagesForSession(sess, blockID, replace)
 	}
+	w.bindTextCommands(sess)
 	sess.SlashMenuRevision = w.Plugins().ContributionRevision
 	sess.SlashExtensions = func() []editor.SlashExtension {
 		sup := w.Plugins()
@@ -911,11 +918,15 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 				Label:          item.Title,
 				Keywords:       item.Keywords,
 				BeforeBuiltins: item.Order < 0,
+				Suggest:        item.Suggest && w.textCommandActive(sess),
 				Block:          item.Block,
 				CustomIcon: func(c *ui.Context, size float32, colors theme.IconColors) {
 					pluginui.DrawDuoSpec(c, item.Icon, size, colors)
 				},
 				OnChoose: func(_ int, _ ui.Rect) {
+					if item.Revision != sup.ContributionRevision() || w.ActiveSession() != sess {
+						return
+					}
 					sup.RunCommandAsync(item.PluginID, item.Command, plugins.CommandContext{
 						Note:            sup.ActiveNoteRel(),
 						File:            w.ActiveNotePath(),
@@ -926,6 +937,9 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 			})
 		}
 		return out
+	}
+	sess.MindMapNodeMenu = func(st *mindmap.BlockState) []bui.MenuItemSpec {
+		return w.pluginNodeMenu(sess, st)
 	}
 	sess.ExtraContextItems = func() []editor.ContextMenuExtra {
 		sup := w.Plugins()
@@ -2241,6 +2255,7 @@ func (w *Workspace) installTabSurface(clean string, surf *TabSurface, verified *
 			surf.ensureImageLoaded()
 		}
 	}
+	surf.pluginColumnMenu = w.pluginColumnMenu
 	surf.pluginMenu = func(m *ui.Menu) {
 		if w.ActiveSurface() == surf {
 			w.pluginFileMenu(m)
@@ -2317,6 +2332,7 @@ func (w *Workspace) OpenExportStage() bool {
 	w.historyView.Close()
 
 	title := noteDisplayTitle(active, false)
+	w.exportCtrl.PluginFormats = w.pluginExportFormats
 	w.exportCtrl.OpenWithSelection(title, active, wholeDoc, selectionDoc)
 	w.RequestRedraw()
 	return true
@@ -2957,6 +2973,9 @@ func (w *Workspace) applyPluginNoteRename(req plugins.NoteRenameRequest) (plugin
 			_, _ = files.RecordHistorySnapshot(absP, content, model.HistoryPluginRenameLinkUpdate)
 		}
 		slices.Sort(res.RewrittenAbsPaths)
+	}
+	if req.NotebookRoot == w.ActiveNotebook() && filepath.Dir(cleanOld) != filepath.Dir(cleanNew) {
+		w.emitWorkspaceMoves(req.PluginID, []files.MovedPath{{OldPath: cleanOld, NewPath: cleanNew}})
 	}
 	w.RescanNotebook()
 	w.RequestRedraw()
@@ -4327,6 +4346,7 @@ func (w *Workspace) setNotebook(folder string, deferActiveLoad bool) error {
 		files.LogInfof("workspace switched: folder=%s notes=%d dirs=%d", clean, notes, dirs)
 		if sup := w.Plugins(); sup != nil {
 			sup.OnNotebookSwitched()
+			w.syncPluginTabs(true)
 		}
 		if w.ai != nil {
 			w.ai.OnNotebookSwitched(clean)
@@ -4642,6 +4662,7 @@ func (w *Workspace) ForgetNotebook(root string) {
 		}
 		if sup := w.Plugins(); sup != nil {
 			sup.OnNotebookSwitched()
+			w.syncPluginTabs(true)
 		}
 		if w.ai != nil {
 			w.ai.OnNotebookSwitched(next.Folder)
@@ -4845,7 +4866,7 @@ func compareFileTrees(a, b []model.FileEntry) (changed, metadataChanged bool) {
 			x.IsDir != y.IsDir || x.IsMarkdown != y.IsMarkdown {
 			return true, true
 		}
-		if x.Identity != y.Identity || x.ModUnix != y.ModUnix || x.Size != y.Size {
+		if x.Identity != y.Identity || x.ModUnix != y.ModUnix || x.ModNano != y.ModNano || x.Size != y.Size {
 			metadataChanged = true
 		}
 		if len(x.Children) > 0 || len(y.Children) > 0 {
@@ -5098,6 +5119,7 @@ func (w *Workspace) openDraftTab(focusTitle bool) {
 	w.sessions[draftPath] = sess
 	w.state.OpenTabs, w.state.ActiveTab = w.tabOps.OpenOrFocus(w.state.OpenTabs, w.state.ActiveTab, draftPath)
 	w.mu.Unlock()
+	w.syncPluginTabs(false)
 
 	if focusTitle {
 		sess.FocusInlineTitle(false)
@@ -5461,6 +5483,7 @@ func (w *Workspace) createDraftFile(cleanDraft string, sess *editor.Session, fol
 	delete(w.draftTabs, cleanDraft)
 	delete(w.sessions, cleanDraft)
 	w.sessions[cleanCreated] = sess
+	w.workspaceTabs.rebase(cleanDraft, cleanCreated)
 	w.state.OpenTabs = rebasePathList(w.state.OpenTabs, cleanDraft, cleanCreated)
 	if w.state.ActiveTab == cleanDraft {
 		w.state.ActiveTab = cleanCreated
@@ -5696,6 +5719,9 @@ func (w *Workspace) MoveWorkspaceItems(srcPaths []string, dstDir string) ([]stri
 // moveWorkspaceItems calls beforeRescan with successful moves once everything is
 // rebased, so callers can settle the order within the same tree update.
 func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeRescan func(moved []files.MovedPath, batch *files.FileOrderBatch)) ([]string, error) {
+	return w.moveWorkspaceBatch(srcPaths, dstDir, beforeRescan, nil)
+}
+func (w *Workspace) moveWorkspaceBatch(srcPaths []string, dstDir string, beforeRescan func([]files.MovedPath, *files.FileOrderBatch), preview *pluginMovePreview) ([]string, error) {
 	roots := pruneDescendantPaths(srcPaths)
 	if len(roots) == 0 || strings.TrimSpace(dstDir) == "" {
 		return nil, nil
@@ -5714,6 +5740,15 @@ func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeR
 	if len(targets) == 0 {
 		return nil, nil
 	}
+	source := ""
+	if preview != nil {
+		source = preview.plugin
+		for _, path := range targets {
+			if !preview.valid(path) {
+				return nil, plugins.ErrSystemCanceled
+			}
+		}
+	}
 	pending, err := w.flushFileBatchLocked(targets)
 	if err != nil {
 		w.setNotice(err.Error())
@@ -5727,6 +5762,9 @@ func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeR
 		item := pending[cleanSrc]
 		var newPath string
 		err := item.check(w)
+		if preview != nil && (!preview.valid(cleanSrc) || !plugins.WorkspaceTargetAvailable(preview.root, notebookRel(preview.root, cleanSrc), w.Notebooks())) {
+			err = plugins.ErrSystemCanceled
+		}
 		if err == nil {
 			newPath, err = batch.MoveItem(cleanSrc, cleanDst, item.info)
 		}
@@ -5749,8 +5787,21 @@ func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeR
 		// Relocate referenced local assets and update relative links BEFORE
 		// rebasing open sessions so SetNotePath's media reload finds assets
 		// already in place at their new paths.
-		nbRoots, assetsFolder := w.workspaceAssetRelocateContext()
-		reloc := files.RelocateMovedAssets(movedEntries, nbRoots, assetsFolder)
+		var reloc files.RelocateResult
+		var updated map[string][]string
+		if preview == nil {
+			nbRoots, assetsFolder := w.workspaceAssetRelocateContext()
+			reloc = files.RelocateMovedAssets(movedEntries, nbRoots, assetsFolder)
+		} else {
+			// Only the selected notes may move. Leave unselected assets in place.
+			var err error
+			reloc, updated, err = files.RelocateSelectedNoteLinks(preview.root, movedEntries, w.Notebooks(), w.IgnoredDirs(), func(path string) bool {
+				return preview.allowed() && !w.isNoteEditorDirty(path) && !w.HasActiveCollab(path)
+			})
+			if err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
 
 		for _, m := range movedEntries {
 			w.rebaseRenamedPaths(m.OldPath, m.NewPath)
@@ -5767,20 +5818,20 @@ func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeR
 					sup.NotifyFolderDeleted(m.OldPath)
 				} else {
 					if files.IsMarkdown(m.OldPath) {
-						sup.NotifyNoteDeleted(m.OldPath)
+						sup.NotifyNoteDeletedFrom(source, m.OldPath)
 					}
 					if files.IsMarkdown(m.NewPath) {
-						sup.NotifyNoteSaved(m.NewPath)
+						sup.NotifyNoteSavedFrom(source, m.NewPath)
 						notified[m.NewPath] = true
 					}
 					if files.IsMarkdown(m.OldPath) && files.IsMarkdown(m.NewPath) && filepath.Clean(m.OldPath) != filepath.Clean(m.NewPath) {
-						sup.NotifyNoteRenamed(m.OldPath, m.NewPath, nil)
+						sup.NotifyNoteRenamedFrom(source, m.OldPath, m.NewPath, updated[m.NewPath])
 					}
 				}
 			}
 			for p := range reloc.RewrittenNotes {
 				if !notified[p] && files.IsMarkdown(p) {
-					sup.NotifyNoteSaved(p)
+					sup.NotifyNoteSavedFrom(source, p)
 				}
 			}
 		}
@@ -5790,6 +5841,7 @@ func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeR
 			beforeRescan(movedEntries, &batch)
 		}
 		w.persistFileOrder(&batch)
+		w.emitWorkspaceMoves(source, movedEntries)
 		w.RescanNotebook()
 		w.RequestRedraw()
 	}
@@ -6324,6 +6376,7 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 	rebase := func(p string) (string, bool) { return rebasePath(p, cleanFrom, cleanTo) }
 
 	w.mu.Lock()
+	w.workspaceTabs.rebase(cleanFrom, cleanTo)
 	w.state.OpenTabs = rebasePathList(w.state.OpenTabs, cleanFrom, cleanTo)
 	if next, ok := rebase(w.state.ActiveTab); ok {
 		w.state.ActiveTab = next
@@ -7246,6 +7299,9 @@ func (w *Workspace) ToggleSidebar(viewportWidth float32) {
 	viewportWidth = w.effectiveViewportWidthLocked(viewportWidth)
 	layout := ResolveShellLayout(w.shellInputLocked(viewportWidth))
 	w.sidebarUI.CancelRename()
+	if !w.modals.IsSettingsOpen() {
+		w.workspaceLayout = nil
+	}
 	hidden := &w.state.SidebarCollapsed
 	inSettings := w.modals.IsSettingsOpen()
 	if inSettings {
@@ -7628,6 +7684,7 @@ func (w *Workspace) FlushPendingState() {
 }
 
 func (w *Workspace) persistTabs(tabs []string, active string) {
+	w.syncPluginTabs(false)
 	persistedTabs, persistedActive := persistableTabs(tabs, active)
 	w.mu.RLock()
 	folder := w.state.Folder
@@ -8569,10 +8626,13 @@ func (w *Workspace) shellInputLocked(winW float32) ShellInput {
 	renameVisible := w.sidebarUI.RenamingNewItem && !inSettings
 	aiOpen := w.ai.IsOpen()
 	sidebarVisible := !w.state.SidebarCollapsed || renameVisible
+	if w.workspaceLayout != nil {
+		sidebarVisible = w.workspaceLayout.Sidebar || renameVisible
+	}
 	if inSettings {
 		sidebarVisible = !w.settingsNavHidden
 	}
-	pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
+	pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.panelInLayout()
 	feedbackOpen := !aiOpen && !pluginPanelOpen && w.modals.IsFeedbackOpen()
 	chatDesiredW := w.ai.PanelWidth()
 	if pluginPanelOpen {
@@ -9228,6 +9288,10 @@ func (w *Workspace) Render(c *ui.Context) {
 	start := time.Now()
 	defer func() { mainStallWatch.observe(time.Since(start)) }()
 	mainStallWatch.vpW, mainStallWatch.vpH = c.Size()
+	if h := w.pluginUI; h != nil {
+		defer h.publishPanelVisibility(h.renderedPanel)
+		h.renderedPanel = nil
+	}
 	bui.ClearTargets()
 
 	shell := w.isStartupEmptyShell()
@@ -9341,7 +9405,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 	if w.exportCtrl.IsOpen() {
 		w.renderFullWindowStage(c, windowStageExport, "stage-export", func() {
-			w.exportCtrl.Render(c)
+			w.exportCtrl.RenderWithModal(c, w.conversion != nil)
+			w.renderConversion(c)
 		})
 		return
 	}
@@ -9454,7 +9519,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		w.clearSidebarExpandCueLocked()
 	}
 	in := w.shellInputLocked(vpW)
-	layout := ResolveShellLayout(in)
+	layout := w.resolveWorkspaceLayoutLocked(in)
 	if layout.SidebarDocked && !layout.ChatFullscreen {
 		w.sidebarPinned = false
 	}
@@ -9631,8 +9696,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		mindMapAIRightInset = mindMapAIPanelW + pad
 	}
 	webPreviewPath := w.activeWebPreviewPath()
-	sessOwnsEsc := noteEditorLive && (activeSess.HasOverlayInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen() || activeSess.InlineTitleFocused(c))
-	if noteEditorLive && !inSettings && !aiImmersive && !mindMapFS && activeStage == nil && !layout.SidebarDrawer && activeSess.IsMarkdownNote() {
+	inlineOwnsEsc := noteEditorLive && activeSess.InlineEscapeOwner(c)
+	sessOwnsEsc := inlineOwnsEsc || noteEditorLive && (activeSess.HasOverlayInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen() || activeSess.InlineTitleFocused(c))
+	if noteEditorLive && !inlineOwnsEsc && !inSettings && !aiImmersive && !mindMapFS && activeStage == nil && !layout.SidebarDrawer && activeSess.IsMarkdownNote() {
 		w.handleAIEscape(c, activeSess)
 	}
 	if activeStage != nil && !activeStage.FullWindow && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.OwnsEscape(c) && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
@@ -10072,6 +10138,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnSetPluginToolbarPosition: w.setPluginToolbarPosition,
 				OnPluginButton:             w.onPluginTitlebarButton,
 				PluginPageMenu:             w.pluginPageMenuItems(),
+				OnRestoreLayout:            w.restoreLayoutAction(),
 				OnPluginMenuItem:           w.onPluginPageMenuItem,
 				PluginTabMenu:              w.pluginTabMenuItems(),
 				OnPluginTabMenu:            w.onPluginTabMenuItem,
@@ -10216,6 +10283,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						}
 						pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
 						feedbackOpen := !aiOpen && !pluginPanelOpen && w.modals.IsFeedbackOpen()
+						// A hidden or disabled panel may disappear while it still owns focus.
+						if !pluginPanelOpen && !aiOpen && !feedbackOpen && w.pluginUI != nil && w.pluginUI.panelFocus.FocusWithin(c) &&
+							noteEditorLive && !mindMapFS && activeStage == nil && !layout.SidebarDrawer && w.allowSurfaceShortcuts(c) {
+							activeSess.FocusEndOrLast()
+						}
 						// One panel replacing another in the right dock hands the dock
 						// over in place instead of closing and opening side by side.
 						dockOwner := 0
@@ -10445,7 +10517,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 											Transition(bui.AIDockMorphTransition()).Children(func() {
 											bui.DockResizeHandle(c, "ai-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, w.ai.SyncPanelWidth)
 											w.ai.SetRenderWidth(layout.ChatWidth)
-											w.ai.RenderPanel(c)
+											w.renderDockedAI(c)
 										})
 									})
 									if w.pluginUI != nil {
@@ -10472,7 +10544,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 								)
 								aiSlab.Children(func() {
 									w.ai.SetRenderWidth(layout.ChatWidth)
-									w.ai.RenderPanel(c)
+									w.renderDockedAI(c)
 								})
 							})
 							if w.pluginUI != nil {
@@ -10601,7 +10673,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 		if w.ai.IsOpen() && w.ai.HasActiveOverlay() {
 			editorInput := noteEditorLive && (activeSess.HasOverlayInputFocused(c) || activeSess.InlineTitleFocused(c))
-			if w.sidebarUI.OwnsEditorYield(c) || editorInput {
+			if inlineOwnsEsc || w.sidebarUI.OwnsEditorYield(c) || editorInput {
 				w.ai.DismissComposerPicker()
 			} else if w.allowSurfaceShortcuts(c) && !w.tabMenu.TabMenuOpen && !layout.SidebarDrawer {
 				w.ai.HandleComposerPickerEscape(c)
@@ -10610,6 +10682,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 		// 3. Modal Overlays (Search, About, Performance, Updater, Collab).
 		w.modals.RenderModals(c)
+		w.renderConversion(c)
 		w.renderCollabOverlay(c, activeTab, tbSurface == SurfaceNote, !inSettings && !aiImmersive && (tbSurface == SurfaceNote || w.hasAnyActiveCollab()))
 		dockID := bui.CornerDockEditor
 		switch {
@@ -10649,13 +10722,13 @@ func (w *Workspace) flushChromePopups() {
 }
 
 func (w *Workspace) hasActivePluginModal() bool {
-	if w.palette.IsOpen() {
+	if w.conversion != nil || w.palette.IsOpen() {
 		return true
 	}
 	if w.pluginsUI != nil && w.pluginsUI.HasPermissionModal() {
 		return true
 	}
-	return w.pluginUI != nil && w.pluginUI.hasDialog()
+	return w.pluginUI != nil && (w.pluginUI.hasDialog() || w.pluginUI.tableReview != nil)
 }
 
 func (w *Workspace) activeSelectionText() string {
@@ -10805,9 +10878,9 @@ func (w *Workspace) pluginSidebarMenuItems() []plugins.ResolvedMenuItem {
 	return w.applyPluginMenuShortcuts(sup.SidebarMenuItems())
 }
 
-func (w *Workspace) onPluginSidebarMenuItem(it plugins.ResolvedMenuItem, targetPath string, isDir bool) {
+func (w *Workspace) onPluginSidebarMenuItem(it plugins.ResolvedMenuItem, targetPath string, isDir bool, paths []string) {
 	sup := w.Plugins()
-	if sup == nil || it.Command == "" || targetPath == "" {
+	if sup == nil || it.Revision != sup.ContributionRevision() || it.Command == "" || targetPath == "" {
 		return
 	}
 	rel := notebookRel(sup.NotebookRoot(), targetPath)
@@ -10815,6 +10888,17 @@ func (w *Workspace) onPluginSidebarMenuItem(it plugins.ResolvedMenuItem, targetP
 		return
 	}
 	cc := plugins.CommandContext{File: targetPath, Source: "sidebar_menu"}
+	if len(paths) > 1 {
+		if !it.MultiSelect {
+			return
+		}
+		var ok bool
+		cc.SidebarSelection, ok = sidebarSnapshot(sup.NotebookRoot(), paths, it)
+		if !ok {
+			w.setNotice(theme.Tr("请重新选择命令支持的项目（最多 256 项）", "Select up to 256 supported items again"))
+			return
+		}
+	}
 	if isDir {
 		cc.Folder = rel
 	} else {
@@ -11025,6 +11109,7 @@ func (w *Workspace) renderPluginOverlays(c *ui.Context, dockID string) {
 		w.pluginsUI.RenderPermissionModal(c)
 	}
 	if w.pluginUI != nil {
+		w.pluginUI.renderTableReview(c)
 		w.pluginUI.renderDialog(c)
 		w.pluginUI.renderToast(c, dockID)
 	}
@@ -11319,6 +11404,8 @@ func (w *Workspace) renderSidebarColumn(
 		NotebookIcons:        fileIcons.notebooks,
 		FileIconPack:         fileIcons.pack,
 		OnSetFileIcon:        w.onSetSidebarFileIcon,
+		ImportFormats:        w.importFormats(activeNB),
+		Thumbnail:            w.fileThumbnailer(activeNB),
 		PluginContextMenu:    w.pluginSidebarMenuItems(),
 		OnPluginContextMenu:  w.onPluginSidebarMenuItem,
 		RenderPluginSections: w.renderPluginSidebarSections,

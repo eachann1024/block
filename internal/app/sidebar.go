@@ -313,6 +313,8 @@ func isSameOrDescendant(path, ancestor string) bool {
 
 // SidebarProps supplies current workspace state and callbacks to RenderSidebar.
 type SidebarProps struct {
+	ImportFormats []bui.MenuItemSpec
+	Thumbnail     func(model.FileEntry) *ui.Bitmap
 	// DeferPopups, when set, queues the menu overlays so they are built after
 	// the editor and stack above its floating toolbars.
 	DeferPopups      func(fn func())
@@ -397,7 +399,7 @@ type SidebarProps struct {
 	FileIconPack            *plugins.ResolvedFileIconPack
 	OnSetFileIcon           func(pluginID, notebookRoot, relPath, iconID, tint string)
 	PluginContextMenu       []plugins.ResolvedMenuItem
-	OnPluginContextMenu     func(item plugins.ResolvedMenuItem, targetPath string, isDir bool)
+	OnPluginContextMenu     func(item plugins.ResolvedMenuItem, targetPath string, isDir bool, paths []string)
 	RenderPluginSections    func(c *ui.Context)
 	// StartupReveal fades sidebar inner content into the already-visible shell.
 	StartupReveal bool
@@ -1896,6 +1898,12 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			drawAssignedFileIcon(c, customIcon, theme.IconRow, ic, iconLit)
 			return
 		}
+		if !entry.IsDir && !entry.IsMarkdown && p.Thumbnail != nil {
+			if bitmap := p.Thumbnail(entry); bitmap != nil {
+				ui.Image(c, bitmap).Size(theme.IconRow, theme.IconRow).Fit(ui.Contain).IgnoreInput(true)
+				return
+			}
+		}
 		var glyph icons.Icon
 		if entry.IsDir {
 			glyph = icons.FolderIcon(filepath.Base(entry.Path), r.Expanded)
@@ -2633,6 +2641,36 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				trashShortcut = bui.FormatShortcutDisplay("cmd-backspace")
 			}
 
+			appendPluginItems := func(items []bui.MenuItemSpec) []bui.MenuItemSpec {
+				var pluginItems []bui.MenuItemSpec
+				for _, pm := range p.PluginContextMenu {
+					if (!isBatchMenu || pm.MultiSelect) && ((targetDir && pm.OnFolder) || (!targetDir && pm.OnNote)) {
+						pmItem := pm
+						spec := bui.MenuItemSpec{
+							ID:    "tree-plugin:" + pmItem.PluginID + "/" + pmItem.ID,
+							Label: pmItem.Title,
+							OnClick: func() {
+								p.State.ClosePopups()
+								if p.OnPluginContextMenu != nil {
+									p.OnPluginContextMenu(pmItem, targetPath, targetDir, contextPaths)
+								}
+							},
+						}
+						if len(pmItem.Icon.StrokePaths) > 0 {
+							icSpec := pmItem.Icon
+							spec.CustomIcon = func(c *ui.Context, size float32, colors theme.IconColors) {
+								pluginui.DrawDuoSpec(c, icSpec, size, colors)
+							}
+						}
+						pluginItems = append(pluginItems, spec)
+					}
+				}
+				if len(pluginItems) > 0 {
+					items = append(items, bui.PluginMenuGroup(pluginItems, &p.State.PluginMenuExpanded)...)
+					items = append(items, bui.MenuItemSpec{Separator: true})
+				}
+				return items
+			}
 			var items []bui.MenuItemSpec
 			switch {
 			case targetPath == "":
@@ -2656,6 +2694,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 						bui.MenuItemSpec{Separator: true},
 					)
 				}
+				items = appendPluginItems(items)
 				rootsCopy := append([]string(nil), contextPaths...)
 				items = append(items,
 					bui.MenuItemSpec{
@@ -2942,33 +2981,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					},
 				)
 				items = append(items, bui.MenuItemSpec{Separator: true})
-				var pluginItems []bui.MenuItemSpec
-				for _, pm := range p.PluginContextMenu {
-					if (targetDir && pm.OnFolder) || (!targetDir && pm.OnNote) {
-						pmItem := pm
-						spec := bui.MenuItemSpec{
-							ID:    "tree-plugin:" + pmItem.PluginID + "/" + pmItem.ID,
-							Label: pmItem.Title,
-							OnClick: func() {
-								p.State.ClosePopups()
-								if p.OnPluginContextMenu != nil {
-									p.OnPluginContextMenu(pmItem, targetPath, targetDir)
-								}
-							},
-						}
-						if len(pmItem.Icon.StrokePaths) > 0 {
-							icSpec := pmItem.Icon
-							spec.CustomIcon = func(c *ui.Context, size float32, colors theme.IconColors) {
-								pluginui.DrawDuoSpec(c, icSpec, size, colors)
-							}
-						}
-						pluginItems = append(pluginItems, spec)
-					}
-				}
-				if len(pluginItems) > 0 {
-					items = append(items, bui.PluginMenuGroup(pluginItems, &p.State.PluginMenuExpanded)...)
-					items = append(items, bui.MenuItemSpec{Separator: true})
-				}
+				items = appendPluginItems(items)
 				items = append(items,
 					bui.MenuItemSpec{
 						ID:    "reveal",
@@ -3100,6 +3113,7 @@ func blankTreeMenuItems(p SidebarProps) []bui.MenuItemSpec {
 			},
 		},
 	}
+	items = append(items, p.ImportFormats...)
 	if p.State.HasClipboard() && root != "" {
 		items = append(items, bui.MenuItemSpec{
 			ID:       "blank-paste",

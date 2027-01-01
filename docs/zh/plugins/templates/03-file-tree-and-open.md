@@ -359,3 +359,12 @@ serve(async (method, params) => {
 1. 按[安装指南](../reference/install-debug-and-store.md)安装上方一组完整代码。
 2. **文件树 / 标签页右键直接打开**：在左侧文件树或顶部标签页右键任意 PDF/文档，即可直接点击 **「在 Block 新标签页打开」**（Block 原生 PDF 预览）或 **「用外部默认软件打开」**（如 Adobe Acrobat / Preview / WPS）。
 3. **批量扫描外部目录**：打开「设置 → 已安装 → 文档识别与快速打开」，点击 **「选择目录…」** 或顶栏 **「扫描目录」**，点击列表里的任意文档行即可按所选模式一键打开。
+
+## 文件树多选与工作区事件
+
+先检查 `workspace_controls`。单选仍沿用原命令上下文。
+
+1. 在 `sidebar_menu` 项加 `"multi_select": true`。有 `notes:read` 时，多选命令收到 `context.sidebar_selection`，包含最多 256 个已选根项的相对路径 `path` 和目录标记 `folder`。非 Markdown 文件另需 `notes:path`。
+2. 选中 2 至 32 篇 Markdown 笔记且已有 Archive 目录时，申请 `notes:write`，在该命令内调用 `callHost("host.workspace.move_selection", {destination:"Archive"})`。Block 预览原选区，用户确认后移动并更新链接。核对 `cancelled`、`partial` 和 `moved` 再报告结果。
+3. 声明 `events:workspace` 后读取 `host.workspace.tabs`，在 `plugin.event` 处理 `tab.active_changed`、`tab.closed` 和 `notebook.switched`。按 `window_id` 分开记录，收到新 `scope_id` 即丢弃旧标识。有 `notes:read` 时按 `batch_id` 去重 `workspace.moved`，每批带 `end: true`，不回发给写入者。
+4. 前台用户操作中，有 `commands:execute` 可调用 `host.workspace.activate_tab` 和 `host.workspace.request_layout`。布局同时传 `sidebar`、`outline`，或传 `{restore:true}`。用户也能从页面菜单恢复原布局。

@@ -32,17 +32,19 @@ type RelayConfig struct {
 }
 
 type relayConn struct {
-	id            string
-	roomID        string
-	role          RoomRole
-	guestID       string
-	guestAuthHash string
-	deviceHint    string
-	ws            *websocket.Conn
-	sendCh        chan []byte
-	done          chan struct{}
-	closedOnce    sync.Once
-	remoteUpdates uint64 // host only, under rs.mu; never reset by compaction
+	id              string
+	roomID          string
+	role            RoomRole
+	guestID         string
+	guestAuthHash   string
+	deviceHint      string
+	ws              *websocket.Conn
+	sendCh          chan []byte
+	done            chan struct{}
+	closedOnce      sync.Once
+	supportsConsent bool
+	consent         bool   // guest vote for this connection only, under rs.mu
+	remoteUpdates   uint64 // host only, under rs.mu; never reset by compaction
 }
 
 func (c *relayConn) enqueue(msg []byte) {
@@ -68,6 +70,7 @@ func (c *relayConn) disconnect(code int) {
 }
 
 type activeRoom struct {
+	endVotes       endVotes
 	host           *relayConn // live only, never restored from disk
 	meta           *StoredRoomMeta
 	defaultRole    RoomRole
@@ -251,18 +254,26 @@ func (rs *RelayServer) Stop(ctx context.Context) error {
 }
 
 // EndRoom invalidates the invite even if the embedded listener stays up for other notes.
-func (rs *RelayServer) EndRoom(roomID string) {
+func (rs *RelayServer) EndRoom(roomID string) bool {
+	return rs.endRoom(roomID, nil)
+}
+
+func (rs *RelayServer) endRoom(roomID string, requester *relayConn) bool {
 	rs.mu.Lock()
 	rm := rs.rooms[roomID]
-	if rm == nil {
+	if rm == nil || requester != nil && rm.host != requester {
 		rs.mu.Unlock()
-		return
+		return false
 	}
+	agreed := rm.host != nil && rm.endVotes.agreed()
 	peers := rs.detachRoomLocked(rm, true)
 	rs.mu.Unlock()
 	for _, p := range peers {
-		p.disconnect(closeShareEnded)
+		if p != requester {
+			p.disconnect(closeShareEnded)
+		}
 	}
+	return agreed
 }
 
 func (rs *RelayServer) detachRoomLocked(rm *activeRoom, ended bool) []*relayConn {
@@ -555,6 +566,7 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 		rm = &activeRoom{
 			meta:        meta,
+			endVotes:    endVotes{enabled: h.EndConsent},
 			defaultRole: defaultRole,
 			guestRules:  make(map[string]GuestRule),
 			peers:       make(map[string]*relayConn),
@@ -703,6 +715,10 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		rm.host = conn
 	}
 	rm.peers[conn.id] = conn
+	if !isHost {
+		rm.endVotes.join()
+	}
+	conn.supportsConsent = rm.endVotes.enabled && h.EndConsent
 
 	onlineIDs := make([]string, 0, len(rm.peers))
 	var onlinePeers []PeerInfoPayload
@@ -755,6 +771,7 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			WebClient:          webEditorAvailable,
 			WebEditor:          webEditorAvailable,
 			BlockPreviews:      true,
+			EndConsent:         conn.supportsConsent,
 			GuardedCompaction:  true,
 			NegotiatedProtocol: agreedProto,
 			ServerVersion:      rs.cfg.Version,
@@ -819,6 +836,24 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 		})
 		conn.enqueue(pong)
 
+	case MsgEndConsent:
+		rs.mu.Lock()
+		rm := rs.rooms[conn.roomID]
+		if rm != nil && rm.host != nil && rm.host != conn && rm.peers[conn.id] == conn && conn.supportsConsent {
+			rm.endVotes.set(conn, env.Consent)
+			ack, _ := marshalEnvelope(WireEnvelope{Type: MsgEndConsent, Consent: conn.consent})
+			conn.enqueue(ack)
+		}
+		rs.mu.Unlock()
+	case MsgEndRequest:
+		if !conn.supportsConsent {
+			return
+		}
+		if rs.endRoom(conn.roomID, conn) {
+			conn.disconnect(closeConsentedEnd)
+		} else {
+			conn.disconnect(closeShareEnded)
+		}
 	case MsgPreviewRequest, MsgPreview:
 		// Ephemeral, targeted data. Only the authenticated host may answer.
 		// Never append previews to a document snapshot or its update log.

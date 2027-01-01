@@ -1,12 +1,12 @@
 <!-- ai-guide:skip-start -->
-# 模板 06 · 25 种挂载点最小菜谱（每种 `contributes` 一个可直接运行的插件）
+# 模板 06 · 挂载点最小菜谱（每种 `contributes` 一个可直接运行的插件）
 
 > [← 模板 05：语言与主题](05-language-and-theme.md) · [插件文档总览](../README.md) · [清单与 UI Schema](../reference/manifest-and-ui-schema.md)
 
 ---
 <!-- ai-guide:skip-end -->
 
-按大白话在下表选挂载点，照抄对应小节即可运行。覆盖全部 25 种 `manifest.contributes`；免声明权限（`ui:*`/`storage`/`system:notify`/`system:badge`）已省。纯声明的 `block_types`、只读 `file_viewers`、`languages`、独立代码块渲染器可省 `main.js`。
+按大白话在下表选挂载点，照抄对应小节即可运行。覆盖全部 `manifest.contributes`；免声明权限（`ui:*`/`storage`/`system:notify`/`system:badge`）已省。纯声明的 `ai_references`、`block_types`、只读 `file_viewers`、`languages`、独立代码块渲染器可省 `main.js`。
 
 | 用户会怎么说 | 挂载点 | 推数据/控制用的 host API | 需声明的权限 |
 | --- | --- | --- | --- |
@@ -17,7 +17,10 @@
 | 把模板放到斜杠菜单首行 | `slash_menu` | `plugin.command`、`host.editor.insert` | 插入正文需 `editor:write` |
 | 右键文件树笔记/目录 | `sidebar_menu` | `plugin.command`（`note`/`folder`） | 复制需 `system:clipboard_write` |
 | 右键标签页（含外部文件） | `tab_menu` | `plugin.command`（`file`） | `notes:path`、`system:clipboard_write` |
+| 列头去重 | `table_column_menu` | `host.table.read`、`host.table.edit` | `table:read`、`table:write` |
+| 拆分导图节点 | `mindmap_node_menu` | `host.mindmap.edit` | `editor:read`、`editor:write` |
 | 系统菜单栏常驻图标/拖放 | `menubar_items` | `host.menubar.set` | 示例需 `system:clipboard_read`、`system:clipboard_write` |
+| 在 AI 输入框引用项目词典 | `ai_references` | 声明候选和预览 | 无 |
 | 右侧滑出工具/草稿面板 | `panels` | `host.ui.open_panel`/`toggle_panel` | 免声明（`ui:panels`） |
 | 文件树底部折叠卡片 | `sidebar_sections` | `host.ui.refresh`（`sidebar_section:`） | 示例需 `notes:read`、`events:workspace` |
 | 居中表单/二次确认弹窗 | `dialogs` | `host.ui.open_dialog`/`close_dialog` | 免声明（`ui:notify`） |
@@ -26,6 +29,7 @@
 | 文件树笔记行尾计数角标 | `file_badges` | `host.sidebar.set_badges` | 示例需 `notes:read`、`events:note_saved` |
 | 笔记/文件夹自定义图标包 | `file_icons` | `host.sidebar.set_file_icons` | 免声明（`ui:sidebar`） |
 | 文件树和搜索隐藏目录 | `ignored_dirs` | `host.sidebar.set_ignored_dirs` | 免声明（`ui:sidebar`） |
+| 导入、导出、图片预处理、附件缩略图 | [`converters`](#converters) | 独立 JS 文件流 | `files:convert` |
 | 标签页预览 .csv/.epub | `file_viewers` | `window.blockView`（`readText`/`getFileUrl`） | 只读免权限免 `main.js` |
 | 铺满窗口的自定义 HTML 应用 | `stages` | `host.stage.open`/`emit`/`close` | 免声明（`ui:commands`） |
 | 链接下的交互卡片 | `inline_views` | `plugin.inline_action`、`host.inline.emit` | 联网需 `network` 和限定域名 |
@@ -35,6 +39,7 @@
 | 自定义可编辑清单和表单 | `block_types` | 原生块与斜杠菜单 | 免声明 |
 | 自定义代码块或提示卡 | `block_decorators` | 渲染器或注释签名 | 插入需 `editor:write` |
 | 外部 `blockmd://plugin/<id>/<action>` 唤起 | `uri_handlers` | `plugin.uri` | 敏感权限 `events:uri` |
+| 搜索待办或附件页 | `search_sources` | `plugin.search`、`plugin.extract_pages` | 按来源声明 `notes:read` 或 `search:attachments` |
 
 <!-- recipe:start commands -->
 ## `commands` · 命令/快捷键
@@ -278,6 +283,78 @@ return{ok:true};
 ```
 <!-- recipe:end tab_menu -->
 
+<!-- recipe:start table_column_menu -->
+## `table_column_menu` 按此列去重
+
+按文件顺序保留第一个非空值。确认前核对整行删除清单，取消保留原表。
+
+File: `manifest.json`
+```json
+{"app":"blockmd","schema_version":1,"id":"recipe-dedup","category":"edit","version":"1.0.0","author":"Block","name":{"zh":"按此列去重","en":"Remove duplicates"},"summary":{"zh":"按此列去重","en":"Remove duplicates"},
+"entry":{"js":"main.js"},"permissions":["table:read","table:write"],
+"contributes":{"commands":[{"id":"dedup","title":{"zh":"按此列去重","en":"Remove duplicates"},"hidden":true}],"table_column_menu":[{"id":"dedup","title":{"zh":"按此列去重","en":"Remove duplicates"},"command":"dedup"}]},
+"icon":{"view_box":"0 0 24 24","stroke_paths":["M6 3h9l4 4v14H6z"]}}
+```
+
+File: `main.js`
+```js
+import {serve, callHost} from "/runtime/block-sdk.js";
+let en = false;
+serve((m,p) => {
+  if (m === "plugin.initialize") {
+    en = /^en/i.test(p.locale || "");
+    return {ready:true};
+  }
+  if (m !== "plugin.command" || p.context?.source !== "table_column_menu") return {ok:true};
+  const {row, rows, column, selection_token} = p.context.table_column;
+  const seen = new Set(), row_numbers = [];
+  for (let i = 0; i < rows; i += 4096) {
+    const {values} = callHost("host.table.read", {column, row: row+i,
+      rows: Math.min(4096, rows-i), expected_selection: selection_token});
+    values.forEach(([v], j) => {
+      if (v && seen.has(v)) row_numbers.push(row+i+j);
+      seen.add(v);
+    });
+    if (row_numbers.length > 256) return {ok:false, status:en?"Too many duplicates":"重复行超过 256 行"};
+  }
+  if (!row_numbers.length) return {ok:true, status:en?"No duplicates":"没有重复行"};
+  return callHost("host.table.edit", {op:"delete_rows", row_numbers, expected_selection:selection_token});
+});
+```
+<!-- recipe:end table_column_menu -->
+
+<!-- recipe:start mindmap_node_menu -->
+## `mindmap_node_menu` 拆成三个子节点
+
+保留原节点并追加三个子节点。一次撤销恢复原导图。
+
+File: `manifest.json`
+```json
+{"app":"blockmd","schema_version":1,"id":"recipe-split","category":"edit","version":"1.0.0","author":"Block","name":{"zh":"拆成三个子节点","en":"Add three children"},"summary":{"zh":"拆成三个子节点","en":"Add three children"},
+"entry":{"js":"main.js"},"permissions":["editor:read","editor:write"],
+"contributes":{"commands":[{"id":"split","title":{"zh":"拆成三个子节点","en":"Add three children"},"hidden":true}],"mindmap_node_menu":[{"id":"split","title":{"zh":"拆成三个子节点","en":"Add three children"},"command":"split"}]},
+"icon":{"view_box":"0 0 24 24","stroke_paths":["M6 3h9l4 4v14H6z"]}}
+```
+
+File: `main.js`
+```js
+import {serve, callHost} from "/runtime/block-sdk.js";
+let en = false;
+serve((m,p) => {
+  if (m === "plugin.initialize") {
+    en = /^en/i.test(p.locale || "");
+    return {ready:true};
+  }
+  if (m !== "plugin.command" || p.context?.source !== "mindmap_node_menu") return {ok:true};
+  const {node_id, selection_token} = p.context.mindmap_node;
+  const names = en ? ["Plan", "Build", "Review"] : ["计划", "实施", "复核"];
+  callHost("host.mindmap.edit", {expected_selection:selection_token,
+    edits:names.map(text => ({parent_id:node_id, text}))});
+  return {ok:true};
+});
+```
+<!-- recipe:end mindmap_node_menu -->
+
 <!-- recipe:start menubar_items -->
 ## `menubar_items` · 系统菜单栏图标
 **用户会这么说**：「在 Mac 系统菜单栏放图标，点菜单收剪贴板文字或拖文字上去存」。
@@ -316,10 +393,29 @@ return{ok:true};
 ```
 <!-- recipe:end menubar_items -->
 
+<!-- recipe:start ai_references -->
+## `ai_references` 项目词典
+
+在 AI 输入框点「引用」查看插件和条目标识及预览。点选后才把预览快照加入当前草稿，可点 × 移除。只有用户发送时，模型才会收到选中的资料。插件收不到草稿，也不能通过此入口发送消息。停用插件后不再提供新候选，已选的快照由用户保留或移除。
+
+File: `manifest.json`
+```json
+{
+"app":"blockmd","schema_version":1,"id":"project-glossary","category":"tools","version":"1.0.0","author":"Block",
+"name":{"zh":"项目词典","en":"Project glossary"},"summary":{"zh":"在对话中引用项目术语。","en":"Reference project terms in chat."},
+"permissions":[],
+"contributes":{"ai_references":[{"id":"release","title":{"zh":"候选版本","en":"Release candidate"},"preview":{"zh":"候选版本需要通过离屏验收。","en":"Release candidates need an offscreen test."}}]},
+"icon":{"view_box":"0 0 24 24","stroke_paths":["M4 5h16v14H4z","M9 5v14"]}
+}
+```
+<!-- recipe:end ai_references -->
+
 <!-- recipe:start panels -->
 ## `panels` · 右侧面板
 **用户会这么说**：「在编辑区右边滑出一个随手草稿面板，边写边记灵感」。
 **要点**：表面 `panel:<id>`（上限 8）；配命令调 `host.ui.toggle_panel` 或绑 `titlebar_buttons.panel` 打开。 外部变更调 `host.ui.refresh({ surface: "panel:pad" })`；`ui:panels`/`storage` 免声明。
+
+启用 AI 后，可在右栏切换 AI 与最近打开的插件面板。切换保留会话和草稿。面板隐藏期间的刷新会合并，再次显示时更新。
 
 File: `manifest.json`
 ```json
@@ -637,6 +733,46 @@ return{ok:true};
 });
 ```
 <!-- recipe:end ignored_dirs -->
+
+<!-- recipe:start converters -->
+## `converters` {#converters}
+
+声明敏感权限 `files:convert`。每个插件最多 16 项，扩展名用 1 到 16 位小写字母或数字，不带点。独立 JS 模块默认导出同步函数，每次调用都有独立的只读沙盒，不能联网或调用宿主接口。
+
+输入包含 `kind`、`extension`、`files:[{name,size}]`。按文件顺序调用 `read()` 到 `null`，每次得到 `{index,data}`，索引从 0 开始，数据为最多 48 KiB 原始字节的 Base64。输出二进制同样用 Base64。输入总计最多 32 MiB、64 个文件，JS 堆上限 64 MiB。默认限时 10 秒，结果 JSON 最多 8 MiB。
+
+| kind | 原生入口与返回值 |
+| --- | --- |
+| `import` | 右键文件树空白处，选文件后返回下例清单。当前笔记本根目录只接受单层文件名，最多 128 个文档和附件、32 条警告。确认后逐项新建，重名跳过，取消保留已完成项 |
+| `export` | 在导出页选择全文或选区，再点插件格式。读取 `markdown` 快照（最多 4 MiB）和其中引用的本地媒体与 `assets/` 附件流。返回 `{data}`。用户在系统对话框选择新文件，插件拿不到保存路径 |
+| `image` | 拖入或粘贴位图时处理当前图片，按检测格式匹配，如 `jpg`。返回 `{data}`，仅接受更小且宽高不增加的 PNG、JPEG 或 WebP。整批限时 750 毫秒，失败保留原图 |
+| `thumbnail` | 可见的文件树附件传入 `version` 和 `size`（64 像素）。返回 `{data}` 静态 PNG 或 JPEG，宽高均不超过指定值。限时 1 秒，结果 JSON 最多 128 KiB，失败显示原图标 |
+
+File: `manifest.json`
+```json
+{
+"app":"blockmd","schema_version":1,"id":"recipe-converters","category":"tools","version":"1.0.0","author":"Block",
+"name":{"zh":"图片笔记","en":"Picture Note"},"summary":{"zh":"从一张 PNG 新建带图笔记。","en":"Import a PNG into a new note."},
+"permissions":["files:convert"],
+"contributes":{"converters":[{"id":"picture","title":{"zh":"图片笔记","en":"Picture Note"},"kind":"import","extension":"png","entry":"convert.js"}]},
+"icon":{"view_box":"0 0 24 24","stroke_paths":["M6 3h9l4 4v14H6z"]}
+}
+```
+
+File: `convert.js`
+```js
+export default function convert(request, read) {
+  let part, data = "";
+  while ((part = read()) !== null) data += part.data;
+  const stem = request.files[0].name.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const name = stem + ".png";
+  return {
+    documents: [{name: stem + ".md", markdown: "![PNG](./" + name + ")"}],
+    attachments: [{name, data}], warnings: []
+  };
+}
+```
+<!-- recipe:end converters -->
 
 <!-- recipe:start file_viewers -->
 ## `file_viewers` · 打开某种格式
@@ -963,6 +1099,45 @@ return{ok:true};
 });
 ```
 <!-- recipe:end block_decorators -->
+
+<!-- recipe:start search_sources -->
+## `search_sources` 搜索待办
+
+在全局搜索的范围菜单中勾选「待办」，输入「归档」即可找到 `- [ ] 归档`。示例只检查前 40 篇中的小笔记，每篇最多 64 KiB。回车打开对应行。附件提取另见[来源协议](../reference/manifest-and-ui-schema.md#search-sources)。
+
+File: `manifest.json`
+```json
+{
+  "app":"blockmd","schema_version":1,"id":"recipe-search","category":"tools","version":"1.0.0","author":"Block",
+  "name":{"zh":"待办检索","en":"Task search"},"summary":{"zh":"搜索未完成的待办。","en":"Find open tasks."},
+  "entry":{"js":"main.js"},"permissions":["notes:read"],
+  "contributes":{"search_sources":[{"id":"tasks","title":{"zh":"待办","en":"Tasks"}}]},
+  "icon":{"view_box":"0 0 24 24","stroke_paths":["M6 3h9l4 4v14H6z"]}
+}
+```
+
+File: `main.js`
+```js
+import { serve, callHost } from "/runtime/block-sdk.js";
+serve((method, p) => {
+  if (method === "plugin.initialize") return {ready:true};
+  if (method !== "plugin.search" || p.source_id !== "tasks") return {};
+  const items = [];
+  for (const {path, size} of callHost("host.notes.list", {}).notes.slice(0, 40)) {
+    if (size > 65536) continue;
+    let content;
+    try { content = callHost("host.notes.read", {path}).content; } catch { continue; }
+    for (const [i, text] of content.split("\n").entries()) {
+      if (/^\s*[-*] \[ \]/.test(text) && text.includes(p.query)) {
+        items.push({path, line:i+1, snippet:[...text].slice(0,160).join("")});
+        if (items.length === p.limit) return {items};
+      }
+    }
+  }
+  return {items};
+});
+```
+<!-- recipe:end search_sources -->
 
 <!-- recipe:start uri_handlers -->
 ## `uri_handlers` · 入站链接路由

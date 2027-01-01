@@ -448,12 +448,15 @@ type FileEntry struct {
 	IsDir      bool
 	IsMarkdown bool
 	ModUnix    int64
+	ModNano    int64 `json:"-"`
 	Size       int64
 	Identity   string `json:"-"`
 	Children   []FileEntry
 }
 
 type SearchHit struct {
+	Source     string // Nonempty only for temporary search results
+	Page       int    // 1-based attachment page
 	Path       string
 	Notebook   string
 	Title      string

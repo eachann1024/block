@@ -32,6 +32,21 @@ func (s *Session) ActiveMindMapCanvas(edit bool) (int, *mindmap.BlockState, erro
 // SetMindMapLayout records the same block undo and collaboration state as
 // the native layout picker. Keep the pre-edit node paths for save rollback.
 func (s *Session) SetMindMapLayout(mode mindmap.LayoutMode) (HostEditRollback, error) {
+	return s.editMindMapCanvas(func(st *mindmap.BlockState, cb mindmap.Callbacks) error {
+		if !st.SetCanvasLayout(mode, cb) {
+			return errors.New("mind map layout is locked")
+		}
+		return nil
+	})
+}
+
+func (s *Session) EditMindMapNodes(edits []mindmap.CanvasEdit) (HostEditRollback, error) {
+	return s.editMindMapCanvas(func(st *mindmap.BlockState, cb mindmap.Callbacks) error {
+		return st.EditCanvasNodes(edits, cb)
+	})
+}
+
+func (s *Session) editMindMapCanvas(apply func(*mindmap.BlockState, mindmap.Callbacks) error) (HostEditRollback, error) {
 	idx, st, err := s.ActiveMindMapCanvas(true)
 	if err != nil {
 		return HostEditRollback{}, err
@@ -39,8 +54,8 @@ func (s *Session) SetMindMapLayout(mode mindmap.LayoutMode) (HostEditRollback, e
 	prev := s.doc.Blocks[idx]
 	rb := s.CaptureHostEditRollback()
 	rb.preEditSnap.mindMap = &mindMapUndo{block: prev.ID, selection: st.HistorySelection()}
-	if !st.SetCanvasLayout(mode, s.mindMapCallbacks(nil, prev.ID, false)) {
-		return HostEditRollback{}, errors.New("mind map layout is locked")
+	if err := apply(st, s.mindMapCallbacks(nil, prev.ID, false)); err != nil {
+		return HostEditRollback{}, err
 	}
 	// Keep the original fence when the body can be replaced verbatim.
 	// The Markdown writer validates CleanSource against the updated block.

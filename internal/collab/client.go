@@ -20,6 +20,7 @@ import (
 )
 
 type RoomClientCallbacks struct {
+	OnConsentedEnd   func(notePath string)
 	OnRemoteMarkdown func(notePath, roomID, markdown string)
 	OnStateChanged   func(notePath, roomID string)
 	OnAwareness      func(notePath, roomID string)
@@ -93,6 +94,12 @@ type RoomClient struct {
 	isFolder        bool
 	folderManifest  []byte
 	previewProvider PreviewProvider
+	endConsent      bool
+	consentPending  bool
+	consentGiven    bool
+	ending          bool
+	snapshots       bool
+	previewRevision uint64
 	previewSeq      uint64
 	previewPending  map[uint64]chan []byte
 
@@ -281,6 +288,10 @@ func (rc *RoomClient) loadLocalCache() {
 
 // StatusSnapshot returns a copy of live connection telemetry safe for UI rendering.
 type ClientSnapshot struct {
+	EndConsent        bool
+	ConsentPending    bool
+	ConsentGiven      bool
+	Snapshots         bool
 	NotePath          string
 	NoteTitle         string
 	Mode              ServerMode
@@ -335,6 +346,10 @@ func (rc *RoomClient) Snapshot() ClientSnapshot {
 		phase = PhaseHostOffline
 	}
 	return ClientSnapshot{
+		EndConsent:        rc.endConsent,
+		ConsentGiven:      rc.consentGiven,
+		ConsentPending:    rc.consentPending,
+		Snapshots:         rc.snapshots,
 		NotePath:          rc.notePath,
 		NoteTitle:         rc.noteTitle,
 		Mode:              rc.mode,
@@ -366,6 +381,7 @@ func (rc *RoomClient) Snapshot() ClientSnapshot {
 func (rc *RoomClient) SetNotePath(newPath, newTitle string) {
 	rc.mu.Lock()
 	rc.notePath = newPath
+	rc.previewRevision++
 	if newTitle != "" {
 		rc.noteTitle = newTitle
 	}
@@ -913,6 +929,13 @@ func (rc *RoomClient) connectionLoop(hostToken string) {
 			return
 		}
 		err, code := rc.connectAndServeOnce(hostToken)
+		rc.mu.RLock()
+		ending := rc.ending
+		rc.mu.RUnlock()
+		if ending {
+			rc.Close()
+			return
+		}
 		if rc.ctx.Err() != nil {
 			return
 		}
@@ -988,6 +1011,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 	guestToken := rc.guestToken
 	deviceHint := rc.deviceHint
 	defaultRole := rc.defaultRole
+	isFolder := rc.isFolder
 	var guestRules map[string]GuestRule
 	if hostToken != "" && len(rc.guestRules) > 0 {
 		guestRules = make(map[string]GuestRule, len(rc.guestRules))
@@ -1019,6 +1043,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		RoomID: roomID,
 		PeerID: peerID,
 		Hello: &HelloPayload{
+			EndConsent:     !isFolder,
 			ProtocolMin:    ProtocolMinVersion,
 			ProtocolMax:    ProtocolMaxVersion,
 			ClientVersion:  "1.0",
@@ -1115,6 +1140,8 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 	notePath := rc.notePath
 	rc.ws = ws
 	rc.sendCh = sendCh
+	rc.endConsent = ack.EndConsent && !isFolder
+	rc.consentGiven, rc.consentPending = false, false
 	rc.phase = PhaseConnected
 	rc.lastError = ""
 	rc.agreedProto = ack.NegotiatedProtocol
@@ -1176,7 +1203,6 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 	// A new guest has nothing to send back. On reconnect compare actual
 	// CRDT state, never just text, so deletes and offline edits survive.
 	rc.mu.RLock()
-	isFolder := rc.isFolder
 	cachedManifest := append([]byte(nil), rc.folderManifest...)
 	rc.mu.RUnlock()
 
@@ -1313,8 +1339,23 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		_ = ws.SetReadDeadline(time.Now().Add(heartbeatTimeout))
 		_, raw, rErr := ws.ReadMessage()
 		if rErr != nil {
+			if hostToken != "" && websocket.IsCloseError(rErr, closeConsentedEnd) {
+				rc.mu.Lock()
+				granted := rc.ending && rc.ws == ws && rc.consentGiven
+				path := rc.notePath
+				rc.mu.Unlock()
+				if granted && rc.callbacks.OnConsentedEnd != nil {
+					rc.callbacks.OnConsentedEnd(path)
+				}
+				return rErr, ErrCodeShareEnded
+			}
 			if websocket.IsCloseError(rErr, closeShareEnded) {
-				rc.setPhaseError(PhaseRevoked, theme.Tr("发起人已结束协同", "Host ended sharing"))
+				rc.mu.Lock()
+				if rc.ws == ws {
+					rc.phase = PhaseRevoked
+					rc.lastError = theme.Tr("发起人已结束协同", "Host ended sharing")
+				}
+				rc.mu.Unlock()
 				exitCode = ErrCodeShareEnded
 			}
 			err = rErr
@@ -1322,6 +1363,15 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		}
 		env, uErr := unmarshalEnvelope(raw)
 		if uErr != nil {
+			continue
+		}
+		if env.Type == MsgEndConsent && hostToken == "" {
+			rc.mu.Lock()
+			if rc.consentPending {
+				rc.consentGiven, rc.consentPending = env.Consent, false
+			}
+			rc.mu.Unlock()
+			rc.notifyStateChanged()
 			continue
 		}
 		if env.Type == MsgPreviewRequest {

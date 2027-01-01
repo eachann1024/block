@@ -12,7 +12,7 @@
 
 ## 1. 目录结构与 `manifest.json` 完整 Schema
 
-插件根目录放 `manifest.json` 及入口或静态资产（原生内容块 `block_types`、语言扩展 `languages`、纯声明式 `file_viewers` 和独立代码块渲染器 `block_decorators`（`block_kind: "code"`）可省略 `entry`；`themes` 皮肤插件**必须**包含 `entry`；单文件工具也可用 `/* @block-plugin {...} */` 内嵌清单粘贴安装）。
+插件根目录放 `manifest.json` 及入口或静态资产（独立转换模块 `converters`、AI 引用 `ai_references`、原生内容块 `block_types`、语言扩展 `languages`、纯声明式 `file_viewers` 和独立代码块渲染器 `block_decorators`（`block_kind: "code"`）可省略 `entry`；`themes` 皮肤插件**必须**包含 `entry`；单文件工具也可用 `/* @block-plugin {...} */` 内嵌清单粘贴安装）。
 
 ```json
 {
@@ -58,7 +58,7 @@
 | `author` | 是 | 非空字符串，禁 Emoji |
 | `summary` | 是 | `LocalizedText`（`zh <= 80` 字符，`en <= 140` 字符，禁 Emoji）；说大白话描述解决什么问题，禁写内部实现或免责声明 |
 | `category` | 推荐（语言包必填） | 商店 5 个展示分类：`"appearance"`（外观）、`"edit"`（编辑）、`"organize"`（整理）、`"ai"`（AI）、`"tools"`（工具，未填默认）；另有 `"language"`（代码高亮，仅搜索或已安装时可见）。已停用的 `"sync"` / `"publish"` 归入 `"tools"`，官方插件须显式填写现行分类 |
-| `entry` | 非纯声明式必填 | `{"js": "main.js"}`（`.js`/`.mjs`，内置 `quickjs-ng` ES module + `/runtime/block-sdk.js`）或 `{"wasm": "plugin.wasm"}`（WASI Preview 1，`.wasm <= 32 MiB`），二选一。**已废弃并拒绝 `entry.command`（含 `null`）**。路径须插件内相对路径、无首尾空白、无任意 `..` 子串、无 `\`/`:`/符号链接。仅声明原生内容块、语言扩展、离线或表格 `file_viewers` 与独立代码块渲染器时可省略（`themes` 必填 `entry`） |
+| `entry` | 非纯声明式必填 | `{"js": "main.js"}`（`.js`/`.mjs`，内置 `quickjs-ng` ES module + `/runtime/block-sdk.js`）或 `{"wasm": "plugin.wasm"}`（WASI Preview 1，`.wasm <= 32 MiB`），二选一。**已废弃并拒绝 `entry.command`（含 `null`）**。路径须插件内相对路径、无首尾空白、无任意 `..` 子串、无 `\`/`:`/符号链接。仅声明 AI 引用、独立转换模块、原生内容块、语言扩展、离线或表格 `file_viewers` 与独立代码块渲染器时可省略（`themes` 必填 `entry`） |
 | `surfaces` | 否 | 仅允许 `["settings_page"]` 或 `[]`（省略等同 `[]`）；其余表面由 `contributes` 自动派生 |
 | `permissions` | 否 | 去重字符串数组，共 **31 项**合法权限（见 §1.2） |
 | `network_domains` | 否 | `<= 64` 项（大小写不敏感去重），约束 `host.http.request` 目标主机与重定向：精确主机（`"api.example.com"`）、显式端口（`"127.0.0.1:8080"`）或子域通配（`"*.example.com"` 匹配一层或多层子域，不含裸域）。仅写主机不限定端口，禁协议前缀/路径/空白。运行时始终拦截未指定/链路本地/`0.0.0.0/8`；配置本字段后普通域名解析到私网/回环 IP 也会被拒（显式 IP 与 `localhost`/`*.localhost` 除外） |
@@ -77,18 +77,18 @@
 
 顶层 `ai.capabilities` 允许 1–32 项。`id` 唯一，和可选 `side_effects` 中的每个标签都匹配 `^[a-z][a-z0-9_-]{0,31}$`，最多 16 个标签。`description` 为 1–240 字单行非空说明。`entry` 为 `settings` 时需声明 `settings_page` 且不填 `command`，为 `command` 时需填 `command` 指向已声明的非隐藏命令。`requires_configuration` 为可选布尔值。说明仅供发现，无法注册或授权操作。旧版宿主严格校验不识别该字段时省略它。
 
-### 1.2 全部 34 项权限三层分类
+### 1.2 全部 36 项权限三层分类
 
-1. **5 类敏感权限（共 19 项，首次安装或升级新增时弹用户确认卡）**：
-   - **笔记与编辑（7 项）**：`table:read`（读取表格）、`table:write`（修改单元格和行列）、`notes:read`（列举/读取/打开笔记及性能快照）、`notes:write`（写入/按版本移入回收站）、`notes:path`（在 `plugin.command` `context.file` 接收本机绝对路径）、`editor:read`（读取编辑器选区）、`editor:write`（向编辑器插入/替换内容）
+1. **5 类敏感权限（共 21 项，首次安装或升级新增时弹用户确认卡）**：
+   - **笔记与编辑（8 项）**：`search:attachments`（本机附件检索）、`table:read`（读取表格）、`table:write`（修改单元格和行列）、`notes:read`（列举/读取/打开笔记及性能快照）、`notes:write`（写入/按版本移入回收站）、`notes:path`（在 `plugin.command` `context.file` 接收本机绝对路径）、`editor:read`（读取编辑器选区）、`editor:write`（向编辑器插入/替换内容）
    - **系统凭据（1 项）**：`system:secrets`（系统钥匙串/凭据管理器中插件隔离凭据）
    - **剪贴板（2 项）**：`system:clipboard_read`、`system:clipboard_write`
-   - **系统文件与外部操作（8 项）**：`commands:execute`（调用内置或其他插件的命令）、`system:trash`（经原生确认移入回收站）、`system:open`（打开链接、定位文件或经安全白名单外部打开文档）、`system:dialogs`（系统打开/保存文件与目录选择框）、`system:fs`（`host.fs.*` 授权路径读写与 `create_asset_url`）、`system:exec`（无 Shell 运行 `exec_allowlist` 程序）、`ai:complete`（调用宿主 AI 或打开 AI 面板）、`events:uri`（允许外部网页或应用经 `blockmd://plugin/<id>/<action>` 链接唤起插件并传入参数）
+   - **系统文件与外部操作（9 项）**：`files:convert`（隔离的导入、导出、图片处理和附件缩略图）、`commands:execute`（调用内置或其他插件的命令）、`system:trash`（经原生确认移入回收站）、`system:open`（打开链接、定位文件或经安全白名单外部打开文档）、`system:dialogs`（系统打开/保存文件与目录选择框）、`system:fs`（`host.fs.*` 授权路径读写与 `create_asset_url`）、`system:exec`（无 Shell 运行 `exec_allowlist` 程序）、`ai:complete`（调用宿主 AI 或打开 AI 面板）、`events:uri`（允许外部网页或应用经 `blockmd://plugin/<id>/<action>` 链接唤起插件并传入参数）
    - **网络访问（1 项）**：`network`（调用 `host.http.request`，推荐用可选的 `network_domains` 限域）
 2. **静默事件订阅（共 3 项，按需声明、不弹确认卡）**：
    - `events:note_saved`（订阅 `note.saved` / `note.deleted` / `note.renamed`）
    - `events:system`（订阅 `system.wake` / `network.changed` / `app.focus` / `notebook.renamed` / `notebook.removed` 及 `host.scheduler.*`）
-   - `events:workspace`（订阅 `file.saved` / `note.opened` / `theme.changed` / `locale.changed`，仅投递已运行沙盒）
+   - `events:workspace`（订阅 `tab.active_changed` / `tab.closed` / `notebook.switched` / `workspace.moved` / `file.saved` / `note.opened` / `theme.changed` / `locale.changed`，仅投递已运行沙盒）
 3. **默认放行权限（共 12 项，全系统统一免显式声明）**：
    - `storage`、`system:notify`、`system:badge`，以及全部 9 项 `ui:*`（`ui:titlebar`、`ui:settings`、`ui:commands`、`ui:panels`、`ui:status`、`ui:notify`、`ui:sidebar`、`ui:appearance`、`ui:menubar`）。
    - **统一免声明**：所有 `ui:*`（含 `stages`、`themes`、`ignored_dirs`、`block_decorators` 对应 UI 权限）在运行期与本地开发轨统一免显式声明；若旧清单已写仍兼容，删除冗余权限时请同步删掉 `permission_reasons` 中对应的键。纯语言扩展必须保持 `permissions: []`。
@@ -910,9 +910,9 @@ Bento 空间占比分布图，支持点击图块查看明细。
 
 - 表面标识：`"settings_page"`（来自 `manifest.surfaces`）、`"settings_section:<id>"`、`"panel:<id>"`、`"sidebar_section:<id>"`、`"dialog:<id>"`。宿主按 `(plugin_id, notebook_root, surface)` 独立隔离加载态、表单值、忙碌态与定时刷新。
 - 所有贡献项 `id` 须匹配 `^[a-z][a-z0-9_-]{0,31}$` 且同类唯一。
-- 数量上限：`titlebar_buttons` 3、`settings_sections` 8、`commands` 64、`page_menu` 16、`editor_menu` 16、`slash_menu` 16、`sidebar_menu` 16、`tab_menu` 16、`panels` 8、`sidebar_sections` 4、`file_badges` 4、`file_icons` 1、`ignored_dirs` 32、`backdrops` 8、`block_types` 8、`block_decorators` 8、`themes` 8、`inline_views` 8、`stages` 8、`file_viewers` 16、`status_items` 4、`dialogs` 16、`menubar_items` 2、`languages` 16、`uri_handlers` 16。
+- 数量上限：`titlebar_buttons` 3、`settings_sections` 8、`commands` 64、`page_menu` 16、`editor_menu` 16、`slash_menu` 16、`sidebar_menu` 16、`tab_menu` 16、`ai_references` 32、`table_column_menu` 8、`mindmap_node_menu` 8、`panels` 8、`sidebar_sections` 4、`file_badges` 4、`file_icons` 1、`ignored_dirs` 32、`backdrops` 8、`block_types` 8、`block_decorators` 8、`themes` 8、`inline_views` 8、`stages` 8、`file_viewers` 16、`status_items` 4、`dialogs` 16、`menubar_items` 2、`languages` 16、`converters` 16、`search_sources` 8、`uri_handlers` 16。
 
-### 4.2 全部 25 类 `contributes` 字段速查
+### 4.2 `contributes` 字段速查
 
 > 每一类都有一个可直接安装的最小插件：见 [模板 06 · 挂载点菜谱](../templates/06-contributes-recipes.md)，或用 MCP `get_plugin_guide("<键名>")` 只取那一类。
 
@@ -926,10 +926,13 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `settings_sections` | `id`、`title`、`tab`（`"ai"`\|`"appearance"`\|`"folders"`\|`"shortcuts"`）、可选 `icon`；派发表面 `settings_section:<id>`（常规设置优先放 `settings_page`） |
 | `commands` | 可用 `allow_plugin_calls: true` 公开某条可见命令，默认仅用户可调用。`id`、`title`、可选 `icon`、`shortcut`（如 `"cmd-alt-p"`，宿主保留键优先）、`hidden`（`true` 时不可配 `shortcut`，不入命令面板/快捷键设置）。非隐藏命令自动托管到「设置 → 快捷键」与插件页底部 |
 | `page_menu` | 页面右上角 `…` 菜单（全页面可见）：`id`、`title`、`command`、可选 `icon`（与可见顶栏按钮同命令时自动去重） |
-| `editor_menu` | Markdown 正文、源码编辑器及表格单元格的右键菜单。使用 `id`、`title`、`command` 和可选的 `icon`。 |
-| `slash_menu` | Markdown 块编辑器空段输入 `/` 或 `、`，也可点空段旁的加号。必填 `id`、`title` 和本插件已声明的 `command`。可选 `icon`、`keywords`（最多 24 个非空单行字符串，每个最多 64 字节）、整数 `order`（−1000 至 1000，默认 0）。负数在内置项之前，其余在之后，按数值升序排列。同值保留插件和清单顺序。搜索按匹配度排序，同分保留原顺序。 |
-| `sidebar_menu` | 左侧文件树右键菜单（**仅当前激活笔记本内路径**）：`id`、`title`、`command`、可选 `icon`、`targets`（`["note"]` 默认，或 `["note", "folder"]`） |
+| `editor_menu` | Markdown 正文、源码编辑器及表格单元格的右键菜单。使用 `id`、`title`、`command` 和可选的 `icon`。正文可另设 `placement` 和显示条件，见[正文命令](#text-commands)。 |
+| `slash_menu` | Markdown 块编辑器空段输入 `/` 或 `、`，也可点空段旁的加号。必填 `id`、`title` 和本插件已声明的 `command`。可选 `icon`、`keywords`（最多 24 个非空单行字符串，每个最多 64 字节）、整数 `order`（−1000 至 1000，默认 0）。负数在内置项之前，其余在之后，按数值升序排列。同值保留插件和清单顺序。搜索按匹配度排序，同分保留原顺序。动态候选可加 `suggest:true`。 |
+| `sidebar_menu` | 左侧文件树右键菜单（**仅当前激活笔记本内路径**）：`id`、`title`、`command`、可选 `icon`、`targets`（`["note"]` 默认，或 `["note", "folder"]`）。启用多选需 `multi_select: true` 和 `notes:read` |
+| `table_column_menu` | 可编辑原生表格列头右键。声明 `id`、`title`、`command` 和 `table:read`。 |
+| `mindmap_node_menu` | 内嵌或全屏导图节点右键。声明 `id`、`title`、`command` 和 `editor:read`，可选 `icon`。 |
 | `tab_menu` | 顶部标签页右键菜单（支持笔记本外文件页）：`id`、`title`、`command`、可选 `icon` |
+| `ai_references` | 静态引用。每条提供唯一 `id`，双语单行纯文本 `title` 和 `preview` 各限 48 和 256 个字符。用户点选后加入草稿，发送内容与预览一致。独立使用无需入口或权限。 |
 | `panels` | 右侧边栏面板：`id`、`title`、`icon`；表面 `panel:<id>`，经 `host.ui.open_panel`/`toggle_panel` 控开关 |
 | `sidebar_sections` | 左侧栏文件树下方折叠卡片：`id`、`title`、`icon`、可选 `collapsible`/`default_collapsed`；表面 `sidebar_section:<id>` |
 | `file_badges` | 文件树行尾角标（单行最多占两个位置，每作用域上限 `512` 条，`text <= 4`、`tooltip <= 120` 禁 Emoji）：`id`、`icon`、可选 `tooltip`；经 `host.sidebar.set_badges` 推送 |
@@ -939,13 +942,15 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `status_items` | 底部状态栏（`text <= 40` 禁 Emoji、`tooltip <= 200`，空 `text` 隐藏，**不支持自绘复杂图标组合**）：`id`、可选 `text`（`LocalizedText`）、`command`、`icon`；经 `host.status.set` 动态更新 |
 | `dialogs` | 模态弹窗：`id`、`title`、可选 `width`（`320`–`720`，默认 `460`）、`icon`；表面 `dialog:<id>`，经 `host.ui.open_dialog` 打开并返回 `dialog_token` |
 | `menubar_items` | 系统菜单栏图标（**仅绘制 `stroke_paths`/`accent_paths`，只写 `fill_paths` 会隐形！**）：`id`、`icon`、`tooltip` 及 `command`/`menu`（互斥，`menu <= 16`，支持 `separator: true` 与 `input: "clipboard"` 需 `system:clipboard_read`；动态 `host.menubar.set <= 20` 项、`title <= 16`、`payload <= 4096B` 仅内存态）/`drop`（`command`、`accept`、`extensions <= 32`，**拖放仅 macOS 支持**）至少其一。命令触发显 `…`，结束短显 `status` **4 秒**（后台发系统通知，macOS 裸二进制无法发系统通知） |
-| `block_types` | 最多 8 种原生块。用 `id`、`language`、`title` 声明，可选 `preview_view`、`style`、`template`、`icon`、`keywords`、`order`。[会议清单示例](../templates/06-contributes-recipes.md#block-types-会议清单)。`style` 可用 `card`（默认）、`checklist` 和 `fields`。 |
+| `block_types` | 最多 8 种原生块。用 `id`、`language`、`title` 声明，可选 `preview_view`、`snapshot_renderer`、`style`、`template`、`icon`、`keywords`、`order`。[会议清单示例](../templates/06-contributes-recipes.md#block-types-会议清单)。`style` 可用 `card`（默认）、`checklist` 和 `fields`。 |
 | `block_decorators` | `block_kind: "code"` 用 `id`、`language`、`renderer` 注册代码块，下文有示例。普通装饰用`id`、`signature_prefix`（`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`）、`default_callout`（`note`\|`tip`\|`important`\|`warning`\|`caution`）、可选 `block_kind`（`quote`\|`paragraph`\|`callout`）、`legacy_tag_prefix`、`callout_by_kind`、`empty_placeholder` |
 | `themes` | 外部 JSON 主题皮肤（**必须搭配 `entry`**，全局单活互斥）：`id`、`title`、`file`（相对 `.json <= 512 KiB`，严格解码禁未知字段，规范见 §4.5）；经 `host.ui.set_theme_skin` 切换 |
 | `inline_views` | 每项需要 `id`、双语 `title`、正整数 `state_version` 和匹配条件。可选 `default_height` 为 180 至 1600，默认 480。见[示例](../templates/06-contributes-recipes.md#inline-views)。 |
 | `stages` | 离线 WebView 舞台（全局单活，不随 `appZoom` 缩放，`Esc` 可关闭）：`id`、`title`、`entry`（`web/` 内 HTML）、`full_window`（`true` 时 `:root` 注入 `--stage-titlebar-height`/`--stage-inset-left`/`--stage-inset-right`，顶栏写 `--app-region: drag`、按钮 `no-drag`） |
 | `file_viewers` | 原生表格用 `renderer: "table"` 和 `separator`，省略 `entry`，详见[模板 04](../templates/04-large-file-viewer.md)。以下为网页模式。按标签页隔离的离线文件查看器/编辑器（LRU 最多 6 页，独立缩放 `0.25..4.0`；只读零 `main.js` 零权限；文件树遵循用户的「显示非 Markdown 文件」设置）：`id`、`title`、`extensions`（1–32 项）、`entry`（`web/` 内路径）、可选 `icon`、`editable`（`true` 需 `notes:write`/`system:fs` 解锁 `markDirty`/`save`）、`os_assoc`（默认 `true`）、`priority`（`-1000`..`1000`，默认 `85`，宿主将自动匹配优先级限制为最高 `85`） |
 | `languages` | 零进程零权限语法高亮（`category: "language"`、`permissions: []`），单行正则超时 `15ms`，详见 §6 |
+| `converters` | [文件转换](../templates/06-contributes-recipes.md#converters)需 `files:convert`。每项含 `id`、双语 `title`、`kind`、`extension` 和独立 JS 模块 `entry`。只有转换器时可省略顶层 `entry`。 |
+| `search_sources` | [全局搜索来源](#search-sources)，每项含唯一 `id` 和双语 `title`，每种语言最多 160 字节。附件来源另填非空 `extensions`。 |
 | `uri_handlers` | 入站 `block://plugin/<id>/<action>?...` 与 `blockmd://plugin/<id>/<action>?...` 链接路由（上限 16，须声明敏感权限 `events:uri`）：`action`（匹配 `^[a-z0-9][a-z0-9_-]{0,47}$`，同插件唯一）、`title`（`LocalizedText`）、可选 `description`（`LocalizedText`）。宿主拒绝含 `user@`、超 32 KiB、含 NUL 及未声明 action，向 `plugin.uri` 投递 `{action, raw_url, path, query, query_all, fragment, timestamp}`（可选返回 `message`/`status`、`body`、`tone`、`open_path`、`reveal_path`） |
 
 ### 一个渲染器适配桌面、协同网页和手机
@@ -964,34 +969,56 @@ export default function render({code, language}) {
 - 可返回 `title`、`rows`（最多 256 行）和一张图。`image` 传 PNG 的 Base64 正文，`svg` 传静态 SVG 字符串，两者选一。SVG 用基础形状、路径、文本和颜色属性，省去脚本、样式、事件和外部引用。
 - `rows` 每项用 `label`、可选 `value` 展示文字。`line` 从 1 开始，绑定围栏内的原文行。带 `task: true` 时，行内须有 Markdown 任务标记，如 `- [ ] 带相机`。Block 负责更改、撤销、只读权限和协同同步。
 - 发起人的 Block 为访客提供加密预览。访客设备只显示结果。未安装、超限或渲染失败时保留源码。
+- 交互块可在同一 `block_types` 条目中声明 `"preview_view":"plot","snapshot_renderer":"snapshot.js"`。发起人在单篇笔记协同面板开启「向访客分享图表快照」后，Block 先核对插件对共享笔记所在笔记本的访问权限，再按上述渲染器限制运行本地脚本。只传回校验过的静态 SVG 或 PNG，忽略行控件和标题。示例见 `examples/block-web/snapshot.js`。快照来自围栏源码，桌面页面、滑块状态和脚本留在本机。默认关闭，关闭后停止发送，已收到的图片无法收回。失败时保留原生预览或源码。
+
+### 搜索来源 {#search-sources}
+
+全局搜索的范围菜单列出当前笔记本可用的来源。用户每次打开搜索时自行勾选，最多同时选 4 个。勾选后才会处理当前输入。关闭搜索、切换笔记本或撤销授权会清除临时索引和结果。每组最多 20 条。点击或回车由宿主打开目标。各来源在独立的本机只读沙盒中运行，不能联网、调用 AI 或写入。超时或失败时仍可搜索笔记。
+
+- 普通来源声明 `notes:read`，见[待办示例](../templates/06-contributes-recipes.md)。`plugin.search` 收到 `{source_id,query,limit}`，查询最长 1024 字节，限时 1.5 秒。可调用 `host.notes.list`、`host.notes.read` 和 `host.storage.get`。返回 `{"items":[{"path":"项目.md","line":3,"title":"待办","snippet":"归档"}]}`。路径须为当前笔记本内可见 Markdown 文件的相对路径，行号从 1 开始，省略时打开文件。标题和片段分别最多 256 和 1024 字节。
+- 附件来源声明 `search:attachments`，例如 `{"id":"scan","title":{"zh":"扫描件","en":"Scans"},"extensions":["pdf","png"]}`。可选格式有 `pdf`、`png`、`jpg`、`jpeg`、`webp`。宿主读取匹配文件，含附件目录，跳过隐藏项、忽略目录和符号链接。每个文件最多 8 MiB，每轮最多缓存 128 个文件、4096 页、8 MiB 文本，限时 6 秒。
+- `plugin.extract_pages` 收到 `{source_id,path,version,base64}`，没有查询词，也不能调用宿主接口。用随包提供的本地提取器解析内容，原样返回文件版本和页码，例如 `return {version:p.version,pages:[{page:2,text:"发票号 AX-123"}]}`。每个文件最多 512 页、1 MiB 文本，每页最多 256 KiB。页码从 1 开始且不重复，图片只用第 1 页。版本不符时丢弃结果。宿主按页检索并打开对应 PDF 页，文件被替换或删除时旧页失效。
 
 ### 4.3 `plugin.command` 的 `context` 全量字段表
 
 | 字段 | 出现条件 | 说明 |
 | --- | --- | --- |
-| `source` | 始终存在 | `"palette"` \| `"shortcut"` \| `"titlebar"` \| `"page_menu"` \| `"editor_menu"` \| `"slash_menu"` \| `"sidebar_menu"` \| `"tab_menu"` \| `"status"` \| `"menubar"` \| `"menubar_drop"` \| `"plugin"` |
+| `source` | 始终存在 | `"palette"` \| `"shortcut"` \| `"titlebar"` \| `"page_menu"` \| `"editor_menu"` \| `"selection_toolbar"` \| `"block_menu"` \| `"slash_menu"` \| `"sidebar_menu"` \| `"tab_menu"` \| `"table_column_menu"` \| `"mindmap_node_menu"` \| `"status"` \| `"menubar"` \| `"menubar_drop"` \| `"plugin"` |
+| `table_column` | `table_column_menu` | `{selection_token, column, row, rows}`。文件列号、首个数据行号从 1 起算，行数不含表头。只可调用 `host.table.read` 和 `host.table.edit`（需 `table:write`），另可记日志和读私有存储。 |
+| `mindmap_node` | `mindmap_node_menu` | `{selection_token, node_id}`。主选节点和当前版本。只可调用 `host.mindmap.selection` 和 `host.mindmap.edit`（需 `editor:write`），另可记日志和读私有存储。 |
 | `caller_plugin_id` | `source` 为 `plugin` 时 | 发起调用的插件 ID。跨插件调用只传这两个上下文字段 |
 | `note` | 活动笔记或右键笔记本内文件时 | 相对当前笔记本的 `/` 路径（笔记本外文件或文件夹时为空） |
+| `sidebar_selection` | 文件树多选 | 最多 256 项只读快照，每项含相对路径 `path` 和目录标记 `folder`。非 Markdown 文件另需 `notes:path`。见[多选与工作区事件](../templates/03-file-tree-and-open.md) |
 | `folder` | `sidebar_menu` 右键文件夹时 | 文件夹相对路径（此时 `note` 为空） |
 | `file` | 需声明 `"notes:path"` | 目标本机绝对路径（含非 Markdown 文件与笔记本外文件；无打开标签时为空） |
 | `selection` | 需声明 `"editor:read"` | 编辑器当前选中文本 |
+| `block` | `block_menu` | 当前块的 `id`、`version`、`kind` 和纯文本 `text`，均为字符串 |
 | `menubar_item` | 菜单栏来源 | 触发的 `menubar_items[].id` |
-| `payload` | 动态菜单栏项触发时 | `host.menubar.set` 写入的载荷字符串（`<= 4096` 字节） |
+| `payload` | 动态菜单栏项或斜杠候选触发时 | `host.menubar.set` 写入的载荷字符串（`<= 4096` 字节）。点选动态斜杠候选时为候选 ID |
 | `kind` | 菜单栏拖放或 `input: "clipboard"` | `"files"` \| `"image"` \| `"text"`（一次只下发一种，按文件 > 图片 > 文本优先） |
 | `files` | `kind` 为 `"files"` 或 `"image"` | 本机绝对路径数组（`<= 50` 项；剪贴板图片存为临时 PNG，24 小时后自动清理） |
 | `text` | `kind` 为 `"text"` | 文本内容（`<= 64 KiB`） |
 
-`plugin.command` 返回 `result`（均可选）：`ok`、`tone`、`status`（非空时弹右上角 Toast，菜单栏后台态改发系统通知并在图标旁短显 4s）、`body`、`action`、`show_plugin_icon`、`copy_text`（需 `system:clipboard_write`，后台态也能安全写剪贴板）。
+`plugin.command` 返回 `result`（均可选）：`block_result`、`ok`、`tone`、`status`（非空时弹右上角 Toast，菜单栏后台态改发系统通知并在图标旁短显 4s）、`body`、`action`、`show_plugin_icon`、`copy_text`（需 `system:clipboard_write`，后台态也能安全写剪贴板）。
 
 选择斜杠命令后，Block 清除触发文字，再发送 `source: "slash_menu"`。该次命令的 `host.editor.insert` 会校验触发时的插入位置。笔记、内容或光标已变时停止写入。多块内容请合并为一次插入。
+
+#### 正文命令 {#text-commands}
+
+复用 `commands` 中的命令。以下扩展都需 `editor:read`。修改文字或转换块另需 `editor:write`。不填 `placement` 仍为右键菜单。
+
+- 选区浮栏可声明 `{"id":"translate","title":{"zh":"翻译","en":"Translate"},"command":"translate","placement":"toolbar","when":"single_block"}`。默认 `when:"selection"` 允许跨块选区，`single_block` 只允许同一块。点击时只传 `source:"selection_toolbar"` 和 `selection`。内容或选区变化后，旧命令不能再通过 `host.editor.insert` 写入。
+- 左侧块菜单在 `editor_menu` 项上设 `"placement":"block","block_types":["paragraph"]`。类型可选 `paragraph`、`heading`、`bullet`、`numbered`、`todo`、`quote`。点击时只传 `source:"block_menu"` 和 `block`。原样回传 `id` 和 `version`，例如 `return {block_result:{id,version,kind:"todo"}}`。转换为标题时用一级标题。宿主保留行内格式，支持一次撤销，拒绝过期结果和块命令中的 `host.editor.insert`。
+- 给普通文字加临时虚线时，返回 `{block_result:{id,version,hints:[{start:0,end:2,tip:"术语说明"}]}}`。范围从 0 起，按 Unicode 码点计算，不含结束位置。只接收升序、不重叠的范围，避开链接、图片和行内代码。最多 8 条，每段最多 128 个码点，单行提示最多 96 个码点。每个编辑器只保留最近一组，改文失效，可从块菜单隐藏。提示不写入 Markdown。
+- `slash_menu` 项加 `"suggest":true`。输入 `/日报` 时，`plugin.slash_suggest` 收到 `{"id":"daily","query":"日报"}`，只含菜单项 ID 和查询片段（无空格，最多 256 字节）。可读 `host.storage.get`，其他宿主调用被拒绝。返回 `{"items":[{"id":"recent","title":"最近的模板"}]}`。ID 遵循挂载项规则，单行标题最多 64 个码点。合计最多 6 条，查询预算 500 毫秒。超时保留静态项。点选后才调用该项原有命令，`context.payload` 为 `"recent"`。
 
 ### 4.4 统一菜单、缩放托管边界与保留快捷键黑名单
 
 - **全托管菜单与缩放边界**：
-  - 原生 UI 与 6 类应用内菜单（`editor_menu`、`slash_menu`、`page_menu`、`sidebar_menu`、`tab_menu`、`titlebar_buttons[].menu`）均由宿主统一渲染，**自动随全局窗口缩放 `appZoom`（`70%–130%`）等比缩放**。
+  - 原生 UI 与 应用内菜单（`editor_menu`、`slash_menu`、`page_menu`、`sidebar_menu`、`tab_menu`、`table_column_menu`、`mindmap_node_menu`、`titlebar_buttons[].menu`）均由宿主统一渲染，**自动随全局窗口缩放 `appZoom`（`70%–130%`）等比缩放**。
   - 当用户在编辑器内调整正文缩放（`70%–130%`）时，**`editor_menu` 与 `slash_menu` 会随正文自动同步缩放**，插件无需任何适配。
   - **3 个不随 `appZoom` 缩放的例外**：① `stages` WebView（独立于 `appZoom`，`full_window: true` 时注入 DIP 尺寸 CSS 变量）；② `file_viewers` WebView（按标签页保存独立缩放 `0.25..4.0` + 双指捏合）；③ `menubar_items`（OS 原生系统菜单）。
-  - **应用内菜单硬性限制**：不支持多级子菜单、分组分隔线（仅 `menubar_items` 支持 `separator: true`）、禁用态或自定义材质/字号/颜色样式；`page_menu`/`editor_menu`/`slash_menu`/`sidebar_menu`/`tab_menu` 均**不显示快捷键提示**（`titlebar_buttons[].menu` 附加菜单可以显示快捷键）。
+  - **应用内菜单硬性限制**：不支持多级子菜单、分组分隔线（仅 `menubar_items` 支持 `separator: true`）、禁用态或自定义材质/字号/颜色样式；`page_menu`/`editor_menu`/`slash_menu`/`sidebar_menu`/`tab_menu`/`table_column_menu`/`mindmap_node_menu` 均**不显示快捷键提示**（`titlebar_buttons[].menu` 附加菜单可以显示快捷键）。
   - 多步选择可让菜单命令打开 `dialogs`，常驻操作放在 `panels`，复杂自绘用 `stages`。
 - **宿主保留快捷键黑名单**（命中以下组合键时插件 `commands[].shortcut` 运行期直接被忽略）：
   - 固定应用键：`cmd-,`/`o`/`q`/`s`/`w`、`cmd-shift-p`/`t`、macOS `cmd-alt-f`、非 mac `cmd-h`/`ctrl-f4`；
@@ -1062,13 +1089,13 @@ export default function render({code, language}) {
   - 舞台需要联网数据时，从 `window.blockView.invoke` 到 `plugin.stage_action`，再由入口以 `network` 权限调用 `host.http.request`。文件查看器声明 `invoke:true` 后，使用相同的 `invoke` 和 `onEvent`，由 `plugin.viewer_action` 处理。用户点击外部链接可由前台插件用 `system:open` 调用 `host.system.open_url`。见 [联网示例](workflows.md#network)（`patterns/network`）。
   - 同源流响应（`/__block_file__`、`/web/*`、`/__asset/<token>/<name>`）采用 `http.ServeContent` 原生支持 HTTP `Range`，严禁加 `Content-Disposition: attachment`；
   - 自动采集前端 `window.onerror`、`unhandledrejection` 与 `console.error`（每页最多 30 条）上报宿主供「复制报错给 AI」使用；`apps-dev` 插件自动开启 DevTools。
-  - `stages` 在 `full_window: true` 时自动往 `:root` 注入 `--stage-titlebar-height`、`--stage-inset-left`、`--stage-inset-right` 三个 CSS 变量（顶栏拖动手柄写 `--app-region: drag`、按钮 `no-drag`）；`Esc` 在无弹窗时直接关闭 Stage。注意 `stages` 不会自动注入 `palette` 或 `dataset.theme`，需自行通过 `getInitState()` 与 `onEvent("theme.changed")` 适配主题。
+  - `stages` 在 `full_window: true` 时自动往 `:root` 注入 `--stage-titlebar-height`、`--stage-inset-left`、`--stage-inset-right` 三个 CSS 变量（顶栏拖动手柄写 `--app-region: drag`、按钮 `no-drag`）；`Esc` 在无弹窗时直接关闭 Stage。舞台不会设置 `dataset.theme`，用 `getInitState()` 的 `palette` 和 `onEvent(fn)` 适配主题。
 
 ### 5.1 `window.blockView` 方法全表
 
 | 方法 | 适用表面 | 参数与返回值 | 说明 |
 | --- | --- | --- | --- |
-| `getFileInfo()` | `file_viewers` | `() => Promise<{ plugin_id, viewer_id, path, name, ext, size, editable, readonly, theme, dark, locale, palette }>` | 笔记本内 `path` 为相对路径，笔记本外仅返回文件名；`palette` 含 `{ theme, dark, bg, fg, cardBg, border }` |
+| `getFileInfo()` | `file_viewers` | `() => Promise<{ plugin_id, viewer_id, path, name, ext, size, editable, readonly, theme, dark, locale, palette }>` | 笔记本内 `path` 为相对路径，笔记本外仅返回文件名；`palette` 含 `{ theme, dark, bg, fg, cardBg, border, glass, highContrast, reduceTransparency }` |
 | `getFileUrl()` | `file_viewers` | `() => Promise<string>` | **异步 Promise（必 `await`）**，返回同源 Range 流 URL（`"/__block_file__?v=<rev>"`），大文件/PDF/媒体首选 |
 | `readText()` | `file_viewers` | `() => Promise<string>` | 读取当前绑定文件的 UTF-8 文本（已取消 16 MiB 截断，大文件仍建议用 `getFileUrl()` 流式读） |
 | `readBase64()` | `file_viewers` | `() => Promise<string>` | 读取当前绑定文件的 Base64 编码（已取消 32 MiB 截断，大二进制仍应走 `getFileUrl()`） |
@@ -1077,12 +1104,14 @@ export default function render({code, language}) {
 | `openWithDefaultApp()` | `file_viewers` | `() => Promise<{ ok: true }>` | 窗口聚焦态下用系统默认软件打开当前绑定文件（硬禁可执行与脚本文件；Stage 中请通过 `invoke` 调用 `host.system.open_file`） |
 | `revealInFolder()` | `file_viewers` | `() => Promise<{ ok: true }>` | 窗口聚焦态下在 Finder / 资源管理器中高亮定位当前绑定文件（Stage 中请通过 `invoke` 调用 `host.system.reveal`） |
 | `reportError(detail)` | `file_viewers` / `stages` | `(detail: string) => Promise<void>` | 主动上报前端错误到宿主（返回 `Promise<void>`，单页自动捕获最多 30 条） |
-| `onThemeChange(fn)` | `file_viewers` | `(fn: (palette) => void) => unsub` | 监听亮/暗主题切换；同时支持定义全局回调 `window.__blockSetTheme = (mode, palette) => ...` 与 `document.documentElement.dataset.theme` |
+| `onThemeChange(fn)` | `file_viewers` | `(fn: (palette) => void) => unsub` | 监听色板和对比度变化；同时支持定义全局回调 `window.__blockSetTheme = (mode, palette) => ...` 与 `document.documentElement.dataset.theme` |
 | `getInitState()` | `inline_views` | `() => Promise<object>` | 本地视图的来源、实例及上次保存的状态，见下方字段说明 |
+| `requestPlacement(target)` | `inline_views` | `(target: "side" \| "float" \| "full") => Promise<boolean>` | 仅在当前页面的点击回调中请求已声明布局。返回是否进入请求队列，实际布局以通知为准 |
+| `reportError(category, suggestion?)` | `inline_views` | `(category: "input" \| "load" \| "render", suggestion?: "retry" \| "source") => Promise<void>` | 结束本次预览。仅传类别和建议，不传源码、网址、异常文本或堆栈 |
 | `saveState(value)` | `inline_views` | `(value: unknown) => Promise<void>` | 保存本机 JSON 状态，最多 32 KiB |
 | `invoke(action, payload)` | `inline_views`, `file_viewers` | `(action: string, payload?: unknown) => Promise<unknown>` | 本地视图和启用调用的查看器分别使用 `plugin.inline_action` 和 `plugin.viewer_action` |
-| `onEvent(fn)` | `inline_views`, `file_viewers` | `(fn: (ev) => void) => unsub` | 仅接收本实例在调用期间通过 `host.inline.emit` 发来的事件 |
-| `getInitState()` | `stages` | `() => Promise<{ plugin_id, stage_id, route, locale, dark, ...stateFields }>` | **将 `host.stage.open` 传入的 `state` 对象直接铺平到顶层**（非对象时放 `value`），并附加 `plugin_id`/`stage_id`/`route`/`locale`/`dark`（**无 `state` 包装层，无 `theme` 字段**） |
+| `onEvent(fn)` | `inline_views`, `file_viewers` | `(fn: (ev) => void) => unsub` | 接收本实例的 `host.inline.emit` 事件。行内页还会收到宿主的主题和布局事件 |
+| `getInitState()` | `stages` | `() => Promise<{ plugin_id, stage_id, route, locale, dark, palette, ...stateFields }>` | **将 `host.stage.open` 传入的 `state` 对象直接铺平到顶层**（非对象时放 `value`），并附加 `plugin_id`/`stage_id`/`route`/`locale`/`dark`/`palette`（保留已有同名字段，**无 `state` 包装层，无 `theme` 字段**） |
 | `invoke(action, payload)` | `stages` | `(action: string, payload?: any) => Promise<any>` | 调用后端 `main.js` 的 `plugin.stage_action` 并返回结果 |
 | `onEvent(fn)` | `stages` | `(fn: (ev) => void) => unsub` | 监听 `"stage.state"`、`"theme.changed"`、`"locale.changed"` 及 `host.stage.emit` 推送事件 |
 | `close()` | `stages` | `() => Promise<void>` | 请求宿主关闭当前舞台 WebView |
@@ -1099,7 +1128,11 @@ export default function render({code, language}) {
 
 每张卡片使用独立的临时浏览会话。收起或卸载会取消当前请求。禁用插件或隐藏视图后，原实例失效。重新启用后可刷新或再次打开卡片。插件重新安装或状态版本变更后需重新选择。
 
-- `getInitState()` 返回 `{view_id,instance_id,url,language,code,state,state_version,dark,locale}`。`saveState(value)` 保存不超过 32 KiB 的 JSON，不保存凭据和原始链接。
+- `getInitState()` 返回 `{view_id,instance_id,url,language,code,state,state_version,dark,locale,palette,layout,placements}`。`saveState(value)` 保存不超过 32 KiB 的 JSON，不保存凭据和原始链接。
+- 行内页和舞台通过 `onEvent(({event,payload}) => …)` 接收 `theme.changed`，文件查看器通过 `onThemeChange(fn)` 接收同样的色板。用 `dark`、纸面色 `bg`、文字色 `fg` 和 `highContrast` 重绘内容。只改自己的页面样式。
+- `layout` 和 `layout.changed` 的载荷是 `{placement,stacked,width,height,available:{x,y,width,height}}`。布局为 `inline`、`side`、`float` 或 `full`。尺寸为逻辑像素，可用区域以页面左上角为原点，扣除滚动裁剪和顶部工具栏。拖动期间每 50 毫秒合并通知，布局切换立即通知。
+- 用 `button.onclick = () => window.blockView.requestPlacement("full")` 请求放大。宿主可拒绝，未提供该方法时用宿主按钮。菜单先在本页面的 `keydown` 中调用 `preventDefault()` 消费 Esc。只有未处理的单次 Esc 才请求返回正文，不监听其他页面。
+- 例如 `await window.blockView.reportError("input","source")`。Block 提供重试，围栏另有查看源码。链接视图不能建议 `source`。旧版缺该方法时在页面内显示简短提示。
 - `invoke(action,payload)` 调用入口 `plugin.inline_action`，参数为 `{view_id,instance_id,action,payload}`，不授予用户手势。每实例同时一次，开始间隔至少 100 ms，15 秒超时。动作和事件名匹配 `^[a-z0-9][a-z0-9_-]{0,47}$`。
 - `onEvent(fn)` 接收本次调用经 `host.inline.emit` 发来的 `{event,payload}`。请求载荷、响应和事件各限 64 KiB。联网只在入口使用 `host.http.request`，必须授权 `network` 并声明非空 `network_domains`，重定向同样受限。
 

@@ -20,16 +20,18 @@ var hostMethodSpecsTable = []HostMethodSpec{
 	},
 	{
 		Method: "host.table.edit", Permission: "table:write",
-		Summary: APIText{Zh: "改写一个矩形区域，或插入、删除单行或单列并保存。", En: "Set a range or insert or delete one row or column and save."},
+		Summary: APIText{Zh: "改写矩形区域、增删行列或在列头菜单确认批量删行。", En: "Set a range, insert or delete a row or column, or confirm batch row deletion from a column menu."},
 		Params: []APIFieldSpec{
-			{Name: "op", Type: `"set" | "insert_row" | "delete_row" | "insert_column" | "delete_column"`, Required: true, Note: APIText{Zh: "插入位置在指定行或列之前。末尾追加时传总数加 1。", En: "Insert before the given row or column. Use the current count plus one to append."}},
+			{Name: "op", Type: `"set" | "insert_row" | "delete_row" | "insert_column" | "delete_column" | "delete_rows"`, Required: true, Note: APIText{Zh: "插入位置在指定行或列之前。末尾追加时传总数加 1。", En: "Insert before the given row or column. Use the current count plus one to append."}},
 			{Name: "expected_selection", Type: "string", Required: true, Note: APIText{Zh: "传入 host.table.read 的 selection_token。", En: "Use selection_token from host.table.read."}},
 			{Name: "row", Type: "number", Note: APIText{Zh: "行操作和 set 必填，从 1 起算。", En: "One-based row for row operations and set."}},
 			{Name: "column", Type: "number", Note: APIText{Zh: "列操作和 set 必填，从 1 起算。", En: "One-based column for column operations and set."}},
+			{Name: "row_numbers", Type: "number[]", Note: APIText{Zh: "仅列头命令的 delete_rows 必填。提供 1–256 个不重复的文件行号，排除表头。", En: "Required only for delete_rows from a column menu. Pass 1–256 distinct file row numbers excluding the header."}},
 			{Name: "values", Type: "string[][]", Note: APIText{Zh: "仅 set 必填。矩形字符串数组，空串清空单元格。", En: "Required only for set. Rectangular string array. Empty strings clear cells."}},
 		},
-		Returns: "{ ok: true }",
+		Returns: "{ ok: boolean }",
 		Notes: []APIText{
+			{Zh: "table_column_menu 只能在 context.table_column 范围内显式指定坐标读取、set 或 delete_rows。使用该范围的 selection_token。每次最多修改 256 行。宿主列出全部受影响的行，取消或确认超时返回 ok: false。多行删除只支持分隔文本和无公式、校验、命名区域等复杂结构的简单 XLSX。", En: "In table_column_menu, use explicit coordinates within context.table_column and its selection_token. Only read, set and delete_rows are available. Change at most 256 rows per request. Block lists affected rows and returns ok: false on cancellation or confirmation timeout. Multi-row deletion supports delimited text and simple XLSX without formulas, validation, named ranges or other complex features."},
 			{Zh: "同时声明 table:read 和 table:write。仅前台用户操作可用，一次最多 4096 格，请求不超过 4 MiB。工作表、版本或选区变化报 -32006，请重新读取。不可编辑只读文件。", En: "Declare both table:read and table:write. Requires a foreground user action. Limit each request to 4096 cells and 4 MiB. Read again on -32006 after a sheet, revision or selection change. Read-only files cannot be modified."},
 			{Zh: "增删行列适用于分隔文本和简单 XLSX。工作簿含公式、合并区域、隐藏行列或图表等结构时，增删行列返回 -32004，保留原文件。仍可用 set 修改可编辑单元格。", En: "Insert or delete rows and columns in delimited text and simple XLSX files. For workbooks with formulas, merges, hidden rows or columns, charts or other complex structures, these operations return -32004 and leave the file intact. Use set to update editable cells."},
 		},

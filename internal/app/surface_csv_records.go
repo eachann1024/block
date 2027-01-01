@@ -328,6 +328,20 @@ const (
 	csvClear      csvAction = "clear"
 )
 
+// rows must be unique, ascending, zero-based source indices.
+func (s *TabSurface) deleteCSVRows(g *csvSheet, p csvPoint, rows []int) error {
+	p.row = rows[0]
+	return s.changeCSV(g, p, true, func(lines []string) []string {
+		dst := lines[:0]
+		start := 0
+		for _, row := range rows {
+			dst = append(dst, lines[start:row]...)
+			start = row + 1
+		}
+		return append(dst, lines[start:]...)
+	})
+}
+
 func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, selection bool) error {
 	rows, cols := []int{p.row}, []int{p.col}
 	if selection && g.selected.Len() > 0 {
@@ -352,18 +366,7 @@ func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, select
 		}
 		return s.changeCSV(g, p, true, func(lines []string) []string { return slices.Insert(lines, p.row, line) })
 	case csvDeleteRows:
-		p.row = rows[0]
-		return s.changeCSV(g, p, true, func(lines []string) []string {
-			dst := lines[:0]
-			// selectedRows returns source indices in ascending order.
-			start := 0
-			for _, row := range rows {
-				dst = append(dst, lines[start:row]...)
-				start = row + 1
-			}
-			dst = append(dst, lines[start:]...)
-			return dst
-		})
+		return s.deleteCSVRows(g, p, rows)
 	case csvLeft, csvRight, csvDeleteCols:
 		if action == csvRight {
 			p.col++

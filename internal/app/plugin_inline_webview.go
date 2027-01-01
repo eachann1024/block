@@ -24,20 +24,54 @@ import (
 )
 
 // Reuse the offline asset protocol, never the singleton Stage or its user actions.
-const pluginInlinePreloadScript = `(() => {
+const pluginInlinePreloadScript = `((key) => {
   if (window.blockView) return;
+  const send = window.fetch.bind(window);
   const call = async (method, body) => {
-    const res = await fetch("/.block-inline/" + method, {method:"POST", body: JSON.stringify(body)});
+    const res = await send("/.block-inline/" + method, {method:"POST", body: JSON.stringify(body)});
     if (!res.ok) throw new Error(await res.text());
     return res.json();
   };
+  // Capture browser primitives before running plugin code. Never serialize
+  // the private key through a page-provided hook, or expose it in init state.
+  const stringify = JSON.stringify;
+  const phase = Function.call.bind(Object.getOwnPropertyDescriptor(Event.prototype, "eventPhase").get);
+  const intent = async target => {
+    const body = stringify({__proto__:null, key, target});
+    const res = await send("/.block-inline/intent", {__proto__:null, method:"POST", body});
+    return res.ok && await res.json();
+  };
+  const later = window.setTimeout.bind(window);
+  const eventKey = Function.call.bind(Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "key").get);
+  let click;
+  window.addEventListener("click", e => { click = e.isTrusted && e.button === 0 ? e : null; }, true);
+  const requestPlacement = target => {
+    if (!click || !click.isTrusted || !phase(click) ||
+        (target !== "full" && target !== "side" && target !== "float")) return Promise.resolve(false);
+    click = null;
+    return intent(target);
+  };
+  // Listen only inside this document. A menu can consume Esc at its target
+  // or on window. Wait for later listeners before testing defaultPrevented.
+  window.addEventListener("keydown", e => {
+    if (!e.isTrusted || eventKey(e) !== "Escape" || e.repeat || e.isComposing || e.keyCode === 229 ||
+        e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented ||
+        document.fullscreenElement || document.querySelector("dialog[open]") ||
+        (CSS.supports("selector(select:open)") && document.querySelector("select:open")) ||
+        (CSS.supports("selector(:popover-open)") && document.querySelector(":popover-open"))) return;
+    later(() => {
+      if (!e.defaultPrevented && document.hasFocus()) intent("exit").catch(() => {});
+    }, 0);
+  });
   window.blockView = Object.freeze({
     getInitState: () => call("init", null),
     invoke: (action, payload) => call("invoke", {action, payload: payload ?? {}}),
     saveState: state => call("save", state),
+    requestPlacement: target => requestPlacement(target),
+    reportError: (category, suggestion) => call("problem", {category, suggestion}),
     onEvent: fn => window.mygo.on("block:stage-event", fn),
   });
-})();`
+})("__BLOCK_GESTURE_KEY__");`
 
 func (w *Workspace) InlineViewsReady() bool { return w.Plugins().InlineViewsReady() }
 
@@ -82,6 +116,15 @@ type inlinePage struct {
 	mu                   sync.Mutex
 	state                string
 	save                 func(string)
+	gestureKey           string
+	redraw               func()
+	canMove              func() bool
+	palette              pluginViewerThemePayload
+	layout, sentLayout   editor.InlineLayout
+	nextLayout           time.Time
+	pending              string
+	requestedAt          time.Time
+	problem              inlineProblem
 }
 
 var inlinePages sync.Map // *mygo.Page -> *inlinePage
@@ -93,7 +136,7 @@ func unavailableInlinePage() *inlinePage {
 	return p
 }
 
-func (w *Workspace) NewInlinePreview(link, language, code, key, state string, save func(string)) editor.WebPreview {
+func (w *Workspace) NewInlinePreview(link, language, code, key, state string, layout editor.InlineLayout, save func(string)) editor.WebPreview {
 	sup := w.Plugins()
 	for _, v := range sup.InlineViews(media.ReaderHost(link), language) {
 		if v.Key != key {
@@ -113,11 +156,12 @@ func (w *Workspace) NewInlinePreview(link, language, code, key, state string, sa
 		if !ready {
 			return nil // The content-rule callback schedules another frame.
 		}
+		gestureKey := rand.Text()
 		web, err := win.NewWebView(mygo.WebViewOptions{
 			BackgroundColor: stagePaletteHex(theme.Ocean().Paper),
 			Page: mygo.PageOptions{
 				Untrusted: true, Session: mygo.NewEphemeralSession(),
-				PreloadScript: pluginInlinePreloadScript, ContentRules: rules, DevTools: mygo.DevToolsDisabled,
+				PreloadScript: strings.Replace(pluginInlinePreloadScript, "__BLOCK_GESTURE_KEY__", gestureKey, 1), ContentRules: rules, DevTools: mygo.DevToolsDisabled,
 			}})
 		if err != nil || web == nil {
 			return unavailableInlinePage()
@@ -132,7 +176,12 @@ func (w *Workspace) NewInlinePreview(link, language, code, key, state string, sa
 			web.Destroy()
 			return unavailableInlinePage()
 		}
-		p := &inlinePage{viewChannel: ch, link: link, language: language, code: code, web: web, state: state, save: save}
+		p := &inlinePage{viewChannel: ch, link: link, language: language, code: code, web: web, state: state, save: save,
+			gestureKey: gestureKey, palette: pluginViewerThemeFromPalette(theme.Ocean()), layout: layout, sentLayout: layout,
+			redraw: w.RequestRedraw, canMove: func() bool {
+				return !w.modals.IsSettingsOpen() && !w.modals.HasActiveModal() && !w.modals.IsRecordingShortcut() &&
+					!w.hasActivePluginModal() && !w.HasCollabModalOpen() && !w.palette.IsOpen() && !w.exportCtrl.IsOpen() && !w.IsPageHistoryOpen()
+			}}
 		inlinePages.Store(page, p)
 		p.offWindow = win.OnClosed(p.Close)
 		page.SetPermissionHandler(func(mygo.PermissionRequest) bool { return false })
@@ -142,7 +191,16 @@ func (w *Workspace) NewInlinePreview(link, language, code, key, state string, sa
 				e.PreventDefault()
 			}
 		})
-		fail := func() { p.failed.Store(true); p.cancel(); w.RequestRedraw() }
+		fail := func() {
+			p.mu.Lock()
+			if !p.failed.Load() {
+				p.problem = inlineProblem{Category: "load", Suggestion: "retry"}
+				p.failed.Store(true)
+			}
+			p.mu.Unlock()
+			p.cancel()
+			w.RequestRedraw()
+		}
 		page.OnDidNavigate(func(raw string) {
 			if raw != "about:blank" && !isAllowedStageNavigation(raw, v.PluginID) {
 				fail()
@@ -201,7 +259,7 @@ func (p *inlinePage) Render(c *ui.Context) {
 	}).DrawOver(func(_ *ui.Painter, r ui.Rect) { bui.SetWebViewHole(r) })
 }
 
-// Only the originating offline page can reach its own three operations.
+// Only the originating offline page can reach its own operations.
 // Untrusted WebViews have no access to application bindings or window controls.
 func serveInlineCall(w http.ResponseWriter, r *http.Request, p *inlinePage) {
 	setStageOfflineHeaders(w.Header())
@@ -214,7 +272,7 @@ func serveInlineCall(w http.ResponseWriter, r *http.Request, p *inlinePage) {
 		http.Error(w, "invalid or oversized request", http.StatusBadRequest)
 		return
 	}
-	if p.ctx.Err() != nil || !p.sup.InlineActive(p.view) {
+	if p.ctx.Err() != nil || !p.sup.InlineDeliveryAllowed(p.view) {
 		http.Error(w, errInlineExpired.Error(), http.StatusForbidden)
 		return
 	}
@@ -222,6 +280,16 @@ func serveInlineCall(w http.ResponseWriter, r *http.Request, p *inlinePage) {
 	switch r.URL.Path {
 	case "/.block-inline/init":
 		result = p.initState()
+	case "/.block-inline/intent":
+		accepted := p.requestLayout(body)
+		if accepted {
+			p.redraw()
+		}
+		result = accepted
+	case "/.block-inline/problem":
+		if err = p.reportProblem(body); err == nil {
+			p.redraw()
+		}
 	case "/.block-inline/save":
 		err = p.saveState(body)
 	case "/.block-inline/invoke":
@@ -238,6 +306,10 @@ func serveInlineCall(w http.ResponseWriter, r *http.Request, p *inlinePage) {
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if !p.sup.InlineActive(p.view) {
+		http.Error(w, errInlineExpired.Error(), http.StatusForbidden)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -265,7 +337,8 @@ func (p *inlinePage) initState() any {
 	if p.state != "" {
 		state = json.RawMessage(p.state)
 	}
-	return map[string]any{"view_id": p.view.ID, "instance_id": p.id, "url": p.link, "language": p.language, "code": p.code, "state": state, "state_version": p.view.StateVersion, "dark": theme.IsDark(), "locale": string(theme.Language())}
+	return map[string]any{"view_id": p.view.ID, "instance_id": p.id, "url": p.link, "language": p.language, "code": p.code, "state": state, "state_version": p.view.StateVersion, "dark": p.palette.Dark, "locale": string(theme.Language()),
+		"palette": p.palette, "layout": p.layout, "placements": p.view.Placements}
 }
 
 func (p *inlinePage) saveState(raw []byte) error {

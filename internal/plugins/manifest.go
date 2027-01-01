@@ -29,6 +29,7 @@ const (
 type Permission string
 
 const (
+	PermSearchFiles    Permission = "search:attachments"
 	PermStorage        Permission = "storage"
 	PermNotesRead      Permission = "notes:read"
 	PermNotesWrite     Permission = "notes:write"
@@ -41,6 +42,7 @@ const (
 )
 
 var validPermissions = map[Permission]bool{
+	PermSearchFiles:    true,
 	PermStorage:        true,
 	PermNotesRead:      true,
 	PermNotesWrite:     true,
@@ -50,6 +52,7 @@ var validPermissions = map[Permission]bool{
 	PermSystemExec:     true,
 	PermAIComplete:     true,
 	PermEventsURI:      true,
+	PermConvert:        true,
 }
 
 func PermissionLabel(p Permission, locale string) string {
@@ -66,6 +69,11 @@ func PermissionLabel(p Permission, locale string) string {
 			return "Plugin Storage"
 		}
 		return "独立存储"
+	case PermSearchFiles:
+		if en {
+			return "Search attachments"
+		}
+		return "检索附件"
 	case PermNotesRead:
 		if en {
 			return "Read Notes"
@@ -101,6 +109,11 @@ func PermissionLabel(p Permission, locale string) string {
 			return "AI Completion"
 		}
 		return "AI 生成"
+	case PermConvert:
+		if en {
+			return "Local file conversion"
+		}
+		return "本地文件转换"
 	case PermEventsURI:
 		if en {
 			return "External URI Links"
@@ -125,6 +138,11 @@ func PermissionDescription(p Permission, locale string) string {
 		return text[2]
 	}
 	switch p {
+	case PermSearchFiles:
+		if en {
+			return "Read matching PDFs and images in the current notebook locally when you enable this search source."
+		}
+		return "你开启附件搜索来源后，在本机读取当前笔记本内匹配的 PDF 和图片。"
 	case PermStorage:
 		if en {
 			return "Read and write this plugin's isolated private settings and state under apps-data."
@@ -165,6 +183,11 @@ func PermissionDescription(p Permission, locale string) string {
 			return "Call the configured AI model on demand to generate text or open the AI panel with a prompt."
 		}
 		return "按需调用已配置的 AI 模型生成文本，或携带提示词打开 AI 面板。"
+	case PermConvert:
+		if en {
+			return "Process dropped and pasted images, visible attachments for thumbnails, selected files and export snapshots in isolation."
+		}
+		return "在隔离环境中处理拖入或粘贴的图片、生成可见附件的缩略图，并转换所选文件和导出快照。"
 	case PermEventsURI:
 		if en {
 			return "Allow external websites or apps to invoke this plugin with parameters via blockmd://plugin/<id>/<action> links."
@@ -189,6 +212,8 @@ func PermissionImpactExamples(p Permission, locale string) []string {
 		return zh
 	}
 	switch p {
+	case PermSearchFiles:
+		return pick([]string{"可读取扫描件里的私人信息，包括附件文件夹中的文件"}, []string{"Can read private information in scans, including files in the attachments folder"})
 	case PermNotesRead:
 		return pick(
 			[]string{"看到你所有笔记的全文，包括日记、密码备忘等私密内容", "配合「网络请求」时，可以把笔记内容发到外部服务器"},
@@ -268,6 +293,8 @@ func PermissionImpactExamples(p Permission, locale string) []string {
 			[]string{"连接任意网站或服务器，上传或下载数据", "配合「读取笔记」时，笔记内容可能被发到外部"},
 			[]string{"Connect to any website or server to upload or download data", "Combined with Read Notes, note content could leave your computer"},
 		)
+	case PermConvert:
+		return pick([]string{"自动处理图片和可见附件", "预览导入清单并确认后才新建文件"}, []string{"Process images and visible attachments automatically", "Create files only after import preview and confirmation"})
 	case PermEventsURI:
 		return pick(
 			[]string{"外部网页、邮件或其他应用中的 blockmd:// 链接可直接唤起该插件并传入参数", "若插件对外部链接参数缺少确认，可能被诱导执行写入笔记或联网操作"},
@@ -310,13 +337,13 @@ var PermissionCategoryOrder = []PermissionCategory{
 // OS notifications, and dock badge).
 func PermissionCategoryOf(p Permission) (PermissionCategory, bool) {
 	switch p {
-	case PermNotesRead, PermNotesWrite, PermNotesPath, PermEditorRead, PermEditorEdit, PermTableRead, PermTableWrite:
+	case PermSearchFiles, PermNotesRead, PermNotesWrite, PermNotesPath, PermEditorRead, PermEditorEdit, PermTableRead, PermTableWrite:
 		return PermCategoryNotes, true
 	case PermSystemSecrets:
 		return PermCategoryCredentials, true
 	case PermClipboardRead, PermClipboardWrite:
 		return PermCategoryClipboard, true
-	case PermSystemTrash, PermSystemOpen, PermSystemDialogs, PermSystemFS, PermSystemExec, PermAIComplete, PermEventsURI, PermCommandsExecute:
+	case PermConvert, PermSystemTrash, PermSystemOpen, PermSystemDialogs, PermSystemFS, PermSystemExec, PermAIComplete, PermEventsURI, PermCommandsExecute:
 		return PermCategorySystem, true
 	case PermNetwork:
 		return PermCategoryNetwork, true
@@ -660,6 +687,9 @@ func (m *Manifest) IsDeclarativeOnly() bool {
 	if c.hasRuntimeContributions() {
 		return false
 	}
+	if len(c.Converters) > 0 && len(m.Permissions) == 1 && m.Permissions[0] == PermConvert {
+		return true
+	}
 	if len(m.Contributes.FileViewers) > 0 {
 		for _, p := range m.Permissions {
 			if p != PermNotesWrite && p != PermSystemFS {
@@ -668,7 +698,7 @@ func (m *Manifest) IsDeclarativeOnly() bool {
 		}
 		return true
 	}
-	return len(m.Permissions) == 0 && (len(c.BlockTypes) > 0 ||
+	return len(m.Permissions) == 0 && (len(c.BlockTypes) > 0 || len(c.AIReferences) > 0 ||
 		m.Category == CategoryLanguage && len(c.Languages) > 0)
 }
 
@@ -764,6 +794,13 @@ func loadManifestWithOptions(pluginDir string, localDev bool) (*Manifest, error)
 		}
 	}
 	if m.Contributes != nil {
+		for _, t := range m.Contributes.BlockTypes {
+			if t.SnapshotRenderer != "" {
+				if err := wasmrt.ValidateEntryFile(pluginDir, t.SnapshotRenderer, 2<<20, ".js", ".mjs"); err != nil {
+					return nil, fmt.Errorf("block_types %q snapshot_renderer: %w", t.ID, err)
+				}
+			}
+		}
 		for _, d := range m.Contributes.BlockDecorators {
 			if d.BlockKind == "code" {
 				if err := wasmrt.ValidateEntryFile(pluginDir, d.Renderer, 2<<20, ".js", ".mjs"); err != nil {
@@ -1045,10 +1082,10 @@ func normalizePathField(obj map[string]any, key, field string, warnings *[]strin
 func normalizeLenientContributes(contrib map[string]any, warnings *[]string) {
 	for _, listKey := range []string{
 		"titlebar_buttons", "settings_sections", "commands", "page_menu",
-		"editor_menu", "slash_menu", "sidebar_menu", "tab_menu", "panels", "sidebar_sections",
+		"editor_menu", "slash_menu", "sidebar_menu", "tab_menu", "table_column_menu", "mindmap_node_menu", "panels", "sidebar_sections",
 		"file_badges", "file_icons", "backdrops", "block_decorators", "block_types",
 		"status_items", "menubar_items", "dialogs", "languages", "themes",
-		"stages", "inline_views", "file_viewers", "uri_handlers",
+		"stages", "inline_views", "file_viewers", "uri_handlers", "search_sources", "ai_references", "converters",
 	} {
 		arr, ok := contrib[listKey].([]any)
 		if !ok {
@@ -1066,6 +1103,9 @@ func normalizeLenientContributes(contrib map[string]any, warnings *[]string) {
 			normalizeLocalizedField(item, "tooltip", prefix+".tooltip", warnings)
 			normalizeLocalizedField(item, "text", prefix+".text", warnings)
 			normalizeLocalizedField(item, "empty_placeholder", prefix+".empty_placeholder", warnings)
+			if listKey == "ai_references" {
+				normalizeLocalizedField(item, "preview", prefix+".preview", warnings)
+			}
 			if listKey == "block_types" {
 				normalizeLocalizedField(item, "template", prefix+".template", warnings)
 			}
@@ -1087,7 +1127,7 @@ func normalizeLenientContributes(contrib map[string]any, warnings *[]string) {
 				}
 			}
 			switch listKey {
-			case "stages", "inline_views", "file_viewers":
+			case "stages", "inline_views", "file_viewers", "converters":
 				normalizePathField(item, "entry", prefix+".entry", warnings)
 			case "themes":
 				normalizePathField(item, "file", prefix+".file", warnings)
@@ -1433,7 +1473,7 @@ func (m *Manifest) validateWithOptions(retiredEntry bool, opts ValidateOptions) 
 			return warnings, fmt.Errorf("manifest.entry.wasm: %w（请填写相对路径，例如 \"plugin.wasm\"）", err)
 		}
 	case !retiredEntry && !m.IsDeclarativeOnly():
-		return warnings, errors.New("manifest.entry must specify one of js or wasm（需配置 \"entry\": {\"js\": \"main.js\"}，或声明纯声明式 contributes.file_viewers / languages / block_types / block_decorators(code)）")
+		return warnings, errors.New("manifest.entry must specify one of js or wasm（需配置 \"entry\": {\"js\": \"main.js\"}，或仅使用不依赖常驻入口的 file_viewers / languages / ai_references / converters / block_types / block_decorators(code)）")
 	}
 	seenPerm := map[Permission]bool{}
 	for _, p := range m.Permissions {

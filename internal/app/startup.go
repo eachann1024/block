@@ -436,6 +436,7 @@ waitAssets:
 			}
 		}
 		w.mu.Unlock()
+		w.syncPluginTabs(false)
 
 		if noteFinished {
 			finishNote()

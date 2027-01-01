@@ -1,7 +1,6 @@
 package plugins
 
 import (
-	"block/internal/files"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"block/internal/files"
 	"block/internal/media"
 )
 
@@ -102,6 +102,7 @@ func (s *Supervisor) InlineViews(host, language string) []InlineView {
 		return nil
 	}
 	loc := s.Locale()
+	root, path := s.NotebookRoot(), s.rawActiveNote()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.stopping {
@@ -110,7 +111,7 @@ func (s *Supervisor) InlineViews(host, language string) []InlineView {
 	var out []InlineView
 	for _, a := range s.installed {
 		m := a.Manifest
-		if !a.Enabled || a.NeedsUpdate || m.Contributes == nil {
+		if !a.Enabled || a.NeedsUpdate || m.Contributes == nil || !s.notebookSelectedLocked(m.ID, root, path) {
 			continue
 		}
 		for _, v := range m.Contributes.InlineViews {
@@ -147,9 +148,18 @@ func (s *Supervisor) InlineActive(v InlineView) bool {
 	if s == nil || s.hidden(v.PluginID, kind, v.ID) {
 		return false
 	}
+	root, path := s.NotebookRoot(), s.rawActiveNote()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.stopping || s.installEpoch[v.PluginID] != v.epoch || s.notebookEpoch.Load() != v.notebook {
+	if s.stopping || s.installEpoch[v.PluginID] != v.epoch {
+		return false
+	}
+	// File viewers authorize the bound file independently of the active
+	// tab. A scoped viewer must still expire when its notebook changes.
+	if s.notebookEpoch.Load() != v.notebook && (!v.viewer || s.access[v.PluginID] != nil) {
+		return false
+	}
+	if !v.viewer && !s.notebookSelectedLocked(v.PluginID, root, path) {
 		return false
 	}
 	for _, a := range s.installed {
@@ -171,6 +181,24 @@ func (s *Supervisor) InlineActive(v InlineView) bool {
 		}
 	}
 	return false
+}
+
+// Validate the live notebook identity off the UI thread before the page
+// can read its initialization payload or invoke an extension.
+func (s *Supervisor) InlineDeliveryAllowed(v InlineView) bool {
+	if !s.InlineActive(v) {
+		return false
+	}
+	if v.viewer {
+		// The file bridge checks its pinned file grant.
+		return true
+	}
+	ids, err := s.NotebookAccess(v.PluginID)
+	if err != nil || ids == nil {
+		return err == nil
+	}
+	sc := notebookScope{host: s, ids: ids, epoch: v.notebook}
+	return sc.allowsNote(s.rawActiveNote()) && s.InlineActive(v)
 }
 
 const maxInlineMessage = 64 << 10
@@ -218,7 +246,7 @@ func (s *Supervisor) InvokeInline(ctx context.Context, v InlineView, instance, a
 	if err != nil {
 		return nil, err
 	}
-	if !s.InlineActive(v) {
+	if !s.InlineDeliveryAllowed(v) {
 		return nil, errors.New("inline view changed")
 	}
 	// Do not grant user-gesture privileges to an embedded document.

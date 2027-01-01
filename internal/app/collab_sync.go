@@ -117,7 +117,13 @@ func (w *Workspace) ensureCollab() *workspaceCollab {
 			notes:   make(map[string]*collabNote),
 			folders: make(map[string]*collabFolder),
 		}
+		sup := w.Plugins()
 		wc.mgr = collab.NewManager(w.dataDir, updater.CurrentVersion(), collab.RoomClientCallbacks{
+			OnConsentedEnd: func(path string) {
+				if sup.CollaborationEnabled() {
+					sup.EmitCollabEnded(path)
+				}
+			},
 			OnRemoteMarkdown: func(_, room, md string) { wc.remote.Store(room, md == ""); w.RequestRedraw() },
 			OnAwareness:      func(_, room string) { wc.awareness.Store(room, true); w.RequestRedraw() },
 			OnStateChanged:   func(_, _ string) { w.RequestRedraw() },

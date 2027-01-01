@@ -36,6 +36,7 @@ type refSpanEdit struct {
 }
 
 type refScanHooks struct {
+	targets    *inlineTargets
 	used       map[string]bool
 	edits      *[]refSpanEdit
 	base       int
@@ -96,7 +97,11 @@ func parseInlineWithDefsAndHooks(raw string, defs map[string]refDef, hooks *refS
 	scratch := inlineScratchPool.Get().(*inlineScratch)
 	toks := scanInlineInto(raw, defs, false, hooks, scratch)
 	resolveDelimiters(toks)
-	spans := emitSpans(toks)
+	var targets *inlineTargets
+	if hooks != nil {
+		targets = hooks.targets
+	}
+	spans := emitSpans(toks, targets)
 	clear(scratch.refs[:])
 	clear(scratch.texts[:scratch.used])
 	scratch.used = 0
@@ -683,7 +688,11 @@ func scanInlineInto(s string, defs map[string]refDef, inLink bool, hooks *refSca
 
 		case '!':
 			if i+1 < n && s[i+1] == '[' && i+1 < st.getLastCloseBracket() {
-				if alt, dest, title, refKey, consumed, ok := tryParseLinkOrImageWithTitleRefAt(st, i+1, defs, true); ok {
+				var destination inlineTarget
+				if alt, dest, title, refKey, consumed, ok := scanLinkOrImageAt(st, i+1, defs, true, &destination); ok {
+					if refKey == "" {
+						hooks.target(i, destination)
+					}
 					if refKey != "" && hooks != nil {
 						if hooks.used != nil {
 							hooks.used[refKey] = true
@@ -740,7 +749,11 @@ func scanInlineInto(s string, defs map[string]refDef, inLink bool, hooks *refSca
 				}
 			}
 			if !inLink && htmlLinkDepth == 0 && i < lastCB && (st.unclosedBrackets == nil || !st.unclosedBrackets[i]) {
-				if label, dest, linkTitle, refKey, consumed, ok := tryParseLinkOrImageWithTitleRefAt(st, i, defs, false); ok {
+				var destination inlineTarget
+				if label, dest, linkTitle, refKey, consumed, ok := scanLinkOrImageAt(st, i, defs, false, &destination); ok {
+					if refKey == "" {
+						hooks.target(i, destination)
+					}
 					toks = append(toks, &inlineTok{kind: tokLinkOpen, style: inlineStyle{link: dest, linkTitle: linkTitle, linkRef: refKey}, srcStart: i, srcEnd: i + 1})
 					innerToks := scanInlineTokensWithCtx(label, defs, true, hooks.at(i+1))
 					resolveDelimiters(innerToks)
@@ -789,7 +802,7 @@ func scanInlineInto(s string, defs map[string]refDef, inLink bool, hooks *refSca
 					continue
 				}
 				if i >= st.tagFailWatermark {
-					if rawTag, tok, consumed, failPos, sawQuoteOrGT, ok := tryParseHTMLTagAt(s, i, lastGT, lastDQ, lastSQ, pairedUnknown); ok {
+					if rawTag, tok, consumed, failPos, sawQuoteOrGT, ok := tryParseHTMLTagAt(s, i, lastGT, lastDQ, lastSQ, pairedUnknown, hooks); ok {
 						// Literal HTML inline math (`<span class="math">` / `<code class="math">`) preserving same-tag styles.
 						if len(tok) == 1 && tok[0].kind == tokOpenStyle && tok[0].isMark&model.MarkMath != 0 {
 							if litText, closeEnd, okLit := scanLiteralHTMLBody(s, i+consumed, tok[0].tag, true, tok[0].tag == "span"); okLit {
@@ -1286,6 +1299,12 @@ func tryParseLinkOrImageWithRefAt(st *inlineScanState, start int, defs map[strin
 }
 
 func tryParseLinkOrImageWithTitleRefAt(st *inlineScanState, start int, defs map[string]refDef, isImage bool) (label, dest, title, refKey string, consumed int, ok bool) {
+	return scanLinkOrImageAt(st, start, defs, isImage, nil)
+}
+
+// Destination offsets belong to this attempt, never to the scanner's caches.
+// Empty targets and reference links leave the caller's fresh range empty.
+func scanLinkOrImageAt(st *inlineScanState, start int, defs map[string]refDef, isImage bool, destination *inlineTarget) (label, dest, title, refKey string, consumed int, ok bool) {
 	s := st.s
 	lastCB := st.getLastCloseBracket()
 	if start >= lastCB || len(s)-start < 2 || s[start] != '[' {
@@ -1296,12 +1315,12 @@ func tryParseLinkOrImageWithTitleRefAt(st *inlineScanState, start int, defs map[
 			return "", "", "", "", 0, false
 		}
 		if start < st.imgClosePos {
-			return finishLinkOrImageAt(st, start, st.imgClosePos, defs)
+			return finishLinkOrImageAt(st, start, st.imgClosePos, defs, destination)
 		}
 	}
 	if !isImage && st.matchedBrackets != nil {
 		if closePos, okMatch := st.matchedBrackets[start]; okMatch {
-			return finishLinkOrImageAt(st, start, closePos, defs)
+			return finishLinkOrImageAt(st, start, closePos, defs, destination)
 		}
 	}
 	var openBuf [16]int
@@ -1341,7 +1360,7 @@ func tryParseLinkOrImageWithTitleRefAt(st *inlineScanState, start int, defs map[
 					st.imgCloseValidFrom = imgSafeFrom
 					st.imgClosePos = i
 				}
-				return finishLinkOrImageAt(st, start, i, defs)
+				return finishLinkOrImageAt(st, start, i, defs, destination)
 			}
 			if !isImage {
 				if st.matchedBrackets == nil {
@@ -1366,14 +1385,14 @@ func tryParseLinkOrImageWithTitleRefAt(st *inlineScanState, start int, defs map[
 	return "", "", "", "", 0, false
 }
 
-func finishLinkOrImageAt(st *inlineScanState, start, closeBracket int, defs map[string]refDef) (label, dest, title, refKey string, consumed int, ok bool) {
+func finishLinkOrImageAt(st *inlineScanState, start, closeBracket int, defs map[string]refDef, destination *inlineTarget) (label, dest, title, refKey string, consumed int, ok bool) {
 	s := st.s
 	lastCB := st.getLastCloseBracket()
 	label = s[start+1 : closeBracket]
 	after := closeBracket + 1
 	if after < len(s) && s[after] == '(' {
 		if after < st.getLastCloseParen() && (st.unclosedParens == nil || !st.unclosedParens[after]) {
-			if d, ttl, endParen, ok := parseLinkDestinationAt(st, after); ok {
+			if d, ttl, endParen, ok := parseLinkDestinationAt(st, after, destination); ok {
 				return label, d, ttl, "", (after - start) + endParen, true
 			}
 		}
@@ -1403,7 +1422,7 @@ func finishLinkOrImageAt(st *inlineScanState, start, closeBracket int, defs map[
 	return "", "", "", "", 0, false
 }
 
-func parseLinkDestinationAt(st *inlineScanState, start int) (dest, title string, consumed int, ok bool) {
+func parseLinkDestinationAt(st *inlineScanState, start int, destination *inlineTarget) (dest, title string, consumed int, ok bool) {
 	s := st.s
 	lastCP := st.getLastCloseParen()
 	if start >= lastCP || len(s)-start < 2 || s[start] != '(' {
@@ -1453,6 +1472,9 @@ func parseLinkDestinationAt(st *inlineScanState, start int) (dest, title string,
 		if st.angleAfterGTFor == urlEnd {
 			if st.angleAfterGTClose < 0 {
 				return "", "", 0, false
+			}
+			if destination != nil && urlStart < urlEnd {
+				*destination = inlineTarget{start: urlStart, end: urlEnd, angle: true}
 			}
 			return unescapeMarkdownEntities(unescapeLinkText(s[urlStart:urlEnd])), st.angleAfterGTTitle, st.angleAfterGTClose + 1 - start, true
 		}
@@ -1535,6 +1557,9 @@ func parseLinkDestinationAt(st *inlineScanState, start int) (dest, title string,
 		st.angleAfterGTFor = urlEnd
 		st.angleAfterGTClose = i
 		st.angleAfterGTTitle = title
+	}
+	if destination != nil && urlStart < urlEnd {
+		*destination = inlineTarget{start: urlStart, end: urlEnd, angle: isAngleDest}
 	}
 	return unescapeMarkdownEntities(unescapeLinkText(s[urlStart:urlEnd])), title, i + 1 - start, true
 }
@@ -1781,6 +1806,10 @@ func parseTagRaw(s string) (name string, attrs [][2]string, closed, empty bool, 
 }
 
 func parseTagRawBounds(s string, start, lastGT, lastDQ, lastSQ int, needAttrs bool) (name string, attrs [][2]string, closed, empty bool, consumed, failPos int, sawQuoteOrGT, ok bool) {
+	return readTagBounds(s, start, lastGT, lastDQ, lastSQ, needAttrs, nil)
+}
+
+func readTagBounds(s string, start, lastGT, lastDQ, lastSQ int, needAttrs bool, target *inlineTarget) (name string, attrs [][2]string, closed, empty bool, consumed, failPos int, sawQuoteOrGT, ok bool) {
 	if start >= lastGT || len(s)-start < 3 || s[start] != '<' {
 		return "", nil, false, false, 0, start, false, false
 	}
@@ -1840,6 +1869,7 @@ func parseTagRawBounds(s string, start, lastGT, lastDQ, lastSQ int, needAttrs bo
 			i++
 		}
 		var val string
+		var lo, hi int
 		if i < limit && s[i] == '=' {
 			i++
 			for i < limit && (s[i] == ' ' || s[i] == '\t') {
@@ -1866,6 +1896,7 @@ func parseTagRawBounds(s string, start, lastGT, lastDQ, lastSQ int, needAttrs bo
 				}
 				i += rel
 				if needAttrs {
+					lo, hi = vStart, i
 					val = html.UnescapeString(s[vStart:i])
 				}
 				i++
@@ -1878,23 +1909,36 @@ func parseTagRawBounds(s string, start, lastGT, lastDQ, lastSQ int, needAttrs bo
 					i++
 				}
 				if needAttrs {
+					lo, hi = vStart, i
 					val = html.UnescapeString(s[vStart:i])
 				}
 			}
 		}
 		if needAttrs {
+			if target != nil && !target.html && (name == "img" && key == "src" || name == "a" && key == "href") {
+				// attrVal selects the first occurrence, including an empty one.
+				*target = inlineTarget{start: lo, end: hi, html: true}
+			}
 			attrs = append(attrs, [2]string{key, val})
 		}
 	}
 	return "", nil, false, false, 0, limit, sawQuoteOrGT, false
 }
 
-func tryParseHTMLTagAt(s string, start, lastGT, lastDQ, lastSQ int, pairedUnknown map[string][2]int) (raw string, out []*inlineTok, consumed, failPos int, sawQuoteOrGT, ok bool) {
-	name, attrs, closed, empty, consumed, failPos, sawQuoteOrGT, ok := parseTagRawBounds(s, start, lastGT, lastDQ, lastSQ, true)
+func tryParseHTMLTagAt(s string, start, lastGT, lastDQ, lastSQ int, pairedUnknown map[string][2]int, hooks *refScanHooks) (raw string, out []*inlineTok, consumed, failPos int, sawQuoteOrGT, ok bool) {
+	var target inlineTarget
+	var capture *inlineTarget
+	if hooks != nil && hooks.targets != nil {
+		capture = &target
+	}
+	name, attrs, closed, empty, consumed, failPos, sawQuoteOrGT, ok := readTagBounds(s, start, lastGT, lastDQ, lastSQ, true, capture)
 	if !ok {
 		return "", nil, 0, failPos, sawQuoteOrGT, false
 	}
 	raw, out, consumed, ok = finishParsedHTMLTag(s[start:], name, attrs, closed, empty, consumed, pairedUnknown)
+	if ok && target.html && len(out) == 1 && (out[0].kind == tokImage || out[0].hasLnk) {
+		hooks.target(start, target)
+	}
 	return raw, out, consumed, start + consumed, true, ok
 }
 
@@ -2157,6 +2201,7 @@ func resolveDelimiters(toks []*inlineTok) {
 }
 
 type styleFrame struct {
+	srcStart  int
 	tag       string
 	marks     model.Mark
 	fgColor   string
@@ -2168,7 +2213,7 @@ type styleFrame struct {
 	hasLnk    bool
 }
 
-func emitSpans(toks []*inlineTok) []model.Span {
+func emitSpans(toks []*inlineTok, targets *inlineTargets) []model.Span {
 	if len(toks) == 0 {
 		return nil
 	}
@@ -2187,9 +2232,10 @@ func emitSpans(toks []*inlineTok) []model.Span {
 	var markCounts [8]int // Bold, Italic, Underline, Strike, Code, Superscript, Subscript, Math
 	var htmlStack []styleFrame
 	type linkEntry struct {
-		url   string
-		title string
-		ref   string
+		srcStart int
+		url      string
+		title    string
+		ref      string
 	}
 	var linkStack []linkEntry
 
@@ -2227,7 +2273,8 @@ func emitSpans(toks []*inlineTok) []model.Span {
 		}
 	}
 
-	currentStyle := func() inlineStyle {
+	currentStyle := func(allowLink bool) inlineStyle {
+		opener := -1
 		var st inlineStyle
 		if markCounts[0] > 0 {
 			st.marks |= model.MarkBold
@@ -2255,12 +2302,14 @@ func emitSpans(toks []*inlineTok) []model.Span {
 		}
 		if len(linkStack) > 0 {
 			top := linkStack[len(linkStack)-1]
+			opener = top.srcStart
 			st.link = top.url
 			st.linkTitle = top.title
 			st.linkRef = top.ref
 		}
 		for _, f := range htmlStack {
 			if f.hasLnk && f.link != "" {
+				opener = f.srcStart
 				st.link = f.link
 				st.linkTitle = f.linkTitle
 				st.linkRef = ""
@@ -2272,15 +2321,21 @@ func emitSpans(toks []*inlineTok) []model.Span {
 				st.bgColor = f.bgColor
 			}
 		}
+		if allowLink && opener >= 0 {
+			targets.emit(opener)
+		}
 		return st
 	}
 
-	appendText := func(txt string, extraMark model.Mark) {
+	appendText := func(tok *inlineTok, txt string, extraMark model.Mark) {
 		if txt == "" {
 			return
 		}
-		st := currentStyle()
+		st := currentStyle(true)
 		st.marks |= extraMark
+		if targets != nil && targets.wikiRaw != "" && len(linkStack) == 0 && st.link == "" && st.marks&(model.MarkCode|model.MarkMath) == 0 {
+			targets.wikiText(tok, txt)
+		}
 		if len(out) > 0 {
 			last := &out[len(out)-1]
 			if last.ImageSrc == "" && last.Marks == st.marks && last.Link == st.link && last.LinkTitle == st.linkTitle && last.LinkRef == st.linkRef && last.FGColor == st.fgColor && last.BGColor == st.bgColor {
@@ -2307,14 +2362,14 @@ func emitSpans(toks []*inlineTok) []model.Span {
 	for _, tok := range toks {
 		switch tok.kind {
 		case tokText:
-			appendText(tok.text, 0)
+			appendText(tok, tok.text, 0)
 		case tokCode:
-			appendText(tok.text, model.MarkCode)
+			appendText(tok, tok.text, model.MarkCode)
 		case tokMath:
-			appendText(tok.text, model.MarkMath)
+			appendText(tok, tok.text, model.MarkMath)
 		case tokFootnote:
 			flushJoined()
-			st := currentStyle()
+			st := currentStyle(false)
 			sp := model.FootnoteMarker(tok.text[1:len(tok.text)-1], tok.canOp)
 			sp.Marks |= st.marks
 			sp.FGColor, sp.BGColor = st.fgColor, st.bgColor
@@ -2322,7 +2377,8 @@ func emitSpans(toks []*inlineTok) []model.Span {
 		case tokImage:
 			if tok.text != "" {
 				flushJoined()
-				st := currentStyle()
+				st := currentStyle(true)
+				targets.emit(tok.srcStart)
 				out = append(out, model.Span{
 					Text:          tok.text,
 					Marks:         st.marks,
@@ -2342,21 +2398,21 @@ func emitSpans(toks []*inlineTok) []model.Span {
 				addMark(m, -1)
 			}
 			if tok.count > 0 {
-				appendText(strings.Repeat(string(tok.ch), tok.count), 0)
+				appendText(tok, strings.Repeat(string(tok.ch), tok.count), 0)
 			}
 			// Open marks in reverse order so the outermost pairing applies cleanly.
 			for k := len(tok.openMarks) - 1; k >= 0; k-- {
 				addMark(tok.openMarks[k], 1)
 			}
 		case tokLinkOpen:
-			linkStack = append(linkStack, linkEntry{url: tok.style.link, title: tok.style.linkTitle, ref: tok.style.linkRef})
+			linkStack = append(linkStack, linkEntry{srcStart: tok.srcStart, url: tok.style.link, title: tok.style.linkTitle, ref: tok.style.linkRef})
 		case tokLinkClose:
 			if len(linkStack) > 0 {
 				linkStack = linkStack[:len(linkStack)-1]
 			}
 		case tokOpenStyle:
 			addMark(tok.isMark, 1)
-			htmlStack = append(htmlStack, styleFrame{
+			htmlStack = append(htmlStack, styleFrame{srcStart: tok.srcStart,
 				tag:       tok.tag,
 				marks:     tok.isMark,
 				fgColor:   tok.style.fgColor,

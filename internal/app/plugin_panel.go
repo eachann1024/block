@@ -12,13 +12,29 @@ import (
 )
 
 func (h *pluginHostUI) OpenPanel(pluginID, panelID string) {
+	sup := h.w.Plugins()
+	if sup == nil {
+		return
+	}
+	current := sup.PanelCurrent(pluginID)
 	h.onMain(func() {
+		if !current() {
+			return
+		}
 		_, _ = h.openPanelLocal(pluginID, panelID)
 	})
 }
 
 func (h *pluginHostUI) ClosePanel(pluginID, panelID string) {
+	sup := h.w.Plugins()
+	if sup == nil {
+		return
+	}
+	current := sup.PanelCurrent(pluginID)
 	h.onMain(func() {
+		if !current() {
+			return
+		}
 		h.closePanelLocal(pluginID, panelID)
 	})
 }
@@ -28,8 +44,17 @@ func (h *pluginHostUI) TogglePanel(pluginID, panelID string) (bool, error) {
 		open bool
 		err  error
 	}
+	sup := h.w.Plugins()
+	if sup == nil {
+		return false, plugins.ErrSystemCanceled
+	}
+	current := sup.PanelCurrent(pluginID)
 	ch := make(chan res, 1)
 	if err := h.onMainWait(func() {
+		if !current() {
+			ch <- res{err: plugins.ErrSystemCanceled}
+			return
+		}
 		open, terr := h.togglePanelLocal(pluginID, panelID)
 		ch <- res{open: open, err: terr}
 	}); err != nil {
@@ -55,18 +80,21 @@ func (h *pluginHostUI) openPanelLocal(pluginID, panelID string) (bool, error) {
 	if sup == nil {
 		return false, errors.New("plugin host unavailable")
 	}
-	if _, ok := sup.Panel(pluginID, panelID); !ok {
+	current := sup.PanelCurrent(pluginID)
+	if _, ok := sup.Panel(pluginID, panelID); !ok || !current() {
 		return false, errors.New("unknown or disabled panel")
 	}
-	ref := &pluginPanelRef{PluginID: pluginID, PanelID: panelID}
+	ref := &pluginPanelRef{current: current, PluginID: pluginID, PanelID: panelID}
 	h.mu.Lock()
 	h.activePanel = ref
 	h.lastPanel = ref
+	h.panelTab = ref
 	h.mu.Unlock()
 
 	if h.w.ai != nil && h.w.ai.IsOpen() {
-		h.w.ai.SetOpen(false)
+		h.w.ai.HideForPluginPanel()
 	}
+	h.panelFocus.Focus()
 	h.w.edgeFloat.DismissAll(h.w)
 	h.w.RequestRedraw()
 	return true, nil
@@ -74,8 +102,15 @@ func (h *pluginHostUI) openPanelLocal(pluginID, panelID string) (bool, error) {
 
 func (h *pluginHostUI) closePanelLocal(pluginID, panelID string) {
 	h.mu.Lock()
+	removed := h.panelTab != nil && pluginID == h.panelTab.PluginID && panelID == h.panelTab.PanelID
+	if removed {
+		h.panelTab = nil
+	}
 	if h.activePanel == nil {
 		h.mu.Unlock()
+		if removed {
+			h.w.RequestRedraw()
+		}
 		return
 	}
 	if (pluginID == "" || h.activePanel.PluginID == pluginID) &&
@@ -92,6 +127,16 @@ func (h *pluginHostUI) isPanelActive(pluginID, panelID string) bool {
 	return h.activePanel != nil && h.activePanel.PluginID == pluginID && h.activePanel.PanelID == panelID
 }
 
+// Layout already holds Workspace.mu. Looking up the panel contribution
+// here would call back into Workspace.State and take the same lock again.
+// syncFeedbackDock and the dock renderer validate the live contribution.
+func (h *pluginHostUI) panelInLayout() bool {
+	h.mu.Lock()
+	ref := h.activePanel
+	h.mu.Unlock()
+	return ref != nil && ref.current()
+}
+
 func (h *pluginHostUI) hasOpenPanel() bool {
 	h.mu.Lock()
 	ref := h.activePanel
@@ -103,10 +148,11 @@ func (h *pluginHostUI) hasOpenPanel() bool {
 	if sup == nil {
 		return false
 	}
-	if _, ok := sup.Panel(ref.PluginID, ref.PanelID); !ok {
+	if _, ok := sup.Panel(ref.PluginID, ref.PanelID); !ok || !ref.current() {
 		h.mu.Lock()
 		if h.activePanel == ref {
 			h.activePanel = nil
+			h.panelTab = nil
 		}
 		h.mu.Unlock()
 		return false
@@ -149,7 +195,7 @@ type pluginPanelScrollKey struct{}
 func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellLayout, gap float32, handoff bui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
 	return bui.DockPanelGapHandoff(c, "docked-plugin-slot", open, layout.ChatWidth, gap, true, false, handoff, func() {
 		ref := h.currentOrClosingPanel()
-		if ref == nil {
+		if ref == nil || !ref.current() {
 			return
 		}
 		sup := h.w.Plugins()
@@ -170,7 +216,7 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellL
 			glassShell := theme.GlassShellEnabled()
 			glassEdges := glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences())
 			col := ui.Column(c.Key("plugin-side-panel")).FillHeight().Width(layout.ChatWidth).Shrink(0).
-				TextColor(pal.Text)
+				TextColor(pal.Text).Focusable().FocusRing(false).Bind(&h.panelFocus)
 			if !glassShell {
 				col.Background(pal.Paper)
 			}
@@ -178,11 +224,13 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellL
 			col.Children(func() {
 				const hdrHeight = theme.GlassTopOverlayClear
 				bui.DockHeader(c, "plugin-panel-header", glassEdges, false).Children(func() {
-					if len(panel.Icon.StrokePaths) > 0 {
-						pluginui.DrawDuoSpec(c, panel.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
+					if !open || !h.renderPanelTabs(c, panel, theme.Tr("AI 对话", "AI chat"), false) {
+						if len(panel.Icon.StrokePaths) > 0 {
+							pluginui.DrawDuoSpec(c, panel.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
+						}
+						bui.DockTitle(c, panel.Title, false)
+						ui.Spacer(c)
 					}
-					bui.DockTitle(c, panel.Title, false)
-					ui.Spacer(c)
 					renderActions := func() {
 						btnSize := float32(0)
 						btnRad := float32(0)
@@ -231,7 +279,8 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellL
 					bui.AutoHideScrollbars(c, body).Padding(theme.Space12, theme.Space16)
 				}
 				renderBody := func() {
-					if h.w.pluginsUI != nil {
+					if open && h.w.pluginsUI != nil && h.isPanelActive(ref.PluginID, ref.PanelID) {
+						h.renderedPanel = ref
 						h.w.pluginsUI.RenderSurface(c, panel.PluginID, plugins.PanelSurface(panel.ID))
 					}
 				}

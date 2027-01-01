@@ -15,7 +15,7 @@ All host ↔ plugin messages are newline-delimited UTF-8 JSON-RPC 2.0 (`\n`). `e
 The table below is generated and verified automatically by `bun run docs:sync` via `scripts/extract_host_methods` against `internal/plugins/` Go source AST—eliminating method count drift permanently:
 
 <!-- host-methods-table:start -->
-> Generated from Go source by `bun run docs:sync`: **96** dispatched `host.*` methods. Full entries: "Per-Method Dictionary" below.
+> Generated from Go source by `bun run docs:sync`: **101** dispatched `host.*` methods. Full entries: "Per-Method Dictionary" below.
 
 | Method | Required Permission / Manifest Condition | Purpose | Details |
 | --- | --- | --- | --- |
@@ -54,11 +54,12 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.inline.emit` | Only the originating instance during `plugin.inline_action` or `plugin.viewer_action` | Send an event to the originating inline view or file viewer. | [Details](#host-inline-emit) |
 | `host.log` | None | Append structured diagnostic log entries to the host logs/block.log. | [Details](#host-log) |
 | `host.menubar.set` | `ui:menubar` (default-allowed) + `contributes.menubar_items` | Update a system menu bar item's title, tooltip, and dynamic menu entries. | [Details](#host-menubar-set) |
+| `host.mindmap.edit` | `editor:read` + `editor:write` + foreground node menu action | Add children or move selected branches from the node menu in one undoable change. | [Details](#host-mindmap-edit) |
 | `host.mindmap.layout` | `editor:read` + `editor:write` + foreground user action | Change the active sheet layout, record an undo step and return a fresh snapshot. | [Details](#host-mindmap-layout) |
 | `host.mindmap.select` | `editor:read` + `editor:write` + foreground user action | Update the active canvas selection and return a fresh snapshot without changing the file. | [Details](#host-mindmap-select) |
 | `host.mindmap.selection` | `editor:read` (+ `notes:read` for unselected titles) | Read the selection and layout of the active inline or fullscreen mind map canvas. | [Details](#host-mindmap-selection) |
 | `host.notebooks.data_dir` | `notes:read` | Resolve or create a per-notebook data directory under plugin data_dir. | [Details](#host-notebooks-data-dir) |
-| `host.notebooks.list` | `notes:read` | List known notebooks with IDs, paths, root identities, and active state. | [Details](#host-notebooks-list) |
+| `host.notebooks.list` | `notes:read` | List authorized notebooks with IDs, paths, root identities, and active state. | [Details](#host-notebooks-list) |
 | `host.notes.active` | `notes:read` | Get the active tab's notebook-relative note path. | [Details](#host-notes-active) |
 | `host.notes.list` | `notes:read` | List visible Markdown notes inside a registered notebook. | [Details](#host-notes-list) |
 | `host.notes.open` | `notes:read` (`-32005` headless) | Open a Markdown note inside the desktop editor. | [Details](#host-notes-open) |
@@ -97,7 +98,7 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.system.reveal` | `system:open` (+ `notes:read` for notebook, or `system:fs` outside `downloads_dir`) + focus | Reveal a notebook, Downloads, or authorized file in Finder or Explorer. | [Details](#host-system-reveal) |
 | `host.system.save_dialog` | `system:dialogs` + active user action & window focus | Show a native OS save-location or directory picker dialog. | [Details](#host-system-save-dialog) |
 | `host.system.trash` | `system:trash` + `notes:write` + active user action & window focus | Show a native confirmation and move a regular notebook file to Trash. | [Details](#host-system-trash) |
-| `host.table.edit` | `table:read` + `table:write` + foreground user action | Set a range or insert or delete one row or column and save. | [Details](#host-table-edit) |
+| `host.table.edit` | `table:read` + `table:write` + foreground user action | Set a range, insert or delete a row or column, or confirm batch row deletion from a column menu. | [Details](#host-table-edit) |
 | `host.table.read` | `table:read` + foreground user action | Read a cell or rectangular range from the active table. | [Details](#host-table-read) |
 | `host.titlebar.set_button` | `ui:titlebar` (default-allowed) + `contributes.titlebar_buttons` | Update the badge text and active highlight of a titlebar button. | [Details](#host-titlebar-set-button) |
 | `host.ui.backdrop` | `ui:appearance` (default-allowed) | Read the persisted editor or window vector/paper backdrop state. | [Details](#host-ui-backdrop) |
@@ -114,7 +115,11 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.ui.theme_skin_state` | `ui:appearance` (default-allowed) | Query the active state of this plugin's theme skin. | [Details](#host-ui-theme-skin-state) |
 | `host.ui.toast` | None | Show an in-app notification banner in the top-right corner. | [Details](#host-ui-toast) |
 | `host.ui.toggle_panel` | `ui:panels` (default-allowed) + `contributes.panels` | Atomically toggle a right-side plugin panel and return its new open state. | [Details](#host-ui-toggle-panel) |
+| `host.workspace.activate_tab` | `commands:execute` + foreground user action | Activate an existing tab during a user action, preserving other tabs and drafts. | [Details](#host-workspace-activate-tab) |
+| `host.workspace.move_selection` | `notes:read` + `notes:write` + tree selection and confirmation | Preview 2–32 Markdown notes selected for this tree command. Block moves them and updates links after confirmation. | [Details](#host-workspace-move-selection) |
 | `host.workspace.open_file` | `notes:read` or `system:fs` (per path scope) | Open an authorized file in Block's native preview, editor, or plugin file viewer tab. | [Details](#host-workspace-open-file) |
+| `host.workspace.request_layout` | `commands:execute` + foreground user action | Temporarily show or hide the file tree and outline rail. The host can hide regions in narrow windows. | [Details](#host-workspace-request-layout) |
+| `host.workspace.tabs` | `events:workspace`, paths filtered by permission | Read tab summaries for this window and notebook without document contents. | [Details](#host-workspace-tabs) |
 <!-- host-methods-table:end -->
 
 > **Removed legacy RPCs**: `host.ui.editor_background`, `host.ui.set_editor_background`, `host.ui.mindmap_state`, and `host.ui.set_mindmap` have been removed and return `-32601` (replaced by `host.ui.backdrop`/`set_backdrop` and `contributes.block_decorators`).
@@ -173,6 +178,8 @@ The table below is generated and verified automatically by `bun run docs:sync` v
    - Under the same `events:note_saved` permission and timeouts, `note.renamed` sends `{"event", "notebook_root", "old_path", "new_path", "path", "updated_backlinks"?, "timestamp"}`. Both paths are relative to the notebook root and use forward slashes. `path` equals `new_path`. Block includes `updated_backlinks` only when it rewrites links, listing the relative paths of the affected notes. The plugin that requested the rename receives no echo.
    - `events:system` (`15s` boot + `45s` event, or `120s` with `network`/`system:fs`/`system:exec`): `system.wake`, `network.changed`, `app.focus`, `scheduler.tick` (or custom job event), `notebook.renamed` (`{"id","old_path","new_path"}`), `notebook.removed` (`{"id","path"}`). Note: `notebook.renamed` and `notebook.removed` require **both** `events:system` and at least one note permission (`notes:read`, `notes:write`, or `events:note_saved`).
    - `events:workspace` (running sandboxes only, `5s` timeout): `note.opened` (`{"path"}`), `theme.changed` (`{"theme"}`), `locale.changed` (`{"locale"}`).
+   - `events:workspace` delivers `notebook.switched`, `tab.active_changed`, `tab.closed` and `workspace.moved` to existing subscribers with access to the current notebook. Discard old IDs after switching. See `host.workspace.tabs` and `host.workspace.move_selection` for payloads.
+   - `events:workspace` also accepts `{"event":"collab.ended"}` for a single shared note. The host and every guest must opt in during this session. When the host ends it, only running host plugins with access to the shared notebook receive the signal, once, without timestamps, identities, content, paths, room details or credentials. Disconnects never trigger it. An unconfirmed departure, a legacy participant or lost relay consent history suppresses it. Opt in again after reconnecting.
    - For saves and deletes, `{"handled":true,"outcome":"pending_confirm"}` transfers confirmation to the plugin and clears any previous failure for that path. `outcome: "skipped"` or an unhandled event with no outcome retains it. Other handled results clear it. Return a JSON-RPC `error` to surface a retry. See `NotifyNoteEventResult` in `runtime.go` and `save_events.go`.
    - System events with a nonempty `outcome` other than `skipped` can include `synced_notebooks` (an array of successfully synced notebook root paths). Block clears this plugin's saved failures and pending confirmation records for those roots and refreshes an open, idle settings page. Successful `plugin.action` results also accept this array. System event RPC failures do not enter the save retry queue. See `deliverSystemEvent` in `system.go` and `clearNotebookSaveErrorsLocked` in `supervisor.go`.
 6. **`plugin.stage_action`** (`contributes.stages`, eligible for interactive system calls)
@@ -635,6 +642,7 @@ Params:
 Returns: `{ exit_code: number; stdout: string; stderr: string; stdout_truncated: boolean; stderr_truncated: boolean; timed_out: boolean }`
 
 - Non-zero exit codes and timeouts return normally (timed_out: true, exit_code: -1); -32005 only occurs on lookup/spawn failure.
+- When notebook access is restricted, Block refuses external commands because a working directory cannot confine a program’s file access.
 - exec_allowlist forbids shells and script interpreters (sh, bash, zsh, cmd, powershell, python*, node, perl, ruby, osascript); child processes inherit only host PATH/HOME/LANG/LC_ALL plus allowlisted env overrides.
 
 ```js
@@ -1055,6 +1063,29 @@ callHost("host.menubar.set", { id: "quick", title: "3", menu: [{ id: "m1", title
 
 ### `host.mindmap.*`
 
+#### `host.mindmap.edit`
+
+Add children or move selected branches from the node menu in one undoable change.
+
+Permission / preconditions: `editor:read` + `editor:write` + foreground node menu action
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `expected_selection` | `string` | ✓ | Pass selection_token from the last mind map call. Read again if the session, revision, map, sheet or selection changes. |
+| `edits` | `Array<{ parent_id: number; text: string } \| { node_id: number; parent_id: number }>` | ✓ | Append a single-line plain title (up to 4096 bytes) under a selected node, or move a selected non-central node to a new parent. |
+
+Returns: `{ note: string; block: number; sheet: number; layout: "both" \| "right" \| "left" \| "timeline" \| "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> }`
+
+- Only during mindmap_node_menu. Pass context.mindmap_node.selection_token. Submit 1–64 ordered edits within 64 KiB using visible IDs from the original snapshot. Cycles, repeated moves, folded destinations, depth above 256 or lossy source round trips reject the batch.
+
+```js
+const node = context.mindmap_node;
+callHost("host.mindmap.edit", {expected_selection: node.selection_token,
+  edits: ["Plan", "Build", "Review"].map(text => ({parent_id: node.node_id, text}))});
+```
+
 #### `host.mindmap.layout`
 
 Change the active sheet layout, record an undo step and return a fresh snapshot.
@@ -1143,7 +1174,7 @@ const { path: nbDataDir } = callHost("host.notebooks.data_dir", {});
 
 #### `host.notebooks.list`
 
-List known notebooks with IDs, paths, root identities, and active state.
+List authorized notebooks with IDs, paths, root identities, and active state.
 
 Permission / preconditions: `notes:read`
 
@@ -1151,6 +1182,10 @@ Params: none (`{}`)
 
 Returns: `{ notebooks: Array<{ id: string; path: string; name: string; active: boolean; previous_paths: string[]; identity_verified: boolean; root_identity?: string }> }`
 
+- Open More → Notebook access on the plugin settings page or its installed App Store detail page. Existing grants apply by default. A weekly report plugin can declare just notes:read. Users may select Work alone, multiple notebooks, no notebooks, or all including future ones.
+- Changing access stops the old runtime immediately. List again after initialization and handle an empty list. When the current notebook is outside the grant, notebook_root is empty and implicit reads are denied. Do not retry cached paths. Revocation cannot recall copies already delivered.
+- Notebook access also covers inline views, table and mind map commands, collaboration snapshots and events. Background shares use the shared note’s notebook. Regranting access does not revive old pages or queued commands.
+- The current notebook grant covers search, attachment indexes, converters, workspace events and commands, slash suggestions, AI references and panels. Switching notebooks or changing access cancels pending searches and conversions. Select sources again and start fresh actions after regranting access. Reference snapshots already chosen for a draft are kept.
 - root_identity ("dev:ino", omitted if unavailable) can be passed as expected_root_identity to write/trash calls.
 
 ```js
@@ -1962,7 +1997,7 @@ Returns: `{ ok: true }`
 
 #### `host.table.edit`
 
-Set a range or insert or delete one row or column and save.
+Set a range, insert or delete a row or column, or confirm batch row deletion from a column menu.
 
 Permission / preconditions: `table:read` + `table:write` + foreground user action
 
@@ -1970,14 +2005,16 @@ Params:
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `op` | `"set" \| "insert_row" \| "delete_row" \| "insert_column" \| "delete_column"` | ✓ | Insert before the given row or column. Use the current count plus one to append. |
+| `op` | `"set" \| "insert_row" \| "delete_row" \| "insert_column" \| "delete_column" \| "delete_rows"` | ✓ | Insert before the given row or column. Use the current count plus one to append. |
 | `expected_selection` | `string` | ✓ | Use selection_token from host.table.read. |
 | `row` | `number` |  | One-based row for row operations and set. |
 | `column` | `number` |  | One-based column for column operations and set. |
+| `row_numbers` | `number[]` |  | Required only for delete_rows from a column menu. Pass 1–256 distinct file row numbers excluding the header. |
 | `values` | `string[][]` |  | Required only for set. Rectangular string array. Empty strings clear cells. |
 
-Returns: `{ ok: true }`
+Returns: `{ ok: boolean }`
 
+- In table_column_menu, use explicit coordinates within context.table_column and its selection_token. Only read, set and delete_rows are available. Change at most 256 rows per request. Block lists affected rows and returns ok: false on cancellation or confirmation timeout. Multi-row deletion supports delimited text and simple XLSX without formulas, validation, named ranges or other complex features.
 - Declare both table:read and table:write. Requires a foreground user action. Limit each request to 4096 cells and 4 MiB. Read again on -32006 after a sheet, revision or selection change. Read-only files cannot be modified.
 - Insert or delete rows and columns in delimited text and simple XLSX files. For workbooks with formulas, merges, hidden rows or columns, charts or other complex structures, these operations return -32004 and leave the file intact. Use set to update editable cells.
 
@@ -2297,6 +2334,47 @@ Returns: `{ ok: true; open: boolean }`
 
 ### `host.workspace.*`
 
+#### `host.workspace.activate_tab`
+
+Activate an existing tab during a user action, preserving other tabs and drafts.
+
+Permission / preconditions: `commands:execute` + foreground user action
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `scope_id` | `string` | ✓ |  |
+| `tab_id` | `string` | ✓ |  |
+
+Returns: `{ ok: true }`
+
+```js
+const {scope_id, tabs} = callHost("host.workspace.tabs", {});
+if (tabs.length) callHost("host.workspace.activate_tab", {scope_id, tab_id: tabs[0].id});
+```
+
+#### `host.workspace.move_selection`
+
+Preview 2–32 Markdown notes selected for this tree command. Block moves them and updates links after confirmation.
+
+Permission / preconditions: `notes:read` + `notes:write` + tree selection and confirmation
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `destination` | `string` | ✓ | Relative path of an existing visible folder in this notebook. Use . for the root. |
+
+Returns: `{ moved: number; cancelled: boolean; partial?: boolean }`
+
+- Set multi_select: true on a sidebar_menu entry. With notes:read, context.sidebar_selection contains up to 256 read-only {path,folder} items. Non-Markdown files also need notes:path. Move only the original selection of notes. Recheck collisions and stale selections.
+- With events:workspace and notes:read, workspace.moved reports successful moves once with window_id, scope_id, batch_id, source (user or plugin), end: true and moves of {old_path,new_path,folder}. Paths are relative. Folders report their root only. The writer receives no echo.
+
+```js
+if (params.context?.sidebar_selection?.length) callHost("host.workspace.move_selection", {destination:"Archive"});
+```
+
 #### `host.workspace.open_file`
 
 Open an authorized file in Block's native preview, editor, or plugin file viewer tab.
@@ -2318,6 +2396,45 @@ Returns: `{ ok: true; path: string; new_tab: boolean }`
 
 ```js
 callHost("host.workspace.open_file", { path: absPdfPath, new_tab: true });
+```
+
+#### `host.workspace.request_layout`
+
+Temporarily show or hide the file tree and outline rail. The host can hide regions in narrow windows.
+
+Permission / preconditions: `commands:execute` + foreground user action
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `sidebar` | `boolean` |  |  |
+| `outline` | `boolean` |  |  |
+| `restore` | `boolean` |  |  |
+
+Returns: `{ sidebar: boolean; outline: boolean }`
+
+- Pass both sidebar and outline, or only restore: true. The result lists allowed regions. Outline availability also depends on the note. Users can restore the layout from the page menu.
+
+```js
+callHost("host.workspace.request_layout", {sidebar:false, outline:false});
+```
+
+#### `host.workspace.tabs`
+
+Read tab summaries for this window and notebook without document contents.
+
+Permission / preconditions: `events:workspace`, paths filtered by permission
+
+Params: none (`{}`)
+
+Returns: `{ window_id: string; scope_id: string; tabs: Array<{ id: string; active: boolean; draft: boolean; path?: string }> }`
+
+- Check workspace_controls. Tabs follow window order. Drafts have no path. Relative Markdown paths require notes:read or notes:path. Other files require notes:path. Discard expired IDs after switching notebooks or closing a tab.
+- Running subscribers receive window_id and scope_id in plugin.event. tab.active_changed includes tab_id (empty when no in-scope tab is active). tab.closed identifies the closed tab_id. notebook.switched reports the new scope_id once the switch completes.
+
+```js
+const snapshot = callHost("host.workspace.tabs", {});
 ```
 <!-- host-reference:end -->
 

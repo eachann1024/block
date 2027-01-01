@@ -15,7 +15,7 @@
 下方总表由 `bun run docs:sync` 调用 `scripts/extract_host_methods` 解析 `internal/plugins/` Go 源码 AST 自动统计并生成，确保与宿主真实分发代码零漂移：
 
 <!-- host-methods-table:start -->
-> 由 `bun run docs:sync` 从 Go 源码生成：宿主实际分发 **96** 个 `host.*` 方法。完整条目见下方「逐方法字典」。
+> 由 `bun run docs:sync` 从 Go 源码生成：宿主实际分发 **101** 个 `host.*` 方法。完整条目见下方「逐方法字典」。
 
 | 方法 | 所需权限或清单条件 | 一句话用途 | 详细说明 |
 | --- | --- | --- | --- |
@@ -54,11 +54,12 @@
 | `host.inline.emit` | 仅限当前 `plugin.inline_action` 或 `plugin.viewer_action` 对应的实例 | 向本次调用的行内视图或文件查看器发送事件。 | [详情](#host-inline-emit) |
 | `host.log` | 无需权限 | 追加结构化诊断日志到宿主 logs/block.log。 | [详情](#host-log) |
 | `host.menubar.set` | `ui:menubar`（默认放行，免声明）+ `contributes.menubar_items` | 更新系统菜单栏图标的文字、提示与动态菜单项。 | [详情](#host-menubar-set) |
+| `host.mindmap.edit` | `editor:read` + `editor:write` + 前台节点菜单操作 | 从节点菜单添加子节点或移动所选分支。整批保存，一次撤销。 | [详情](#host-mindmap-edit) |
 | `host.mindmap.layout` | `editor:read` + `editor:write` + 前台用户操作 | 更改当前画布页的布局，记录撤销并返回新快照。 | [详情](#host-mindmap-layout) |
 | `host.mindmap.select` | `editor:read` + `editor:write` + 前台用户操作 | 更新活动导图的选区并返回新快照，不修改文件。 | [详情](#host-mindmap-select) |
 | `host.mindmap.selection` | `editor:read`（读取未选中节点文字另需 `notes:read`） | 读取当前内嵌或全屏思维导图画布的选区和布局。 | [详情](#host-mindmap-selection) |
 | `host.notebooks.data_dir` | `notes:read` | 获取或创建指定笔记本在插件 data_dir 下的专属目录。 | [详情](#host-notebooks-data-dir) |
-| `host.notebooks.list` | `notes:read` | 列举已知笔记本的 ID、路径、根身份与激活状态。 | [详情](#host-notebooks-list) |
+| `host.notebooks.list` | `notes:read` | 列出已授权笔记本的 ID、路径、根身份与激活状态。 | [详情](#host-notebooks-list) |
 | `host.notes.active` | `notes:read` | 获取当前活动标签的笔记本相对路径。 | [详情](#host-notes-active) |
 | `host.notes.list` | `notes:read` | 列出已注册笔记本内全部可见 Markdown 笔记。 | [详情](#host-notes-list) |
 | `host.notes.open` | `notes:read`（无 UI 环境报 `-32005`） | 在桌面编辑器中打开指定的 Markdown 笔记。 | [详情](#host-notes-open) |
@@ -97,7 +98,7 @@
 | `host.system.reveal` | `system:open`（笔记本内需 `notes:read`，下载目录外需 `system:fs`）+ 窗口聚焦 | 在系统文件管理器中高亮定位笔记本、下载或已授权文件。 | [详情](#host-system-reveal) |
 | `host.system.save_dialog` | `system:dialogs` + 用户交互动作且窗口聚焦 | 弹出系统原生保存位置或目录选择框。 | [详情](#host-system-save-dialog) |
 | `host.system.trash` | `system:trash` + `notes:write` + 用户交互动作且窗口聚焦 | 经系统原生确认框后将笔记本内普通文件移入回收站。 | [详情](#host-system-trash) |
-| `host.table.edit` | `table:read` + `table:write` + 前台用户操作 | 改写一个矩形区域，或插入、删除单行或单列并保存。 | [详情](#host-table-edit) |
+| `host.table.edit` | `table:read` + `table:write` + 前台用户操作 | 改写矩形区域、增删行列或在列头菜单确认批量删行。 | [详情](#host-table-edit) |
 | `host.table.read` | `table:read` + 前台用户操作 | 读取活动表格的单元格或矩形区域。 | [详情](#host-table-read) |
 | `host.titlebar.set_button` | `ui:titlebar`（默认放行，免声明）+ `contributes.titlebar_buttons` | 更新顶栏扩展按钮的角标文字与激活高亮态。 | [详情](#host-titlebar-set-button) |
 | `host.ui.backdrop` | `ui:appearance`（默认放行，免声明） | 读取当前持久化的编辑区或全屏矢量/纸纹背景状态。 | [详情](#host-ui-backdrop) |
@@ -114,7 +115,11 @@
 | `host.ui.theme_skin_state` | `ui:appearance`（默认放行，免声明） | 查询本插件主题皮肤的当前启用与激活状态。 | [详情](#host-ui-theme-skin-state) |
 | `host.ui.toast` | 无需权限 | 在窗口右上角弹出一条应用内提示横幅。 | [详情](#host-ui-toast) |
 | `host.ui.toggle_panel` | `ui:panels`（默认放行，免声明）+ `contributes.panels` | 原子切换右侧边栏插件面板并返回新的开关态。 | [详情](#host-ui-toggle-panel) |
+| `host.workspace.activate_tab` | `commands:execute` + 前台用户操作 | 在用户操作中激活现有标签，保留其他标签和草稿。 | [详情](#host-workspace-activate-tab) |
+| `host.workspace.move_selection` | `notes:read` + `notes:write` + 文件树多选操作及确认 | 预览本次文件树菜单选中的 2 至 32 篇 Markdown 笔记，用户确认后由 Block 移动并更新链接。 | [详情](#host-workspace-move-selection) |
 | `host.workspace.open_file` | `notes:read` 或 `system:fs`（按路径归属） | 在 Block 原生预览器、编辑器或文件查看器标签页中打开授权文件。 | [详情](#host-workspace-open-file) |
+| `host.workspace.request_layout` | `commands:execute` + 前台用户操作 | 请求临时显示或隐藏文件树和大纲栏。窗口过窄时宿主收起区域。 | [详情](#host-workspace-request-layout) |
+| `host.workspace.tabs` | `events:workspace`，路径另验权限 | 读取当前窗口、当前笔记本的标签摘要，不含正文。 | [详情](#host-workspace-tabs) |
 <!-- host-methods-table:end -->
 
 > **已移除旧接口提示**：早期测试版存在过的 `host.ui.editor_background`、`host.ui.set_editor_background`、`host.ui.mindmap_state`、`host.ui.set_mindmap` 已移除，调用统一返回 `-32601`（分别由 `host.ui.backdrop`/`set_backdrop` 与 `contributes.block_decorators` 替代）。
@@ -173,6 +178,8 @@
    - `note.renamed` 沿用 `events:note_saved` 的权限和超时，参数为 `{"event", "notebook_root", "old_path", "new_path", "path", "updated_backlinks"?, "timestamp"}`。新旧路径都相对笔记本根目录，用正斜杠分隔。`path` 等于 `new_path`。仅在更新反向链接时附带 `updated_backlinks`，列出受影响笔记的相对路径。发起重命名的插件不会收到该事件。
    - `events:system`（15s 启动 + 45s 事件，持 `network`/`system:fs`/`system:exec` 时事件 120s）：`system.wake`、`network.changed`、`app.focus`、`scheduler.tick`（及自定义事件名）、`notebook.renamed`（`{"id","old_path","new_path"}`）、`notebook.removed`（`{"id","path"}`）。注意 `notebook.renamed`/`notebook.removed` 除了 `events:system` 外，还必须同时持有 `notes:read`、`notes:write` 或 `events:note_saved` 之一才会投递。
    - `events:workspace`（仅投递已运行沙盒，5s 超时）：`note.opened`（`{"path"}`）、`theme.changed`（`{"theme"}`）、`locale.changed`（`{"locale"}`）。
+   - `events:workspace` 的 `notebook.switched`、`tab.active_changed`、`tab.closed` 和 `workspace.moved` 只发给已订阅且获当前笔记本授权的插件。切换后丢弃旧标识，字段见 `host.workspace.tabs` 和 `host.workspace.move_selection`。
+   - `events:workspace` 还可收到 `{"event":"collab.ended"}`。仅限单篇笔记，发起人和每个访客都要在本次协同中同意。发起人结束后，仅向发起人已运行且获该笔记本授权的插件投递一次，不含时间戳、身份、笔记、路径、房间或凭证。断线、旧端未表态、未同意就离开或中继丢失同意记录时不发。重连后须重新同意。
    - 保存和删除事件返回 `{"handled":true,"outcome":"pending_confirm"}` 时，插件接管确认流程，宿主清掉该路径此前的失败。`outcome: "skipped"` 或未处理且无结果时保留旧失败。其他正常处理结果清掉该路径的失败。需要宿主提供重试入口时返回 JSON-RPC `error`。见 `runtime.go` 的 `NotifyNoteEventResult` 和 `save_events.go`。
    - 系统事件返回非空且非 `skipped` 的 `outcome` 时，可带 `synced_notebooks`（已成功同步的笔记本根路径数组），清除本插件在这些笔记本的保存失败和待确认记录，并在设置页已打开且空闲时刷新。成功的 `plugin.action` 也可返回该数组。系统事件 RPC 失败不会进入保存重试队列。见 `system.go` 的 `deliverSystemEvent` 和 `supervisor.go` 的 `clearNotebookSaveErrorsLocked`。
 6. **`plugin.stage_action`**（`contributes.stages`，具备交互式系统调用资格）
@@ -635,6 +642,7 @@ const sel = callHost("host.editor.selection", {});
 返回：`{ exit_code: number; stdout: string; stderr: string; stdout_truncated: boolean; stderr_truncated: boolean; timed_out: boolean }`
 
 - 非零退出码或超时都会正常返回对象（超时时 timed_out: true, exit_code: -1），仅找不到程序或启动失败报 -32005。
+- 限制笔记本范围后，宿主拒绝运行外部程序，因为工作目录无法限制程序能读取哪些文件。
 - exec_allowlist 禁止 Shell 与脚本解释器（sh、bash、zsh、cmd、powershell、python*、node、perl、ruby、osascript）；子进程仅继承宿主的 PATH/HOME/LANG/LC_ALL 与允许的 env 覆盖项。
 
 ```js
@@ -1055,6 +1063,29 @@ callHost("host.menubar.set", { id: "quick", title: "3", menu: [{ id: "m1", title
 
 ### `host.mindmap.*`
 
+#### `host.mindmap.edit`
+
+从节点菜单添加子节点或移动所选分支。整批保存，一次撤销。
+
+权限与前置条件：`editor:read` + `editor:write` + 前台节点菜单操作
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `expected_selection` | `string` | ✓ | 传回上次导图调用的 selection_token。会话、版本、活动导图、画布页或选区变化时重新读取。 |
+| `edits` | `Array<{ parent_id: number; text: string } \| { node_id: number; parent_id: number }>` | ✓ | 向选中节点追加单行纯文本子节点（每项最多 4096 字节），或把选中的非中心节点移到新的父节点下。 |
+
+返回：`{ note: string; block: number; sheet: number; layout: "both" \| "right" \| "left" \| "timeline" \| "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> }`
+
+- 仅限 mindmap_node_menu。传回 context.mindmap_node.selection_token。按顺序提交 1–64 项，请求上限 64 KiB。仅引用原快照中的可见节点。循环、重复移动、折叠的目标、深度超过 256 或无法无损回读的源码会整批拒绝。
+
+```js
+const node = context.mindmap_node;
+callHost("host.mindmap.edit", {expected_selection: node.selection_token,
+  edits: ["Plan", "Build", "Review"].map(text => ({parent_id: node.node_id, text}))});
+```
+
 #### `host.mindmap.layout`
 
 更改当前画布页的布局，记录撤销并返回新快照。
@@ -1143,7 +1174,7 @@ const { path: nbDataDir } = callHost("host.notebooks.data_dir", {});
 
 #### `host.notebooks.list`
 
-列举已知笔记本的 ID、路径、根身份与激活状态。
+列出已授权笔记本的 ID、路径、根身份与激活状态。
 
 权限与前置条件：`notes:read`
 
@@ -1151,6 +1182,10 @@ const { path: nbDataDir } = callHost("host.notebooks.data_dir", {});
 
 返回：`{ notebooks: Array<{ id: string; path: string; name: string; active: boolean; previous_paths: string[]; identity_verified: boolean; root_identity?: string }> }`
 
+- 在设置的插件页或应用商店已安装插件详情中，点「更多 → 笔记本访问权限」。默认沿用原权限。周报插件只需声明 notes:read，用户勾选「工作」即可限定范围，也可多选或选「不允许访问」。选择所有笔记本会包含以后添加的笔记本。
+- 更改范围立即中止旧实例。重新初始化后再次列举，列表可能为空。当前笔记本未获授权时 notebook_root 为空，省略根目录的读取会被拒绝。不要改用缓存路径重试。撤销不能收回已交给插件的副本。
+- 笔记本范围也适用于行内视图、表格与导图命令、协同快照和事件。后台协同按共享笔记所属的笔记本校验。撤权后，旧页面和排队中的命令即使重新授权也会失效。
+- 搜索、附件索引、转换器、工作区事件和命令、斜杠候选、AI 引用和面板都受当前笔记本授权限制。切换笔记本或更改授权会中止在途搜索和转换。重新授权后须重新选择来源和发起操作，已主动加入草稿的引用快照保留。
 - root_identity 为 "dev:ino" 字符串（不可用时省略），可传给 host.notes.write/trash 的 expected_root_identity。
 
 ```js
@@ -1962,7 +1997,7 @@ callHost("host.system.open_url", { url: "https://example.com" });
 
 #### `host.table.edit`
 
-改写一个矩形区域，或插入、删除单行或单列并保存。
+改写矩形区域、增删行列或在列头菜单确认批量删行。
 
 权限与前置条件：`table:read` + `table:write` + 前台用户操作
 
@@ -1970,14 +2005,16 @@ callHost("host.system.open_url", { url: "https://example.com" });
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `op` | `"set" \| "insert_row" \| "delete_row" \| "insert_column" \| "delete_column"` | ✓ | 插入位置在指定行或列之前。末尾追加时传总数加 1。 |
+| `op` | `"set" \| "insert_row" \| "delete_row" \| "insert_column" \| "delete_column" \| "delete_rows"` | ✓ | 插入位置在指定行或列之前。末尾追加时传总数加 1。 |
 | `expected_selection` | `string` | ✓ | 传入 host.table.read 的 selection_token。 |
 | `row` | `number` |  | 行操作和 set 必填，从 1 起算。 |
 | `column` | `number` |  | 列操作和 set 必填，从 1 起算。 |
+| `row_numbers` | `number[]` |  | 仅列头命令的 delete_rows 必填。提供 1–256 个不重复的文件行号，排除表头。 |
 | `values` | `string[][]` |  | 仅 set 必填。矩形字符串数组，空串清空单元格。 |
 
-返回：`{ ok: true }`
+返回：`{ ok: boolean }`
 
+- table_column_menu 只能在 context.table_column 范围内显式指定坐标读取、set 或 delete_rows。使用该范围的 selection_token。每次最多修改 256 行。宿主列出全部受影响的行，取消或确认超时返回 ok: false。多行删除只支持分隔文本和无公式、校验、命名区域等复杂结构的简单 XLSX。
 - 同时声明 table:read 和 table:write。仅前台用户操作可用，一次最多 4096 格，请求不超过 4 MiB。工作表、版本或选区变化报 -32006，请重新读取。不可编辑只读文件。
 - 增删行列适用于分隔文本和简单 XLSX。工作簿含公式、合并区域、隐藏行列或图表等结构时，增删行列返回 -32004，保留原文件。仍可用 set 修改可编辑单元格。
 
@@ -2297,6 +2334,47 @@ callHost("host.ui.toast", { message: "Sync complete", tone: "success" });
 
 ### `host.workspace.*`
 
+#### `host.workspace.activate_tab`
+
+在用户操作中激活现有标签，保留其他标签和草稿。
+
+权限与前置条件：`commands:execute` + 前台用户操作
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `scope_id` | `string` | ✓ |  |
+| `tab_id` | `string` | ✓ |  |
+
+返回：`{ ok: true }`
+
+```js
+const {scope_id, tabs} = callHost("host.workspace.tabs", {});
+if (tabs.length) callHost("host.workspace.activate_tab", {scope_id, tab_id: tabs[0].id});
+```
+
+#### `host.workspace.move_selection`
+
+预览本次文件树菜单选中的 2 至 32 篇 Markdown 笔记，用户确认后由 Block 移动并更新链接。
+
+权限与前置条件：`notes:read` + `notes:write` + 文件树多选操作及确认
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `destination` | `string` | ✓ | 当前笔记本内已有可见文件夹的相对路径，根目录用 .。 |
+
+返回：`{ moved: number; cancelled: boolean; partial?: boolean }`
+
+- sidebar_menu 项声明 multi_select: true。notes:read 允许读取 context.sidebar_selection 中的 {path,folder} 快照，最多 256 项，非 Markdown 文件另需 notes:path。只能移动整份原始笔记选区，重名或失效时请重新选择。
+- events:workspace 和 notes:read 订阅 workspace.moved。每次移动只发成功项，含 window_id、scope_id、batch_id、source（user 或 plugin）、end: true 和 moves 中的 {old_path,new_path,folder}。目录只报根项，使用相对路径，不回发给写入者。
+
+```js
+if (params.context?.sidebar_selection?.length) callHost("host.workspace.move_selection", {destination:"Archive"});
+```
+
 #### `host.workspace.open_file`
 
 在 Block 原生预览器、编辑器或文件查看器标签页中打开授权文件。
@@ -2318,6 +2396,45 @@ callHost("host.ui.toast", { message: "Sync complete", tone: "success" });
 
 ```js
 callHost("host.workspace.open_file", { path: absPdfPath, new_tab: true });
+```
+
+#### `host.workspace.request_layout`
+
+请求临时显示或隐藏文件树和大纲栏。窗口过窄时宿主收起区域。
+
+权限与前置条件：`commands:execute` + 前台用户操作
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `sidebar` | `boolean` |  |  |
+| `outline` | `boolean` |  |  |
+| `restore` | `boolean` |  |  |
+
+返回：`{ sidebar: boolean; outline: boolean }`
+
+- 同时传 sidebar 和 outline，或只传 restore: true。返回布局允许的区域，实际大纲还取决于正文。用户可从页面菜单恢复原布局。
+
+```js
+callHost("host.workspace.request_layout", {sidebar:false, outline:false});
+```
+
+#### `host.workspace.tabs`
+
+读取当前窗口、当前笔记本的标签摘要，不含正文。
+
+权限与前置条件：`events:workspace`，路径另验权限
+
+参数：无（传 `{}`）
+
+返回：`{ window_id: string; scope_id: string; tabs: Array<{ id: string; active: boolean; draft: boolean; path?: string }> }`
+
+- 检查 workspace_controls。标签按窗口顺序排列。草稿无路径，Markdown 相对路径需 notes:read 或 notes:path，其他文件需 notes:path。切换笔记本或关闭标签后丢弃旧标识。
+- 运行中的订阅者通过 plugin.event 接收 window_id 和 scope_id。tab.active_changed 带 tab_id（空串表示没有作用域内活动标签），tab.closed 带已关闭的 tab_id，notebook.switched 在切换完成后给出新 scope_id。
+
+```js
+const snapshot = callHost("host.workspace.tabs", {});
 ```
 <!-- host-reference:end -->
 

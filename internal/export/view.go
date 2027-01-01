@@ -127,7 +127,8 @@ type Controller struct {
 	services ui.Services
 
 	// Optional test hook for interactive save dialog when mygo.App is not running.
-	OnSaveDialog func(dir, suggested string, done func(string))
+	OnSaveDialog  func(dir, suggested string, done func(string))
+	PluginFormats func() []PluginFormat
 }
 
 // NewController creates a full-window export preview controller backed by dataDir.
@@ -652,6 +653,11 @@ func (c *Controller) renderPrefsLocked() model.ExportPreferences {
 
 // Render builds the full-window A-Export preview UI.
 func (c *Controller) Render(ctx *ui.Context) {
+	c.RenderWithModal(ctx, false)
+}
+
+// RenderWithModal leaves keyboard handling to the host conversion dialog.
+func (c *Controller) RenderWithModal(ctx *ui.Context, modal bool) {
 	c.mu.Lock()
 	if !c.open {
 		c.mu.Unlock()
@@ -681,7 +687,7 @@ func (c *Controller) Render(ctx *ui.Context) {
 	if resumeSave {
 		c.triggerSave()
 	}
-	if !inputFocused && !menuOpen {
+	if !modal && !inputFocused && !menuOpen {
 		switch {
 		case ctx.Shortcut(0, ui.KeyEscape):
 			c.Close()
@@ -1054,6 +1060,7 @@ func (c *Controller) renderSidebar(
 						ui.Text(ctx, theme.Tr("全文", "Full note")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 					}
 					c.renderFormatBar(ctx, format)
+					c.renderPluginFormats(ctx, busy)
 				})
 				renderOptionSection(ctx, pal, theme.Tr("主题", "Theme"), func() {
 					ui.Column(ctx).FillWidth().Gap(theme.Space8).Children(func() {

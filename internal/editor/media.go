@@ -2,6 +2,7 @@ package editor
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"block/internal/files"
 	"block/internal/icons"
@@ -144,6 +146,8 @@ func (s *Session) copyFileAssets(paths []string, imagesOnly, clipboard bool) []m
 			root.Close()
 		}
 	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 750*time.Millisecond)
+	defer cancel()
 	budget := int64(media.MaxImportBytes)
 	var inserted []model.Block
 	for _, path := range paths[:min(len(paths), maxImportedFiles)] {
@@ -180,6 +184,9 @@ func (s *Session) copyFileAssets(paths []string, imagesOnly, clipboard bool) []m
 			ext, err = validatedAssetExtension(raw, prefix, ext)
 			if err != nil {
 				continue
+			}
+			if prefix == "img" {
+				raw, ext = s.prepareImage(ctx, raw, ext, path)
 			}
 			source = bytes.NewReader(raw)
 		}
@@ -255,6 +262,7 @@ func (s *Session) importImageBytes(raw []byte, targetID model.BlockID, replace b
 		return false
 	}
 	defer root.Close()
+	raw, ext = s.prepareImage(context.Background(), raw, ext, "")
 	src, _, err := writeImportedAsset(root, bytes.NewReader(raw), "img", ext, media.MaxImageBytes)
 	if err != nil {
 		return false
@@ -1349,4 +1357,28 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 	if card.Clicked() {
 		s.openMediaExternally(c.Services(), b.ImageSrc)
 	}
+}
+
+// Never let an extension replace an original with a larger or invalid asset.
+// The caller's batch deadline is shared by every file in a drop.
+func (s *Session) prepareImage(ctx context.Context, raw []byte, ext, path string) ([]byte, string) {
+	if s.PrepareImage == nil || ctx.Err() != nil || ext == "svg" {
+		return raw, ext
+	}
+	original, _, err := media.ImageConfig(raw)
+	if err != nil {
+		return raw, ext
+	}
+	candidate := s.PrepareImage(ctx, raw, ext, path)
+	if ctx.Err() != nil || len(candidate) == 0 || len(candidate) >= len(raw) {
+		return raw, ext
+	}
+	cfg, format, err := media.ImageConfig(candidate)
+	if err != nil || cfg.Width > original.Width || cfg.Height > original.Height || (format != "png" && format != "jpeg" && format != "webp") {
+		return raw, ext
+	}
+	if actual, err := validatedAssetExtension(candidate, "img", format); err == nil {
+		return candidate, actual
+	}
+	return raw, ext
 }

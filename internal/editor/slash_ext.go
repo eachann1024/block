@@ -23,6 +23,7 @@ type SlashExtension struct {
 	Icon           icons.Icon
 	CustomIcon     func(*ui.Context, float32, theme.IconColors)
 	BeforeBuiltins bool
+	Suggest        bool
 	Block          *blockview.Fence
 	OnChoose       func(blockIdx int, triggerRect ui.Rect)
 }
@@ -132,6 +133,9 @@ func (s *Session) executeSlashExtension(menu *blockMenuState, id string, trigger
 	}
 	s.blockMenu = nil
 	idx := menu.BlockIdx
+	if s.SlashMenuRevision != nil && menu.slashRevision != s.SlashMenuRevision() {
+		return
+	}
 	if s.SlashExtensions == nil || s.readOnly || s.IsCollabReadOnly() || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return
 	}
@@ -139,7 +143,18 @@ func (s *Session) executeSlashExtension(menu *blockMenuState, id string, trigger
 	if b.ID != menu.slashBlock || b.Kind != model.BlockParagraph || !b.PlainTextEquals(menu.slashText) {
 		return
 	}
-	for _, ext := range s.SlashExtensions() {
+	exts := s.SlashExtensions()
+	if len(menu.query.items) > 0 && menu.blockRev == s.docRev && s.SlashMenuRevision != nil && menu.slashRevision == s.SlashMenuRevision() {
+		// A candidate must still belong to a visible provider in this editor.
+		// Validate before clearing the trigger, including after a tab switch.
+		for _, provider := range exts {
+			if provider.Suggest && strings.HasPrefix(id, provider.ID+"/suggest/") {
+				exts = append(exts, menu.query.items...)
+				break
+			}
+		}
+	}
+	for _, ext := range exts {
 		if ext.ID != id || strings.TrimSpace(ext.Label) == "" || (ext.Block == nil && ext.OnChoose == nil) {
 			continue
 		}

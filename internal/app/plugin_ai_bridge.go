@@ -7,6 +7,7 @@ import (
 
 	"block/internal/ai"
 	"block/internal/modals"
+	"block/internal/model"
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 )
@@ -15,9 +16,34 @@ import (
 // workspace's plugin Supervisor without introducing a circular package import.
 type workspacePluginBridge struct {
 	w *Workspace
+
+	// Composer-only cache. Rebuild on enable, removal, visibility or locale changes.
+	referenceRevision uint64
+	referenceLocale   string
+	referenceNote     string
+	references        []model.PluginReference
 }
 
 var _ ai.PluginToolBridge = (*workspacePluginBridge)(nil)
+
+func (b *workspacePluginBridge) AIReferenceRevision() uint64 {
+	return b.w.Plugins().ContributionRevision()
+}
+
+func (b *workspacePluginBridge) AIReferences() []model.PluginReference {
+	sup := b.w.Plugins()
+	if sup == nil {
+		return nil
+	}
+	rev, locale := sup.ContributionRevision(), sup.Locale()
+	note := b.w.ActiveNotePath()
+	if b.referenceRevision != rev || b.referenceLocale != locale || b.referenceNote != note {
+		b.referenceNote = note
+		b.references = sup.AIReferences()
+		b.referenceRevision, b.referenceLocale = rev, locale
+	}
+	return b.references
+}
 
 func (b *workspacePluginBridge) PluginToolSpecs() []ai.PluginToolSpec {
 	defs := plugins.PluginToolDefinitions()

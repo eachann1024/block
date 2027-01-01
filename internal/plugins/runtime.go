@@ -86,6 +86,9 @@ type PerfSnapshot struct {
 }
 
 type HostConfig struct {
+	searchReadAllowed  func(string) bool
+	searchLocal        func(string) bool
+	searchExpired      func() bool
 	PluginDir          string
 	DataDir            string
 	CacheDir           string
@@ -120,6 +123,9 @@ type HostConfig struct {
 	LocalDev          bool
 	sample            *sampleHost
 	credentialScope   string
+	scope             *notebookScope
+	accessValid       func() bool
+	accessPath        string
 	wasmEngine        *wasmrt.Engine
 }
 
@@ -319,6 +325,7 @@ type Runtime struct {
 	pendingMu    sync.Mutex
 	pending      map[string]chan rpcEnvelope
 	nextID       atomic.Int64
+	slashQuery   atomic.Bool
 	themeEdit    atomic.Bool
 	systemAction atomic.Pointer[systemAction]
 
@@ -529,7 +536,7 @@ func StartRuntime(ctx context.Context, m Manifest, cfg HostConfig) (*Runtime, er
 		if ownedEng != nil {
 			_ = ownedEng.Close(context.Background())
 		}
-		if cfg.sample == nil && !rt.shuttingDown.Load() && ctx.Err() == nil {
+		if cfg.sample == nil && cfg.searchReadAllowed == nil && !rt.shuttingDown.Load() && ctx.Err() == nil {
 			files.LogErrorf("plugin exited unexpectedly: id=%s entry=%s err=%v stderr=%s",
 				rt.manifest.ID, entryLabel, waitErr, truncatePluginStderr(rt.Stderr()))
 		}
@@ -646,6 +653,9 @@ func (rt *Runtime) knownNotebooks() []string {
 	if getter != nil {
 		for _, nb := range getter() {
 			add(nb)
+		}
+		if rt.accessExpired() {
+			return nil
 		}
 		return out
 	}
@@ -773,6 +783,9 @@ func (rt *Runtime) resolveNotebookRoot(requested string) (string, error) {
 	req := strings.TrimSpace(requested)
 	if req == "" {
 		nbRoot := rt.notebookRoot()
+		if !rt.cfg.scope.allows(nbRoot) {
+			return "", errNotebookAccess
+		}
 		if strings.TrimSpace(nbRoot) == "" {
 			return "", errors.New("no active notebook folder")
 		}
@@ -790,6 +803,9 @@ func (rt *Runtime) resolveNotebookRoot(requested string) (string, error) {
 	reqAbs, err := filepath.Abs(req)
 	if err != nil {
 		return "", err
+	}
+	if !rt.cfg.scope.allows(reqAbs) {
+		return "", errNotebookAccess
 	}
 	for _, allowed := range rt.knownNotebooks() {
 		if allowed == reqAbs {
@@ -810,8 +826,10 @@ func runtimeCapabilities(contributions, system bool) []string {
 		"save_download", "fs_chunked", "fs_create_asset_url", "workspace_open_file", "input_multiline", "store_changelog", "menubar",
 	}
 	if contributions {
-		capabilities = append(capabilities, "host_commands", "mindmap_selection", "file_editor", "table_editor", "block_types")
+		capabilities = append(capabilities, "workspace_controls")
+		capabilities = append(capabilities, "host_commands", "mindmap_selection", "file_editor", "table_editor", "block_types", "table_column_menu", "mindmap_node_menu")
 		capabilities = append(capabilities, "sidebar_ignored_dirs", "selection_token", "slash_menu")
+		capabilities = append(capabilities, "selection_toolbar", "block_menu", "slash_suggest", "text_hints")
 	}
 	if system {
 		capabilities = append(capabilities, "system_integration", "save_dialog_directory", "reveal_path", "system_open_file")
@@ -836,6 +854,9 @@ func (rt *Runtime) Initialize(ctx context.Context) error {
 	if rt.manifest.HasPermission(PermNotesRead) || rt.manifest.HasPermission(PermNotesWrite) ||
 		rt.manifest.HasPermission(PermEventNoteSaved) {
 		notebookRoot = rt.notebookRoot()
+		if !rt.cfg.scope.allows(notebookRoot) {
+			notebookRoot = ""
+		}
 	}
 	if rt.manifest.HasPermission(PermNotesRead) {
 		notebooks = rt.knownNotebooks()
@@ -1013,6 +1034,9 @@ func (rt *Runtime) NotifyNoteEventResult(ctx context.Context, eventName, noteboo
 	if nbRoot == "" {
 		nbRoot = rt.notebookRoot()
 	}
+	if !rt.cfg.scope.allows(nbRoot) {
+		return "skipped", nil
+	}
 	params := map[string]any{
 		"event":         eventName,
 		"notebook_root": nbRoot,
@@ -1089,6 +1113,9 @@ func (rt *Runtime) NotifyNoteRenamedResult(ctx context.Context, notebookRoot, ol
 	nbRoot := strings.TrimSpace(notebookRoot)
 	if nbRoot == "" {
 		nbRoot = rt.notebookRoot()
+	}
+	if !rt.cfg.scope.allows(nbRoot) {
+		return "skipped", nil
 	}
 	oldSlash := filepath.ToSlash(oldRelPath)
 	newSlash := filepath.ToSlash(newRelPath)
@@ -1220,6 +1247,9 @@ type themeEditKey struct{}
 
 func (rt *Runtime) call(ctx context.Context, method string, params any, out any) error {
 	if method != "plugin.shutdown" {
+		if rt.accessExpired() {
+			return errNotebookAccess
+		}
 		rt.inFlightRPCs.Add(1)
 		defer rt.inFlightRPCs.Add(-1)
 		rt.touchActivity()
@@ -1268,6 +1298,10 @@ func (rt *Runtime) call(ctx context.Context, method string, params any, out any)
 		ID:      idRaw,
 		Method:  method,
 		Params:  paramsRaw,
+	}
+	if method == "plugin.slash_suggest" {
+		rt.slashQuery.Store(true)
+		defer rt.slashQuery.Store(false)
 	}
 	if method == "plugin.render" && ctx.Value(themeEditKey{}) == true {
 		rt.themeEdit.Store(true)
@@ -1332,6 +1366,12 @@ func (rt *Runtime) writeLine(ctx context.Context, v any) error {
 		}
 		defer func() { _ = dw.SetWriteDeadline(time.Time{}) }()
 	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if rt.cfg.searchExpired != nil && rt.cfg.searchExpired() {
+		return errNotebookAccess
+	}
 	b = append(b, '\n')
 	_, err = rt.stdin.Write(b)
 	return err
@@ -1365,7 +1405,7 @@ func (rt *Runtime) writeLineChunked(v any, chunkTimeout time.Duration) error {
 	}
 	b = append(b, '\n')
 	for offset := 0; offset < len(b); {
-		if rt.closed.Load() {
+		if rt.accessExpired() {
 			return errors.New("plugin is stopping")
 		}
 		end := min(offset+writePipeChunkBytes, len(b))
@@ -1386,7 +1426,11 @@ func (rt *Runtime) writeLineChunked(v any, chunkTimeout time.Duration) error {
 func (rt *Runtime) readLoop(r io.Reader) {
 	defer close(rt.exited)
 	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64*1024), maxPluginRPCLine)
+	limit := maxPluginRPCLine
+	if rt.cfg.searchReadAllowed != nil {
+		limit = 2 << 20
+	}
+	sc.Buffer(make([]byte, 64*1024), limit)
 	for sc.Scan() {
 		line := bytes.TrimSpace(sc.Bytes())
 		if len(line) == 0 {
@@ -1398,6 +1442,13 @@ func (rt *Runtime) readLoop(r io.Reader) {
 		}
 		if env.Method != "" {
 			rt.touchActivity()
+			// Check at receipt, before the asynchronous host worker can outlive this query.
+			if rt.slashQuery.Load() && env.Method != "host.storage.get" {
+				if len(env.ID) > 0 {
+					rt.writeHostResponse(env.ID, nil, rpcErr(-32007, "slash suggestions are read-only"))
+				}
+				continue
+			}
 			if env.Method == "host.action.progress" {
 				// Process all progress updates inline in readLoop to guarantee strict ordering
 				// across notifications and calls, and prevent semaphore saturation on tight loops.
@@ -1571,14 +1622,35 @@ func parseHex4(b []byte) (uint16, bool) {
 }
 
 func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, action *systemAction, reqID json.RawMessage) (any, *rpcError) {
+	valid := func() bool {
+		return !rt.accessExpired() && (rt.cfg.accessValid == nil || rt.cfg.accessValid()) &&
+			(!notebookContextMethod(method) || rt.currentNotebookAllowed())
+	}
+	if !valid() {
+		return nil, rpcErr(-32001, errNotebookAccess.Error())
+	}
+	result, failure := rt.dispatchAuthorizedHostMethod(method, params, action, reqID)
+	if !valid() {
+		return nil, rpcErr(-32001, errNotebookAccess.Error())
+	}
+	return result, failure
+}
+
+func (rt *Runtime) dispatchAuthorizedHostMethod(method string, params json.RawMessage, action *systemAction, reqID json.RawMessage) (any, *rpcError) {
 	if rt.cfg.sample != nil {
 		return rt.cfg.sample.call(rt, method, params)
+	}
+	if allow := rt.cfg.searchReadAllowed; allow != nil && !allow(method) {
+		return nil, rpcErr(-32001, "host API unavailable in local search")
 	}
 	if len(params) > 0 && (!utf8.Valid(params) || hasUnpairedSurrogateEscape(params)) {
 		return nil, &rpcError{Code: -32602, Message: "params must be valid UTF-8"}
 	}
+	if !action.allowsStructuredMethod(method) {
+		return nil, rpcErr(-32007, "method unavailable in this structured menu command")
+	}
 	switch method {
-	case "host.ui.open_settings", "host.ui.open_panel", "host.ui.toggle_panel", "host.ui.open_dialog", "host.stage.open", "host.ai.open_with_prompt", "host.notes.open", "host.workspace.open_file", "host.table.edit", "host.editor.insert":
+	case "host.ui.open_settings", "host.ui.open_panel", "host.ui.toggle_panel", "host.ui.open_dialog", "host.stage.open", "host.ai.open_with_prompt", "host.notes.open", "host.workspace.open_file", "host.table.edit", "host.mindmap.edit", "host.editor.insert":
 		if rt.cfg.AllowPresentation != nil && !rt.cfg.AllowPresentation(rt, action, method) {
 			return nil, rpcErr(-32007, "this UI action requires an active user request and an enabled plugin control")
 		}
@@ -1786,6 +1858,9 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 		rootPath, cleanRel, err := rt.notebookNotePath(p.NotebookRoot, p.Path)
 		if err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		if rt.cfg.searchLocal != nil && !rt.cfg.searchLocal(filepath.ToSlash(cleanRel)) {
+			return nil, rpcErr(-32001, errNotebookAccess.Error())
 		}
 		root, err := os.OpenRoot(rootPath)
 		if err != nil {
@@ -2439,6 +2514,10 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 		return rt.dispatchHTTPHostMethod(params)
 
 	case "host.exec.run":
+		// External programs can open arbitrary paths outside the supplied cwd.
+		if rt.cfg.scope != nil {
+			return nil, rpcErr(-32001, "external commands require unrestricted notebook access")
+		}
 		return rt.dispatchExecHostMethod(params)
 
 	case "host.scheduler.register", "host.scheduler.unregister", "host.scheduler.list":
@@ -2596,18 +2675,12 @@ type NoteMeta struct {
 }
 
 func (rt *Runtime) listNotebookNotes(requestedRoot string) ([]NoteMeta, error) {
-	var nbRoot string
-	if strings.TrimSpace(requestedRoot) == "" {
-		nbRoot = rt.notebookRoot()
-		if nbRoot == "" {
-			return []NoteMeta{}, nil
-		}
-	} else {
-		var err error
-		nbRoot, err = rt.resolveNotebookRoot(requestedRoot)
-		if err != nil {
-			return nil, err
-		}
+	if strings.TrimSpace(requestedRoot) == "" && rt.notebookRoot() == "" {
+		return []NoteMeta{}, nil
+	}
+	nbRoot, err := rt.resolveNotebookRoot(requestedRoot)
+	if err != nil {
+		return nil, err
 	}
 	root, err := os.OpenRoot(nbRoot)
 	if err != nil {
@@ -2616,10 +2689,13 @@ func (rt *Runtime) listNotebookNotes(requestedRoot string) ([]NoteMeta, error) {
 	defer root.Close()
 	list := []NoteMeta{}
 	err = fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if rt.accessExpired() {
+			return errNotebookAccess
+		}
 		if err != nil {
 			return err
 		}
-		if strings.HasPrefix(entry.Name(), ".") && path != "." {
+		if path != "." && (strings.HasPrefix(entry.Name(), ".") || rt.cfg.searchLocal != nil && !rt.cfg.searchLocal(path)) {
 			if entry.IsDir() {
 				return filepath.SkipDir
 			}
@@ -3100,7 +3176,7 @@ func AttachHeadlessCheckHost(cfg *HostConfig) {
 		case "host.commands.list", "host.commands.execute":
 			res, err := (*Supervisor)(nil).dispatchCommandMethod(rt, method, params, nil)
 			return res, err, true
-		case "host.mindmap.selection", "host.mindmap.select", "host.mindmap.layout":
+		case "host.mindmap.selection", "host.mindmap.select", "host.mindmap.layout", "host.mindmap.edit":
 			res, err := (*Supervisor)(nil).dispatchMindMapMethod(rt, method, params, nil)
 			return res, err, true
 		case "host.titlebar.set_button":
@@ -3338,6 +3414,8 @@ func AttachHeadlessCheckHost(cfg *HostConfig) {
 			}
 			return map[string]any{"ok": true}, nil, true
 
+		case "host.workspace.tabs", "host.workspace.activate_tab", "host.workspace.request_layout", "host.workspace.move_selection":
+			return nil, rpcErr(-32005, "workspace unavailable"), true
 		case "host.workspace.open_file":
 			if !m.HasPermission(PermNotesRead) && !m.HasPermission(PermSystemFS) {
 				return nil, missingPerm(PermNotesRead), true

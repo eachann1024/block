@@ -367,6 +367,12 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 						estHeight += bui.MenuPx(124)
 					}
 				}
+				if snap.EndConsent {
+					estHeight += bui.MenuPx(theme.HeightLarge)
+				}
+				if snap.Mode != collab.ModePlan1Guest && (snap.Snapshots || w.Plugins().HasSnapshotRenderer()) {
+					estHeight += bui.MenuPx(theme.HeightLarge)
+				}
 				if snap.Mode != collab.ModePlan1Guest && len(snap.Peers) > 1 {
 					estHeight += bui.MenuPx(36 + float32(min(len(snap.Peers)-1, 4))*36)
 				}
@@ -905,6 +911,22 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 						}
 					}
 				})
+			}
+			if ready && n != nil {
+				if snap.EndConsent {
+					label := theme.Tr("结束时匿名通知发起人的插件", "Notify host plugins anonymously at end")
+					detail := theme.Tr("仅当所有人同意时，发起人的插件才会收到本次协同已结束的信号。", "Only if everyone agrees, the host’s plugins learn that sharing ended. No names or note content.")
+					if collabSwitch(c, "collab-end-consent", label, detail, &snap.ConsentGiven, snap.ConsentPending) && !n.client.SetEndConsent(snap.ConsentGiven) {
+						wc.w.notify(theme.Tr("未能更改，请重试", "Couldn’t change this. Try again."), "warning")
+					}
+				}
+				if !guest && (snap.Snapshots || wc.w.Plugins().HasSnapshotRenderer()) {
+					label := theme.Tr("向访客分享图表快照", "Share chart snapshots")
+					detail := theme.Tr("仅分享本次笔记中由源码生成的静态图。关闭后停止发送，已收到的图片无法收回。", "Share static images from this note’s source during this session. Turning this off stops future sharing. It cannot recall received images.")
+					if collabSwitch(c, "collab-snapshots", label, detail, &snap.Snapshots, false) {
+						n.client.SetSnapshots(snap.Snapshots)
+					}
+				}
 			}
 		})
 		if ready && !guest {
@@ -1631,4 +1653,13 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 			}
 		}
 	})
+}
+
+func collabSwitch(c *ui.Context, id, label, detail string, value *bool, pending bool) bool {
+	changed := false
+	ui.Row(c.Key(id + "-row")).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+		ui.Text(c, label).Grow(1).MinWidth(0).Wrap().FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(theme.Ocean().Text)
+		changed = bui.SwitchWithOptions(c, bui.SwitchOptions{ID: id, Label: label, Tooltip: detail, Value: value, Size: bui.SwitchCompact, Loading: pending})
+	})
+	return changed
 }

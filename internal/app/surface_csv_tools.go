@@ -94,6 +94,9 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 		if col <= 0 || s.csv.sheet != g || s.csv.edit != nil {
 			return
 		}
+		if s.pluginColumnMenu != nil {
+			s.pluginColumnMenu(m, g, col)
+		}
 		p := csvPoint{g.headerCount(), col - 1}
 		if bui.TableMenuItem(m, theme.Tr("选择整列", "Select column")).Chosen() {
 			g.choose(p)

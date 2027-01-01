@@ -21,7 +21,14 @@ type MindMapNode struct {
 	Text     *string `json:"text,omitempty"`
 }
 
+type MindMapEdit struct {
+	NodeID   int    `json:"node_id"`
+	ParentID int    `json:"parent_id"`
+	Text     string `json:"text"`
+}
+
 type MindMapRequest struct {
+	Edits             []MindMapEdit
 	PluginID          string
 	ExpectedSelection string
 	NodeIDs           []int
@@ -52,6 +59,18 @@ func (s *Supervisor) dispatchMindMapMethod(rt *Runtime, method string, params js
 		if err := decodeStrictCryptoParams(params, &p); err != nil {
 			return nil, rpcErr(-32602, "expected empty params")
 		}
+	case "host.mindmap.edit":
+		var p struct {
+			Expected string        `json:"expected_selection"`
+			Edits    []MindMapEdit `json:"edits"`
+		}
+		if action == nil || action.node == nil {
+			return nil, rpcErr(-32007, "structure edits require a node menu command")
+		}
+		if len(params) > 64<<10 || decodeStrictCryptoParams(params, &p) != nil || p.Expected == "" || len(p.Edits) == 0 || len(p.Edits) > 64 {
+			return nil, rpcErr(-32602, "expected_selection and 1 to 64 edits required (64 KiB maximum)")
+		}
+		req.ExpectedSelection, req.Edits = p.Expected, p.Edits
 	case "host.mindmap.select":
 		var p struct {
 			Expected string `json:"expected_selection"`
@@ -71,6 +90,13 @@ func (s *Supervisor) dispatchMindMapMethod(rt *Runtime, method string, params js
 		}
 		req.ExpectedSelection, req.Layout = p.Expected, p.Layout
 	}
+	fromNode := action != nil && action.node != nil
+	if fromNode {
+		if write && req.ExpectedSelection != action.node.SelectionToken {
+			return nil, rpcErr(-32006, "mind map selection changed")
+		}
+		req.ExpectedSelection = action.node.SelectionToken
+	}
 	if s == nil {
 		return nil, rpcErr(-32005, "mind map unavailable")
 	}
@@ -78,7 +104,7 @@ func (s *Supervisor) dispatchMindMapMethod(rt *Runtime, method string, params js
 	if !ok {
 		return nil, rpcErr(-32005, "mind map unavailable")
 	}
-	allowed := s.systemInteractiveAllowed(rt, action, write)
+	allowed := s.systemInteractiveAllowed(rt, action, write || fromNode)
 	epoch := s.notebookEpoch.Load()
 	root := rt.notebookRoot()
 	note, pinned := s.contrib.runningCommandNote(m.ID)

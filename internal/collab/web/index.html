@@ -110,6 +110,10 @@
           </svg>
         </a>
       </div>
+      <label id="end-consent-row" hidden class="flex items-center gap-2 px-3 sm:px-6 py-2 text-xs text-muted cursor-pointer">
+        <input id="end-consent" type="checkbox" autocomplete="off" />
+        {{.Tr "所有人同意后，允许匿名通知发起人的插件本次协同已结束" "If everyone agrees, let the host’s plugins know anonymously when this session ends"}}
+      </label>
     </header>
     <div class="relative flex-1 min-h-0 flex overflow-hidden">
       <div id="folder-backdrop" hidden class="fixed inset-0 z-20 bg-black/35 sm:hidden"></div>

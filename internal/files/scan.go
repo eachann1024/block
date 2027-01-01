@@ -426,10 +426,11 @@ func scanFileDirEntry(dir string, de os.DirEntry, opts ScanOptions) (model.FileE
 		return model.FileEntry{}, false
 	}
 
-	var modUnix, size int64
+	var modUnix, modNano, size int64
 	var identity string
 	if info != nil {
 		modUnix = info.ModTime().Unix()
+		modNano = info.ModTime().UnixNano()
 		size = info.Size()
 		identity = FileIdentityToken(info, nil)
 	}
@@ -440,6 +441,7 @@ func scanFileDirEntry(dir string, de os.DirEntry, opts ScanOptions) (model.FileE
 		IsDir:      false,
 		IsMarkdown: mdExt != "",
 		ModUnix:    modUnix,
+		ModNano:    modNano,
 		Size:       size,
 		Identity:   identity,
 	}, true

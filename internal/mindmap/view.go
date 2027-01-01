@@ -30,6 +30,7 @@ type NoteCandidate struct {
 
 // Callbacks bridges mindmap block actions back to the host editor and workspace.
 type Callbacks struct {
+	NodeMenu          func(*BlockState) []bui.MenuItemSpec
 	PeerSelections    []PeerSelection
 	LocalClientID     string
 	allPeerSelections []PeerSelection

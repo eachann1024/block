@@ -102,6 +102,8 @@ type blockMenuItem struct {
 type blockMenuState struct {
 	BlockIdx      int
 	slashBlock    model.BlockID
+	blockRev      uint64
+	query         slashQuery
 	slashText     string
 	extensions    []SlashExtension
 	slashRevision uint64
@@ -300,6 +302,11 @@ type Session struct {
 	// The web surface calls cut only after the browser confirms the write.
 	OnCopySelection func(token, plain, markdown, fragment string, assets []ClipboardAsset, cut func()) bool
 	clipboard       clipboardState
+
+	ToolbarExtensions func(single bool) []SlashExtension
+	BlockExtensions   func(int, string) []SlashExtension
+	SlashSuggestions  func(string) <-chan []SlashExtension
+	pluginHints       textHints
 
 	SlashExtensions   func() []SlashExtension
 	SlashMenuRevision func() uint64
@@ -633,8 +640,10 @@ type Session struct {
 	topPadOverride           float32
 	minCanvasHeight          float32
 	lastFormatColors         *model.LastFormatColors
+	PrepareImage             func(ctx context.Context, raw []byte, ext, path string) []byte
 	OnPickImages             func(blockID model.BlockID, replace bool)
 	ExtraContextItems        func() []ContextMenuExtra
+	MindMapNodeMenu          func(*mindmap.BlockState) []bui.MenuItemSpec
 	OnOutlineViewModeChange  func(mode model.OutlineViewMode)
 	OnLastFormatColorsChange func(colors model.LastFormatColors)
 

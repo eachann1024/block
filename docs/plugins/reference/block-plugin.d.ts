@@ -492,7 +492,7 @@ declare namespace BlockPlugin {
 
   /** callHost(method, params) signatures: params in, result out (synchronous). */
   interface HostMethods {
-    /** Report live progress and per-channel status for an active plugin.action. */
+    /** Report live progress and per-channel status for an active plugin.action. Permission / preconditions: None (check `action_progress`; channels need `progress_bar`). */
     "host.action.progress": {
       params: {
         /** At most 64 chars matching [a-z0-9_-]; per-channel status requires progress_bar. */
@@ -511,7 +511,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: boolean };
     };
-    /** Run a single- or multi-turn completion on the configured host AI model with image/audio input, live streaming, optional thinking, and tool calls. Permission: ai:complete. */
+    /** Run a single- or multi-turn completion on the configured host AI model with image/audio input, live streaming, optional thinking, and tool calls. Permission / preconditions: `ai:complete`. */
     "host.ai.complete": {
       params: {
         /** System prompt; usable with user_prompt or messages. Combined text bytes across all fields must not exceed 128 KiB (131072 bytes). */
@@ -533,7 +533,7 @@ declare namespace BlockPlugin {
       };
       result: { text: string; model?: string; thinking?: string; tool_calls?: Array<{ id: string; name: string; arguments: string }>; finish_reason?: string };
     };
-    /** Open the host AI panel with a prompt. Permission: ai:complete. */
+    /** Open the host AI panel with a prompt. Permission / preconditions: `ai:complete`. */
     "host.ai.open_with_prompt": {
       params: {
         /** Required non-blank prompt, max 128 KiB (131072 bytes) after trimming. */
@@ -543,12 +543,12 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Query host AI availability, active protocol, sanitized model name, and multimodal, streaming, and tool capabilities. Permission: ai:complete. */
+    /** Query host AI availability, active protocol, sanitized model name, and multimodal, streaming, and tool capabilities. Permission / preconditions: `ai:complete`. */
     "host.ai.status": {
       params: {};
       result: { enabled: boolean; ready: boolean; streaming: boolean; protocol: "openai" | "anthropic" | ""; model: string; supports_images: boolean; supports_audio: boolean; supports_tools: boolean; supports_stream: boolean };
     };
-    /** Read plain text, rich HTML, Markdown, or images on demand from the OS clipboard. Permission: system:clipboard_read. */
+    /** Read plain text, rich HTML, Markdown, or images on demand from the OS clipboard. Permission / preconditions: `system:clipboard_read` + active user action & window focus. */
     "host.clipboard.read": {
       params: {
         /** Formats to read on demand; defaults to ["text"] when omitted or empty so large images are not pushed into the Wasm sandbox by default. */
@@ -560,7 +560,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; text: string; available_formats: Array<"text" | "html" | "markdown" | "image">; html?: string; markdown?: string; image_base64?: string; image_mime?: string; image_width?: number; image_height?: number; image_bytes?: number };
     };
-    /** Write plain text, rich HTML (with automatic plain-text fallback), Markdown, or an image to the OS clipboard. Permission: system:clipboard_write. */
+    /** Write plain text, rich HTML (with automatic plain-text fallback), Markdown, or an image to the OS clipboard. Permission / preconditions: `system:clipboard_write` + active user action & window focus. */
     "host.clipboard.write": {
       params: {
         /** Plain UTF-8 text, at most 512 KiB, no NUL bytes. */
@@ -578,7 +578,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; formats: Array<"text" | "html" | "markdown" | "image"> };
     };
-    /** Run one allowed command during a user action and wait for completion. Permission: commands:execute. */
+    /** Run one allowed command during a user action and wait for completion. Permission / preconditions: `commands:execute` + foreground user action. */
     "host.commands.execute": {
       params: {
         /** Use an available command ID from host.commands.list. */
@@ -588,12 +588,12 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** List supported built-ins and visible commands explicitly shared by other plugins. Permission: commands:execute. */
+    /** List supported built-ins and visible commands explicitly shared by other plugins. Permission / preconditions: `commands:execute`. */
     "host.commands.list": {
       params: {};
       result: { commands: Array<{ plugin_id?: string; command_id: string; title: string; available: boolean; reason?: string }> };
     };
-    /** Decrypt and authenticate AES-256-GCM ciphertext. */
+    /** Decrypt and authenticate AES-256-GCM ciphertext. Permission / preconditions: None. */
     "host.crypto.decrypt": {
       params: {
         /** Only "aes-256-gcm" is supported (default if omitted). */
@@ -617,7 +617,7 @@ declare namespace BlockPlugin {
       };
       result: { plaintext_base64: string; plaintext_text?: string; is_utf8: boolean };
     };
-    /** Derive a symmetric key with PBKDF2-SHA256 or HKDF-SHA256. */
+    /** Derive a symmetric key with PBKDF2-SHA256 or HKDF-SHA256. Permission / preconditions: None. */
     "host.crypto.derive_key": {
       params: {
         /** Key derivation algorithm (case-insensitive). */
@@ -641,7 +641,7 @@ declare namespace BlockPlugin {
       };
       result: { algorithm: "pbkdf2-sha256" | "hkdf-sha256"; key_base64: string; key_hex: string; salt_base64: string; iterations?: number; length: number };
     };
-    /** Encrypt data with authenticated AES-256-GCM using a host-generated random nonce. */
+    /** Encrypt data with authenticated AES-256-GCM using a host-generated random nonce. Permission / preconditions: None. */
     "host.crypto.encrypt": {
       params: {
         /** Only "aes-256-gcm" is supported (default if omitted). */
@@ -663,7 +663,7 @@ declare namespace BlockPlugin {
       };
       result: { algorithm: "aes-256-gcm"; ciphertext_base64: string; nonce_base64: string; kdf?: "pbkdf2-sha256"; salt_base64?: string; iterations?: number };
     };
-    /** Compute SHA-1, SHA-256, SHA-512, or MD5 hash of text, Base64, or a granted file. */
+    /** Compute SHA-1, SHA-256, SHA-512, or MD5 hash of text, Base64, or a granted file. Permission / preconditions: None (`system:fs` when `file_path` is passed). */
     "host.crypto.hash": {
       params: {
         /** Hash algorithm (case-insensitive). */
@@ -677,7 +677,7 @@ declare namespace BlockPlugin {
       };
       result: { algorithm: "sha1" | "sha256" | "sha512" | "md5"; hex: string; base64: string; size: number };
     };
-    /** Compute a SHA-1, SHA-256, or SHA-512 HMAC signature. */
+    /** Compute a SHA-1, SHA-256, or SHA-512 HMAC signature. Permission / preconditions: None. */
     "host.crypto.hmac": {
       params: {
         /** Does not support md5; case-insensitive. */
@@ -693,7 +693,7 @@ declare namespace BlockPlugin {
       };
       result: { algorithm: "sha1" | "sha256" | "sha512"; hex: string; base64: string };
     };
-    /** Generate cryptographically secure random bytes using the host CSPRNG. */
+    /** Generate cryptographically secure random bytes using the host CSPRNG. Permission / preconditions: None. */
     "host.crypto.random_bytes": {
       params: {
         /** Number of random bytes (1–4096). */
@@ -701,12 +701,12 @@ declare namespace BlockPlugin {
       };
       result: { base64: string; hex: string; length: number };
     };
-    /** Generate a random RFC 4122 version 4 UUID. */
+    /** Generate a random RFC 4122 version 4 UUID. Permission / preconditions: None. */
     "host.crypto.random_uuid": {
       params: {};
       result: { uuid: string };
     };
-    /** Insert native note blocks or edit the current source or table selection. Permission: editor:write. */
+    /** Insert native note blocks or edit the current source or table selection. Permission / preconditions: `editor:write`. */
     "host.editor.insert": {
       params: {
         /** Required string up to 4 MiB. Pass literal source, one cell value or a TSV matching the selected grid. */
@@ -720,12 +720,12 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Read the active selection in a note, source editor or grid. Permission: editor:read. */
+    /** Read the active selection in a note, source editor or grid. Permission / preconditions: `editor:read`. */
     "host.editor.selection": {
       params: {};
       result: { kind: 'markdown' | 'source' | 'table'; note: string; text: string; has_focus: boolean; selection_token: string; read_only?: boolean; row?: number; column?: number; sheet?: string };
     };
-    /** Run an allowlisted executable without a shell and capture its output. Permission: system:exec. */
+    /** Run an allowlisted executable without a shell and capture its output. Permission / preconditions: `system:exec` + binary in `manifest.exec_allowlist`. */
     "host.exec.run": {
       params: {
         /** Bare executable name (no path separators), listed in manifest.exec_allowlist (case-sensitive). */
@@ -745,7 +745,7 @@ declare namespace BlockPlugin {
       };
       result: { exit_code: number; stdout: string; stderr: string; stdout_truncated: boolean; stderr_truncated: boolean; timed_out: boolean };
     };
-    /** Swap two granted files in the same directory. Permission: system:fs. */
+    /** Swap two granted files in the same directory. Permission / preconditions: `system:fs`. */
     "host.fs.atomic_swap": {
       params: {
         /** Host absolute path to the first file. */
@@ -759,7 +759,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; atomic: boolean; path_a: string; path_b: string };
     };
-    /** Host-side streaming atomic copy of a regular file bypassing Wasm memory. Permission: system:fs. */
+    /** Host-side streaming atomic copy of a regular file bypassing Wasm memory. Permission / preconditions: `system:fs`. */
     "host.fs.copy": {
       params: {
         /** Source absolute path to a regular non-symlink file in a readable grant. */
@@ -777,7 +777,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; from: string; to: string; size: number };
     };
-    /** Mint a plugin-scoped same-origin Range stream URL for zero-copy WebView loading. Permission: system:fs. */
+    /** Mint a plugin-scoped same-origin Range stream URL for zero-copy WebView loading. Permission / preconditions: `system:fs`. */
     "host.fs.create_asset_url": {
       params: {
         /** Host absolute path to a readable granted regular non-symlink file. */
@@ -787,7 +787,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; url: string; path: string; name: string; size: number; mime_type: string };
     };
-    /** Delete a file or directory within an authorized writable scope. Permission: system:fs. */
+    /** Delete a file or directory within an authorized writable scope. Permission / preconditions: `system:fs`. */
     "host.fs.delete": {
       params: {
         /** Host absolute path to delete (cannot delete an authorized root itself). */
@@ -801,7 +801,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; path: string };
     };
-    /** Safely delete files or directories strictly under plugin data_dir without following symlinks. Permission: system:fs. */
+    /** Safely delete files or directories strictly under plugin data_dir without following symlinks. Permission / preconditions: `system:fs`. */
     "host.fs.delete_data": {
       params: {
         /** Host absolute path inside plugin data_dir (no .., cannot be data_dir itself). */
@@ -811,7 +811,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; deleted: boolean; path: string };
     };
-    /** List files and subdirectories in a granted directory with recursion and cursor pagination. Permission: system:fs. */
+    /** List files and subdirectories in a granted directory with recursion and cursor pagination. Permission / preconditions: `system:fs`. */
     "host.fs.list": {
       params: {
         /** Host absolute path to a granted directory (-32602 for file grants). */
@@ -825,12 +825,12 @@ declare namespace BlockPlugin {
       };
       result: { path: string; entries: Array<{ exists: true; path: string; name: string; is_dir: boolean; is_regular: boolean; is_symlink: boolean; size: number; mod_time: string; mod_time_ms: number; is_icloud_placeholder: boolean; rel_path?: string }>; total: number; truncated: boolean; has_more: boolean; next_cursor: string };
     };
-    /** List granted filesystem paths, data_dir, downloads_dir, and accessible notebooks. Permission: system:fs. */
+    /** List granted filesystem paths, data_dir, downloads_dir, and accessible notebooks. Permission / preconditions: `system:fs` (notebooks also need `notes:read`/`notes:write`). */
     "host.fs.list_grants": {
       params: {};
       result: { grants: Array<{ path: string; is_dir: boolean; source?: string; granted_at?: string; read_only?: boolean; strict?: boolean }>; data_dir: string; downloads_dir: string; notebooks: Array<{ path: string; writable: boolean }> };
     };
-    /** Create a directory inside a writable directory grant. Permission: system:fs. */
+    /** Create a directory inside a writable directory grant. Permission / preconditions: `system:fs`. */
     "host.fs.mkdir": {
       params: {
         /** Host absolute path of the directory to create. */
@@ -842,7 +842,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; path: string };
     };
-    /** Read an authorized regular file as UTF-8 or Base64 with optional offset/length chunking. Permission: system:fs. */
+    /** Read an authorized regular file as UTF-8 or Base64 with optional offset/length chunking. Permission / preconditions: `system:fs`. */
     "host.fs.read": {
       params: {
         /** Host absolute path to a readable granted regular file. */
@@ -858,7 +858,7 @@ declare namespace BlockPlugin {
       };
       result: { path: string; encoding: "utf8"; content: string; size: number; offset: number; total_size: number; eof: boolean } | { path: string; encoding: "base64"; content_base64: string; size: number; offset: number; total_size: number; eof: boolean };
     };
-    /** Rename or move a file or directory within writable directory grants. Permission: system:fs. */
+    /** Rename or move a file or directory within writable directory grants. Permission / preconditions: `system:fs`. */
     "host.fs.rename": {
       params: {
         /** Source absolute path inside a writable directory grant (not the root itself). */
@@ -876,7 +876,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; from: string; to: string };
     };
-    /** Save text, Base64, or a granted file to downloads_dir with automatic deduplication. Permission: system:fs. */
+    /** Save text, Base64, or a granted file to downloads_dir with automatic deduplication. Permission / preconditions: `system:fs` (`reveal: true` also requires `system:open`). */
     "host.fs.save_download": {
       params: {
         /** Relative filename/subpath under downloads_dir (≤ 512 bytes, no \, :, ., .., or dot-segments); filename or name required. */
@@ -894,7 +894,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; path: string; name: string; size: number; revealed: boolean };
     };
-    /** Inspect metadata, root_identity, and iCloud placeholder status of a granted path. Permission: system:fs. */
+    /** Inspect metadata, root_identity, and iCloud placeholder status of a granted path. Permission / preconditions: `system:fs`. */
     "host.fs.stat": {
       params: {
         /** Host absolute path within authorized scope. */
@@ -904,7 +904,7 @@ declare namespace BlockPlugin {
       };
       result: { exists: false; path: string } | { exists: true; path: string; name: string; is_dir: boolean; is_regular: boolean; is_symlink: boolean; size: number; mod_time: string; mod_time_ms: number; is_icloud_placeholder: boolean; root_identity?: string };
     };
-    /** Write UTF-8 or Base64 data to a granted path with atomic, offset, or append modes. Permission: system:fs. */
+    /** Write UTF-8 or Base64 data to a granted path with atomic, offset, or append modes. Permission / preconditions: `system:fs`. */
     "host.fs.write": {
       params: {
         /** Host absolute path inside a writable grant (cannot overwrite the grant root itself). */
@@ -928,7 +928,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; path: string; size: number; total_size: number };
     };
-    /** Send an HTTP(S) request via the host with optional file streaming. Permission: network. */
+    /** Send an HTTP(S) request via the host with optional file streaming. Permission / preconditions: `network` (optional `network_domains`, file I/O also needs `system:fs`). */
     "host.http.request": {
       params: {
         /** http/https URL; must match manifest.network_domains when set (-32001). */
@@ -956,7 +956,7 @@ declare namespace BlockPlugin {
       };
       result: { status: number; headers: Record<string, string>; bytes: number; final_url: string; body?: string; body_base64?: string; saved_path?: string };
     };
-    /** Send an event to the originating inline view or file viewer. */
+    /** Send an event to the originating inline view or file viewer. Permission / preconditions: Only the originating instance during `plugin.inline_action` or `plugin.viewer_action`. */
     "host.inline.emit": {
       params: {
         /** Use the instance ID supplied with this invocation. */
@@ -968,7 +968,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Append structured diagnostic log entries to the host logs/block.log. */
+    /** Append structured diagnostic log entries to the host logs/block.log. Permission / preconditions: None. */
     "host.log": {
       params: {
         /** At most 200 entries per call (extras truncated); each field is flattened to one line and capped at 400 bytes. */
@@ -976,7 +976,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Update a system menu bar item's title, tooltip, and dynamic menu entries. Permission: ui:menubar. */
+    /** Update a system menu bar item's title, tooltip, and dynamic menu entries. Permission / preconditions: `ui:menubar` (default-allowed) + `contributes.menubar_items`. */
     "host.menubar.set": {
       params: {
         /** Must be declared in manifest contributes.menubar_items. */
@@ -992,7 +992,17 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Change the active sheet layout, record an undo step and return a fresh snapshot. Requires `editor:read` + `editor:write` + foreground user action. */
+    /** Add children or move selected branches from the node menu in one undoable change. Permission / preconditions: `editor:read` + `editor:write` + foreground node menu action. */
+    "host.mindmap.edit": {
+      params: {
+        /** Pass selection_token from the last mind map call. Read again if the session, revision, map, sheet or selection changes. */
+        expected_selection: string;
+        /** Append a single-line plain title (up to 4096 bytes) under a selected node, or move a selected non-central node to a new parent. */
+        edits: Array<{ parent_id: number; text: string } | { node_id: number; parent_id: number }>;
+      };
+      result: { note: string; block: number; sheet: number; layout: "both" | "right" | "left" | "timeline" | "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> };
+    };
+    /** Change the active sheet layout, record an undo step and return a fresh snapshot. Permission / preconditions: `editor:read` + `editor:write` + foreground user action. */
     "host.mindmap.layout": {
       params: {
         /** Pass selection_token from the last mind map call. Read again if the session, revision, map, sheet or selection changes. */
@@ -1001,7 +1011,7 @@ declare namespace BlockPlugin {
       };
       result: { note: string; block: number; sheet: number; layout: "both" | "right" | "left" | "timeline" | "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> };
     };
-    /** Update the active canvas selection and return a fresh snapshot without changing the file. Requires `editor:read` + `editor:write` + foreground user action. */
+    /** Update the active canvas selection and return a fresh snapshot without changing the file. Permission / preconditions: `editor:read` + `editor:write` + foreground user action. */
     "host.mindmap.select": {
       params: {
         /** Pass selection_token from the last mind map call. Read again if the session, revision, map, sheet or selection changes. */
@@ -1011,12 +1021,12 @@ declare namespace BlockPlugin {
       };
       result: { note: string; block: number; sheet: number; layout: "both" | "right" | "left" | "timeline" | "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> };
     };
-    /** Read the selection and layout of the active inline or fullscreen mind map canvas. Permission: editor:read. */
+    /** Read the selection and layout of the active inline or fullscreen mind map canvas. Permission / preconditions: `editor:read` (+ `notes:read` for unselected titles). */
     "host.mindmap.selection": {
       params: {};
       result: { note: string; block: number; sheet: number; layout: "both" | "right" | "left" | "timeline" | "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> };
     };
-    /** Resolve or create a per-notebook data directory under plugin data_dir. Permission: notes:read. */
+    /** Resolve or create a per-notebook data directory under plugin data_dir. Permission / preconditions: `notes:read`. */
     "host.notebooks.data_dir": {
       params: {
         /** Notebook ID (highest priority among the 5 selector aliases). */
@@ -1032,17 +1042,17 @@ declare namespace BlockPlugin {
       };
       result: { id: string; path: string; previous_paths: string[]; identity_verified: boolean; root_identity?: string };
     };
-    /** List known notebooks with IDs, paths, root identities, and active state. Permission: notes:read. */
+    /** List authorized notebooks with IDs, paths, root identities, and active state. Permission / preconditions: `notes:read`. */
     "host.notebooks.list": {
       params: {};
       result: { notebooks: Array<{ id: string; path: string; name: string; active: boolean; previous_paths: string[]; identity_verified: boolean; root_identity?: string }> };
     };
-    /** Get the active tab's notebook-relative note path. Permission: notes:read. */
+    /** Get the active tab's notebook-relative note path. Permission / preconditions: `notes:read`. */
     "host.notes.active": {
       params: {};
       result: { path: string };
     };
-    /** List visible Markdown notes inside a registered notebook. Permission: notes:read. */
+    /** List visible Markdown notes inside a registered notebook. Permission / preconditions: `notes:read`. */
     "host.notes.list": {
       params: {
         /** Registered notebook root absolute path; defaults to current notebook. */
@@ -1050,7 +1060,7 @@ declare namespace BlockPlugin {
       };
       result: { notes: Array<{ path: string; size: number; mod_time: string }> };
     };
-    /** Open a Markdown note inside the desktop editor. Permission: notes:read. */
+    /** Open a Markdown note inside the desktop editor. Permission / preconditions: `notes:read` (`-32005` headless). */
     "host.notes.open": {
       params: {
         /** Notebook root; defaults to the current notebook. */
@@ -1060,7 +1070,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; path: string };
     };
-    /** Read a Markdown note's content and revision. Permission: notes:read. */
+    /** Read a Markdown note's content and revision. Permission / preconditions: `notes:read`. */
     "host.notes.read": {
       params: {
         /** Notebook root; defaults to the current notebook. */
@@ -1070,7 +1080,7 @@ declare namespace BlockPlugin {
       };
       result: { path: string; content: string; revision: string };
     };
-    /** Safely rename or move a Markdown note within a notebook, updating backlinks, attached assets, and open tabs. Permission: notes:write. */
+    /** Safely rename or move a Markdown note within a notebook, updating backlinks, attached assets, and open tabs. Permission / preconditions: `notes:write`. */
     "host.notes.rename": {
       params: {
         /** Notebook root; defaults to the current notebook. */
@@ -1092,7 +1102,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; changed: boolean; from_path: string; to_path: string; updated_backlinks: string[]; skipped_dirty_backlinks: string[]; relocated_assets: number };
     };
-    /** Move a regular notebook file to Trash without confirmation using expected_revision. Permission: notes:write. */
+    /** Move a regular notebook file to Trash without confirmation using expected_revision. Permission / preconditions: `notes:write`. */
     "host.notes.trash": {
       params: {
         /** Notebook root; defaults to the current notebook. */
@@ -1106,7 +1116,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; trashed: boolean };
     };
-    /** Create or update a Markdown note in a notebook. Permission: notes:write. */
+    /** Create or update a Markdown note in a notebook. Permission / preconditions: `notes:write`. */
     "host.notes.write": {
       params: {
         /** Notebook root; defaults to the current notebook. */
@@ -1122,7 +1132,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; changed: boolean };
     };
-    /** Read a snapshot of host CPU, RSS memory, and 7 disk usage categories. Permission: notes:read. */
+    /** Read a snapshot of host CPU, RSS memory, and 7 disk usage categories. Permission / preconditions: `notes:read` (check `host_perf`). */
     "host.perf.snapshot": {
       params: {
         /** Rescan disk usage when true; defaults to false (cached). */
@@ -1130,12 +1140,12 @@ declare namespace BlockPlugin {
       };
       result: { cpu_percent: number; rss_bytes: number; total_bytes: number; last_scan: string; scan_error?: string; categories: Array<{ id: string; label: string; detail: string; bytes: number; file_count?: number; entries?: Array<{ name: string; path?: string; bytes: number; count?: number }> }> };
     };
-    /** List all registered scheduled jobs for this plugin. Permission: events:system. */
+    /** List all registered scheduled jobs for this plugin. Permission / preconditions: `events:system`. */
     "host.scheduler.list": {
       params: {};
       result: { jobs: Array<{ id: string; interval_sec: number; calendar?: { time: string; timezone: string; weekday?: number }; missed?: 'skip' | 'once'; paused?: boolean; event: string; require_network?: boolean; run_on_wake?: boolean; run_on_network_restore?: boolean; run_on_focus?: boolean; registered_at?: string; last_run_at?: string }> };
     };
-    /** Register, update or pause interval, calendar and system event jobs. Permission: events:system. */
+    /** Register, update or pause interval, calendar and system event jobs. Permission / preconditions: `events:system`. */
     "host.scheduler.register": {
       params: {
         /** Matches ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$; updates existing ID; max 32 jobs per plugin. */
@@ -1161,7 +1171,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; id: string };
     };
-    /** Unregister a scheduled background job. Permission: events:system. */
+    /** Unregister a scheduled background job. Permission / preconditions: `events:system`. */
     "host.scheduler.unregister": {
       params: {
         /** Job ID matching ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$. */
@@ -1169,7 +1179,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Delete a plugin-isolated credential from the OS keychain. Permission: system:secrets. */
+    /** Delete a plugin-isolated credential from the OS keychain. Permission / preconditions: `system:secrets`. */
     "host.secrets.delete": {
       params: {
         /** Must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$. */
@@ -1177,7 +1187,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Read a plugin-isolated credential from the OS keychain. Permission: system:secrets. */
+    /** Read a plugin-isolated credential from the OS keychain. Permission / preconditions: `system:secrets`. */
     "host.secrets.get": {
       params: {
         /** Must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$. */
@@ -1185,7 +1195,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; found: boolean; value?: string };
     };
-    /** Store or update a plugin-isolated credential in the OS keychain. Permission: system:secrets. */
+    /** Store or update a plugin-isolated credential in the OS keychain. Permission / preconditions: `system:secrets`. */
     "host.secrets.set": {
       params: {
         /** Must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$. */
@@ -1195,7 +1205,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Read file tree trailing badges written by this plugin. Permission: ui:sidebar. */
+    /** Read file tree trailing badges written by this plugin. Permission / preconditions: `ui:sidebar` (default-allowed). */
     "host.sidebar.get_badges": {
       params: {
         /** Badge id from contributes.file_badges; optional when only one is declared. */
@@ -1205,7 +1215,7 @@ declare namespace BlockPlugin {
       };
       result: { entries: Record<string, { text?: string; tooltip?: string; tone?: string }> };
     };
-    /** Read custom file, folder, and notebook icon mappings and preferences. Permission: ui:sidebar. */
+    /** Read custom file, folder, and notebook icon mappings and preferences. Permission / preconditions: `ui:sidebar` (default-allowed). */
     "host.sidebar.get_file_icons": {
       params: {
         /** Registered notebook absolute path; defaults to the active notebook. */
@@ -1213,12 +1223,12 @@ declare namespace BlockPlugin {
       };
       result: { entries: Record<string, { icon: string; tint?: string }>; recent: string[]; notebook_root: string; prefs: { picker: boolean; sync_tabs: boolean; context_menu: boolean } };
     };
-    /** Read this plugin's runtime ignored directory names. Permission: ui:sidebar. */
+    /** Read this plugin's runtime ignored directory names. Permission / preconditions: `ui:sidebar` (default-allowed; check `sidebar_ignored_dirs`). */
     "host.sidebar.get_ignored_dirs": {
       params: {};
       result: { dirs: string[] };
     };
-    /** Set, patch, or clear trailing file tree badges for notes. Permission: ui:sidebar. */
+    /** Set, patch, or clear trailing file tree badges for notes. Permission / preconditions: `ui:sidebar` (default-allowed) + `contributes.file_badges`. */
     "host.sidebar.set_badges": {
       params: {
         /** Badge id from contributes.file_badges; optional when only one is declared. */
@@ -1234,7 +1244,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; count: number };
     };
-    /** Update or clear custom file, folder, and notebook icons and preferences. Permission: ui:sidebar. */
+    /** Update or clear custom file, folder, and notebook icons and preferences. Permission / preconditions: `ui:sidebar` (default-allowed) + `contributes.file_icons`. */
     "host.sidebar.set_file_icons": {
       params: {
         /** Registered notebook absolute path; defaults to the active notebook. */
@@ -1252,7 +1262,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; count: number; prefs: { picker: boolean; sync_tabs: boolean; context_menu: boolean } };
     };
-    /** Replace or clear this plugin's runtime ignored directory names. Permission: ui:sidebar. */
+    /** Replace or clear this plugin's runtime ignored directory names. Permission / preconditions: `ui:sidebar` (default-allowed; check `sidebar_ignored_dirs`). */
     "host.sidebar.set_ignored_dirs": {
       params: {
         /** At most 32 single directory names (1–128 bytes each, no ., .., /, \, or NUL); pass [] to clear. */
@@ -1260,7 +1270,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Close this plugin's currently open WebView stage. Permission: ui:appearance. */
+    /** Close this plugin's currently open WebView stage. Permission / preconditions: `ui:appearance`/`ui:commands`/`ui:panels` (default-allowed). */
     "host.stage.close": {
       params: {
         /** Stage id to close; omit to close whichever stage of this plugin is open. */
@@ -1268,7 +1278,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; closed: boolean };
     };
-    /** Push an event payload to an open stage WebView. Permission: ui:appearance. */
+    /** Push an event payload to an open stage WebView. Permission / preconditions: `ui:appearance`/`ui:commands`/`ui:panels` (default-allowed) + `contributes.stages`. */
     "host.stage.emit": {
       params: {
         /** Stage id from contributes.stages; optional if only one is declared, required otherwise. */
@@ -1280,7 +1290,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Open an offline block-plugin:// WebView stage with optional initial state. Permission: ui:appearance. */
+    /** Open an offline block-plugin:// WebView stage with optional initial state. Permission / preconditions: `ui:appearance`/`ui:commands`/`ui:panels` (default-allowed) + `contributes.stages`. */
     "host.stage.open": {
       params: {
         /** Stage id from contributes.stages; optional if only one is declared, required otherwise. */
@@ -1294,12 +1304,12 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; open: true; stage: { plugin_id: string; plugin_root: string; stage_id: string; title?: string; entry: string; entry_path: string; full_window: boolean; route?: string; state?: unknown } };
     };
-    /** Query open status, route, and state of this plugin's stage. Permission: ui:appearance. */
+    /** Query open status, route, and state of this plugin's stage. Permission / preconditions: `ui:appearance`/`ui:commands`/`ui:panels` (default-allowed). */
     "host.stage.state": {
       params: {};
       result: { open: false } | { open: true; stage_id: string; route: string; state?: unknown };
     };
-    /** Update a bottom status bar item's text, tooltip, and icon. Permission: ui:status. */
+    /** Update a bottom status bar item's text, tooltip, and icon. Permission / preconditions: `ui:status` (default-allowed) + `contributes.status_items`. */
     "host.status.set": {
       params: {
         /** Must be declared in manifest contributes.status_items. */
@@ -1317,7 +1327,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Read one key or the entire private persistent storage map. Permission: storage. */
+    /** Read one key or the entire private persistent storage map. Permission / preconditions: `storage` (default-allowed). */
     "host.storage.get": {
       params: {
         /** Key name; omit or pass "" to return all stored entries. */
@@ -1325,7 +1335,7 @@ declare namespace BlockPlugin {
       };
       result: { value: unknown; found: boolean } | { data: Record<string, unknown> };
     };
-    /** Write or overwrite a single key in private plugin storage. Permission: storage. */
+    /** Write or overwrite a single key in private plugin storage. Permission / preconditions: `storage` (default-allowed). */
     "host.storage.set": {
       params: {
         /** Non-blank key name. */
@@ -1335,7 +1345,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Atomically write 1–64 keys in private plugin storage. Permission: storage. */
+    /** Atomically write 1–64 keys in private plugin storage. Permission / preconditions: `storage` (default-allowed). */
     "host.storage.set_many": {
       params: {
         /** 1–64 key-value pairs; keys must not be blank. */
@@ -1343,7 +1353,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Fetch structured bilingual release notes for an App Store plugin. */
+    /** Fetch structured bilingual release notes for an App Store plugin. Permission / preconditions: None (check `store_changelog`). */
     "host.store.changelog": {
       params: {
         /** Target plugin ID; defaults to this plugin. */
@@ -1355,7 +1365,7 @@ declare namespace BlockPlugin {
       };
       result: { app?: string; schema_version?: number; id: string; repo?: string; updated_at?: string; latest_version?: string; changelog_url?: string; releases: Array<{ version: string; tag?: string; published_at?: string; html_url?: string; body?: string; zh?: { highlights?: string; new?: string[]; improvements?: string[]; fixes?: string[]; other?: string[] }; en?: { highlights?: string; new?: string[]; improvements?: string[]; fixes?: string[]; other?: string[] } }>; markdown?: string; source?: string };
     };
-    /** Set or clear this plugin's numeric badge on the app icon. Permission: system:badge. */
+    /** Set or clear this plugin's numeric badge on the app icon. Permission / preconditions: `system:badge` (default-allowed). */
     "host.system.badge": {
       params: {
         /** Integer 0–999; 0 clears this plugin's count. */
@@ -1363,12 +1373,12 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Query platform availability for 21 OS integration capabilities. */
+    /** Query platform availability for 21 OS integration capabilities. Permission / preconditions: None (check `system_integration`). */
     "host.system.capabilities": {
       params: {};
       result: { notify: boolean; notify_click: boolean; secrets: boolean; open_url: boolean; open_file: boolean; workspace_open_file: boolean; reveal: boolean; reveal_path: boolean; open_dialog: boolean; save_dialog: boolean; save_dialog_directory: boolean; save_download: boolean; clipboard_read: boolean; clipboard_write: boolean; clipboard_html: boolean; clipboard_image: boolean; trash: boolean; badge: boolean; wake: boolean; network: boolean; focus: boolean };
     };
-    /** Send a native OS notification banner. Permission: system:notify. */
+    /** Send a native OS notification banner. Permission / preconditions: `system:notify` (default-allowed; note link needs `notes:read`). */
     "host.system.notify": {
       params: {
         /** Non-empty, at most 80 chars. */
@@ -1388,7 +1398,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: boolean; suppressed: boolean; delivered: boolean; queued?: boolean };
     };
-    /** Show a native OS file or folder picker dialog. Permission: system:dialogs. */
+    /** Show a native OS file or folder picker dialog. Permission / preconditions: `system:dialogs` + active user action & window focus. */
     "host.system.open_dialog": {
       params: {
         /** Dialog title, at most 80 chars. */
@@ -1404,7 +1414,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; paths: string[]; canceled: boolean };
     };
-    /** Open an authorized safe document or media file in the OS default application. Permission: system:open. */
+    /** Open an authorized safe document or media file in the OS default application. Permission / preconditions: `system:open` + `system:fs` + active user action & window focus. */
     "host.system.open_file": {
       params: {
         /** Host absolute path to an authorized, readable, regular non-symlink file. */
@@ -1412,7 +1422,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; path: string };
     };
-    /** Open an HTTP or HTTPS URL in the OS default browser. Permission: system:open. */
+    /** Open an HTTP or HTTPS URL in the OS default browser. Permission / preconditions: `system:open` + active user action & window focus. */
     "host.system.open_url": {
       params: {
         /** HTTP/HTTPS URL without credentials, at most 4096 bytes, no backslash, tab, newline, or NUL. */
@@ -1420,7 +1430,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Reveal a notebook, Downloads, or authorized file in Finder or Explorer. Permission: system:open. */
+    /** Reveal a notebook, Downloads, or authorized file in Finder or Explorer. Permission / preconditions: `system:open` (+ `notes:read` for notebook, or `system:fs` outside `downloads_dir`) + focus. */
     "host.system.reveal": {
       params: {
         /** Notebook-relative slash path (mutually exclusive with path); requires notes:read. */
@@ -1432,7 +1442,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Show a native OS save-location or directory picker dialog. Permission: system:dialogs. */
+    /** Show a native OS save-location or directory picker dialog. Permission / preconditions: `system:dialogs` + active user action & window focus. */
     "host.system.save_dialog": {
       params: {
         /** Dialog title, at most 80 chars. */
@@ -1446,7 +1456,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; paths: string[]; canceled: boolean };
     };
-    /** Show a native confirmation and move a regular notebook file to Trash. Permission: system:trash. */
+    /** Show a native confirmation and move a regular notebook file to Trash. Permission / preconditions: `system:trash` + `notes:write` + active user action & window focus. */
     "host.system.trash": {
       params: {
         /** Notebook-relative slash path to a visible regular file (no directories, dot-segments, or symlinks). */
@@ -1458,23 +1468,25 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Set a range or insert or delete one row or column and save. Requires `table:read` + `table:write` + foreground user action. */
+    /** Set a range, insert or delete a row or column, or confirm batch row deletion from a column menu. Permission / preconditions: `table:read` + `table:write` + foreground user action. */
     "host.table.edit": {
       params: {
         /** Insert before the given row or column. Use the current count plus one to append. */
-        op: "set" | "insert_row" | "delete_row" | "insert_column" | "delete_column";
+        op: "set" | "insert_row" | "delete_row" | "insert_column" | "delete_column" | "delete_rows";
         /** Use selection_token from host.table.read. */
         expected_selection: string;
         /** One-based row for row operations and set. */
         row?: number;
         /** One-based column for column operations and set. */
         column?: number;
+        /** Required only for delete_rows from a column menu. Pass 1–256 distinct file row numbers excluding the header. */
+        row_numbers?: number[];
         /** Required only for set. Rectangular string array. Empty strings clear cells. */
         values?: string[][];
       };
-      result: { ok: true };
+      result: { ok: boolean };
     };
-    /** Read a cell or rectangular range from the active table. Permission: table:read. */
+    /** Read a cell or rectangular range from the active table. Permission / preconditions: `table:read` + foreground user action. */
     "host.table.read": {
       params: {
         /** First row. Omit both coordinates to start at the active cell. */
@@ -1490,7 +1502,7 @@ declare namespace BlockPlugin {
       };
       result: { sheet: string; row: number; column: number; row_count: number; column_count: number; has_header: boolean; read_only: boolean; values: string[][]; display: string[][]; selection_token: string };
     };
-    /** Update the badge text and active highlight of a titlebar button. Permission: ui:titlebar. */
+    /** Update the badge text and active highlight of a titlebar button. Permission / preconditions: `ui:titlebar` (default-allowed) + `contributes.titlebar_buttons`. */
     "host.titlebar.set_button": {
       params: {
         /** Must be declared in manifest contributes.titlebar_buttons. */
@@ -1502,12 +1514,12 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Read the persisted editor or window vector/paper backdrop state. Permission: ui:appearance. */
+    /** Read the persisted editor or window vector/paper backdrop state. Permission / preconditions: `ui:appearance` (default-allowed). */
     "host.ui.backdrop": {
       params: {};
       result: { id?: string; enabled: boolean; pattern?: "scatter" | "grid" | "watermark" | "corners" | "paper_dots" | "paper_grid"; density?: "sparse" | "medium" | "dense"; contrast?: "standard" | "high"; scope?: "editor" | "window"; opacity?: number; tint?: "accent" | "muted" | "warm" | "glow"; dark_glow?: boolean };
     };
-    /** Clear one or all background error indicators for this plugin. */
+    /** Clear one or all background error indicators for this plugin. Permission / preconditions: None. */
     "host.ui.clear_background_error": {
       params: {
         /** Error key to clear (≤ 1024 bytes, no NUL); omit or pass "" to clear all. */
@@ -1515,7 +1527,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Close a declared plugin modal dialog. Permission: ui:notify. */
+    /** Close a declared plugin modal dialog. Permission / preconditions: `ui:notify` (default-allowed) + `contributes.dialogs`. */
     "host.ui.close_dialog": {
       params: {
         /** Must be declared in manifest contributes.dialogs. */
@@ -1523,7 +1535,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Close a declared right-side plugin panel. Permission: ui:panels. */
+    /** Close a declared right-side plugin panel. Permission / preconditions: `ui:panels` (default-allowed) + `contributes.panels`. */
     "host.ui.close_panel": {
       params: {
         /** Must be declared in manifest contributes.panels. */
@@ -1531,7 +1543,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Open a declared modal dialog and return its dialog_token. Permission: ui:notify. */
+    /** Open a declared modal dialog and return its dialog_token. Permission / preconditions: `ui:notify` (default-allowed) + `contributes.dialogs`. */
     "host.ui.open_dialog": {
       params: {
         /** Must be declared in manifest contributes.dialogs. */
@@ -1539,7 +1551,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; dialog_token: string };
     };
-    /** Open a declared right-side plugin panel. Permission: ui:panels. */
+    /** Open a declared right-side plugin panel. Permission / preconditions: `ui:panels` (default-allowed) + `contributes.panels`. */
     "host.ui.open_panel": {
       params: {
         /** Must be declared in manifest contributes.panels. */
@@ -1547,12 +1559,12 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Navigate directly to this plugin's dedicated Settings page. */
+    /** Navigate directly to this plugin's dedicated Settings page. Permission / preconditions: None + `surfaces` includes `settings_page` (`open_settings`). */
     "host.ui.open_settings": {
       params: {};
       result: { ok: true };
     };
-    /** Asynchronously trigger plugin.render for an already-open surface. */
+    /** Asynchronously trigger plugin.render for an already-open surface. Permission / preconditions: None + declared target `surface`. */
     "host.ui.refresh": {
       params: {
         /** Surface name declared by this plugin (e.g. `settings_page`, `panel:<id>`, `dialog:<id>`). */
@@ -1560,7 +1572,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; skipped?: true };
     };
-    /** Update and persist the editor or window vector/paper backdrop state. Permission: ui:appearance. */
+    /** Update and persist the editor or window vector/paper backdrop state. Permission / preconditions: `ui:appearance` (default-allowed) + `contributes.backdrops`. */
     "host.ui.set_backdrop": {
       params: {
         /** Backdrop id from contributes.backdrops; defaults to the first entry. */
@@ -1580,7 +1592,7 @@ declare namespace BlockPlugin {
       };
       result: { id: string; enabled: boolean; pattern: "scatter" | "grid" | "watermark" | "corners" | "paper_dots" | "paper_grid"; density: "sparse" | "medium" | "dense"; contrast: "standard" | "high"; scope: "editor" | "window"; opacity: number; tint: "accent" | "muted" | "warm" | "glow"; dark_glow?: boolean };
     };
-    /** Register or update a background error indicator in Settings and the titlebar pill. */
+    /** Register or update a background error indicator in Settings and the titlebar pill. Permission / preconditions: None. */
     "host.ui.set_background_error": {
       params: {
         /** Error key, ≤ 1024 bytes without NUL; defaults to "default". */
@@ -1600,7 +1612,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; key: string };
     };
-    /** Activate or deactivate a declared theme skin. Permission: ui:appearance. */
+    /** Activate or deactivate a declared theme skin. Permission / preconditions: `ui:appearance` (default-allowed) + `contributes.themes`. */
     "host.ui.set_theme_skin": {
       params: {
         /** Theme id from contributes.themes; defaults to the first entry. */
@@ -1610,12 +1622,12 @@ declare namespace BlockPlugin {
       };
       result: { id: string; enabled: boolean; skin_id?: string };
     };
-    /** Query the active state of this plugin's theme skin. Permission: ui:appearance. */
+    /** Query the active state of this plugin's theme skin. Permission / preconditions: `ui:appearance` (default-allowed). */
     "host.ui.theme_skin_state": {
       params: {};
       result: { id: string; enabled: boolean; skin_id?: string; ui_version?: number };
     };
-    /** Show an in-app notification banner in the top-right corner. */
+    /** Show an in-app notification banner in the top-right corner. Permission / preconditions: None. */
     "host.ui.toast": {
       params: {
         /** At most 160 chars. */
@@ -1633,7 +1645,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; shown: boolean; queued: boolean };
     };
-    /** Atomically toggle a right-side plugin panel and return its new open state. Permission: ui:panels. */
+    /** Atomically toggle a right-side plugin panel and return its new open state. Permission / preconditions: `ui:panels` (default-allowed) + `contributes.panels`. */
     "host.ui.toggle_panel": {
       params: {
         /** Must be declared in manifest contributes.panels. */
@@ -1641,7 +1653,23 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; open: boolean };
     };
-    /** Open an authorized file in Block's native preview, editor, or plugin file viewer tab. Permission: notes:read. */
+    /** Activate an existing tab during a user action, preserving other tabs and drafts. Permission / preconditions: `commands:execute` + foreground user action. */
+    "host.workspace.activate_tab": {
+      params: {
+        scope_id: string;
+        tab_id: string;
+      };
+      result: { ok: true };
+    };
+    /** Preview 2–32 Markdown notes selected for this tree command. Block moves them and updates links after confirmation. Permission / preconditions: `notes:read` + `notes:write` + tree selection and confirmation. */
+    "host.workspace.move_selection": {
+      params: {
+        /** Relative path of an existing visible folder in this notebook. Use . for the root. */
+        destination: string;
+      };
+      result: { moved: number; cancelled: boolean; partial?: boolean };
+    };
+    /** Open an authorized file in Block's native preview, editor, or plugin file viewer tab. Permission / preconditions: `notes:read` or `system:fs` (per path scope). */
     "host.workspace.open_file": {
       params: {
         /** Host absolute path, or path relative to notebook_root. */
@@ -1652,6 +1680,20 @@ declare namespace BlockPlugin {
         new_tab?: boolean;
       };
       result: { ok: true; path: string; new_tab: boolean };
+    };
+    /** Temporarily show or hide the file tree and outline rail. The host can hide regions in narrow windows. Permission / preconditions: `commands:execute` + foreground user action. */
+    "host.workspace.request_layout": {
+      params: {
+        sidebar?: boolean;
+        outline?: boolean;
+        restore?: boolean;
+      };
+      result: { sidebar: boolean; outline: boolean };
+    };
+    /** Read tab summaries for this window and notebook without document contents. Permission / preconditions: `events:workspace`, paths filtered by permission. */
+    "host.workspace.tabs": {
+      params: {};
+      result: { window_id: string; scope_id: string; tabs: Array<{ id: string; active: boolean; draft: boolean; path?: string }> };
     };
   }
 }

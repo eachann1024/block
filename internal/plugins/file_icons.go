@@ -931,6 +931,9 @@ func (s *Supervisor) handleSidebarSetFileIcons(m Manifest, rt *Runtime, decode f
 	if e := decode(&p); e != nil {
 		return nil, e, true
 	}
+	if p.ClearAll && rt.cfg.scope != nil {
+		return nil, rpcErr(-32001, errNotebookAccess.Error()), true
+	}
 	updateEntries := !p.ClearAll && (p.Clear || p.Patch || p.Entries != nil)
 	var nbKey string
 	if updateEntries {

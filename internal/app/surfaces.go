@@ -67,6 +67,7 @@ type TabSurface struct {
 	GetBinding           func() (model.VerifiedFileTarget, bool)
 	OnSavedIdentity      func(newInfo os.FileInfo, newID string)
 	pluginMenu           func(*ui.Menu)
+	pluginColumnMenu     func(*ui.Menu, *csvSheet, int)
 	pluginEditSource     string
 
 	SVGShowSource  bool

@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"block/internal/markdown/syntax"
 	"block/internal/model"
 	"block/internal/theme"
 )
@@ -65,7 +66,7 @@ func ParseMarkdown(src string) *model.Doc {
 	if eol == "" && len(lines) > 1 {
 		eol = detectTrailingLine(lines[0])
 	}
-	blocks, _, _, hidden := parseBlocksAndRefDefs(cleaned, lines, true)
+	blocks, _, _, hidden := parseBlocksAndRefDefs(cleaned, lines, true, nil)
 	var refs *model.ReferenceSource
 	if len(hidden) != 0 {
 		refs = &model.ReferenceSource{Markdown: cleaned, Lines: hidden}
@@ -135,21 +136,7 @@ func trimLineEnding(line string) string {
 }
 
 func leadingColumns(line string) (int, string) {
-	cols := 0
-	i := 0
-	for i < len(line) {
-		switch line[i] {
-		case ' ':
-			cols++
-			i++
-		case '\t':
-			cols += 4
-			i++
-		default:
-			return cols, line[i:]
-		}
-	}
-	return cols, ""
+	return syntax.LeadingColumns(line)
 }
 
 func stripColumns(line string, cols int) string {
@@ -274,46 +261,15 @@ func isRawBlockMarker(line string) bool {
 }
 
 func parseFenceMax3(line string) (marker byte, width int, info string, ok bool) {
-	body := strings.TrimLeft(line, " ")
-	if len(line)-len(body) > 3 {
-		return 0, 0, "", false
-	}
-	return parseFenceBody(body)
+	return syntax.FenceMax3(line)
 }
 
 func parseFenceAnyIndent(line string) (indentCols, indentBytes int, marker byte, width int, info string, ok bool) {
-	cols, body := leadingColumns(line)
-	indentBytes = len(line) - len(body)
-	m, w, inf, ok := parseFenceBody(body)
-	if !ok {
-		return 0, 0, 0, 0, "", false
-	}
-	return cols, indentBytes, m, w, inf, true
+	return syntax.FenceAnyIndent(line)
 }
 
 func parseFenceBody(body string) (marker byte, width int, info string, ok bool) {
-	if strings.TrimSpace(body) == "$$" {
-		return '$', 2, "math", true
-	}
-	if len(body) == 0 {
-		return 0, 0, "", false
-	}
-	m := body[0]
-	if m != '`' && m != '~' {
-		return 0, 0, "", false
-	}
-	w := 0
-	for w < len(body) && body[w] == m {
-		w++
-	}
-	if w < 3 {
-		return 0, 0, "", false
-	}
-	inf := strings.TrimSpace(body[w:])
-	if m == '`' && strings.ContainsRune(inf, '`') {
-		return 0, 0, "", false
-	}
-	return m, w, inf, true
+	return syntax.FenceBody(body)
 }
 
 func closesFenceMax3(line string, marker byte, width int) bool {
@@ -325,67 +281,23 @@ func closesFenceMax3(line string, marker byte, width int) bool {
 }
 
 func closesFenceAnyIndent(line string, marker byte, width int) bool {
-	_, body := leadingColumns(line)
-	return closesFenceBody(body, marker, width)
+	return syntax.ClosesFenceAnyIndent(line, marker, width)
 }
 
 func closesFenceBody(body string, marker byte, width int) bool {
-	if marker == '$' {
-		return strings.TrimSpace(body) == "$$"
-	}
-	count := 0
-	for count < len(body) && body[count] == marker {
-		count++
-	}
-	if count < width {
-		return false
-	}
-	return strings.TrimSpace(body[count:]) == ""
+	return syntax.ClosesFenceBody(body, marker, width)
 }
 
 func parseInlineMathBlock(line string) (int, string, bool) {
-	indent, body := leadingColumns(line)
-	trimmed := strings.TrimRight(body, " \t")
-	if strings.HasPrefix(trimmed, "$$") && strings.HasSuffix(trimmed, "$$") && len(trimmed) > 4 {
-		inner := strings.TrimSpace(trimmed[2 : len(trimmed)-2])
-		if !strings.Contains(inner, "$$") {
-			return indent, inner, true
-		}
-	}
-	return 0, "", false
+	return syntax.InlineMathBlock(line)
 }
 
 func isHTMLHR(body string) bool {
-	b := strings.TrimSpace(body)
-	return strings.EqualFold(b, "<hr>") || strings.EqualFold(b, "<hr/>") || strings.EqualFold(b, "<hr />")
+	return syntax.IsHTMLHR(body)
 }
 
 func isThematicBreak(line string) bool {
-	body := strings.TrimLeft(line, " ")
-	if len(line)-len(body) > 3 {
-		return false
-	}
-	if isHTMLHR(body) {
-		return true
-	}
-	var ch byte
-	count := 0
-	for i := 0; i < len(body); i++ {
-		b := body[i]
-		if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
-			continue
-		}
-		if b != '-' && b != '*' && b != '_' {
-			return false
-		}
-		if ch == 0 {
-			ch = b
-		} else if ch != b {
-			return false
-		}
-		count++
-	}
-	return count >= 3
+	return syntax.IsThematicBreak(line)
 }
 
 func isEmptyBlockComment(line string) bool {
@@ -420,24 +332,7 @@ func classifyHeading(line string) (model.BlockKind, string, bool) {
 }
 
 func parseAlertTag(line string) (model.CalloutKind, bool) {
-	s := strings.TrimSpace(line)
-	if !strings.HasPrefix(s, "[!") || !strings.HasSuffix(s, "]") {
-		return "", false
-	}
-	tag := strings.ToUpper(strings.TrimSpace(s[2 : len(s)-1]))
-	switch tag {
-	case "NOTE":
-		return model.CalloutNote, true
-	case "TIP":
-		return model.CalloutTip, true
-	case "IMPORTANT":
-		return model.CalloutImportant, true
-	case "WARNING":
-		return model.CalloutWarning, true
-	case "CAUTION":
-		return model.CalloutCaution, true
-	}
-	return "", false
+	return syntax.ParseAlertTag(line)
 }
 
 // collectRefDefs extracts `[label]: url "title"` definitions that are referenced in source.
@@ -520,7 +415,7 @@ func collectCandidateRefDefsFromLines(src string, lines []string) map[string]ref
 			}
 		}
 		if _, ok := classifyListMarker(line); ok {
-			if _, count, okL := parseListItem(lines[i:], nil, nil, 1, 0); okL && count > 0 {
+			if _, count, okL := parseListItem(lines[i:], nil, nil, 1, 0, nil); okL && count > 0 {
 				i += count - 1
 				continue
 			}
@@ -545,18 +440,18 @@ func collectCandidateRefDefsFromLines(src string, lines []string) map[string]ref
 // real block and inline parsers as the single source of truth, so block boundaries (e.g.
 // headings/tables/fences) and inline literals (code, math, HTML tags, bare URLs, autolinks,
 // inline link destinations/titles) never diverge between usage detection and parsing.
-func parseBlocksAndRefDefs(src string, lines []string, collectHidden bool) ([]model.Block, map[string]refDef, map[string]bool, []int) {
+func parseBlocksAndRefDefs(src string, lines []string, collectHidden bool, source *inlineSource) ([]model.Block, map[string]refDef, map[string]bool, []int) {
 	if lines == nil {
 		lines = splitLinesInclusive(src)
 	}
 	allDefs := collectCandidateRefDefsFromLines(src, lines)
 	if len(allDefs) == 0 {
-		return parseBlocksWithLinesAt(lines, nil, nil, nil, nil, 1, 0, nil, true), nil, nil, nil
+		return parseBlocksWithLinesAt(lines, nil, nil, nil, nil, 1, 0, nil, true, source), nil, nil, nil
 	}
-	return parseBlocksWithCandidateRefDefs(lines, allDefs, collectHidden)
+	return parseBlocksWithCandidateRefDefs(lines, allDefs, collectHidden, source)
 }
 
-func parseBlocksWithCandidateRefDefs(lines []string, allDefs map[string]refDef, collectHidden bool) ([]model.Block, map[string]refDef, map[string]bool, []int) {
+func parseBlocksWithCandidateRefDefs(lines []string, allDefs map[string]refDef, collectHidden bool, source *inlineSource) ([]model.Block, map[string]refDef, map[string]bool, []int) {
 	hideAll := make(map[string]bool, len(allDefs))
 	for k := range allDefs {
 		hideAll[k] = true
@@ -568,14 +463,14 @@ func parseBlocksWithCandidateRefDefs(lines []string, allDefs map[string]refDef, 
 	if collectHidden {
 		hiddenPtr = &hidden
 	}
-	blocks := parseBlocksWithLinesAt(lines, allDefs, hideAll, used, consumed, 1, 0, hiddenPtr, true)
+	blocks := parseBlocksWithLinesAt(lines, allDefs, hideAll, used, consumed, 1, 0, hiddenPtr, true, source)
 	for k := range used {
 		if !consumed[k] {
 			delete(used, k)
 		}
 	}
 	if len(used) == 0 {
-		return parseBlocksWithLinesAt(lines, nil, nil, nil, nil, 1, 0, nil, true), nil, nil, nil
+		return parseBlocksWithLinesAt(lines, nil, nil, nil, nil, 1, 0, nil, true, source), nil, nil, nil
 	}
 	if len(used) == len(allDefs) {
 		return blocks, allDefs, used, hidden
@@ -586,7 +481,7 @@ func parseBlocksWithCandidateRefDefs(lines []string, allDefs map[string]refDef, 
 		}
 	}
 	hidden = nil
-	blocks = parseBlocksWithLinesAt(lines, allDefs, used, nil, nil, 1, 0, hiddenPtr, true)
+	blocks = parseBlocksWithLinesAt(lines, allDefs, used, nil, nil, 1, 0, hiddenPtr, true, source)
 	return blocks, allDefs, used, hidden
 }
 
@@ -601,7 +496,7 @@ func collectRefDefsFromLines(src string, lines []string) (map[string]refDef, map
 	if len(allDefs) == 0 {
 		return nil, nil
 	}
-	_, defs, used, _ := parseBlocksWithCandidateRefDefs(lines, allDefs, false)
+	_, defs, used, _ := parseBlocksWithCandidateRefDefs(lines, allDefs, false, nil)
 	return defs, used
 }
 
@@ -618,7 +513,7 @@ func LinkReferenceLines(src string) (labels map[string]bool, hidden []int) {
 	if len(allDefs) == 0 {
 		return nil, nil
 	}
-	_, defs, used, hidden := parseBlocksWithCandidateRefDefs(lines, allDefs, true)
+	_, defs, used, hidden := parseBlocksWithCandidateRefDefs(lines, allDefs, true, nil)
 	if len(used) == 0 {
 		return nil, nil
 	}
@@ -732,81 +627,15 @@ func consumedRefDefLines(lines []string, used map[string]bool, consumedOut map[s
 
 // Frontmatter parsing: leading `---` ... `---` YAML block.
 func isFrontmatterOpen(line string) bool {
-	l := strings.TrimPrefix(trimLineEnding(line), "\uFEFF")
-	return strings.TrimRight(l, " \t") == "---"
+	return syntax.IsFrontmatterOpen(line)
 }
 
 func isFrontmatterClose(line string) bool {
-	return strings.TrimRight(trimLineEnding(line), " \t") == "---"
-}
-
-func hasYAMLKey(trimmed string) bool {
-	if len(trimmed) > 0 && (trimmed[0] == '"' || trimmed[0] == '\'') {
-		q := trimmed[0]
-		escaped := false
-		for i := 1; i < len(trimmed); i++ {
-			if q == '"' && trimmed[i] == '\\' && !escaped {
-				escaped = true
-				continue
-			}
-			if trimmed[i] == q && !escaped {
-				rest := strings.TrimLeft(trimmed[i+1:], " \t")
-				return strings.HasPrefix(rest, ":") && (len(rest) == 1 || rest[1] == ' ' || rest[1] == '\t')
-			}
-			escaped = false
-		}
-		return false
-	}
-	if strings.HasPrefix(trimmed, ">") || strings.HasPrefix(trimmed, "`") || strings.HasPrefix(trimmed, "|") {
-		return false
-	}
-	digits := 0
-	for digits < len(trimmed) && trimmed[digits] >= '0' && trimmed[digits] <= '9' {
-		digits++
-	}
-	if digits > 0 && digits < len(trimmed) && (trimmed[digits] == '.' || trimmed[digits] == ')') {
-		return false
-	}
-	for i := 1; i < len(trimmed); i++ {
-		if trimmed[i] == ':' {
-			rest := trimmed[i:]
-			if len(rest) == 1 || rest[1] == ' ' || rest[1] == '\t' {
-				return true
-			}
-		}
-	}
-	return false
+	return syntax.IsFrontmatterClose(line)
 }
 
 func looksLikeFrontmatter(inner []string) bool {
-	allEmpty := true
-	hasBlank := false
-	hasConstruct := false
-	for _, raw := range inner {
-		l := trimLineEnding(raw)
-		if strings.TrimSpace(l) == "" {
-			hasBlank = true
-			continue
-		}
-		allEmpty = false
-		if _, _, _, ok := parseFenceMax3(l); ok {
-			return false
-		}
-		trimmed := strings.TrimLeft(l, " \t")
-		if strings.HasPrefix(trimmed, "#") || len(l) > len(trimmed) {
-			continue
-		}
-		construct := trimmed == "-" || strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "-\t") ||
-			strings.ContainsRune("%{}[]&*?", rune(trimmed[0])) || hasYAMLKey(trimmed)
-		if !construct {
-			return false
-		}
-		hasConstruct = true
-	}
-	if allEmpty {
-		return true
-	}
-	return hasConstruct || !hasBlank
+	return syntax.LooksLikeFrontmatter(slices.Values(inner))
 }
 
 func parseFrontmatter(lines []string) (model.Block, int, bool) {
@@ -1472,96 +1301,8 @@ type listMarker struct {
 }
 
 func classifyListMarker(line string) (listMarker, bool) {
-	if isThematicBreak(line) {
-		return listMarker{}, false
-	}
-	indent, body := leadingColumns(line)
-	for _, tc := range []struct {
-		prefix  string
-		checked bool
-	}{
-		{"- [ ] ", false}, {"- [x] ", true}, {"- [X] ", true},
-		{"+ [ ] ", false}, {"+ [x] ", true}, {"+ [X] ", true},
-		{"* [ ] ", false}, {"* [x] ", true}, {"* [X] ", true},
-	} {
-		if strings.HasPrefix(body, tc.prefix) {
-			return listMarker{
-				kind:        model.BlockTodo,
-				checked:     tc.checked,
-				indent:      indent,
-				markerWidth: 2,
-				body:        body[len(tc.prefix):],
-			}, true
-		}
-	}
-	trimmedEnd := strings.TrimRight(body, " \t")
-	for _, tc := range []struct {
-		exact   string
-		checked bool
-	}{
-		{"- [ ]", false}, {"- [x]", true}, {"- [X]", true},
-		{"+ [ ]", false}, {"+ [x]", true}, {"+ [X]", true},
-		{"* [ ]", false}, {"* [x]", true}, {"* [X]", true},
-	} {
-		if trimmedEnd == tc.exact {
-			return listMarker{
-				kind:        model.BlockTodo,
-				checked:     tc.checked,
-				indent:      indent,
-				markerWidth: 2,
-				body:        "",
-			}, true
-		}
-	}
-	for _, p := range []string{"- ", "+ ", "* ", "-\t", "+\t", "*\t"} {
-		if strings.HasPrefix(body, p) {
-			return listMarker{
-				kind:        model.BlockBullet,
-				indent:      indent,
-				markerWidth: 2,
-				body:        body[len(p):],
-			}, true
-		}
-	}
-	if body == "-" || body == "+" || body == "*" {
-		return listMarker{
-			kind:        model.BlockBullet,
-			indent:      indent,
-			markerWidth: 2,
-			body:        "",
-		}, true
-	}
-	digits := 0
-	for digits < len(body) && body[digits] >= '0' && body[digits] <= '9' {
-		digits++
-	}
-	if digits >= 1 && digits <= 9 {
-		rest := body[digits:]
-		startNum, err := strconv.Atoi(body[:digits])
-		if err == nil {
-			for _, sep := range []string{". ", ") ", ".\t", ")\t"} {
-				if strings.HasPrefix(rest, sep) {
-					return listMarker{
-						kind:        model.BlockNumbered,
-						indent:      indent,
-						markerWidth: digits + 2,
-						start:       startNum,
-						body:        rest[len(sep):],
-					}, true
-				}
-			}
-			if rest == "." || rest == ")" {
-				return listMarker{
-					kind:        model.BlockNumbered,
-					indent:      indent,
-					markerWidth: digits + 2,
-					start:       startNum,
-					body:        "",
-				}, true
-			}
-		}
-	}
-	return listMarker{}, false
+	m, ok := syntax.ParseListMarker(line)
+	return listMarker{kind: m.Kind, checked: m.Checked, indent: m.Indent, markerWidth: m.MarkerWidth, start: m.Start, body: m.Body}, ok
 }
 
 func isPipeDelimiterLine(line string) bool {
@@ -2492,17 +2233,16 @@ func (f *quoteFence) consume(line string) bool {
 	return f.marker != 0
 }
 
-func parseBlockquoteBlocks(lines []string, defs map[string]refDef, usedOut map[string]bool, startLine, depth int) ([]model.Block, int, bool) {
+func parseBlockquoteBlocks(lines []string, defs map[string]refDef, usedOut map[string]bool, startLine, depth int, source *inlineSource) ([]model.Block, int, bool) {
 	var inner []string
 	var fence quoteFence
 	end := 0
 	for end < len(lines) {
 		line := trimLineEnding(lines[end])
-		rest := strings.TrimLeft(line, " ")
-		if len(line)-len(rest) > 3 || !strings.HasPrefix(rest, ">") {
+		body, ok := syntax.QuoteBody(line)
+		if !ok {
 			break
 		}
-		body := strings.TrimPrefix(rest[1:], " ")
 		if !fence.consume(body) && end > 0 {
 			if _, isAlert := parseAlertTag(body); isAlert {
 				break
@@ -2519,12 +2259,15 @@ func parseBlockquoteBlocks(lines []string, defs map[string]refDef, usedOut map[s
 	if isCallout {
 		inner = inner[1:]
 	} else if blockquoteNeedsStructuredParse(inner) || blockquoteHasBlockImage(inner, defs) {
+		if source != nil && len(inner) > 1 && strings.Contains(origSrc, "<") {
+			source.recordQuote(startLine, inner)
+		}
 		var innerBuf strings.Builder
 		for _, l := range inner {
 			innerBuf.WriteString(l)
 			innerBuf.WriteByte('\n')
 		}
-		children := parseBlocksWithDefsAndUsedAt(innerBuf.String(), defs, nil, usedOut, startLine, depth+1)
+		children := parseNestedBlocks(innerBuf.String(), defs, nil, usedOut, startLine, depth+1, source)
 		var out []model.Block
 		prevEndLine := startLine - 1
 		for len(children) > 0 {
@@ -2834,7 +2577,7 @@ func startsBlockInList(line string, nextRaw string, tail []string) bool {
 	return strings.ContainsRune(trimmed, '|') && nextRaw != "" && isPipeDelimiterLine(trimLineEnding(nextRaw))
 }
 
-func parseListItem(lines []string, defs map[string]refDef, usedOut map[string]bool, startLine, depth int) ([]model.Block, int, bool) {
+func parseListItem(lines []string, defs map[string]refDef, usedOut map[string]bool, startLine, depth int, source *inlineSource) ([]model.Block, int, bool) {
 	if len(lines) == 0 {
 		return nil, 0, false
 	}
@@ -2883,6 +2626,12 @@ func parseListItem(lines []string, defs map[string]refDef, usedOut map[string]bo
 			SourceLine:    startLine + 1,
 			SourceEndLine: max(startLine+end-1, startLine+1),
 		}
+		if source != nil {
+			if source.listFences == nil {
+				source.listFences = make(map[int]int)
+			}
+			source.listFences[startLine] = startLine + end - 1
+		}
 		return []model.Block{parent, child}, end, true
 	}
 
@@ -2924,6 +2673,7 @@ func parseListItem(lines []string, defs map[string]refDef, usedOut map[string]bo
 		}
 	}
 
+	source.group(startLine, paraEnd)
 	joinedBody := strings.Join(paraLines, "\n")
 	parent := model.Block{
 		ID:            model.NewBlockID(),
@@ -3001,7 +2751,7 @@ func parseListItem(lines []string, defs map[string]refDef, usedOut map[string]bo
 			childSource.WriteString(stripColumns(lines[i], stripCols))
 		}
 	}
-	children := parseBlocksWithDefsAndUsedAt(childSource.String(), defs, nil, usedOut, startLine+firstChild, depth+1)
+	children := parseNestedBlocks(childSource.String(), defs, nil, usedOut, startLine+firstChild, depth+1, source)
 
 	// An indented prose paragraph after a blank continues this item. Stop at
 	// structural children such as nested lists, quotes, tables and fenced code.
@@ -3056,7 +2806,11 @@ func parseBlocksWithDefs(src string, defs map[string]refDef, usedLabels map[stri
 }
 
 func parseBlocksWithDefsAndUsedAt(src string, defs map[string]refDef, usedLabels map[string]bool, usedOut map[string]bool, startLine, depth int) []model.Block {
-	return parseBlocksWithLinesAt(splitLinesInclusive(src), defs, usedLabels, usedOut, nil, startLine, depth, nil, false)
+	return parseNestedBlocks(src, defs, usedLabels, usedOut, startLine, depth, nil)
+}
+
+func parseNestedBlocks(src string, defs map[string]refDef, usedLabels map[string]bool, usedOut map[string]bool, startLine, depth int, source *inlineSource) []model.Block {
+	return parseBlocksWithLinesAt(splitLinesInclusive(src), defs, usedLabels, usedOut, nil, startLine, depth, nil, false, source)
 }
 
 // A letter in column zero rules out fences, lists, images, reference
@@ -3105,7 +2859,12 @@ func parseFootnoteDefinition(lines []string, defs map[string]refDef, used map[st
 	return model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph, Spans: spans, CleanSource: strings.Join(lines[:end], "")}, end
 }
 
-func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels map[string]bool, usedOut map[string]bool, consumedOut map[string]bool, startLine, depth int, refLines *[]int, collapse bool) []model.Block {
+func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels map[string]bool, usedOut map[string]bool, consumedOut map[string]bool, startLine, depth int, refLines *[]int, collapse bool, source *inlineSource) []model.Block {
+	// Reference definitions can trigger another pass. Only the final
+	// pass describes the inline groups of the returned blocks.
+	if depth == 0 && source != nil {
+		*source = inlineSource{}
+	}
 	const maxBlockDepth = 48
 	if depth >= maxBlockDepth && len(lines) > 0 {
 		raw := strings.Join(lines, "")
@@ -3213,6 +2972,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 		}
 		if startsLT {
 			if img, count, ok := parseMultiLineHTMLImageBlock(lines[i:]); ok {
+				source.group(startLine+i, count)
 				appendBlock(img, count)
 				i += count
 				continue
@@ -3227,12 +2987,12 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			i += count
 			continue
 		}
-		if qBlocks, count, ok := parseBlockquoteBlocks(lines[i:], defs, usedOut, startLine+i, depth); ok {
+		if qBlocks, count, ok := parseBlockquoteBlocks(lines[i:], defs, usedOut, startLine+i, depth, source); ok {
 			result = appendParsedBlocks(result, collapse, qBlocks...)
 			i += count
 			continue
 		}
-		if items, count, ok := parseListItem(lines[i:], defs, usedOut, startLine+i, depth); ok {
+		if items, count, ok := parseListItem(lines[i:], defs, usedOut, startLine+i, depth, source); ok {
 			result = appendParsedBlocks(result, collapse, items...)
 			i += count
 			continue
@@ -3244,7 +3004,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 		}
 		if startsLT {
 			if hasASCIIPrefixFold(trimmedLeft, "<ul") || hasASCIIPrefixFold(trimmedLeft, "<ol") {
-				if listBlocks, count, ok := parseHTMLListLines(lines[i:], defs, usedOut, startLine+i); ok {
+				if listBlocks, count, ok := parseHTMLListLines(lines[i:], defs, usedOut, startLine+i, source); ok {
 					result = appendParsedBlocks(result, collapse, listBlocks...)
 					i += count
 					continue
@@ -3291,6 +3051,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 				continue
 			}
 			if b, count, ok := parseMultiLineHTMLAnchorBlock(lines[i:], defs, usedOut); ok {
+				source.group(startLine+i, count)
 				appendBlock(b, count)
 				i += count
 				continue
@@ -3298,6 +3059,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			if _, ok := openHTMLProseTag(line); ok {
 				count := htmlProseLineCount(lines[i:])
 				orig := strings.Join(lines[i:i+count], "")
+				source.group(startLine+i, count)
 				appendBlock(parseHTMLProseBlock(orig, defs, usedOut), count)
 				i += count
 				continue
@@ -3419,6 +3181,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 		}
 		if indentCols <= 3 && strings.HasPrefix(bodyTrimmed, "[") {
 			if _, _, count, ok := parseRefDefLines(lines[i:]); ok {
+				source.group(startLine+i, count)
 				// Keep the label, URL and optional title together on save.
 				for _, continuation := range lines[i+1 : i+count] {
 					bodyTrimmed += "\n" + trimLineEnding(continuation)
@@ -3522,15 +3285,27 @@ func orderedHTMLStart(attrs [][2]string) (int, bool) {
 	return 1, true
 }
 
-func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[string]bool, startLine int) ([]model.Block, int, bool) {
+func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[string]bool, startLine int, source *inlineSource) ([]model.Block, int, bool) {
 	lineCount := htmlListLineCount(lines)
 	if lineCount == 0 {
 		return nil, 0, false
 	}
 	src := strings.Join(lines[:lineCount], "")
+	record := func(id model.BlockID, list listSource) {
+		if source == nil {
+			return
+		}
+		if source.htmlLists == nil {
+			source.htmlLists = make(map[model.BlockID]listSource)
+		}
+		list.first, list.last, list.raw = startLine, startLine+lineCount-1, src
+		source.htmlLists[id] = list
+	}
 	rawList := func() ([]model.Block, int, bool) {
 		b := rawHTMLBlock(src)
 		b.SourceLine, b.SourceEndLine = startLine, startLine+lineCount-1
+		// The importer kept the entire list verbatim. Do not guess at its links.
+		record(b.ID, listSource{ambiguous: true})
 		return []model.Block{b}, lineCount, true
 	}
 	// A partially parsed list must not hide reference definitions if we
@@ -3552,15 +3327,28 @@ func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[stri
 	line, liLine, lineCursor := startLine, startLine, 0
 	pos := 0
 
+	var item listItemSource
+	var list listSource
+	write := func(from, to int) {
+		if source != nil && to > from {
+			item.copy(curBuf.Len(), from, to)
+		}
+		curBuf.WriteString(src[from:to])
+	}
 	flushLI := func() {
-		if !inLI || len(stack) == 0 {
-			curBuf.Reset()
+		body := curBuf.String()
+		curBuf.Reset()
+		raw := strings.TrimSpace(body)
+		if !inLI || len(stack) == 0 || raw == "" && !liTodo {
+			item = item[:0]
 			return
 		}
-		raw := strings.TrimSpace(curBuf.String())
-		curBuf.Reset()
-		if raw == "" && !liTodo {
-			return
+		var spans []model.Span
+		if source != nil {
+			spans = list.parseItem(item, body, raw, defs, used)
+			item = item[:0]
+		} else {
+			spans = parseInlineWithDefsAndUsed(raw, defs, used)
 		}
 		top := &stack[len(stack)-1]
 		indent := (len(stack) - 1) * 2
@@ -3581,7 +3369,7 @@ func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[stri
 			SourceLine:    liLine,
 			SourceEndLine: line,
 			Checked:       liChecked,
-			Spans:         parseInlineWithDefsAndUsed(raw, defs, used),
+			Spans:         spans,
 		})
 		liTodo = false
 		liChecked = false
@@ -3593,7 +3381,7 @@ func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[stri
 			lt = len(src) - pos
 		}
 		if inLI {
-			curBuf.WriteString(src[pos : pos+lt])
+			write(pos, pos+lt)
 		} else if !isBlankLineFast(src[pos : pos+lt]) {
 			// Text after a nested list or the closing list tag would be lost.
 			return rawList()
@@ -3609,7 +3397,7 @@ func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[stri
 			if !inLI {
 				return rawList()
 			}
-			curBuf.WriteByte(src[pos])
+			write(pos, pos+1)
 			pos++
 			continue
 		}
@@ -3667,7 +3455,7 @@ func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[stri
 			}
 		default:
 			if inLI {
-				curBuf.WriteString(src[pos : pos+consumed])
+				write(pos, pos+consumed)
 			}
 		}
 		pos += consumed
@@ -3680,6 +3468,7 @@ func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[stri
 	if len(out) == 1 {
 		out[0].CleanSource = src
 	}
+	record(out[0].ID, list)
 	maps.Copy(usedOut, used)
 	return out, lineCount, true
 }

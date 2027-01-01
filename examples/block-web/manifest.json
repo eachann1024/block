@@ -11,7 +11,7 @@
       {"id":"plot","title":{"zh":"打开函数图","en":"Explore graph"},"entry":"web/graph.html","languages":["lineplot"],
        "mounts":["block_button"],"placements":["side","float","full"],"default_height":316,"state_version":1}
     ],
-    "block_types":[{"id":"line","language":"lineplot","preview_view":"plot","title":{"zh":"一次函数","en":"Linear function"},
+    "block_types":[{"id":"line","language":"lineplot","preview_view":"plot","snapshot_renderer":"snapshot.js","title":{"zh":"一次函数","en":"Linear function"},
       "template":{"zh":"2 1","en":"2 1"}}],
     "file_viewers":[{"id":"graph","title":{"zh":"函数图","en":"Line graph"},"extensions":["lineplot"],
       "entry":"web/graph.html","invoke":true,"os_assoc":false}]

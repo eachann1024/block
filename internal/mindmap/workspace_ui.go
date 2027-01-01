@@ -684,6 +684,22 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				bui.MenuItemSpec{Separator: true},
 			)
 		}
+		if cb.NodeMenu != nil && !cb.ReadOnly {
+			extra := cb.NodeMenu(st)
+			for _, item := range extra {
+				choose := item.OnClick
+				item.ID = id + "-node-plugin-" + item.ID
+				item.OnClick = func() {
+					st.resetTools()
+					st.focusCanvas(c, cb)
+					choose()
+				}
+				items = append(items, item)
+			}
+			if len(extra) > 0 {
+				items = append(items, bui.MenuItemSpec{Separator: true})
+			}
+		}
 		delIcon := icons.Trash
 		items = append(items, bui.MenuItemSpec{
 			ID: id + "-node-del", Label: theme.Tr("删除所选", "Delete selection"), Icon: &delIcon, Shortcut: "⌫", Danger: true,

@@ -247,6 +247,7 @@ func (s *SearchWindowController) AttachDesktop() {
 			s.mu.Lock()
 			if s.win == win {
 				s.win = nil
+				s.st.clearSources(&s.hits, &s.selected, true)
 				s.visible = false
 			}
 			s.mu.Unlock()
@@ -418,6 +419,7 @@ func (s *SearchWindowController) Hide() {
 	s.visible = false
 	s.selectAllOnFocus = false
 	s.st.scopeMenuOpen = false
+	s.st.clearSources(&s.hits, &s.selected, true)
 	s.st.markClosed(searchNow())
 	s.st.cancelPreviewWork()
 	if s.st.preview.doc != nil {
@@ -535,6 +537,7 @@ func (s *SearchWindowController) runSearchWithDelay(delay time.Duration) {
 
 	gen := s.st.searchGen.Add(1)
 	s.st.cancelSearch()
+	s.st.clearSources(&s.hits, &s.selected, false)
 	s.st.clearAsync()
 
 	if strings.TrimSpace(s.query) == "" {
@@ -601,6 +604,7 @@ func (s *SearchWindowController) ensureFreshHits() {
 	s.st.syncFolders(folders)
 	gen := s.st.searchGen.Add(1)
 	s.st.cancelSearch()
+	s.st.clearSources(&s.hits, &s.selected, false)
 	s.st.clearAsync()
 	if strings.TrimSpace(s.query) == "" {
 		s.st.appliedGen = gen
@@ -635,6 +639,10 @@ func (s *SearchWindowController) openHit(idx int) {
 		return
 	}
 	hit := s.hits[idx]
+	if !s.st.sources.canOpen(hit) {
+		s.runSearch()
+		return
+	}
 	onOpen := s.OnOpenHit
 	host := s.host
 
@@ -733,6 +741,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 	if (s.st.syncFolders(s.notebookFolders()) || ignoredDirsChanged) && strings.TrimSpace(s.query) != "" {
 		s.runSearch()
 	}
+	s.st.syncSources(s.host, s.query, s.scanOptions(), &s.hits, &s.selected, s.Invalidate)
 	wasScopeOpen := s.st.scopeMenuOpen
 	stSnapshot := s.currentState()
 	s.st.syncListWidth(stSnapshot.SearchListWidth)

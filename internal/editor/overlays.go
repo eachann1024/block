@@ -517,9 +517,11 @@ const (
 	tbCode
 	tbPalette
 	tbLink
+	tbExtension
 )
 
 type toolbarItemSpec struct {
+	Extension  *SlashExtension
 	Kind       toolbarItemKind
 	ID         string
 	Group      uint8
@@ -600,6 +602,14 @@ func (s *Session) enabledToolbarItems(caps toolbarCaps) []toolbarItemSpec {
 			Icon: icons.TbLink, Label: theme.Tr("链接", "Link"),
 		})
 	}
+	if caps.RichText && s.ToolbarExtensions != nil && !s.IsCollabReadOnly() && s.doc != nil {
+		a, b := s.orderedSelection()
+		if a.Block >= 0 && b.Block < len(s.doc.Blocks) && s.doc.Blocks[a.Block].Kind != model.BlockTable {
+			for _, ext := range s.ToolbarExtensions(a.Block == b.Block) {
+				items = append(items, toolbarItemSpec{Kind: tbExtension, ID: "tb-ext-" + ext.ID, Label: ext.Label, Width: btnW, Group: 5, Extension: &ext})
+			}
+		}
+	}
 	return items
 }
 
@@ -673,6 +683,15 @@ func (s *Session) toolbarItemActive(kind toolbarItemKind) bool {
 	default:
 		return false
 	}
+}
+
+func (s *Session) chooseToolbarItem(it toolbarItemSpec, more bool) {
+	if it.Extension != nil {
+		s.toolbarPop = ""
+		it.Extension.OnChoose(-1, ui.Rect{})
+		return
+	}
+	s.runToolbarItem(it.Kind, more)
 }
 
 func (s *Session) runToolbarItem(kind toolbarItemKind, fromMore bool) {
@@ -1102,14 +1121,19 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 						s.recordOverlayBtn(it.ID, btn)
 						s.notePopTrigger(toolbarItemPop(it.Kind), btn)
 						if btn.Clicked() {
-							s.runToolbarItem(it.Kind, false)
+							s.chooseToolbarItem(it, false)
 						}
 						if it.Kind == tbPalette && btn.RightClicked() {
 							s.toolbarPop = ""
 							s.ApplyLastFormatColorsOnSelection()
 						}
 					} else {
+						var custom func(*ui.Context, float32, theme.IconColors)
+						if it.Extension != nil {
+							custom = it.Extension.CustomIcon
+						}
 						btn := bui.IconButton(c, it.Icon, bui.IconButtonOptions{
+							CustomIcon:   custom,
 							ID:           it.ID,
 							Label:        it.Label,
 							Tooltip:      it.Label,
@@ -1124,7 +1148,7 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 						s.recordOverlayBtn(it.ID, btn)
 						s.notePopTrigger(toolbarItemPop(it.Kind), btn)
 						if btn.Clicked() {
-							s.runToolbarItem(it.Kind, false)
+							s.chooseToolbarItem(it, false)
 						}
 					}
 				}
@@ -1192,7 +1216,11 @@ func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, overflow []to
 			specs = append(specs, bui.MenuItemSpec{Separator: true})
 		}
 		prevGroup = it.Group
-		ic := it.Icon
+		icon := &it.Icon
+		var custom func(*ui.Context, float32, theme.IconColors)
+		if it.Extension != nil {
+			icon, custom = nil, it.Extension.CustomIcon
+		}
 		if it.Kind == tbPalette {
 			paletteID = fmt.Sprintf("toolbar-more-item-%d", i)
 		}
@@ -1200,11 +1228,12 @@ func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, overflow []to
 			ID:         fmt.Sprintf("toolbar-more-item-%d", i),
 			Label:      it.Label,
 			Shortcut:   it.Shortcut,
-			Icon:       &ic,
+			Icon:       icon,
+			CustomIcon: custom,
 			Checked:    s.toolbarItemActive(it.Kind),
 			HasSubmenu: it.HasSubmenu,
 			OnClick: func() {
-				s.runToolbarItem(it.Kind, true)
+				s.chooseToolbarItem(it, true)
 			},
 		})
 	}
@@ -2073,6 +2102,7 @@ func (s *Session) liveBlockMenuEntries() []blockMenuItem {
 	}
 	menu.slashRevision, menu.slashLanguage = revision, lang
 	menu.extensions = slices.Clone(s.SlashExtensions())
+	s.queueSlashQuery(menu)
 	updated := s.slashMenuEntries()
 	// Keep the command under the pointer selected by identity. A stationary
 	// pointer must not select the replacement row when the list moves.
@@ -2105,6 +2135,9 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 	if menu.Mode == menuSlash && (s.readOnly || s.IsCollabReadOnly()) {
 		s.blockMenu = nil
 		return
+	}
+	if menu.Mode == menuSlash {
+		s.pollSlashQuery(menu)
 	}
 	entries := s.liveBlockMenuEntries()
 	if len(entries) == 0 {
@@ -2271,7 +2304,7 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 								OnClick: func() {
 									if !item.Disabled {
 										if cmd == cmdExtension {
-											s.executeSlashExtension(menu, item.Extension.ID, trigger)
+											s.executeMenuExtension(menu, item.Extension.ID, trigger)
 										} else {
 											s.executeBlockCmd(svc, menu.BlockIdx, menu.Mode, cmd)
 										}

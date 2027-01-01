@@ -370,6 +370,7 @@ func (s *Session) openMindMapFind(c *ui.Context) bool {
 
 func (s *Session) mindMapCallbacks(c *ui.Context, blockID model.BlockID, readOnly bool) mindmap.Callbacks {
 	return mindmap.Callbacks{
+		NodeMenu:         s.MindMapNodeMenu,
 		OnDocumentScroll: s.ForwardDocumentScroll,
 		ReadOnly:         readOnly,
 		OnChange: func(newMarkdown string) {

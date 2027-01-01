@@ -23,6 +23,7 @@ const (
 	CurrentProtocolVersion = ProtocolMaxVersion
 	closeShareEnded        = 4101
 	closeHostOffline       = 4102
+	closeConsentedEnd      = 4103 // host only, after a negotiated end request
 	heartbeatTimeout       = 32 * time.Second
 	DefaultRelayPort       = 17420
 	DefaultMaxMessageBytes = 16 << 20 // 16 MiB
@@ -80,6 +81,8 @@ const (
 	MsgCompactRoom    WireMessageType = "compact_room"
 	MsgRotateKey      WireMessageType = "rotate_key"
 	MsgRevoked        WireMessageType = "revoked"
+	MsgEndConsent     WireMessageType = "end_consent"
+	MsgEndRequest     WireMessageType = "end_request"
 	MsgPreviewRequest WireMessageType = "preview_request"
 	MsgPreview        WireMessageType = "preview"
 	MsgRequestSync    WireMessageType = "request_sync"
@@ -110,6 +113,7 @@ const (
 // Notice DocumentCipher is opaque encrypted bytes; relays forward and store it blindly.
 type WireEnvelope struct {
 	Type           WireMessageType     `json:"type"`
+	Consent        bool                `json:"consent,omitempty"`
 	Seq            uint64              `json:"seq,omitempty"`
 	RemoteUpdates  uint64              `json:"remoteUpdates,omitempty"` // compact_room: handshake tail plus guest updates applied on this host connection
 	RoomID         string              `json:"roomId,omitempty"`
@@ -129,6 +133,7 @@ type WireEnvelope struct {
 }
 
 type HelloPayload struct {
+	EndConsent     bool                 `json:"endConsent,omitempty"`
 	ProtocolMin    string               `json:"protocolMin"`
 	ProtocolMax    string               `json:"protocolMax"`
 	ClientVersion  string               `json:"clientVersion"`
@@ -170,6 +175,7 @@ type PeerInfoPayload struct {
 }
 
 type HelloAck struct {
+	EndConsent         bool              `json:"endConsent,omitempty"`
 	Accepted           bool              `json:"accepted"`
 	WebClient          bool              `json:"webClient"`
 	WebEditor          bool              `json:"webEditor"`

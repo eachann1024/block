@@ -2278,6 +2278,13 @@ func validateCandidateDirWithOptions(tmpDir string, entry *StoreAppEntry, localD
 			return nil, err
 		}
 	}
+	if m.Contributes != nil {
+		for _, v := range m.Contributes.Converters {
+			if err := wasmrt.ValidateEntryFile(tmpDir, v.Entry, 0, ".js", ".mjs"); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if m.Contributes != nil && len(m.Contributes.FileViewers) > 0 {
 		if err := ValidatePluginFileViewers(tmpDir, m); err != nil {
 			return nil, err

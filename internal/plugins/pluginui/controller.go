@@ -99,6 +99,7 @@ type Controller struct {
 	treemapStates            map[string]map[string]*bui.TreemapState
 	cardExpanded             map[string]map[string]bool
 
+	accessMenu            bool
 	titlebarMenuOpen      bool
 	titlebarMenuTarget    string
 	titlebarMenuAnchor    ui.Rect

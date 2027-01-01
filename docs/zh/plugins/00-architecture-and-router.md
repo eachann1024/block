@@ -15,12 +15,17 @@
 | 让 AI 找到并操作新插件 | `ai.capabilities` 描述用途与副作用 | 指向可见 `commands` 的 ID，或用 `entry: "settings"` 引导用户。声明不会授权执行 |
 | 现成的同步、标签、协作 | `catalog` 查 ID | `run_plugin_command` 仅请求 `available_commands` 中的命令，等待用户点击。设置动作如 `sync_now` 用 `open_plugin_settings` 后手动触发 |
 | 设置表单、常驻助手、树下卡片 | `settings_page` + `UIPage`、`panels`、`sidebar_sections` | 表单改动触发 `plugin.render`，按钮和自动保存走 `plugin.action` |
+| 正文浮栏、块菜单、术语解释和模板候选 | `editor_menu` 的 `placement` 选 `toolbar` 或 `block`，斜杠项设 `suggest:true` | 需要 `editor:read`。按版本返回块操作或临时提示，见 [正文命令](reference/manifest-and-ui-schema.md#text-commands) |
 | 在斜杠菜单首行插入模板 | `slash_menu` 绑定 `commands`，设 `order: -100` | 负数排在内置项之前。用 `host.editor.insert` 插入内容需 `editor:write` |
 | 笔记和选区 | `host.notes`、`host.editor` | 更新携带 `expected_revision`，异步替换传 `expected_selection` |
 | 打开文件、相册或自由布局 | 标签页 `file_viewers`、全屏 `stages` | 脚本和资源随包放在 `web/`。查看器用 `getFileUrl()` 读文件。舞台可向插件要数据，见上方联网示例 |
 | 高亮、代码预览、换肤 | `languages`、`block_decorators`、`themes` | 语言、只读查看器、独立代码渲染器可纯声明。主题需要 `entry` |
 | 后台任务、本机程序 | `events:system` + `host.scheduler.register`、`system:exec` + `host.exec.run` | 最短间隔 60 秒，退出后停止。后台用 `host.system.notify` 提醒，交互留到用户点击。程序需在 `exec_allowlist` 中 |
-| 修改原生布局、拦截文件树单击、任意内联 HTML | 需修改主程序 | 可改用 `sidebar_menu`、扩展名查看器、代码渲染器或舞台，保留原生布局 |
+| 文件树多选、标签和布局预设 | [工作区](templates/03-file-tree-and-open.md)的 `multi_select` 和 `host.workspace.*` | 批量移动由用户确认，布局可恢复 |
+| 导入导出、图片处理、缩略图 | [转换器](templates/06-contributes-recipes.md#converters) | `files:convert`，仅处理当次快照和流 |
+| 全局搜索和附件分页 | [搜索来源](reference/manifest-and-ui-schema.md#search-sources) | 用户勾选后在本机只读检索 |
+| AI 草稿引用 | `ai_references` | 仅提供静态预览，用户选择并发送 |
+| 任意修改原生布局、拦截文件树单击、任意内联 HTML | 需修改主程序 | 可改用 `sidebar_menu`、扩展名查看器、代码渲染器或舞台，保留原生布局 |
 
 ## 按需取文档
 

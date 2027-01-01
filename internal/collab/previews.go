@@ -12,8 +12,27 @@ type PreviewProvider func(ctx context.Context, key, markdown string) []byte
 
 func (rc *RoomClient) SetPreviewProvider(fn PreviewProvider) {
 	rc.mu.Lock()
+	rc.previewRevision++
 	rc.previewProvider = fn
 	rc.mu.Unlock()
+}
+
+// Snapshot sharing lasts for this invitation. A change also invalidates any
+// in-flight render, even if sharing is turned back on before it completes.
+func (rc *RoomClient) SetSnapshots(enabled bool) {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	if rc.mode != ModePlan1Guest && !rc.isFolder && !rc.ending && rc.phase == PhaseConnected {
+		rc.snapshots = enabled
+		rc.previewRevision++
+	}
+}
+
+// PreviewSource returns the note and its sharing choice under one lock.
+func (rc *RoomClient) PreviewSource() (string, bool) {
+	rc.mu.RLock()
+	defer rc.mu.RUnlock()
+	return rc.notePath, rc.snapshots
 }
 
 func (rc *RoomClient) previewAAD(kind, guest string, seq uint64) []byte {
@@ -30,6 +49,7 @@ func (rc *RoomClient) servePreviews(ctx context.Context, jobs <-chan WireEnvelop
 		case env := <-jobs:
 			rc.mu.RLock()
 			provider, k, epoch, ch := rc.previewProvider, rc.keys, rc.keyEpoch, rc.sendCh
+			revision := rc.previewRevision
 			rc.mu.RUnlock()
 			if ctx.Err() != nil || env.KeyEpoch != epoch || len(env.CipherPayload) > 128 || len(ch) > 16 {
 				continue
@@ -49,9 +69,18 @@ func (rc *RoomClient) servePreviews(ctx context.Context, jobs <-chan WireEnvelop
 				body = []byte("{}")
 			}
 			out, err := EncryptPayload(k.E2EEKey, epoch, rc.previewAAD("preview", env.PeerID, env.Seq), body)
-			if err == nil {
-				rc.trySendEnvelope(WireEnvelope{Type: MsgPreview, RoomID: rc.roomID, PeerID: env.PeerID, Seq: env.Seq, KeyEpoch: epoch, CipherPayload: out})
+			if err != nil {
+				continue
 			}
+			raw, err := marshalEnvelope(WireEnvelope{Type: MsgPreview, RoomID: rc.roomID, PeerID: env.PeerID, Seq: env.Seq, KeyEpoch: epoch, CipherPayload: out})
+			rc.mu.RLock()
+			if err == nil && revision == rc.previewRevision && ch == rc.sendCh && epoch == rc.keyEpoch && rc.phase == PhaseConnected {
+				select {
+				case ch <- raw:
+				default:
+				}
+			}
+			rc.mu.RUnlock()
 		}
 	}
 }

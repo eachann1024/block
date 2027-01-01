@@ -42,6 +42,7 @@ var hostMethodConditions = map[string]APIText{
 	"host.http.request":              {Zh: "`network`（可用 `network_domains` 限域；文件流转另需 `system:fs`）", En: "`network` (optional `network_domains`, file I/O also needs `system:fs`)"},
 	"host.log":                       {Zh: "无需权限", En: "None"},
 	"host.menubar.set":               {Zh: "`ui:menubar`（默认放行，免声明）+ `contributes.menubar_items`", En: "`ui:menubar` (default-allowed) + `contributes.menubar_items`"},
+	"host.mindmap.edit":              {Zh: "`editor:read` + `editor:write` + 前台节点菜单操作", En: "`editor:read` + `editor:write` + foreground node menu action"},
 	"host.mindmap.layout":            {Zh: "`editor:read` + `editor:write` + 前台用户操作", En: "`editor:read` + `editor:write` + foreground user action"},
 	"host.mindmap.select":            {Zh: "`editor:read` + `editor:write` + 前台用户操作", En: "`editor:read` + `editor:write` + foreground user action"},
 	"host.mindmap.selection":         {Zh: "`editor:read`（读取未选中节点文字另需 `notes:read`）", En: "`editor:read` (+ `notes:read` for unselected titles)"},
@@ -101,5 +102,9 @@ var hostMethodConditions = map[string]APIText{
 	"host.ui.theme_skin_state":       {Zh: "`ui:appearance`（默认放行，免声明）", En: "`ui:appearance` (default-allowed)"},
 	"host.ui.toast":                  {Zh: "无需权限", En: "None"},
 	"host.ui.toggle_panel":           {Zh: "`ui:panels`（默认放行，免声明）+ `contributes.panels`", En: "`ui:panels` (default-allowed) + `contributes.panels`"},
+	"host.workspace.activate_tab":    {Zh: "`commands:execute` + 前台用户操作", En: "`commands:execute` + foreground user action"},
+	"host.workspace.move_selection":  {Zh: "`notes:read` + `notes:write` + 文件树多选操作及确认", En: "`notes:read` + `notes:write` + tree selection and confirmation"},
+	"host.workspace.request_layout":  {Zh: "`commands:execute` + 前台用户操作", En: "`commands:execute` + foreground user action"},
+	"host.workspace.tabs":            {Zh: "`events:workspace`，路径另验权限", En: "`events:workspace`, paths filtered by permission"},
 	"host.workspace.open_file":       {Zh: "`notes:read` 或 `system:fs`（按路径归属）", En: "`notes:read` or `system:fs` (per path scope)"},
 }

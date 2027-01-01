@@ -22,6 +22,7 @@ const storeDetailMenuTargetPrefix = "store:"
 // CloseTitlebarOverlays dismisses any open plugin titlebar menu or error detail popover.
 func (c *Controller) CloseTitlebarOverlays() bool {
 	had := c.titlebarMenuOpen || c.titlebarErrOpen
+	c.accessMenu = false
 	c.titlebarMenuOpen = false
 	c.titlebarMenuTarget = ""
 	c.titlebarMenuCursor = -1
@@ -239,7 +240,8 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 				c.closeStoreReadme()
 				onSelectTab(modals.TabPluginPrefix + entry.ID)
 			}
-
+		}
+		if installedApp.Manifest.HasSettingsPage() || hasNotebookAccessSettings(installedApp.Manifest) {
 			target := storeDetailMenuTargetPrefix + entry.ID
 			c.renderMoreMenuTrigger(ctx, "store-detail-more-"+entry.ID, target, c.sup.StoreBusy())
 			return
@@ -871,6 +873,7 @@ func (c *Controller) renderMoreMenuTrigger(ctx *ui.Context, id, target string, d
 		}
 	}
 	if btn.Clicked() && !disabled {
+		c.accessMenu = false
 		if open {
 			c.titlebarMenuOpen = false
 			c.titlebarMenuTarget = ""
@@ -1054,7 +1057,11 @@ func (c *Controller) renderTitlebarMoreMenu(ctx *ui.Context, tab string, onSelec
 			c.CloseTitlebarOverlays()
 			return ui.Element{}, false
 		}
-		items = c.buildStoreDetailMoreMenuItems(ctx, entry, installingID)
+		if c.accessMenu {
+			items = c.notebookAccessItems(entry.ID)
+		} else {
+			items = c.buildStoreDetailMoreMenuItems(ctx, entry, installingID)
+		}
 	} else {
 		pluginID, ok := strings.CutPrefix(tab, modals.TabPluginPrefix)
 		if !ok || pluginID == "" || c.titlebarMenuTarget != pluginID {
@@ -1066,7 +1073,11 @@ func (c *Controller) renderTitlebarMoreMenu(ctx *ui.Context, tab string, onSelec
 			c.CloseTitlebarOverlays()
 			return ui.Element{}, false
 		}
-		items = c.buildPluginMoreMenuItems(pluginID, inst, onSelectTab)
+		if c.accessMenu {
+			items = c.notebookAccessItems(pluginID)
+		} else {
+			items = c.buildPluginMoreMenuItems(pluginID, inst, onSelectTab)
+		}
 	}
 	if len(items) == 0 {
 		c.CloseTitlebarOverlays()
@@ -1075,6 +1086,9 @@ func (c *Controller) renderTitlebarMoreMenu(ctx *ui.Context, tab string, onSelec
 
 	vpW, _ := ctx.Size()
 	menuW := min(theme.PluginTitlebarMenuW, max(vpW-theme.Space16, 1))
+	if c.accessMenu {
+		menuW = min(theme.PluginTitlebarPopoverW, max(vpW-theme.Space16, 1))
+	}
 	anchor := c.titlebarMenuAnchor
 	if anchor.W <= 0 {
 		anchor = ui.Rect{X: max(vpW-theme.HeightCompact-theme.Space12, theme.Space8), Y: theme.Space8, W: theme.HeightCompact, H: theme.HeightCompact}
@@ -1172,6 +1186,9 @@ func (c *Controller) buildStoreDetailMoreMenuItems(
 		})
 		items = append(items, bui.MenuItemSpec{Separator: true})
 	}
+	if app, ok := c.sup.GetInstalled(entry.ID); ok && hasNotebookAccessSettings(app.Manifest) {
+		items = append(items, c.notebookAccessItem(entry.ID))
+	}
 	if mb, ok := c.buildMenubarToggleItem("app-store-detail-menubar", entry.ID); ok {
 		items = append(items, mb, bui.MenuItemSpec{Separator: true})
 	}
@@ -1246,6 +1263,9 @@ func (c *Controller) buildPluginMoreMenuItems(
 		})
 	}
 
+	if pluginID != plugins.DiagnosticsPluginID && hasNotebookAccessSettings(inst.Manifest) {
+		items = append(items, c.notebookAccessItem(pluginID))
+	}
 	// 3. View in App Store detail (with mono version hint).
 	verHint := ""
 	if v := strings.TrimSpace(inst.Manifest.Version); v != "" {

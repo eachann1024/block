@@ -359,3 +359,12 @@ serve(async (method, params) => {
 1. Follow the [install guide](../reference/install-debug-and-store.md) with one complete example above.
 2. **Right-click in file tree or tabs**: Right-click any PDF or document in the file tree or tab bar and choose **Open in New Block Tab** (Block's native preview) or **Open in External App** (OS default reader).
 3. **Scan external folders**: Open **Settings → Installed → Document Scanner & Quick Opener**, click **Choose Folder…** or **Scan Folder**, and click any listed document row to launch it.
+
+## Tree selection and workspace events
+
+Check `workspace_controls` before using these extensions. Existing single-row actions keep their original context.
+
+1. Add `"multi_select": true` to a `sidebar_menu` entry. With `notes:read`, a multi-row command receives `context.sidebar_selection`, a snapshot of up to 256 selected roots with relative `path` and boolean `folder`. Non-Markdown files also need `notes:path`.
+2. For 2–32 Markdown notes and an existing Archive folder, request `notes:write` and call `callHost("host.workspace.move_selection", {destination:"Archive"})` in that command. Block previews the original selection, asks for confirmation and updates links. Check `cancelled`, `partial` and `moved` before reporting success.
+3. With `events:workspace`, read `host.workspace.tabs` and handle `tab.active_changed`, `tab.closed` and `notebook.switched` in `plugin.event`. Track each `window_id` separately and discard old IDs on a new `scope_id`. With `notes:read`, deduplicate `workspace.moved` by `batch_id`. Each completed batch has `end: true` and skips its writer.
+4. During a user action, `commands:execute` permits `host.workspace.activate_tab` and `host.workspace.request_layout`. Request both `sidebar` and `outline`, or pass `{restore:true}`. The page menu also restores the original layout.

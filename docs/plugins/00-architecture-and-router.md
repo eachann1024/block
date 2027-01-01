@@ -15,12 +15,17 @@ With local tools, start with `list_installed_plugins` and `get_plugin_status` fo
 | Make a plugin discoverable by AI | Describe purpose and side effects in `ai.capabilities` | Reference a visible `commands` ID or guide users via `entry: "settings"`. Metadata grants no authority |
 | Existing sync, tags or collaboration | Look up IDs in `catalog` | `run_plugin_command` only requests an `available_commands` entry. Wait for user approval. For settings actions like `sync_now`, use `open_plugin_settings` then click manually |
 | Settings form, persistent assistant, tree card | `settings_page` + `UIPage`, `panels`, `sidebar_sections` | Form changes trigger `plugin.render`, buttons and autosave use `plugin.action` |
+| Selection toolbar, block menu, term hints and template suggestions | Set `editor_menu` placement to `toolbar` or `block`, or set `suggest:true` on a slash item | Requires `editor:read`. See [text commands](reference/manifest-and-ui-schema.md#text-commands) for versioned edits and transient hints |
 | Insert a template above built-in slash commands | Bind `slash_menu` to `commands` with `order: -100` | Negative values precede built-ins. Inserting with `host.editor.insert` requires `editor:write` |
 | Notes and selection | `host.notes`, `host.editor` | Update with `expected_revision`, guard delayed edits with `expected_selection` |
 | File tab, gallery or free layout | `file_viewers` for tabs, `stages` for full screen | Bundle scripts and assets in `web/`. Use `getFileUrl()` in viewers. Stages can request data from the plugin as above |
 | Highlighting, fence preview, skins | `languages`, `block_decorators`, `themes` | Languages, read-only viewers and standalone code renderers can be declarative. Themes require `entry` |
 | Scheduled work and local tools | `events:system` with `host.scheduler.register`, `system:exec` with `host.exec.run` | Minimum interval 60 s, stops on quit. Use `host.system.notify` in the background, wait for a click for interaction. List programs in `exec_allowlist` |
-| Native layout, intercepting tree clicks, arbitrary inline HTML | Host changes required | Preserve native layout with `sidebar_menu`, extension viewers, fence renderers or stages |
+| Tree selection, tabs and layout presets | [Workspace](templates/03-file-tree-and-open.md) with `multi_select` and `host.workspace.*` | Users confirm moves and can restore the layout |
+| Import, export, images and thumbnails | [Converters](templates/06-contributes-recipes.md#converters) | `files:convert` for per-call streams and snapshots |
+| Global and paged attachment search | [Search sources](reference/manifest-and-ui-schema.md#search-sources) | Opt-in, local and read-only |
+| AI draft references | `ai_references` | Static previews. Users select and send them |
+| Arbitrary native layout changes, intercepting tree clicks, arbitrary inline HTML | Host changes required | Preserve native layout with `sidebar_menu`, extension viewers, fence renderers or stages |
 
 ## Fetch details on demand
 

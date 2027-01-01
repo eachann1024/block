@@ -261,6 +261,14 @@ type Conversation struct {
 	LastActiveAt    int64         `json:"last_active_at,omitempty"` // Unix milliseconds
 }
 
+// PluginReference is the exact localized snapshot selected in the composer.
+type PluginReference struct {
+	PluginID string `json:"plugin_id"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Preview  string `json:"preview"`
+}
+
 type SentDraft struct {
 	Text         string       `json:"text"`
 	Refs         []string     `json:"refs"`

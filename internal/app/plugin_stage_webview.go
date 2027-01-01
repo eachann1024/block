@@ -534,7 +534,10 @@ func servePluginSameOriginAsset(w http.ResponseWriter, r *http.Request, sup *plu
 	}
 	// Never set Content-Disposition: attachment on inline streams (prevents WebView2 download prompts).
 	w.Header().Set("Content-Type", ct)
-	http.ServeContent(w, r, asset.Filename, info.ModTime(), f)
+	http.ServeContent(w, r, asset.Filename, info.ModTime(), pluginAccessReader{f, func() bool {
+		_, ok := sup.ResolvePluginAsset(boundPluginID, token)
+		return ok
+	}})
 }
 
 type stageProtocolLookup func(ctx context.Context) (pluginID, pluginRoot string, ok bool)
@@ -793,6 +796,9 @@ func buildStageStatePayload(st *plugins.ActiveStage) map[string]any {
 	if _, ok := out["locale"]; !ok {
 		out["locale"] = string(theme.Language())
 	}
+	if _, ok := out["palette"]; !ok {
+		out["palette"] = pluginViewerThemeFromPalette(theme.Ocean())
+	}
 	if _, ok := out["dark"]; !ok {
 		out["dark"] = theme.IsDark()
 	}
@@ -888,7 +894,7 @@ type pluginStageController struct {
 	entry      string
 	route      string
 	chrome     stageChrome
-	lastDark   bool
+	lastTheme  pluginViewerThemePayload
 	lastLocale string
 	createErr  string
 	failedKey  string
@@ -1010,11 +1016,11 @@ func (c *pluginStageController) NotifyThemeChanged(mode string) {
 	if c == nil {
 		return
 	}
-	dark := theme.IsDark()
+	tp := pluginViewerThemeFromPalette(theme.Ocean())
 	c.mu.Lock()
 	var target *mygo.Page
 	if c.page != nil && c.handle != nil && !c.handle.IsDestroyed() {
-		c.lastDark = dark
+		c.lastTheme = tp
 		target = c.page
 	}
 	c.mu.Unlock()
@@ -1024,10 +1030,8 @@ func (c *pluginStageController) NotifyThemeChanged(mode string) {
 	if strings.TrimSpace(mode) == "" {
 		mode = "system"
 	}
-	emitStageEvent(target, "theme.changed", map[string]any{
-		"theme": mode,
-		"dark":  dark,
-	})
+	tp.Theme = mode // Preserve the stage's system/light/dark preference.
+	emitStageEvent(target, "theme.changed", tp)
 }
 
 // NotifyLocaleChanged pushes locale.changed to an open stage WebView.
@@ -1060,7 +1064,7 @@ func (c *pluginStageController) ensureWebView(win *mygo.Window, sup *plugins.Sup
 		return nil, ""
 	}
 	locale := string(theme.Language())
-	dark := pal.Dark
+	tp := pluginViewerThemeFromPalette(pal)
 	stageKey := pluginStageKey(stage)
 
 	c.mu.Lock()
@@ -1072,13 +1076,13 @@ func (c *pluginStageController) ensureWebView(win *mygo.Window, sup *plugins.Sup
 		c.pluginID == stage.PluginID && c.stageID == stage.StageID && c.entry == stage.Entry {
 		wv := c.wv
 		page := c.page
-		themeChanged := c.lastDark != dark
+		themeChanged := c.lastTheme != tp
 		localeChanged := c.lastLocale != locale
-		c.lastDark = dark
+		c.lastTheme = tp
 		c.lastLocale = locale
 		c.mu.Unlock()
 		if themeChanged {
-			emitStageEvent(page, "theme.changed", map[string]any{"dark": dark})
+			emitStageEvent(page, "theme.changed", tp)
 		}
 		if localeChanged {
 			emitStageEvent(page, "locale.changed", map[string]any{"locale": locale})
@@ -1210,7 +1214,7 @@ func (c *pluginStageController) ensureWebView(win *mygo.Window, sup *plugins.Sup
 	c.stageID = stageID
 	c.entry = entry
 	c.route = cur.Route
-	c.lastDark = dark
+	c.lastTheme = tp
 	c.lastLocale = locale
 	c.createErr = ""
 	c.failedKey = ""
@@ -1257,7 +1261,7 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 		} else {
 			card = bui.Elevate(
 				ui.Column(uiCtx.Key("plugin-stage-placeholder")).
-					Width(pluginStagePlaceholderCardW).MaxWidth(pluginStagePlaceholderCardW).MinWidth(0).
+					FillWidth().MaxWidth(pluginStagePlaceholderCardW).MinWidth(0).
 					Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG).
 					Padding(theme.Space24).Gap(theme.Space12),
 				theme.ElevationCard,
