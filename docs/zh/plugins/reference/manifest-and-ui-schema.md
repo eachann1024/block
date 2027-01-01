@@ -1092,6 +1092,7 @@ export default function render({code, language}) {
 - 匹配条件为 `hosts`（最多 32 个小写精确主机，含非默认端口）或 `languages`（最多 16 个小写围栏语言），可同时使用。用 `block_types` 另外声明斜杠插入模板。
 - 在 `block_types` 中设置 `"preview_view":"plot"`，让本插件 ID 为 `plot` 的本地 `inline_views` 视图接管该块的预览。`languages` 必须包含该块的 `language`。仅当前选用的块提供方生效，外站不能接管。桌面端预览进入可视区域时自动载入并收到本块源码（最多 128 KiB），无需点击。此时不显示重复的 `block_button`。切换源码可编辑，改动源码后重新初始化。协作访客仍使用原生块预览。
 - `mounts` 是入口数组，支持 `link_menu`、独占段落的 `link_button` 和 `block_button`。省略后不添加按钮或菜单。旧版插件需要显式补上 `link_menu`。默认行内显示，`placements` 数组可增加 `side`（窄窗改上下）、`float` 和 `full`。布局不写入笔记。
+- `full` 放大到当前编辑区，保留应用标题栏。Block 统一处理留白与玻璃主题下的圆角、边距、顶部避让和返回按钮。页面填满可用区域，只设置自身内容的间距，无须再画窗口边框或请求系统全屏。
 - 本地视图使用 `entry:"web/page.html"`。选择后收到完整 URL 或围栏语言和源码。展开状态与数据按笔记、内容摘要、出现位置、安装和版本在本机恢复。收起清除记录，缺插件保留原文。
 - 外部网页用 `source:"link"`，不填 `entry` 或 `languages`，需要 `network` 及逐项列出相同主机的 `network_domains`。宿主直接打开原链接，限制主页面同源跳转，不注入插件接口。网页子资源由浏览器加载，插件 HTTP 白名单只管插件请求。重新挂载会重新载入网站，网站登录、作品和未保存数据不由插件恢复。
 - HTML 文件查看器声明 `invoke:true` 并提供运行时入口后可调用 `invoke`、`onEvent`。入口收到 `plugin.viewer_action` 和额外的 `viewer_id`，参数不自动包含文件路径或内容。与行内视图共用以下调用限制。

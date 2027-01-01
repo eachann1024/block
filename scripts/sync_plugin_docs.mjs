@@ -213,7 +213,7 @@ serve(async(m,p)=>{
 - UIItem(${facts.ui_item_kinds.length})：${uiKinds}
 - contributes(${facts.contributes_keys.length})：${contribKeysZh}
 - blockView(file_viewers)：${fvMethods}
-- blockView(inline_views)：${inlineMethods}。block_types.preview_view 可引用同插件匹配语言的本地视图，在预览中自动显示。用 mounts 声明 link_menu、link_button 或 block_button，placements 可含 side、float、full。按 hosts 或 languages 匹配。source:link 由宿主隔离打开原站且没有插件桥。离线页面通过 plugin.inline_action 调入口，联网须声明 network 和非空 network_domains，见 get_plugin_guide("inline_views")。
+- blockView(inline_views)：${inlineMethods}。block_types.preview_view 可引用同插件匹配语言的本地视图，在预览中自动显示。用 mounts 声明 link_menu、link_button 或 block_button，placements 可含 side、float、full。full 由宿主在编辑区放大并处理留白与玻璃外框，页面只画内容。按 hosts 或 languages 匹配。source:link 由宿主隔离打开原站且没有插件桥。离线页面通过 plugin.inline_action 调入口，联网须声明 network 和非空 network_domains，见 get_plugin_guide("inline_views")。
 - blockView(stages)：${stageMethods}
 
 ## 4. 从实际目标选路径
@@ -270,7 +270,7 @@ serve(async(m,p)=>{
 - UIItem(${facts.ui_item_kinds.length}): ${uiKinds}
 - contributes(${facts.contributes_keys.length}): ${contribKeysEn}
 - blockView(file_viewers): ${fvMethods}
-- blockView(inline_views): ${inlineMethods}. Select hosts or languages. block_types.preview_view can reference a matching local view in this plugin for automatic preview. Declare mounts (link_menu, link_button, block_button) and placements (side, float, full). source:link opens an isolated website with no bridge. Offline pages call plugin.inline_action. HTTP requires network and nonempty network_domains. See get_plugin_guide("inline_views").
+- blockView(inline_views): ${inlineMethods}. Select hosts or languages. block_types.preview_view can reference a matching local view in this plugin for automatic preview. Declare mounts (link_menu, link_button, block_button) and placements (side, float, full). For full, the host expands in the editor and owns the shell, corners and toolbar insets. Draw content only. source:link opens an isolated website with no bridge. Offline pages call plugin.inline_action. HTTP requires network and nonempty network_domains. See get_plugin_guide("inline_views").
 - blockView(stages): ${stageMethods}
 
 ## 4. Choose a path by goal

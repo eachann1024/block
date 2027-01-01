@@ -10265,11 +10265,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										if activeStage == nil && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource) || (activeSurf != nil && activeSurf.IsPDF)) {
 											previewTop = theme.GlassTopOverlayClear
 										} else {
-											topClear := theme.GlassTopOverlayClear
-											if c.Preferences().ReduceTransparency {
-												topClear += theme.Space8
-											}
-											mainCol.Padding(topClear, 0, 0, 0)
+											mainCol.Padding(bui.PaperToolbarInset(c), 0, 0, 0)
 										}
 									}
 									mainCol.Children(func() {

@@ -61,7 +61,8 @@ func (s *Session) renderWithView(c *ui.Context, w float32, readOnly bool) {
 		if mode == "float" {
 			ui.Column(c.Key("note")).Fill().Children(func() { s.render(c, w, readOnly) })
 			margin := theme.Space12
-			ui.Column(c.Key("floating")).Absolute().Top(margin).Right(margin).Width(min(520, max(1, w-2*margin))).Height(min(400, max(1, root.Bounds().H-2*margin))).ZIndex(2).Children(draw)
+			top := margin + bui.PaperToolbarInset(c)
+			ui.Column(c.Key("floating")).Absolute().Top(top).Right(margin).Width(min(520, max(1, w-2*margin))).Height(min(400, max(1, root.Bounds().H-top-margin))).ZIndex(2).Children(draw)
 			return
 		}
 		if w < 600 {
@@ -81,6 +82,6 @@ func (s *Session) renderWithView(c *ui.Context, w float32, readOnly bool) {
 			v.width = width
 			c.Invalidate()
 		}
-		ui.Column(c.Key("preview")).Width(width).FillHeight().Shrink(0).Children(draw)
+		ui.Column(c.Key("preview")).Width(width).FillHeight().Shrink(0).Padding(bui.PaperToolbarInset(c), 0, 0, 0).Children(draw)
 	})
 }

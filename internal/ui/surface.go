@@ -200,6 +200,18 @@ func FloatingSurface(el ui.Element, kind FloatingKind) ui.Element {
 	}
 }
 
+// PaperToolbarInset reserves the floating title bar for non-scrolling
+// content. Classic shells already place their title bar outside the paper.
+func PaperToolbarInset(c *ui.Context) float32 {
+	if !theme.GlassShellEnabled() {
+		return 0
+	}
+	if c.Preferences().ReduceTransparency {
+		return theme.GlassTopOverlayClear + theme.Space8
+	}
+	return theme.GlassTopOverlayClear
+}
+
 // ShellPaperSurface keeps the startup, editor and settings cards aligned.
 func ShellPaperSurface(c *ui.Context, el ui.Element, bg ui.Color, elevation theme.Elevation) ui.Element {
 	pal := theme.Ocean()

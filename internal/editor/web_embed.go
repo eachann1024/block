@@ -269,9 +269,17 @@ func webTitle(raw string) string {
 
 func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed, mode string) bool {
 	pal := theme.Ocean()
-	radius := theme.RadiusMenuG
 	collapse := false
-	card := ui.Column(c.Key(e)).FillWidth().Radius(radius).ClipInset(0, 0, 0, 0, radius).Background(pal.Card).Border(1, pal.Hairline)
+	card := ui.Column(c.Key(e)).FillWidth()
+	if mode == "full" {
+		// The workspace paper already owns the outside stroke, corner mask
+		// and shadow. Keep the native page clear of its two lower corners.
+		gap := theme.GlassShellPad
+		card.Clip().Padding(bui.PaperToolbarInset(c), gap, gap, gap)
+	} else {
+		radius := theme.RadiusMenuG
+		card.Radius(radius).ClipInset(0, 0, 0, 0, radius).Background(pal.Card).Border(1, pal.Hairline)
+	}
 	if mode != "" {
 		card.FillHeight()
 	}
