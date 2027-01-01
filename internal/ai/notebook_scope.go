@@ -17,7 +17,6 @@ import (
 )
 
 type notebookScope struct {
-	contextOff      bool
 	itemPath        string
 	folder          bool
 	externalOmitted bool
@@ -214,9 +213,6 @@ func formatInitialActivePageContext(notebook *os.Root, page string) string {
 }
 
 func formatTurnContextBlock(scope notebookScope) string {
-	if scope.contextOff {
-		return ""
-	}
 	notebookName := "（无）"
 	if scope.root != "" {
 		notebookName = filepath.Base(scope.root)

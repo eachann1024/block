@@ -249,7 +249,6 @@ func (a Attachment) IsImage() bool {
 }
 
 type Conversation struct {
-	ContextOff      bool          `json:"context_off,omitempty"`
 	ID              uint64        `json:"id"`
 	Title           string        `json:"title"`
 	Mode            string        `json:"mode,omitempty"`

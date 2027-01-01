@@ -634,7 +634,7 @@ func (c *Controller) renderEmptySuggestions(cUI *ui.Context, pal theme.Palette, 
 	}
 	if centered {
 		col := ui.Column(cUI.Key("ai-empty-state")).FillWidth().Justify(ui.End).AlignItems(ui.Center).
-			Padding(theme.Space16, theme.Space16, theme.Space24, theme.Space16)
+			Padding(theme.Space16, theme.Space16, 0, theme.Space16)
 		if minH > 0 {
 			col.MinHeight(minH)
 		}
@@ -854,7 +854,7 @@ func needsModelLabelTooltip(label string) bool {
 
 // Both pickers keep their own filtering, group offsets and persistence.
 // A keyboard cursor highlights a candidate without changing the saved model.
-func renderModelChoice(c *ui.Context, pal theme.Palette, id, label, query string, active bool, index, cursor int, tr ui.ElementTransition) bool {
+func renderModelChoice(c *ui.Context, pal theme.Palette, id, label, query string, active, fillSelected bool, index, cursor int, tr ui.ElementTransition) bool {
 	row := ui.ButtonBase(c.Key(id)).FillWidth().MinWidth(0).Height(theme.HeightControl).
 		PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Radius(theme.RadiusMD).
 		Cursor(ui.CursorPointer).Label(label).Role(ui.RoleRadio).Checked(active).Transition(tr)
@@ -867,13 +867,13 @@ func renderModelChoice(c *ui.Context, pal theme.Palette, id, label, query string
 	pressed := row.Pressed()
 	ais := pal.AISurface()
 	bg := ui.Transparent
-	if active || pressed {
+	if (active && fillSelected) || pressed {
 		bg = ais.SelectedBG
 	} else if hovered {
 		bg = ais.HoverBG
 	}
 	glass := theme.GlassShellEnabled()
-	if glass && active {
+	if glass && active && fillSelected {
 		bui.GlassListSelectedSurface(row)
 	} else {
 		bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
@@ -900,15 +900,13 @@ func renderModelChoice(c *ui.Context, pal theme.Palette, id, label, query string
 	return row.Clicked()
 }
 
-func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, anchor ui.Element, fullscreen bool, panelW float32) {
+func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, anchor ui.Element, fullscreen, centered bool) {
 	c.mu.RLock()
 	if !c.deckOpen {
 		c.mu.RUnlock()
 		return
 	}
-	showContext := !c.isCurrentPluginModeLocked()
-	follow := !c.contextOffLocked()
-	trigger := c.deckTriggerBox
+	searching := c.deckSearching
 	panelBox := c.panelBox
 	visible := c.configuredBackendsLocked()
 	selected := c.selectedBackendLocked()
@@ -926,75 +924,40 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
 	c.mu.RUnlock()
 
-	winW, winH := cUI.Size()
-	if winW <= 0 {
-		winW = 1100
+	// Pin to the composer edge so changing the model label never moves the menu.
+	trigger := anchor.Bounds()
+	if trigger.W <= 0 || trigger.H <= 0 {
+		cUI.AnimationFrame()
+		return
 	}
-	if winH <= 0 {
-		winH = 760
-	}
-	if panelBox.W <= 0 {
-		px := max(winW-panelW, 0)
-		if fullscreen {
-			px = 0
-			panelW = winW
-		}
-		panelBox = ui.Rect{X: px, Y: 0, W: panelW, H: winH}
-	}
-	if trigger.W <= 0 {
-		trigger = ui.Rect{X: max(panelBox.X+16, 16), Y: max(winH-54, 80), W: 140, H: 30}
-	}
-
-	glassShell := theme.GlassShellEnabled()
-	g := pal.Glass(false)
-	sepW := float32(1)
-	sepCol := pal.Hairline
-	if glassShell {
-		sepW = theme.GlassBorderWidth
-		sepCol = g.SettingsRowDivider
-	}
-	isMultiBackend := len(visible) > 1
-	wide := fullscreen || panelW >= 500
-	var targetW float32
-	switch {
-	case isMultiBackend && fullscreen:
-		targetW = 420
-	case isMultiBackend:
-		targetW = min(max(panelW-24, 348), 388)
-	case fullscreen:
-		targetW = 360
-	default:
-		targetW = min(max(panelW-24, 296), 340)
-	}
-	popW := min(targetW, max(winW-16, 260))
-
-	spec := bui.PlaceAbove(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignPinLeft})
-	if !fullscreen {
-		// Docked panel or floating card: keep the picker inside the panel bounds.
+	winW, winH := bui.MenuViewport(cUI)
+	spec := bui.PlaceBelow(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+	spec.PreferAbove = !centered
+	spec.Gap = bui.MenuPx(theme.Space10)
+	popW := min(trigger.W, 364)
+	if !fullscreen && panelBox.W > 0 && panelBox.H > 0 {
 		spec = spec.WithViewport(panelBox)
 		popW = min(popW, max(panelBox.W-2*spec.Margin, 1))
 	}
-	showLeftRail := isMultiBackend && popW >= 340
 	maxH := bui.MaxHeightForSpec(spec, winW, winH, max(winH-16, bui.MinScrollHeight))
-
-	headerH := float32(38)
-	if showLeftRail {
-		headerH = 40
-	}
+	glassShell := theme.GlassShellEnabled()
+	showLeftRail := len(visible) > 1 && (popW >= 328 || len(visible) > 3)
+	showTopBackendTabs := len(visible) > 1 && !showLeftRail
 	tabSz, tabIco := theme.HeightChrome, float32(15)
-	rowH := theme.HeightControl
-	rowPX := theme.Space10
-	listGap := theme.Space2
-	listPadY := theme.Space6
-	maxRows := 7
-	if wide {
-		tabSz, tabIco = theme.HeightCompact, theme.IconAction
-		maxRows = 8
-	}
 	if fullscreen {
-		maxRows = 9
+		tabSz, tabIco = theme.HeightCompact, theme.IconAction
 	}
-	footerH := theme.HeightCompact + theme.Space6*2 + sepW
+	rowH, rowPX := theme.HeightControl, theme.Space10
+	listGap, listPadY := theme.Space2, theme.Space6
+	maxRows := 3
+	if fullscreen && !centered {
+		maxRows = 4
+	}
+	headerH := theme.HeightControl + theme.Space12
+	footerH := float32(0)
+	if len(thinkLevels) > 0 {
+		footerH = theme.HeightCompact + theme.Space6 + theme.Space10
+	}
 
 	type deckModelFilterCacheKey struct{}
 	type deckModelFilterCache struct {
@@ -1051,24 +1014,28 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		c.deckOpen = false
 	}
 
-	// Keep a consistent default minimum height across backends so switching
-	// providers or filtering never shifts the popover under the cursor.
-	listMaxH := theme.Space6 + theme.Space8 + float32(maxRows)*rowH + float32(maxRows-1)*listGap
-	contextH := float32(0)
-	if showContext {
-		contextH = theme.HeightControl + sepW
+	// Measure the unfiltered list so typing a search leaves the panel stationary.
+	listMaxH := 2*listPadY + float32(maxRows)*rowH + float32(maxRows-1)*listGap
+	contentH := estimateModelListHeight(models, rowH, listGap, listPadY, distinctModelGroups(models) >= 2)
+	listH := min(contentH, listMaxH)
+	if rawModelCount == 0 && mStatus == "loading" {
+		listH = listMaxH
+	} else if len(models) == 0 {
+		listH = 2*listPadY + 48
 	}
-	overhead := headerH + footerH + sepW + 2 + contextH
-	baseListH := min(listMaxH, max(maxH-overhead, 64))
-	effectiveListH := baseListH
-	popH := min(baseListH+overhead, maxH)
-	if len(thinkLevels) == 0 {
-		effectiveListH = max(popH-(headerH+sepW+2+contextH), 64)
+	railH := float32(0)
+	if showLeftRail {
+		// Keep a long provider list scrollable even when there is only one model.
+		rows := min(len(visible), 5)
+		railH = theme.Space8*2 + float32(rows)*rowH + float32(rows-1)*theme.Space6
 	}
-
-	showTopBackendTabs := isMultiBackend && !showLeftRail
-	allContentH := estimateModelListHeight(models, rowH, listGap, listPadY, distinctModelGroups(models) >= 2)
-	showSearch := allContentH > baseListH || lowQ != "" || c.deckSearchHandle.Focused(cUI)
+	overhead := headerH + footerH + 2
+	showSearch := searching || contentH > min(listMaxH, maxH-overhead) || lowQ != "" || c.deckSearchHandle.Focused(cUI)
+	if showSearch {
+		overhead += theme.HeightControl
+	}
+	popH := min(max(listH+overhead, railH), maxH)
+	effectiveListH := max(popH-overhead, 1)
 
 	ais := pal.AISurface()
 	renderBackendTab := func(k model.BackendKind, sz, ico float32) {
@@ -1091,7 +1058,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 			bg = ais.HoverBG
 		}
 		if glassShell && active {
-			bui.GlassListSelectedSurface(btn)
+			bui.GlassBareControlSurface(btn, hovered, pressed, true, true)
 		} else if glassShell && (hovered || pressed) {
 			bui.GlassControlSurface(btn, hovered, pressed, false).Radius(theme.RadiusListG)
 		} else {
@@ -1101,7 +1068,9 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		bui.Probe(btn, cardID)
 		btn.Children(func() {
 			icCol := pal.TextSecondary
-			if active || hovered || pressed {
+			if active {
+				icCol = pal.Accent
+			} else if hovered || pressed {
 				icCol = pal.Text
 			}
 			icons.Brand(cUI, k, ico, icCol)
@@ -1116,6 +1085,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 				c.selectBackendLocked(k)
 				if changed {
 					c.deckSearch = ""
+					c.deckSearching = false
 					c.deckScroll.Y = 0
 				}
 				shouldRefresh := !c.mockResponder
@@ -1160,13 +1130,10 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 			ui.Row(cUI).Grow(1).MinHeight(0).FillWidth().MinWidth(0).AlignItems(ui.Stretch).Children(func() {
 				// 1. Left full-height rail (only when multiple configured backends exist).
 				if showLeftRail {
-					rail := ui.Column(cUI).Width(44).Shrink(0).
-						Padding(theme.Space4, theme.Space6, theme.Space6, theme.Space6).Gap(theme.Space4).
-						AlignItems(ui.Center).
-						BorderWidth(0, sepW, 0, 0).BorderColor(sepCol)
-					if !glassShell {
-						rail.Radius(theme.RadiusXLInner, 0, 0, theme.RadiusXLInner).Background(ais.RailBG)
-					}
+					type railScrollKey struct{}
+					scroll := ui.Local(anchor, railScrollKey{}, func() ui.ScrollState { return ui.ScrollState{} })
+					rail := bui.Scroll(cUI.Key("ai-deck-rail"), scroll).Width(48).Shrink(0).FillHeight().
+						Padding(theme.Space8).Gap(theme.Space6).AlignItems(ui.Center)
 					rail.Children(func() {
 						for _, kind := range visible {
 							renderBackendTab(kind, theme.HeightControl, theme.IconAction)
@@ -1182,10 +1149,74 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 					*deckCursor = len(filtered) - 1
 				}
 				centerCol.Children(func() {
-					// 2. Header: optional search input + narrow multi-backend tabs + refresh/settings.
-					ui.Row(cUI).FillWidth().MinWidth(0).Height(headerH).Padding(0, theme.Space6, 0, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
-						BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
-						if showSearch {
+					// Keep the provider and actions visible while filtering.
+					ui.Row(cUI).FillWidth().MinWidth(0).Height(headerH).Shrink(0).
+						Padding(theme.Space6, theme.Space10, 0, theme.Space16).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+						hdrTitle := c.agentLabel(selected)
+						if len(visible) == 0 {
+							hdrTitle = theme.Tr("模型", "Models")
+						}
+						bui.FadeText(cUI.Key("ai-deck-hdr-title"), hdrTitle).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
+
+						ui.Row(cUI.Key("ai-deck-hdr-actions")).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+							if showTopBackendTabs {
+								for _, kind := range visible {
+									renderBackendTab(kind, tabSz, tabIco)
+								}
+							}
+							if !showSearch {
+								find := bui.IconButton(cUI, icons.FindSearch, bui.IconButtonOptions{
+									ID: "ai-deck-find", Tooltip: theme.Tr("搜索模型", "Search models"),
+									Size: tabSz, IconSize: tabIco, Radius: theme.RadiusSM,
+								})
+								if find.Clicked() {
+									c.mu.Lock()
+									c.deckSearching = true
+									c.mu.Unlock()
+									c.requestRedraw()
+								}
+							}
+
+							isLoading := mStatus == "loading"
+							refLbl := theme.Tr("刷新模型", "Refresh models")
+							if isLoading {
+								refLbl = theme.Tr("刷新中…", "Refreshing…")
+							}
+							refBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
+								ID:       "ai-deck-refresh",
+								Tooltip:  refLbl,
+								Size:     tabSz,
+								IconSize: tabIco,
+								Radius:   theme.RadiusSM,
+								Loading:  isLoading,
+							})
+							if refBtn.Clicked() && !isLoading {
+								c.forceRefreshModelsAsync(selected)
+							}
+
+							setLbl := theme.Tr("AI 设置", "AI settings")
+							setBtn := bui.IconButton(cUI, icons.Sliders, bui.IconButtonOptions{
+								ID:       "ai-deck-settings",
+								Tooltip:  setLbl,
+								Size:     tabSz,
+								IconSize: tabIco,
+								Radius:   theme.RadiusSM,
+							})
+							if setBtn.Clicked() {
+								c.mu.Lock()
+								c.deckOpen = false
+								c.mu.Unlock()
+								if c.host != nil {
+									c.host.OpenSettings("ai")
+								}
+							}
+						})
+					})
+
+					if showSearch {
+						ui.Row(cUI.Key("ai-deck-filter")).Height(theme.HeightControl).Shrink(0).
+							MarginX(theme.Space8).PaddingX(theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).
+							Radius(theme.RadiusMD).Background(ais.WellBG).Children(func() {
 							icons.Draw(cUI.Key("ai-deck-search-icon"), icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
 							q := search
 							sInput := bui.InlineInput(cUI, &q, bui.TextInputOptions{
@@ -1230,64 +1261,15 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 								}
 								return false
 							}))
-						} else {
-							hdrTitle := c.agentLabel(selected)
-							if len(visible) == 0 {
-								hdrTitle = theme.Tr("模型", "Models")
-							}
-							bui.FadeText(cUI.Key("ai-deck-hdr-title"), hdrTitle).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
-						}
-
-						ui.Row(cUI.Key("ai-deck-hdr-actions")).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-							if showTopBackendTabs {
-								for _, kind := range visible {
-									renderBackendTab(kind, tabSz, tabIco)
-								}
-								bui.VDivider(cUI, theme.ToolbarDividerHeight).MarginX(theme.Space4)
-							}
-
-							isLoading := mStatus == "loading"
-							refLbl := theme.Tr("刷新模型", "Refresh models")
-							if isLoading {
-								refLbl = theme.Tr("刷新中…", "Refreshing…")
-							}
-							refBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
-								ID:       "ai-deck-refresh",
-								Tooltip:  refLbl,
-								Size:     tabSz,
-								IconSize: tabIco,
-								Radius:   theme.RadiusSM,
-								Loading:  isLoading,
-							})
-							if refBtn.Clicked() && !isLoading {
-								c.forceRefreshModelsAsync(selected)
-							}
-
-							setLbl := theme.Tr("AI 设置", "AI settings")
-							setBtn := bui.IconButton(cUI, icons.Sliders, bui.IconButtonOptions{
-								ID:       "ai-deck-settings",
-								Tooltip:  setLbl,
-								Size:     tabSz,
-								IconSize: tabIco,
-								Radius:   theme.RadiusSM,
-							})
-							if setBtn.Clicked() {
-								c.mu.Lock()
-								c.deckOpen = false
-								c.mu.Unlock()
-								if c.host != nil {
-									c.host.OpenSettings("ai")
-								}
-							}
 						})
-					})
+					}
 
 					// 3. Model list (aligned flush with group titles, trailing check for active model).
 					deckList := bui.Scroll(cUI.Key("ai-deck-models"), &c.deckScroll).
-						Grow(1).MinHeight(0).FillWidth().Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6).Gap(listGap)
+						Grow(1).MinHeight(0).FillWidth().Padding(listPadY, theme.Space10, listPadY, theme.Space6).Gap(listGap)
 					bui.ScrollEdgeFade(deckList, &c.deckScroll, effectiveListH)
 					deckList.Children(func() {
-						emptyDeckH := max(effectiveListH-theme.Space6-theme.Space8-2, 48)
+						emptyDeckH := max(effectiveListH-2*listPadY, 1)
 						if len(visible) == 0 {
 							bui.EmptyList(cUI, theme.Tr("未配置供应商", "No providers"), emptyDeckH)
 							return
@@ -1313,7 +1295,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							}
 							m := filtered[idx]
 							active := isModelOptionSelected(selected, curModel, curProvider, normPrimary, m.Value, models...)
-							if renderModelChoice(cUI, pal, fmt.Sprintf("ai-model-%d", idx), m.Label, lowQ, active, idx, *deckCursor, tr) {
+							if renderModelChoice(cUI, pal, fmt.Sprintf("ai-model-%d", idx), m.Label, lowQ, active, false, idx, *deckCursor, tr) {
 								pick(m.Value)
 							}
 						})
@@ -1321,28 +1303,19 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 
 					// 4. Footer: dynamic thinking level bar (hidden when the active model is not configurable).
 					if len(thinkLevels) > 0 {
-						ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
-							BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
+						ui.Row(cUI).FillWidth().MinWidth(0).Shrink(0).
+							Padding(theme.Space6, theme.Space16, theme.Space10, theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 							thinkTip := ui.Box(cUI).Size(theme.HeightCompact, theme.HeightCompact).Shrink(0).Center()
 							bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Reasoning effort"))
 							thinkTip.Children(func() {
 								icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
 							})
-							if level, ok := renderThinkingLevelBar(cUI, "ai-thinking-", thinkLevels, effThinking); ok {
+							if level, ok := renderThinkingLevelBar(cUI, "ai-thinking-", thinkLevels, effThinking, true); ok {
 								c.mu.Lock()
 								if err := c.setBackendThinkingLocked(selected, level); err != nil {
 									files.LogWarnf("ai: save thinking level failed: %v", err)
 								}
 								c.mu.Unlock()
-							}
-						})
-					}
-					if showContext {
-						ui.Row(cUI.Key("ai-auto-context")).FillWidth().Height(contextH).Shrink(0).PaddingX(rowPX).AlignItems(ui.Center).Gap(theme.Space6).BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
-							label := theme.Tr("自动识别文件和目录", "Auto-detect files and folders")
-							bui.FadeText(cUI, label).Grow(1).Shrink(1).MinWidth(0).FontSize(theme.FontBody).TextColor(pal.Text)
-							if bui.Switch(cUI, "ai-follow-workspace", label, &follow) {
-								c.setContextOff(!follow)
 							}
 						})
 					}
@@ -1354,7 +1327,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 
 // renderThinkingLevelBar draws a model's thinking levels as one segmented
 // control and reports the level the user picked this frame.
-func renderThinkingLevelBar(cUI *ui.Context, idPrefix string, levels []ThinkingOption, current string) (string, bool) {
+func renderThinkingLevelBar(cUI *ui.Context, idPrefix string, levels []ThinkingOption, current string, bare bool) (string, bool) {
 	active := slices.IndexFunc(levels, func(lv ThinkingOption) bool { return lv.Value == current })
 	opts := make([]bui.SegmentOption, len(levels))
 	for i, lv := range levels {
@@ -1363,7 +1336,7 @@ func renderThinkingLevelBar(cUI *ui.Context, idPrefix string, levels []ThinkingO
 	wrap := ui.Row(cUI).Grow(1).MinWidth(0)
 	picked := ""
 	wrap.Children(func() {
-		if bui.SegmentedControlWithOptions(cUI, idPrefix+"bar", &active, opts, bui.SegmentedControlOptions{FillWidth: true}) &&
+		if bui.SegmentedControlWithOptions(cUI, idPrefix+"bar", &active, opts, bui.SegmentedControlOptions{FillWidth: true, Bare: bare}) &&
 			active >= 0 && active < len(levels) {
 			picked = levels[active].Value
 		}
@@ -3155,7 +3128,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 							entry := filteredAnnot[pos]
 							idx, opt := entry.idx, entry.opt
 							isAct := annotCfg.Backend == activeKind && isModelOptionSelected(activeKind, annotCfg.Model, annotCfg.Provider, normPrimary, opt.Value, choices...)
-							if renderModelChoice(cUI, pal, fmt.Sprintf("annotation-model-%d", idx), opt.Label, query, isAct, pos, *annotCursor, tr) {
+							if renderModelChoice(cUI, pal, fmt.Sprintf("annotation-model-%d", idx), opt.Label, query, isAct, true, pos, *annotCursor, tr) {
 								pick(opt.Value)
 							}
 						})
@@ -3170,7 +3143,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 							thinkTip.Children(func() {
 								icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
 							})
-							if level, ok := renderThinkingLevelBar(cUI, "annotation-thinking-", annotThinkLevels, effAnnotThinking); ok {
+							if level, ok := renderThinkingLevelBar(cUI, "annotation-thinking-", annotThinkLevels, effAnnotThinking, false); ok {
 								c.mu.Lock()
 								next := c.annotCfg
 								next.Thinking = level

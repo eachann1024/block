@@ -669,7 +669,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	skills := append([]string(nil), c.draftSkills...)
 	atts := append([]model.Attachment(nil), c.draftAttachments...)
 	var sel *EditorSelection
-	if !current.off && c.open && !c.fullscreen && c.providerCfg.Enabled && c.draftSelection != nil {
+	if c.open && !c.fullscreen && c.providerCfg.Enabled && c.draftSelection != nil {
 		cp := *c.draftSelection
 		sel = &cp
 	}
@@ -720,7 +720,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	if glassShell {
 		padTop, inset = theme.GlassGroupGap, theme.GlassShellPad
 	}
-	if pickerOpen && !centered {
+	if centered || pickerOpen {
 		padTop = 0
 	}
 	outer := ui.Column(cUI.Key("ai-composer-outer")).FillWidth().Padding(padTop, inset, inset, inset).PassThrough()
@@ -729,25 +729,34 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	}
 
 	ais := pal.AISurface()
-	var deckAnchor ui.Element
+	var shell ui.Element
 	outer.Children(func() {
-		shell := ui.Column(cUI.Key("ai-composer-shell")).FillWidth().Gap(theme.Space8)
+		shell = ui.Column(cUI.Key("ai-composer-shell")).FillWidth().Gap(theme.Space8)
 		dragOver := shell.FileDragOver()
+		pad := theme.Space12
+		if fullscreen {
+			pad = theme.Space16
+			shell.Gap(theme.Space12)
+		}
 		if glassShell {
-			bui.GlassAIInputSurface(shell.Padding(theme.Space12), shell.FocusWithin())
+			bui.GlassAIInputSurface(shell.Padding(pad), shell.FocusWithin())
 		} else {
-			border := ais.ComposerBorder
-			switch {
-			case dragOver:
-				border = pal.Accent
-			case shell.FocusWithin():
-				border = ais.ComposerFocusBorder
-			case shell.Hovered():
-				border = pal.BtnBorder
+			bg, border := ais.ComposerBG, ais.ComposerBorder
+			if theme.VellumEnabled() {
+				bg, border = ais.WellBG, ui.Transparent
+			} else {
+				bui.Elevate(shell, theme.ElevationCard)
+				if shell.FocusWithin() {
+					border = ais.ComposerFocusBorder
+				} else if shell.Hovered() {
+					border = pal.BtnBorder
+				}
 			}
-			shell.Padding(theme.Space12-solidComposerBorderWidth).Radius(theme.RadiusXL).
-				Background(ais.ComposerBG).Border(solidComposerBorderWidth, border)
-			bui.Elevate(shell, theme.ElevationCard)
+			if dragOver {
+				border = pal.Accent
+			}
+			shell.Padding(pad-solidComposerBorderWidth).Radius(theme.RadiusXL).
+				Background(bg).Border(solidComposerBorderWidth, border)
 		}
 		var chipOrActionPressed bool
 		shell.Children(func() {
@@ -793,7 +802,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				ui.Row(cUI.Key("ai-composer-drop-hint")).FillWidth().Height(theme.HeightMicro).
 					PaddingX(theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).
 					Radius(dropRadius).Background(ais.TintedSelectedBG).Children(func() {
-					icons.Draw(cUI, icons.Image, theme.IconMicro, pal.DuoIconColors(pal.Accent))
+					icons.Draw(cUI, icons.Paperclip, theme.IconMicro, pal.DuoIconColors(pal.Accent))
 					ui.Text(cUI, theme.Tr("松开添加附件", "Drop to attach")).
 						FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 				})
@@ -1066,132 +1075,121 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 			c.composerSelValid = true
 			c.mu.Unlock()
 
-			actionsRow := ui.Row(cUI.Key("ai-composer-actions")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
+			actionsRow := ui.Row(cUI.Key("ai-composer-actions")).FillWidth().AlignItems(ui.Center).Gap(theme.Space4)
 			bui.Probe(actionsRow, "ai-composer-actions")
 			actionsRow.Children(func() {
-				deckAnchor = c.renderDeckTrigger(cUI, pal)
-
-				actionButtons := ui.Row(cUI).AlignItems(ui.Center).Gap(theme.Space4)
-				if glassShell {
-					actionButtons.Shrink(0)
+				if onPickAttachments != nil {
+					attachTip := theme.Tr("添加文件", "Attach files")
+					attachBtn := bui.IconButton(cUI, icons.Paperclip, bui.IconButtonOptions{
+						ID:           "ai-attach-file",
+						Label:        attachTip,
+						Tooltip:      attachTip,
+						TooltipAbove: true,
+						Size:         theme.AIComposerActionSize,
+						IconSize:     theme.IconInline,
+						Disabled:     busy,
+					})
+					if attachBtn.Clicked() {
+						onPickAttachments()
+					}
 				}
-				actionButtons.Children(func() {
-					if onPickAttachments != nil {
-						attachTip := theme.Tr("添加附件", "Attach files")
-						attachBtn := bui.IconButton(cUI, icons.Image, bui.IconButtonOptions{
-							ID:           "ai-attach-file",
-							Label:        attachTip,
-							Tooltip:      attachTip,
-							TooltipAbove: true,
-							Size:         theme.AIComposerActionSize,
-							IconSize:     theme.IconInline,
-							Disabled:     busy,
-						})
-						if glassShell {
-							bui.GlassControlSurface(attachBtn, !busy && attachBtn.Hovered(), !busy && attachBtn.Pressed(), false)
-						}
-						if attachBtn.Clicked() {
-							onPickAttachments()
-						}
-					}
 
-					if busy {
-						stopTip := theme.Tr("停止生成", "Stop")
-						stopBtn := ui.ButtonBase(cUI.Key("ai-chat-stop")).
-							Size(theme.AIComposerActionSize, theme.AIComposerActionSize).Shrink(0).Center().
-							Radius(theme.RadiusPill).Cursor(ui.CursorPointer).
-							Background(pal.Text).Label(stopTip)
-						bui.Tooltip(cUI, stopBtn, stopTip)
-						bui.TactileCard(stopBtn, stopBtn.Hovered(), stopBtn.Pressed(), false, false)
-						bui.Probe(stopBtn, "ai-chat-stop")
-						stopBtn.Children(func() {
-							ui.Box(cUI).Size(theme.Space10, theme.Space10).Radius(theme.Space2).Background(pal.Paper)
-						})
-						if stopBtn.Clicked() {
-							c.StopStreaming()
-						}
+				ui.Spacer(cUI.Key("ai-composer-spacer"))
+				c.renderDeckTrigger(cUI, pal, centered)
+				if busy {
+					stopTip := theme.Tr("停止生成", "Stop")
+					stopBtn := ui.ButtonBase(cUI.Key("ai-chat-stop")).
+						Size(theme.AIComposerActionSize, theme.AIComposerActionSize).Shrink(0).Center().
+						Radius(theme.RadiusPill).Cursor(ui.CursorPointer).
+						Background(pal.Text).Label(stopTip)
+					bui.Tooltip(cUI, stopBtn, stopTip)
+					bui.TactileCard(stopBtn, stopBtn.Hovered(), stopBtn.Pressed(), false, false)
+					bui.Probe(stopBtn, "ai-chat-stop")
+					stopBtn.Children(func() {
+						ui.Box(cUI).Size(theme.Space10, theme.Space10).Radius(theme.Space2).Background(pal.Paper)
+					})
+					if stopBtn.Clicked() {
+						c.StopStreaming()
+					}
+				} else {
+					canSend := strings.TrimSpace(draft) != "" || len(atts) > 0
+					dest := c.agentLabel(backend)
+					scope := theme.Tr("发送文字和附件", "Sends text and attachments")
+					if pluginMode {
+						scope = theme.Tr("无沙箱本机工具与 Block 插件工具将自动构建并安装", "Unsandboxed local tools and Block plugin tools build and install automatically")
 					} else {
-						canSend := strings.TrimSpace(draft) != "" || len(atts) > 0
-						dest := c.agentLabel(backend)
-						scope := theme.Tr("发送文字和附件", "Sends text and attachments")
-						if pluginMode {
-							scope = theme.Tr("无沙箱本机工具与 Block 插件工具将自动构建并安装", "Unsandboxed local tools and Block plugin tools build and install automatically")
-						} else {
-							switch backend {
-							case model.BackendBuiltin:
-								scope = theme.Tr("发送文字、附件、当前页名和本轮笔记工具结果", "Sends text, attachments, page name and this turn’s note tool results")
-							default:
-								if access == "chat" || !usesMCPBridge(backend) {
-									break
-								}
-								scope = theme.Tr("发送文字、附件和本轮笔记工具结果", "Sends text, attachments and this turn’s note tool results")
+						switch backend {
+						case model.BackendBuiltin:
+							scope = theme.Tr("发送文字、附件、当前页名和本轮笔记工具结果", "Sends text, attachments, page name and this turn’s note tool results")
+						default:
+							if access == "chat" || !usesMCPBridge(backend) {
+								break
 							}
-						}
-						if backend == model.BackendBuiltin {
-							if hostLbl := endpointHostLabel(provider.BaseURL); hostLbl != "" {
-								dest = hostLbl
-							}
-						}
-						if current.off {
-							scope = theme.Tr("自动识别已关，历史、手动引用和工具权限不变", "Auto context off. History, manual references and tool access remain")
-						} else if current.folder {
-							scope = theme.Tr("只发文件夹路径，不读内容", "Folder path only. Contents unread")
-						} else if file.Path != "" && !pluginMode {
-							switch choice.mode {
-							case externalInclude:
-								if file.Editable {
-									scope = theme.Tr("附上外部文件，可直接改", "Attach editable external file")
-									break
-								}
-								scope = theme.Tr("附上外部文件只读快照", "Attach read-only file snapshot")
-							case externalSkip:
-								scope = theme.Tr("不附外部文件", "Skip external file")
-							default:
-								if file.Read != nil {
-									scope = theme.Tr("发送前确认是否附上文件", "Confirm file inclusion before sending")
-								}
-							}
-						}
-						sendTip := bui.TooltipSpec{
-							Placement: bui.TooltipAbove,
-							Rows: []bui.TooltipRow{
-								{
-									Trigger:   theme.Tr("发给", "To"),
-									Badge:     dest,
-									BadgeTone: bui.TooltipToneAccent,
-								},
-								{Detail: scope},
-								{
-									Trigger:     "Enter",
-									TriggerTone: bui.TooltipToneAccent,
-									Detail:      theme.Tr("发送", "Send"),
-								},
-								{
-									Trigger: "⇧ + Enter",
-									Detail:  theme.Tr("换行", "New line"),
-								},
-							},
-						}
-						if access != "chat" && !pluginMode && notebook != "" && (backend == model.BackendBuiltin || usesMCPBridge(backend)) {
-							label := fmt.Sprintf(theme.Tr("笔记工具可读「%s」内已保存的 Markdown", "Note tools can read saved Markdown in %s"), notebook)
-							sendTip.Rows = append(sendTip.Rows, bui.TooltipRow{Detail: label})
-						}
-						if nativeTools {
-							sendTip.Rows = append(sendTip.Rows, bui.TooltipRow{
-								Detail: theme.Tr("本机工具可执行命令、访问文件。", "Local tools can run commands and access files."),
-							})
-						}
-						sendBtn := bui.SendButton(cUI, bui.SendButtonOptions{
-							ID:      "ai-chat-send",
-							Label:   theme.Tr("发送", "Send") + ", " + scope + ", " + dest,
-							Enabled: canSend,
-						})
-						bui.RichTooltip(cUI, sendBtn, sendTip)
-						if sendBtn.Clicked() && canSend {
-							c.SendPrompt(labels.source(draft))
+							scope = theme.Tr("发送文字、附件和本轮笔记工具结果", "Sends text, attachments and this turn’s note tool results")
 						}
 					}
-				})
+					if backend == model.BackendBuiltin {
+						if hostLbl := endpointHostLabel(provider.BaseURL); hostLbl != "" {
+							dest = hostLbl
+						}
+					}
+					if current.folder {
+						scope = theme.Tr("只发文件夹路径，不读内容", "Folder path only. Contents unread")
+					} else if file.Path != "" && !pluginMode {
+						switch choice.mode {
+						case externalInclude:
+							if file.Editable {
+								scope = theme.Tr("附上外部文件，可直接改", "Attach editable external file")
+								break
+							}
+							scope = theme.Tr("附上外部文件只读快照", "Attach read-only file snapshot")
+						case externalSkip:
+							scope = theme.Tr("不附外部文件", "Skip external file")
+						default:
+							if file.Read != nil {
+								scope = theme.Tr("发送前确认是否附上文件", "Confirm file inclusion before sending")
+							}
+						}
+					}
+					sendTip := bui.TooltipSpec{
+						Placement: bui.TooltipAbove,
+						Rows: []bui.TooltipRow{
+							{
+								Trigger:   theme.Tr("发给", "To"),
+								Badge:     dest,
+								BadgeTone: bui.TooltipToneAccent,
+							},
+							{Detail: scope},
+							{
+								Trigger:     "Enter",
+								TriggerTone: bui.TooltipToneAccent,
+								Detail:      theme.Tr("发送", "Send"),
+							},
+							{
+								Trigger: "⇧ + Enter",
+								Detail:  theme.Tr("换行", "New line"),
+							},
+						},
+					}
+					if access != "chat" && !pluginMode && notebook != "" && (backend == model.BackendBuiltin || usesMCPBridge(backend)) {
+						label := fmt.Sprintf(theme.Tr("笔记工具可读「%s」内已保存的 Markdown", "Note tools can read saved Markdown in %s"), notebook)
+						sendTip.Rows = append(sendTip.Rows, bui.TooltipRow{Detail: label})
+					}
+					if nativeTools {
+						sendTip.Rows = append(sendTip.Rows, bui.TooltipRow{
+							Detail: theme.Tr("本机工具可执行命令、访问文件。", "Local tools can run commands and access files."),
+						})
+					}
+					sendBtn := bui.SendButton(cUI, bui.SendButtonOptions{
+						ID:      "ai-chat-send",
+						Label:   theme.Tr("发送", "Send") + ", " + scope + ", " + dest,
+						Enabled: canSend,
+					})
+					bui.RichTooltip(cUI, sendBtn, sendTip)
+					if sendBtn.Clicked() && canSend {
+						c.SendPrompt(labels.source(draft))
+					}
+				}
 			})
 			if actionsRow.PressedInside() {
 				chipOrActionPressed = true
@@ -1206,9 +1204,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 		}
 	})
 
-	if deckAnchor.Valid() {
-		c.renderDeckPopover(cUI, pal, deckAnchor, fullscreen, panelW)
-	}
+	c.renderDeckPopover(cUI, pal, shell, fullscreen, centered)
 }
 
 func (c *Controller) renderSelectionChip(cUI *ui.Context, pal theme.Palette, sel *EditorSelection) {
@@ -1308,7 +1304,7 @@ func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id stri
 	})
 }
 
-func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.Element {
+func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette, centered bool) {
 	c.mu.RLock()
 	kind := c.selectedBackendLocked()
 	// Reopening a conversation can change the agent without opening the picker.
@@ -1351,9 +1347,7 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	btn := ui.ButtonBase(cUI.Key("ai-deck-trigger")).Height(theme.AIComposerActionSize).PaddingX(theme.Space6).Gap(theme.Space4).
 		Shrink(1).MinWidth(0).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(label)
-	if !glassShell {
-		btn.Margin(0, 0, 0, -theme.Space6).MaxWidth(maxTrigW)
-	}
+	btn.MaxWidth(maxTrigW)
 	bui.RichTooltip(cUI, btn, bui.TooltipSpec{
 		Placement: bui.TooltipAbove,
 		Rows: []bui.TooltipRow{
@@ -1376,16 +1370,11 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 		bg = ais.HoverBG
 	}
 	if glassShell {
-		bui.GlassControlSurface(btn, hovered, pressed, open).PaddingX(theme.Space8)
+		bui.GlassBareControlSurface(btn, hovered, pressed, open, true).PaddingX(theme.Space8)
 	} else {
 		bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 	}
 	bui.TactileCard(btn, hovered, pressed, false, false)
-	if b := btn.Bounds(); b.W > 0 {
-		c.mu.Lock()
-		c.deckTriggerBox = b
-		c.mu.Unlock()
-	}
 	bui.Probe(btn, "ai-deck-trigger")
 
 	trigFont := theme.FontSmall
@@ -1397,9 +1386,11 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 			icons.Brand(cUI, kind, theme.IconRow, pal.TextSecondary)
 			ui.Text(cUI, label).FontSize(trigFont).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 		})
-		ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
-			trailingMetaBadge(cUI, thinkLbl)
-			modelPickerChevron(cUI, btn, 10, pal.DuoIconColors(pal.Placeholder), open, hovered || pressed)
+		ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if thinkLbl != "" {
+				ui.Text(cUI, thinkLbl).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+			}
+			modelPickerChevron(cUI, btn, 10, pal.DuoIconColors(pal.Placeholder), open == centered, hovered || pressed || open)
 		})
 	})
 	if btn.Clicked() {
@@ -1410,6 +1401,7 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 			c.historyOpen = false
 			c.pickerDismissed = true
 			c.deckSearch = ""
+			c.deckSearching = false
 		}
 		shouldProbe := nextOpen && !c.mockResponder
 		c.mu.Unlock()
@@ -1417,7 +1409,6 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 			c.refreshPickerModelsAsync()
 		}
 	}
-	return btn
 }
 
 func (c *Controller) renderContextRow(u *ui.Context, pal theme.Palette, current composerContext, choice externalChoice, canSend bool) {
@@ -1467,11 +1458,6 @@ func (c *Controller) renderContextRow(u *ui.Context, pal theme.Palette, current 
 			hint := theme.Tr("AI 只读此文件", "AI can only read this file")
 			glyph := icons.Draw(u, icons.FileLock, theme.IconInline, pal.DuoIconColors(pal.TextSecondary)).Shrink(0).Label(hint)
 			bui.Tooltip(u, glyph, hint)
-		}
-		action := theme.Tr("本次关闭自动识别，可在模型菜单恢复", "Turn off for this chat. Restore in model menu")
-		btn := bui.IconButton(u, icons.Close, bui.IconButtonOptions{ID: "ai-external-toggle", Label: action, Tooltip: action, Size: theme.HeightMicro, IconSize: theme.IconInline, Radius: theme.RadiusXS}).Shrink(0)
-		if btn.Clicked() {
-			c.setContextOff(true)
 		}
 	})
 	if choice.mode == externalConfirm && canSend {

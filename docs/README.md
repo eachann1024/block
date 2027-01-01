@@ -85,11 +85,11 @@ ICO preview and copy use the largest decodable image and support common PNG and 
 
 ### Built-in AI and local agents
 
-The row above the AI input shows the current file, folder or external text file. Folders share only their location. The first message can include saved Markdown from a notebook. Other notebook files share only their path. Click a filename to open it in Block. Hover for the path and permissions. A lock indicates read-only access. Sending includes the latest external text, even unsaved changes. A selection limits both the text sent and the range edited.
+The AI composer automatically shows the current file, folder or external text file. Folders share only their location. The first message can include saved Markdown from a notebook. Other notebook files share only their path. Click a filename to open it in Block. Hover for the path and permissions. A lock indicates read-only access.
 
 Pasted images appear at the cursor as an icon and filename. Click the name to preview the image or press Backspace after it to remove it. Long filenames are shortened only in the input.
 
-Click × to turn off automatic context for this chat. Later messages omit the current page, folder, external text and selection. History, manual references, attachments and authorized tools remain available. To restore context, enable **Follow files and folders** in the model menu at the bottom left of the composer. New chats start with this enabled.
+Use the paperclip at the bottom left to attach images or other files. Choose the model and reasoning effort next to Send. When the sidebar includes an external text file, it uses the latest text, including unsaved changes. A selection limits both the text sent and the range edited. If prompted, choose **Send without file** to omit the external text for this message.
 
 Try “Change Friday to Saturday”, “Create handover.txt alongside this file” or “Move this file to Trash”. Edits save immediately and the chat reports the result. The AI sidebar has no undo controls. Normal editor undo still works. Creation never overwrites a namesake. Clear the selection before deleting the entire file. Recovery depends on system Trash support. If a conflict occurs, review the latest text and send again.
 

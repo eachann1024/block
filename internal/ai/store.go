@@ -58,7 +58,6 @@ type persistedNotebookSessionState struct {
 	Skills       []string                     `json:"skills,omitempty"`
 	Attachments  []model.Attachment           `json:"attachments,omitempty"`
 	Retry        *model.SentDraft             `json:"retry,omitempty"`
-	ContextOff   bool                         `json:"draft_context_off,omitempty"`
 	PluginMode   bool                         `json:"plugin_mode,omitempty"`
 	TabDrafts    map[uint64]persistedTabDraft `json:"tab_drafts,omitempty"`
 }
@@ -71,7 +70,6 @@ type persistedActiveDraft struct {
 	Skills       []string                                 `json:"skills"`
 	Attachments  []model.Attachment                       `json:"attachments,omitempty"`
 	Retry        *model.SentDraft                         `json:"retry,omitempty"`
-	ContextOff   bool                                     `json:"draft_context_off,omitempty"`
 	PluginMode   bool                                     `json:"plugin_mode,omitempty"`
 	TabDrafts    map[uint64]persistedTabDraft             `json:"tab_drafts,omitempty"`
 	ByNotebook   map[string]persistedNotebookSessionState `json:"by_notebook,omitempty"`
@@ -260,7 +258,6 @@ type Controller struct {
 	notebookStates  map[string]persistedNotebookSessionState
 	pluginBridge    PluginToolBridge
 	draftPluginMode bool
-	draftContextOff bool
 
 	draftText        string
 	draftRefs        []string
@@ -320,7 +317,7 @@ type Controller struct {
 	histTriggerBox   ui.Rect
 	deckOpen         bool
 	deckSearch       string
-	deckTriggerBox   ui.Rect
+	deckSearching    bool
 	deckSearchHandle ui.Handle
 	deckScroll       ui.ScrollState
 
@@ -697,7 +694,6 @@ func (c *Controller) restoreNotebookState() model.BackendKind {
 		Skills:       append([]string(nil), active.Skills...),
 		Attachments:  slices.Clone(active.Attachments),
 		Retry:        cloneSentDraft(active.Retry),
-		ContextOff:   active.ContextOff,
 		PluginMode:   active.PluginMode,
 		TabDrafts:    clonePersistedTabDrafts(active.TabDrafts),
 	}
@@ -1086,7 +1082,6 @@ func (c *Controller) writeActiveDraftLocked() {
 		Skills:       append([]string(nil), curState.Skills...),
 		Attachments:  slices.Clone(curState.Attachments),
 		Retry:        cloneSentDraft(curState.Retry),
-		ContextOff:   curState.ContextOff,
 		PluginMode:   curState.PluginMode,
 		TabDrafts:    clonePersistedTabDrafts(curState.TabDrafts),
 		ByNotebook:   byNotebook,
@@ -1546,7 +1541,7 @@ func (c *Controller) SetEditorSelection(sel *EditorSelection) {
 	id := cp.identity()
 
 	c.mu.Lock()
-	if c.contextOffLocked() || (c.dismissedSel != nil && *c.dismissedSel == id) {
+	if c.dismissedSel != nil && *c.dismissedSel == id {
 		changed := c.draftSelection != nil
 		c.draftSelection = nil
 		c.mu.Unlock()
@@ -2246,7 +2241,6 @@ func (c *Controller) NewConversation() {
 	c.mu.Lock()
 	c.saveTabDraftLocked()
 	delete(c.tabDrafts, 0)
-	c.draftContextOff = false
 	c.external = externalChoice{}
 	delete(c.runs, 0)
 	c.currentID = 0
@@ -2310,7 +2304,6 @@ func (c *Controller) rotateIdleConversationLocked() {
 	}
 	c.saveTabDraftLocked()
 	delete(c.tabDrafts, 0)
-	c.draftContextOff = false
 	c.external = externalChoice{}
 	delete(c.runs, 0)
 	c.currentID = 0
@@ -2659,7 +2652,7 @@ func (c *Controller) SendPrompt(text string) {
 		return
 	}
 	var sel *EditorSelection
-	if !current.off && c.draftSelection != nil && !c.fullscreen && file.Path == "" {
+	if c.draftSelection != nil && !c.fullscreen && file.Path == "" {
 		cp := *c.draftSelection
 		sel = &cp
 	}
@@ -2670,7 +2663,7 @@ func (c *Controller) SendPrompt(text string) {
 		root = c.host.ActiveNotebook()
 	}
 	scope := scopeForNotebook(c.host, root, current.path)
-	if existingConv != nil && !current.off {
+	if existingConv != nil {
 		scope.originPage = existingConv.OriginPage
 		scope.pageSwitched = conversationPageSwitched(existingConv, scope.page)
 	} else {
@@ -2991,15 +2984,13 @@ func (c *Controller) pushMessageLocked(msg model.ChatMessage) {
 			c.draftPluginMode = false
 		}
 		conv := model.Conversation{
-			ID:         id,
-			Title:      title,
-			Mode:       mode,
-			ContextOff: c.draftContextOff && mode == "",
-			Notebook:   c.activeNotebook,
-			Backend:    c.selectedBackendLocked(),
-			CreatedAt:  nowMs,
+			ID:        id,
+			Title:     title,
+			Mode:      mode,
+			Notebook:  c.activeNotebook,
+			Backend:   c.selectedBackendLocked(),
+			CreatedAt: nowMs,
 		}
-		c.draftContextOff = false
 		c.convs = append([]model.Conversation{conv}, c.convs...)
 		c.currentID = id
 	}
@@ -3246,7 +3237,6 @@ func (c *Controller) currentNotebookStateLocked() persistedNotebookSessionState 
 		Skills:       append([]string(nil), c.draftSkills...),
 		Attachments:  slices.Clone(c.draftAttachments),
 		Retry:        cloneSentDraft(c.retryDraft),
-		ContextOff:   c.draftContextOff,
 		PluginMode:   c.currentID == 0 && c.draftPluginMode,
 		TabDrafts:    savedTabs,
 	}
@@ -3301,7 +3291,6 @@ func (c *Controller) sanitizeNotebookStateLocked(root string, st persistedNotebo
 		Skills:       append([]string(nil), st.Skills...),
 		Attachments:  slices.Clone(st.Attachments),
 		Retry:        retry,
-		ContextOff:   st.ContextOff,
 		PluginMode:   convPtr == nil && st.PluginMode,
 		TabDrafts:    cleanTabs,
 	}
@@ -3321,7 +3310,6 @@ func (c *Controller) applyNotebookStateLocked(st persistedNotebookSessionState, 
 	c.resetInlineAttachmentStateLocked()
 	c.ensureDraftAttachmentTokensLocked()
 	c.retryDraft = cloneSentDraft(clean.Retry)
-	c.draftContextOff = clean.ContextOff
 	c.draftPluginMode = c.currentID == 0 && clean.PluginMode
 	c.tabDrafts = make(map[uint64]tabDraft, len(clean.TabDrafts)+1)
 	for id, td := range clean.TabDrafts {
@@ -3446,7 +3434,6 @@ func cloneNotebookSessionState(st persistedNotebookSessionState) persistedNotebo
 		Skills:       append([]string(nil), st.Skills...),
 		Attachments:  slices.Clone(st.Attachments),
 		Retry:        cloneSentDraft(st.Retry),
-		ContextOff:   st.ContextOff,
 		PluginMode:   st.PluginMode,
 		TabDrafts:    clonePersistedTabDrafts(st.TabDrafts),
 	}

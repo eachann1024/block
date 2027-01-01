@@ -332,7 +332,7 @@ func cliTurnPromptWithLeadingCommand(scope notebookScope, messages []model.ChatM
 		}
 		raw := m.Content
 		if m.Role == "user" {
-			raw = scope.historicalText(m)
+			raw = formatHistoricalUserMessage(m)
 		}
 		if strings.TrimSpace(raw) == "" {
 			continue

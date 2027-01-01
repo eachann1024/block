@@ -563,6 +563,8 @@ type SegmentedControlOptions struct {
 	// InCapsule uses a transparent toolbar track with a pill in glass
 	// and the same active style as adjacent icon buttons in solid.
 	InCapsule bool
+	// Bare shows just the selected pill on a menu surface.
+	Bare bool
 }
 
 // SegmentedControl renders an Ocean Paper segmented radio track.
@@ -594,13 +596,13 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	}
 	trackPad := theme.Space2
 	trackBG := pal.SegmentedTrackBG()
-	if opts.InCapsule {
+	if opts.InCapsule || opts.Bare {
 		trackPad = 0
 		trackBG = ui.Transparent
 	}
 	segH := trackH - 2*trackPad
 	labelSize, labelLine := theme.FontBody, theme.LineBody
-	compact := opts.InCapsule || trackH < theme.SegmentedControlHeight
+	compact := opts.InCapsule || opts.Bare || trackH < theme.SegmentedControlHeight
 	// Match the Vellum title bar typography without changing the picker hit areas.
 	if compact || theme.VellumEnabled() {
 		labelSize, labelLine = theme.FontSmall, theme.LineSmall
@@ -646,7 +648,7 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 				item.Cursor(ui.CursorPointer)
 			}
 			isAct := i == *active
-			col, weight := segmentSurface(item, isAct, solidToolbar)
+			col, weight := segmentSurface(item, isAct, solidToolbar, opts.Bare)
 			if opt.ID != "" {
 				Probe(item, opt.ID)
 			}
@@ -676,10 +678,10 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 // SegmentSurface styles a segment on either a fixed or wrapping radio
 // track and returns the foreground and weight for its content.
 func SegmentSurface(item ui.Element, isAct bool) (ui.Color, int) {
-	return segmentSurface(item, isAct, false)
+	return segmentSurface(item, isAct, false, false)
 }
 
-func segmentSurface(item ui.Element, isAct, solidToolbar bool) (ui.Color, int) {
+func segmentSurface(item ui.Element, isAct, solidToolbar, bare bool) (ui.Color, int) {
 	pal := theme.Ocean()
 	disabled := item.IsDisabled()
 	hovered := item.Hovered() && !disabled
@@ -689,7 +691,7 @@ func segmentSurface(item ui.Element, isAct, solidToolbar bool) (ui.Color, int) {
 	switch {
 	case isAct:
 		bg = pal.SegmentedActiveBG()
-		if solidToolbar {
+		if solidToolbar || bare {
 			bg = pal.Selected
 		}
 		weight = theme.WeightTitle

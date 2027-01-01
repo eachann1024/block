@@ -95,7 +95,7 @@ func (c *Controller) externalFileLocked() ExternalFile {
 func (c *Controller) sendExternalChoice(key externalKey, mode externalMode) {
 	c.mu.Lock()
 	c.externalFileLocked()
-	if c.contextOffLocked() || key != c.external.key || key.path == "" {
+	if key != c.external.key || key.path == "" {
 		c.mu.Unlock()
 		return
 	}
@@ -104,7 +104,7 @@ func (c *Controller) sendExternalChoice(key externalKey, mode externalMode) {
 	c.clearTurnErrorLocked(c.currentID)
 	c.mu.Unlock()
 	c.SendPrompt("")
-	// "Skip file" is a one-message choice. Only × disables following the workspace.
+	// "Skip file" is a one-message choice.
 	if mode == externalSkip {
 		c.mu.Lock()
 		if c.external.mode == externalSkip {
