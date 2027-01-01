@@ -236,10 +236,17 @@ func (m *Manager) appearanceAccent(c *ui.Context, width float32, st model.AppSta
 func appearanceTypeSample(c *ui.Context, st model.AppState, lh model.LineHeightMode, pal theme.Palette) {
 	ui.Column(c.Key("type-sample")).FontFeatures().FillWidth().MinWidth(0).Padding(theme.Space12, 0, theme.Space12, 0).Gap(theme.Space6).Children(func() {
 		if st.ShowNoteTitleOn() {
-			ui.Text(c.Key("type-sample-title"), theme.Tr("山间手记", "Field notes")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+			bui.FadeText(c.Key("type-sample-title"), theme.Tr("山间手记：沿溪而行的清晨", "Field notes: Morning walk along the creek")).
+				Font(theme.ResolvedEditorFont()).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 		}
-		ui.Text(c.Key("type-sample-body"), theme.Tr("晨光穿过薄雾。", "Sunlight breaks through mist.")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontEditor).FixedLineHeight(theme.FontEditor * lh.Factor()).TextColor(pal.Text)
-		ui.Text(c.Key("type-sample-code"), theme.Tr("06:12  日出", "06:12  Sunrise")).Font(theme.ResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+		bui.FadeText(c.Key("type-sample-body"), theme.Tr(
+			"晨光穿过松林与薄雾，沿着清澈的溪水缓缓向上走去，石桥与远处的山脊在微风里一点点显现，静得只听见脚下碎石与树叶的轻响。",
+			"Sunlight breaks through the pine mist along the creek, revealing the stone bridge and distant ridge as morning wind moves quietly across the trail.",
+		)).Font(theme.ResolvedEditorFont()).FontSize(theme.FontEditor).FixedLineHeight(theme.FontEditor * lh.Factor()).TextColor(pal.Text)
+		bui.FadeText(c.Key("type-sample-code"), theme.Tr(
+			`06:12  日出 · 14.5°C  |  const route = ["溪桥", "松林", "山脊"];  // wind <= 3 m/s`,
+			`06:12  Sunrise · 14.5°C  |  const route = ["bridge", "pines", "ridge"];  // wind <= 3 m/s`,
+		)).Font(theme.ResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 	})
 }
 
