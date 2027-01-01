@@ -43,6 +43,12 @@ func (s *Session) IsDraggingBlock() bool {
 	return s.dragBlockID != 0
 }
 
+// IsOutlineHovered reports whether the pointer is currently over the outline
+// rail, bridge, hover card, or directory panel.
+func (s *Session) IsOutlineHovered() bool {
+	return s.outlineRailHovered
+}
+
 // IsScrollingRecently reports whether the document scrolled within the suppression window,
 // preventing right-edge scrollbar interaction from triggering the floating AI panel.
 func (s *Session) IsScrollingRecently(now time.Time) bool {

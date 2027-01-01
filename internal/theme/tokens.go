@@ -224,17 +224,21 @@ const (
 	ComposerTailSpace = 2 * LineBody // blank lines kept below the caret in growing text areas
 
 	// Edge hot-zone & floating Sidebar / AI card metrics (Scheme A).
-	EdgeHotZoneWidth     float32 = 8      // outer window-edge pointer sensor width
-	EdgeStripIdleWidth   float32 = 3      // resting colored edge indicator bar width
-	SolidShellInset              = Space8 // exposed edges of the paper, settings and floating drawers
-	DockHeaderHeight             = HeightLarge + Space8
-	DockPanelInset               = Space12
-	EdgeFloatInset               = SolidShellInset
-	EdgeFloatGutterGap           = Space6
-	EdgeFloatSafeClear   float32 = 10 // minimum clearance between edge strip and 54px handle gutter
-	EdgeFloatHoverBuffer         = Space6
-	EdgeFloatDwellMs             = 140
-	EdgeFloatLeaveMs             = 120
+	EdgeHotZoneWidth      float32 = 8      // outer window-edge pointer sensor width (solid shell & outline clearance baseline)
+	EdgeHotZoneGlassWidth float32 = 6      // left edge sensor width inside GlassShellPad so it never enters the paper card
+	EdgeHotZoneLeftSolid  float32 = 6      // left edge sensor width in solid shell for extra breathing room from outline rail
+	EdgeDwellCueHeight    float32 = 56     // centered dwell indicator pill height while waiting to summon left sidebar
+	EdgeStripIdleWidth    float32 = 3      // resting colored edge indicator bar width
+	SolidShellInset               = Space8 // exposed edges of the paper, settings and floating drawers
+	DockHeaderHeight              = HeightLarge + Space8
+	DockPanelInset                = Space12
+	EdgeFloatInset                = SolidShellInset
+	EdgeFloatGutterGap            = Space6
+	EdgeFloatSafeClear    float32 = 10 // minimum clearance between edge strip and 54px handle gutter
+	EdgeFloatHoverBuffer          = Space6
+	EdgeFloatDwellMs              = 140
+	EdgeFloatLeaveMs              = 120
+	OutlineEdgeCooldownMs         = 220 // lock left edge hover briefly after leaving the outline rail
 
 	// Narrow sidebar expand-pill cue timings & geometry (designs/settings-narrow-float Scheme A).
 	SidebarExpandCueHoldMs               = 2400

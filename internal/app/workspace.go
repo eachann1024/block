@@ -10540,17 +10540,23 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, true, nil, nil, fileIcons, reveal)
 					}
 				})
-				renderEdgeHotZone(
-					c,
-					"edge-hotzone-left",
-					false,
-					theme.Tr("收起侧栏", "Collapse sidebar"),
-					func() {
-						w.ToggleSidebar(vpW)
-					},
-				)
+				if !glassShell {
+					renderEdgeHotZone(
+						c,
+						"edge-hotzone-left",
+						false,
+						theme.Tr("收起侧栏", "Collapse sidebar"),
+						func() {
+							w.ToggleSidebar(vpW)
+						},
+					)
+				}
 			}
 		})
+
+		if glassShell {
+			w.edgeFloat.RenderRootLeftHotZone(c, w, canEdgeLeft, layout.SidebarDrawer && !aiImmersive, activeSess, vpW)
+		}
 
 		if solidHeader.Valid() {
 			tbProps.dockLeft = layout.SidebarWidth
