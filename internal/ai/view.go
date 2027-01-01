@@ -1506,7 +1506,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 		}
 		if !local {
 			renderProviders := func() {
-				bui.SettingsEditorialSectionRule(cUI, func() {
+				bui.SettingsSectionTitleWithIcon(cUI, func() {
 					icons.Draw(cUI, icons.Sparkles, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
 				}, theme.Tr("API 供应商", "API providers"), func() {
 					plusIcon := icons.Plus
@@ -1517,10 +1517,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 					}
 				})
 
-				providers := ui.Column(cUI.Key("ai-providers-card")).FillWidth().MinWidth(0)
-				if glassShell {
-					providers.Gap(theme.Space10)
-				}
+				providers := ui.Column(cUI.Key("ai-providers-card")).FillWidth().MinWidth(0).Gap(theme.Space10)
 				providers.Children(func() {
 					for _, entry := range provEntries {
 						p := entry
@@ -1532,7 +1529,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 						if glassShell {
 							bui.GroupCardSurface(card).Padding(theme.Space4, theme.GlassGroupPadX)
 						} else {
-							card.BorderWidth(0, 0, 1, 0).BorderColor(pal.Editorial().RuleLine).PaddingY(theme.Space4)
+							bui.SettingsCardSurface(card).Padding(theme.Space4, theme.GlassGroupPadX)
 						}
 						card.Children(func() {
 							row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
@@ -1623,11 +1620,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 					}
 				})
 			}
-			if glassShell {
-				ui.Column(cUI.Key("ai-provider-section")).FillWidth().MinWidth(0).Children(renderProviders)
-			} else {
-				bui.SettingsSection(cUI, renderProviders)
-			}
+			ui.Column(cUI.Key("ai-provider-section")).FillWidth().MinWidth(0).Children(renderProviders)
 
 			c.renderGeneralFeaturesSection(cUI, pal, annotOpen)
 			c.renderBuiltinOptions(cUI, pal)

@@ -1,168 +1,22 @@
 package ui
 
 import (
-	"math"
-
 	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
 
-// EditorialSettingsMetrics holds layout metrics shared by the Scheme 4
-// Settings views.
-const (
-	EditorialMountainHeight float32 = 176
-	EditorialPostcardHeight float32 = 96
-	EditorialFlagW          float32 = 14
-	EditorialFlagH          float32 = 10
-	EditorialDotSize        float32 = 4
-	EditorialTwoColMinW     float32 = 600
-	EditorialPigmentH       float32 = 32
-	EditorialSwatchSize     float32 = 10
-)
-
-// PaintEditorialBackdrop renders the Scheme 4 ("山海画卷") pine-ink / raw-paper
-// gradient, corner accent haze, and layered misty mountain silhouettes.
-// Falls back to a flat calibrated canvas under high-contrast mode.
-func PaintEditorialBackdrop(p *ui.Painter, r ui.Rect, pal theme.Palette, highContrast bool) {
-	if r.W <= 0 || r.H <= 0 {
-		return
-	}
-	ed := pal.Editorial()
-	if highContrast {
-		p.Fill(r, ed.CanvasMid, 0)
-		return
-	}
-	p.FillGradient(r, ui.LinearGradient{
-		Angle: 165,
-		Stops: []ui.GradientStop{
-			{At: 0, Color: ed.CanvasTop},
-			{At: 0.6, Color: ed.CanvasMid},
-			{At: 1, Color: ed.CanvasBot},
-		},
-	}, 0)
-
-	glowRad := max(r.W*0.48, 280)
-	gx, gy := r.X+r.W*0.85, r.Y+r.H*0.92
-	p.Clip(r, 0, func() {
-		p.FillRadialGradient(ui.Rect{X: gx - glowRad, Y: gy - glowRad, W: 2 * glowRad, H: 2 * glowRad}, ui.RadialGradient{
-			Radius: glowRad,
-			Stops: []ui.GradientStop{
-				{At: 0, Color: ed.Glow},
-				{At: 0.68, Color: ed.Glow.Alpha(0)},
-				{At: 1, Color: ed.Glow.Alpha(0)},
-			},
-		}, glowRad)
-
-		// Layered misty mountain silhouettes anchored cleanly along the bottom.
-		mh := min(EditorialMountainHeight, r.H*0.36)
-		y0 := r.Y + r.H - mh
-		sx, sy := r.W/760, mh/156
-		pt := func(x, y float32) (float32, float32) {
-			return r.X + x*sx, y0 + y*sy
-		}
-		var far ui.Path
-		x, y := pt(0, 92)
-		far.MoveTo(x, y)
-		cx, cy := pt(120, 42)
-		px, py := pt(260, 90)
-		far.QuadTo(cx, cy, px, py)
-		cx, cy = pt(400, 128)
-		px, py = pt(540, 60)
-		far.QuadTo(cx, cy, px, py)
-		cx, cy = pt(650, 24)
-		px, py = pt(760, 98)
-		far.QuadTo(cx, cy, px, py)
-		p.FillPath(far.LineTo(r.X+r.W, r.Y+r.H).LineTo(r.X, r.Y+r.H).Close(), ed.MountainFar)
-
-		var near ui.Path
-		x, y = pt(0, 118)
-		near.MoveTo(x, y)
-		cx, cy = pt(180, 78)
-		px, py = pt(340, 114)
-		near.QuadTo(cx, cy, px, py)
-		cx, cy = pt(540, 146)
-		px, py = pt(760, 88)
-		near.QuadTo(cx, cy, px, py)
-		near.LineTo(r.X+r.W, r.Y+r.H).LineTo(r.X, r.Y+r.H).Close()
-		p.FillPath(&near, ed.MountainNear)
-	})
+// SettingsCardSurface applies the quiet neutral rounded card surface used by
+// solid/Vellum Settings sections so grouped rows read cleanly against the canvas.
+func SettingsCardSurface(el ui.Element) ui.Element {
+	n := theme.Ocean().SettingsNeutral()
+	return el.Radius(theme.RadiusMenuG).Background(n.CardBG).Border(1, n.CardBorder)
 }
 
-// SettingsEditorialSeal draws the compact seal-stamp pill ("松烟夜" / "生宣昼").
-func SettingsEditorialSeal(c *ui.Context, text string) ui.Element {
+// SettingsIconRow renders "icon label …… control" on a hairline-separated
+// settings card row using bare line icons (no box chrome).
+func SettingsIconRow(c *ui.Context, leading func(), label string, control func()) ui.Element {
 	pal := theme.Ocean()
-	ed := pal.Editorial()
-	el := ui.Row(c).Padding(theme.Space2, theme.Space8).AlignItems(ui.Center).
-		Radius(theme.RadiusXS).Background(ed.SealBG).Border(1, ed.SealBorder).Shrink(0)
-	el.Children(func() {
-		ui.Text(c, text).Font(theme.EditorialSerifFont()).
-			FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-			FontWeight(theme.WeightControl).TextColor(ed.SealFG).SingleLine()
-	})
-	return el
-}
-
-// SettingsEditorialHeader draws a serif display title, concise muted subtitle,
-// optional trailing control slot, and bottom editorial hairline rule.
-func SettingsEditorialHeader(c *ui.Context, title, subtitle string, trailing func()) ui.Element {
-	pal := theme.Ocean()
-	ed := pal.Editorial()
-	hdr := ui.Row(c).FillWidth().MinWidth(0).Wrap().
-		AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(theme.Space12).
-		Padding(0, 0, theme.Space12, 0).
-		BorderWidth(0, 0, 1, 0).BorderColor(ed.RuleLine)
-	hdr.Children(func() {
-		ui.Column(c).MinWidth(0).Shrink(1).Gap(theme.Space4).Children(func() {
-			FadeText(c, title).Font(theme.EditorialSerifFont()).
-				FontSize(theme.FontPage).FixedLineHeight(theme.LinePage).
-				FontWeight(theme.WeightControl).TextColor(pal.Text).MinWidth(0)
-			if subtitle != "" {
-				ControlText(c, subtitle, theme.FontSmall, theme.LineSmall, theme.WeightRegular).
-					TextColor(pal.TextSecondary).MinWidth(0)
-			}
-		})
-		if trailing != nil {
-			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space8).Children(trailing)
-		}
-	})
-	return hdr
-}
-
-// SettingsEditorialSectionRule draws a section header row with optional leading
-// icon and trailing badge/action above a delicate hairline divider.
-func SettingsEditorialSectionRule(c *ui.Context, leading func(), title string, trailing func()) ui.Element {
-	pal := theme.Ocean()
-	ed := pal.Editorial()
-	hdr := ui.Row(c).FillWidth().MinWidth(0).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).
-		Padding(0, 0, theme.Space6, 0).
-		BorderWidth(0, 0, 1, 0).BorderColor(ed.RuleLine)
-	hdr.Children(func() {
-		ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
-			if leading != nil {
-				leading()
-			}
-			FadeControlText(c, title, theme.FontSmall, theme.LineSmall, theme.WeightControl).
-				TextColor(pal.TextSecondary).MinWidth(0).Shrink(1)
-		})
-		if trailing != nil {
-			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space6).Children(trailing)
-		}
-	})
-	return hdr
-}
-
-// SettingsEditorialRow draws a single-line hairline-separated settings row
-// with an optional leading icon slot.
-func SettingsEditorialRow(c *ui.Context, leading func(), label string, divider bool, control func()) ui.Element {
-	pal := theme.Ocean()
-	ed := pal.Editorial()
-	row := ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
-		Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10).PaddingY(theme.Space6)
-	if divider {
-		row.BorderWidth(0, 0, 1, 0).BorderColor(ed.RuleLine)
-	}
-	return row.Children(func() {
+	return WrappingSettingsRow(ui.Row(c)).Children(func() {
 		ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			if leading != nil {
 				leading()
@@ -170,87 +24,8 @@ func SettingsEditorialRow(c *ui.Context, leading func(), label string, divider b
 			ControlText(c, label, theme.FontBody, theme.LineBody, theme.WeightRegular).
 				TextColor(pal.Text).MinWidth(0).Shrink(1)
 		})
-		ui.Row(c).Shrink(0).MinWidth(0).AlignItems(ui.Center).Justify(ui.End).Gap(theme.Space8).Children(control)
+		ui.Row(c).Grow(1).MinWidth(0).Wrap().Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(control)
 	})
-}
-
-// SettingsEditorialRowStacked places the label above a full-width control
-// (used for 3-option segmented controls inside half-width columns so neither
-// Chinese nor English labels ever clip).
-func SettingsEditorialRowStacked(c *ui.Context, leading func(), label string, divider bool, control func()) ui.Element {
-	pal := theme.Ocean()
-	ed := pal.Editorial()
-	col := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).PaddingY(theme.Space8)
-	if divider {
-		col.BorderWidth(0, 0, 1, 0).BorderColor(ed.RuleLine)
-	}
-	return col.Children(func() {
-		if label != "" || leading != nil {
-			ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
-				if leading != nil {
-					leading()
-				}
-				if label != "" {
-					ControlText(c, label, theme.FontSmall, theme.LineSmall, theme.WeightControl).
-						TextColor(pal.TextSecondary).MinWidth(0).Shrink(1)
-				}
-			})
-		}
-		control()
-	})
-}
-
-// PaintFlagBadge paints a crisp 14x10 vector CN or US flag badge inside r.
-func PaintFlagBadge(p *ui.Painter, r ui.Rect, zh bool, pal theme.Palette) {
-	if r.W <= 0 || r.H <= 0 {
-		return
-	}
-	ed := pal.Editorial()
-	rad := float32(2)
-	p.Clip(r, rad, func() {
-		if zh {
-			p.Fill(r, ed.FlagCNRed, 0)
-			// Minimal 5-star cluster.
-			star := func(cx, cy, rad float32) {
-				var sp ui.Path
-				for i := range 10 {
-					ang := -math.Pi/2 + float64(i)*math.Pi/5
-					rr := rad
-					if i%2 == 1 {
-						rr = rad * 0.42
-					}
-					px := r.X + cx*r.W + float32(math.Cos(ang))*rr
-					py := r.Y + cy*r.H + float32(math.Sin(ang))*rr
-					if i == 0 {
-						sp.MoveTo(px, py)
-					} else {
-						sp.LineTo(px, py)
-					}
-				}
-				p.FillPath(sp.Close(), ed.FlagCNGold)
-			}
-			star(0.22, 0.30, r.H*0.18)
-			for _, pt := range [][2]float32{{0.37, 0.16}, {0.43, 0.25}, {0.42, 0.38}, {0.36, 0.47}} {
-				p.Fill(ui.Rect{X: r.X + pt[0]*r.W - 0.65, Y: r.Y + pt[1]*r.H - 0.65, W: 1.3, H: 1.3}, ed.FlagCNGold, 0.65)
-			}
-			return
-		}
-		p.Fill(r, ed.FlagUSWhite, 0)
-		stripeH := r.H / 11
-		for i := 0; i < 11; i += 2 {
-			p.Fill(ui.Rect{X: r.X, Y: r.Y + float32(i)*stripeH, W: r.W, H: stripeH}, ed.FlagUSRed, 0)
-		}
-		canton := ui.Rect{X: r.X, Y: r.Y, W: r.W * 0.46, H: r.H * 0.55}
-		p.Fill(canton, ed.FlagUSBlue, 0)
-		for row := range 3 {
-			for col := range 3 {
-				dx := canton.X + (float32(col)+0.75)*(canton.W/3.5)
-				dy := canton.Y + (float32(row)+0.75)*(canton.H/3.5)
-				p.Fill(ui.Rect{X: dx - 0.6, Y: dy - 0.6, W: 1.2, H: 1.2}, ed.FlagUSWhite, 0.6)
-			}
-		}
-	})
-	p.Stroke(r, pal.Hairline, rad, 0.5)
 }
 
 // PaintLineHeightBars draws 3 horizontal line-spacing bars for tight (0),
@@ -273,8 +48,8 @@ func PaintLineHeightBars(p *ui.Painter, r ui.Rect, mode int, fg ui.Color) {
 	}
 }
 
-// PaintEditorialGlyph renders crisp geometric 12-14px line icons used across
-// the Scheme 4 Settings rows and segmented controls without adding SVG files.
+// PaintEditorialGlyph renders crisp geometric 12-14px bare line icons for
+// Settings rows and segmented controls without adding SVG files.
 func PaintEditorialGlyph(p *ui.Painter, r ui.Rect, kind string, fg ui.Color) {
 	if r.W <= 0 || r.H <= 0 {
 		return
@@ -320,11 +95,10 @@ func PaintEditorialGlyph(p *ui.Painter, r ui.Rect, kind string, fg ui.Color) {
 		mp.QuadTo(cx, cy, px, py)
 		cx, cy = pt(8.2, 3.8)
 		mp.QuadTo(cx, cy, x0, y0)
-		p.FillPath(mp.Close(), fg.Alpha(0.28))
+		p.FillPath(mp.Close(), fg.Alpha(0.26))
 		p.StrokePath(&mp, sw, fg)
 	case "dot":
-		p.Fill(rc(5.8, 5.8, 4.4, 4.4), fg.Alpha(0.45), s*0.2)
-		p.Stroke(rc(5.8, 5.8, 4.4, 4.4), fg, s*0.2, sw)
+		p.Fill(rc(5.75, 5.75, 4.5, 4.5), fg, 2.25*s/16)
 	case "pause":
 		x1, y1 := pt(5.8, 4)
 		x2, y2 := pt(5.8, 12)
@@ -387,17 +161,29 @@ func PaintEditorialGlyph(p *ui.Painter, r ui.Rect, kind string, fg ui.Color) {
 		xd, yd := pt(4.8, 11.4)
 		p.Line(xc, yc, x2, y2, sw*0.9, fg)
 		p.Line(xd, yd, x2, y2, sw*0.9, fg)
+	case "expand":
+		x1, y1 := pt(2.4, 8)
+		x2, y2 := pt(13.6, 8)
+		p.Line(x1, y1, x2, y2, sw, fg)
+		xa, ya := pt(4.9, 5.4)
+		xb, yb := pt(4.9, 10.6)
+		p.Line(xa, ya, x1, y1, sw, fg)
+		p.Line(xb, yb, x1, y1, sw, fg)
+		xc, yc := pt(11.1, 5.4)
+		xd, yd := pt(11.1, 10.6)
+		p.Line(xc, yc, x2, y2, sw, fg)
+		p.Line(xd, yd, x2, y2, sw, fg)
 	case "branch":
-		p.Stroke(rc(3, 2.6, 3.2, 3.2), fg, s*0.2, sw)
-		p.Stroke(rc(9.8, 4.4, 3.2, 3.2), fg, s*0.2, sw)
-		p.Stroke(rc(3, 10.2, 3.2, 3.2), fg, s*0.2, sw)
-		x1, y1 := pt(4.6, 5.8)
-		x2, y2 := pt(4.6, 10.2)
+		p.Stroke(rc(2.8, 2.4, 3.6, 3.6), fg, 1.8*s/16, sw)
+		p.Stroke(rc(9.6, 4.2, 3.6, 3.6), fg, 1.8*s/16, sw)
+		p.Stroke(rc(2.8, 10.0, 3.6, 3.6), fg, 1.8*s/16, sw)
+		x1, y1 := pt(4.6, 6.0)
+		x2, y2 := pt(4.6, 10.0)
 		p.Line(x1, y1, x2, y2, sw, fg)
 		var bp ui.Path
-		x1, y1 = pt(9.8, 6)
+		x1, y1 = pt(9.6, 6.0)
 		bp.MoveTo(x1, y1)
-		cx, cy := pt(6.4, 6.2)
+		cx, cy := pt(6.3, 6.2)
 		px, py := pt(4.6, 9.2)
 		bp.QuadTo(cx, cy, px, py)
 		p.StrokePath(&bp, sw, fg)
@@ -422,22 +208,5 @@ func PaintEditorialGlyph(p *ui.Painter, r ui.Rect, kind string, fg ui.Color) {
 func EditorialGlyphBox(c *ui.Context, kind string, size float32, fg ui.Color) ui.Element {
 	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		PaintEditorialGlyph(p, r, kind, fg)
-	})
-}
-
-// EditorialNavActiveSurface applies the fading accent wash and crisp left ink
-// dot on the selected Settings sidebar row.
-func EditorialNavActiveSurface(btn ui.Element, pal theme.Palette) {
-	ed := pal.Editorial()
-	btn.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.FillGradient(r, ui.LinearGradient{
-			Angle: 90,
-			Stops: []ui.GradientStop{
-				{At: 0, Color: ed.NavActiveStart},
-				{At: 1, Color: ed.NavActiveStart.Alpha(0)},
-			},
-		}, theme.RadiusSM)
-		dot := EditorialDotSize
-		p.Fill(ui.Rect{X: r.X + theme.Space2, Y: r.Y + (r.H-dot)/2, W: dot, H: dot}, ed.NavDot, dot/2)
 	})
 }

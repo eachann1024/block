@@ -34,29 +34,24 @@ func SettingsSection(c *ui.Context, children func()) ui.Element {
 		}
 	}()
 	col := ui.Column(c).FillWidth().MinWidth(0)
-	if !nested && theme.GlassShellEnabled() {
-		GroupCardSurface(col).Padding(theme.Space4, theme.GlassGroupPadX, theme.Space4, theme.GlassGroupPadX)
+	if !nested {
+		if theme.GlassShellEnabled() {
+			GroupCardSurface(col).Padding(theme.Space4, theme.GlassGroupPadX, theme.Space4, theme.GlassGroupPadX)
+		} else {
+			SettingsCardSurface(col).Padding(theme.Space4, theme.GlassGroupPadX, theme.Space4, theme.GlassGroupPadX)
+		}
 	}
 	return col.Children(children)
 }
 
-// SettingsGroup renders a titled settings section: in Liquid Glass mode the
-// heading sits directly on the paper canvas above a soft-paper card; in classic
-// solid mode it renders as a single flat section column.
+// SettingsGroup renders a titled settings section: the heading sits cleanly
+// above a calm rounded card surface in both Liquid Glass and solid/Vellum modes.
 func SettingsGroup(c *ui.Context, title string, trailing func(), children func()) ui.Element {
 	return SettingsGroupWithIcon(c, nil, title, trailing, children)
 }
 
 // SettingsGroupWithIcon is SettingsGroup with an optional leading icon slot.
 func SettingsGroupWithIcon(c *ui.Context, leading func(), title string, trailing func(), children func()) ui.Element {
-	if !theme.GlassShellEnabled() {
-		return SettingsSection(c, func() {
-			if title != "" || leading != nil || trailing != nil {
-				SettingsSectionTitleWithIcon(c, leading, title, trailing)
-			}
-			children()
-		})
-	}
 	return ui.Column(c).FillWidth().MinWidth(0).Children(func() {
 		if title != "" || leading != nil || trailing != nil {
 			SettingsSectionTitleWithIcon(c, leading, title, trailing)
@@ -88,7 +83,7 @@ func SettingsSectionTitleWithIcon(c *ui.Context, leading func(), title string, t
 	titleSize, titleLine := theme.FontBody, theme.LineBody
 	titleWeight := theme.WeightTitle
 	titleColor := pal.Text
-	if theme.GlassShellEnabled() && !inCard {
+	if !inCard {
 		hdr.Padding(0, theme.Space4)
 		titleSize, titleLine = theme.FontSmall, theme.LineSmall
 		titleWeight = theme.WeightControl
@@ -122,7 +117,7 @@ func SettingsRowFrame(el ui.Element) ui.Element {
 					BorderColor(theme.Ocean().Glass(false).SettingsRowDivider)
 			} else {
 				el.BorderWidth(1, 0, 0, 0).
-					BorderColor(theme.Ocean().Editorial().RuleLine)
+					BorderColor(theme.Ocean().SettingsNeutral().RowDivider)
 			}
 		}
 	} else if settingsStandaloneHasTitle {
