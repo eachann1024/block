@@ -227,7 +227,6 @@ const (
 	EdgeHotZoneWidth      float32 = 8      // outer window-edge pointer sensor width (solid shell & outline clearance baseline)
 	EdgeHotZoneGlassWidth float32 = 6      // left edge sensor width inside GlassShellPad so it never enters the paper card
 	EdgeHotZoneLeftSolid  float32 = 6      // left edge sensor width in solid shell for extra breathing room from outline rail
-	EdgeDwellCueHeight    float32 = 56     // centered dwell indicator pill height while waiting to summon left sidebar
 	EdgeStripIdleWidth    float32 = 3      // resting colored edge indicator bar width
 	SolidShellInset               = Space8 // exposed edges of the paper, settings and floating drawers
 	DockHeaderHeight              = HeightLarge + Space8
@@ -236,7 +235,7 @@ const (
 	EdgeFloatGutterGap            = Space6
 	EdgeFloatSafeClear    float32 = 10 // minimum clearance between edge strip and 54px handle gutter
 	EdgeFloatHoverBuffer          = Space6
-	EdgeFloatDwellMs              = 140
+	EdgeFloatDwellMs              = 220
 	EdgeFloatLeaveMs              = 120
 	OutlineEdgeCooldownMs         = 220 // lock left edge hover briefly after leaving the outline rail
 

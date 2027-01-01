@@ -20,16 +20,11 @@ const (
 )
 
 const (
-	edgeFloatDwellDuration  = theme.EdgeFloatDwellMs * time.Millisecond
-	edgeFloatLeaveDuration  = theme.EdgeFloatLeaveMs * time.Millisecond
-	outlineEdgeCooldownDur  = theme.OutlineEdgeCooldownMs * time.Millisecond
-	glassDrawerTop          = theme.GlassCapsuleHeight + 2*theme.GlassShellPad
+	edgeFloatDwellDuration = theme.EdgeFloatDwellMs * time.Millisecond
+	edgeFloatLeaveDuration = theme.EdgeFloatLeaveMs * time.Millisecond
+	outlineEdgeCooldownDur = theme.OutlineEdgeCooldownMs * time.Millisecond
+	glassDrawerTop         = theme.GlassCapsuleHeight + 2*theme.GlassShellPad
 )
-
-var edgeDwellCueAnim = ui.Animation{
-	Duration: theme.EdgeFloatDwellMs * time.Millisecond,
-	Ease:     ui.CubicBezier(0.2, 0.8, 0.25, 1),
-}
 
 // EdgeFloatController drives Scheme A's left/right window-edge hot-zones,
 // left-edge dwell summoning with outline-hover priority, instant right-edge summoning,
@@ -306,14 +301,11 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 
 	renderHotZones := func() {
 		if canLeft && !glassShell {
-			cueActive := ef.active != edgeSideLeft && !ef.leftDwellStart.IsZero() && !leftOutlineBlocked
-			ef.leftZoneHovered = renderEdgeHotZoneCue(
+			ef.leftZoneHovered = renderEdgeHotZone(
 				c,
 				"edge-hotzone-left",
 				false,
-				false,
 				theme.Tr("贴边展开侧栏", "Show sidebar at edge"),
-				cueActive,
 				func() {
 					ef.leftDwellStart = time.Time{}
 					if ef.active == edgeSideLeft {
@@ -368,7 +360,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 		ef.suppressRightUntilLeave = false
 	}
 
-	// 1. Edge hover summoning: left edge uses a 140ms dwell timer and yields to outline rail hover + cooldown
+	// 1. Edge hover summoning: left edge uses a quiet dwell timer and yields to outline rail hover + cooldown
 	// (handled at root level in Glass mode by RenderRootLeftHotZone); right edge remains instant when not scrolling/busy.
 	if !glassShell {
 		if inLeftZone && ef.active != edgeSideLeft && !ef.suppressLeftUntilLeave && !ef.primaryDown && !editorBusy {
@@ -534,13 +526,12 @@ func (ef *EdgeFloatController) RenderRootLeftHotZone(
 		return
 	}
 	if drawerOpen {
-		renderEdgeHotZoneCue(
+		renderEdgeHotZoneIn(
 			c,
 			"edge-hotzone-left",
 			false,
 			true,
 			theme.Tr("收起侧栏", "Collapse sidebar"),
-			false,
 			func() {
 				w.ToggleSidebar(vpW)
 			},
@@ -557,15 +548,13 @@ func (ef *EdgeFloatController) RenderRootLeftHotZone(
 		ef.leftOutlineCooldownUntil = now.Add(outlineEdgeCooldownDur)
 	}
 	leftOutlineBlocked := outlineActive || (!ef.leftOutlineCooldownUntil.IsZero() && now.Before(ef.leftOutlineCooldownUntil))
-	cueActive := ef.active != edgeSideLeft && !ef.leftDwellStart.IsZero() && !leftOutlineBlocked
 	prevHover := ef.leftZoneHovered
-	ef.leftZoneHovered = renderEdgeHotZoneCue(
+	ef.leftZoneHovered = renderEdgeHotZoneIn(
 		c,
 		"edge-hotzone-left",
 		false,
 		true,
 		theme.Tr("贴边展开侧栏", "Show sidebar at edge"),
-		cueActive,
 		func() {
 			ef.leftDwellStart = time.Time{}
 			if ef.active == edgeSideLeft {
@@ -603,10 +592,10 @@ func (ef *EdgeFloatController) RenderRootLeftHotZone(
 // renderEdgeHotZone is the invisible window-edge sensor that summons a
 // floating card; it draws nothing so the edge stays clean.
 func renderEdgeHotZone(c *ui.Context, zoneID string, rightEdge bool, label string, onClick func()) bool {
-	return renderEdgeHotZoneCue(c, zoneID, rightEdge, false, label, false, onClick)
+	return renderEdgeHotZoneIn(c, zoneID, rightEdge, false, label, onClick)
 }
 
-func renderEdgeHotZoneCue(c *ui.Context, zoneID string, rightEdge bool, inRoot bool, label string, cueActive bool, onClick func()) bool {
+func renderEdgeHotZoneIn(c *ui.Context, zoneID string, rightEdge bool, inRoot bool, label string, onClick func()) bool {
 	pad := float32(0)
 	glass := theme.GlassShellEnabled()
 	if glass && !inRoot {
@@ -620,7 +609,7 @@ func renderEdgeHotZoneCue(c *ui.Context, zoneID string, rightEdge bool, inRoot b
 			zoneW = theme.EdgeHotZoneLeftSolid
 		}
 	}
-	zone := ui.ButtonBase(c.Key(zoneID)).Absolute().Width(zoneW).Center().
+	zone := ui.ButtonBase(c.Key(zoneID)).Absolute().Width(zoneW).
 		Cursor(ui.CursorPointer).KeepFocus().Label(label)
 	if glass && inRoot {
 		zone.Top(theme.GlassShellPad).Bottom(theme.GlassShellPad)
@@ -633,24 +622,6 @@ func renderEdgeHotZoneCue(c *ui.Context, zoneID string, rightEdge bool, inRoot b
 		zone.Left(0)
 	} else {
 		zone.Left(-pad)
-	}
-	if !rightEdge {
-		target := float32(0)
-		if cueActive {
-			target = 1
-		}
-		dwellP := min(1, max(0, zone.AnimateTo("dwellCue", target, edgeDwellCueAnim)))
-		if dwellP > 0 {
-			pal := theme.Ocean()
-			zone.Children(func() {
-				ui.Box(c.Key("dwell-cue")).
-					Width(theme.Space2).
-					Height(theme.EdgeDwellCueHeight * dwellP).
-					Radius(theme.RadiusPill).
-					Background(pal.Accent).
-					Opacity(dwellP)
-			})
-		}
 	}
 	bui.Probe(zone, zoneID)
 	if zone.Clicked() && onClick != nil {
