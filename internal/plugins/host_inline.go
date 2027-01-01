@@ -89,6 +89,10 @@ type InlineView struct {
 	epoch, notebook                       uint64
 }
 
+func (v InlineViewContrib) key(a *InstalledApp) string {
+	return fmt.Sprintf("%s/%s@%d:%d", a.Manifest.ID, v.ID, a.InstalledAt.UnixNano(), v.StateVersion)
+}
+
 func (s *Supervisor) InlineViewsReady() bool {
 	return s == nil || s.hydrated.Load()
 }
@@ -113,7 +117,7 @@ func (s *Supervisor) InlineViews(host, language string) []InlineView {
 			if (slices.Contains(v.Hosts, host) || slices.Contains(v.Languages, language)) && !s.hidden(m.ID, "inline_views", v.ID) {
 				out = append(out, InlineView{
 					Mounts: v.Mounts, Placements: v.Placements, Remote: v.Source == "link", PluginID: m.ID, ID: v.ID, Title: v.Title.Resolve(loc), Root: a.InstallDir, Entry: v.Entry,
-					Key:          fmt.Sprintf("%s/%s@%d:%d", m.ID, v.ID, a.InstalledAt.UnixNano(), v.StateVersion),
+					Key:          v.key(&a),
 					StateVersion: v.StateVersion, DefaultHeight: v.DefaultHeight,
 					epoch: s.installEpoch[m.ID], notebook: s.notebookEpoch.Load(),
 				})

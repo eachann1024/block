@@ -682,7 +682,7 @@ window.__blockSetTheme=th;
 <!-- recipe:start inline_views -->
 ## `inline_views` {#inline-views}
 
-入口由插件显式声明，省略 `mounts` 不会添加菜单。链接可声明 `link_menu` 或独占段落的 `link_button`，围栏用 `languages` 加 `block_button`。可选 `placements` 包括并排 `side`、浮动 `float` 和放大 `full`。完整示例见源码仓 `examples/block-web`。
+入口由插件显式声明，省略 `mounts` 不会添加菜单。链接可声明 `link_menu` 或独占段落的 `link_button`，手动打开围栏视图用 `languages` 加 `block_button`。要直接预览，把 `"preview_view":"plot"` 写在 `block_types` 的 `lineplot` 项里，并让本地视图 `plot` 声明 `"languages":["lineplot"]`。可选 `placements` 包括并排 `side`、浮动 `float` 和放大 `full`。完整示例见源码仓 `examples/block-web`。
 
 右键选择“服务状态 (block-web)”。示例链接为 `[服务](http://127.0.0.1:8787/)`。本机服务需在 `/status` 返回 `{"status":"ok"}`。只有点击查询才联网，勾选“显示主机”后关闭笔记再打开可验证恢复。用两个相同链接验证每张卡片独立。
 

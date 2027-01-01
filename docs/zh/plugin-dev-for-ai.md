@@ -6,7 +6,7 @@
 
 | 用户需求 | 首选实现 | 限制与替代 |
 | --- | --- | --- |
-| 链接或围栏下方显示交互视图 | [行内视图](https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md#inline-views)（`inline_views`） | 插件用 `mounts` 选择入口、`placements` 提供并排或放大。联网必须声明 `network` 和非空 `network_domains` |
+| 链接和围栏交互视图 | [行内视图](https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md#inline-views)（`inline_views`） | 自定义块用 `preview_view` 自动预览，`mounts` 选择手动入口，`placements` 提供并排或放大。联网必须声明 `network` 和非空 `network_domains` |
 | 联网取数据、调用本机服务 | 清单声明 `network`，入口用 `host.http.request`，见[联网示例](https://docs.block.cooool.top/zh/plugins/reference/workflows.md#network)（`patterns/network`） | `network_domains` 可选，建议限定主机和重定向。本机如 `127.0.0.1:11434`，见 `patterns/local-ai` |
 | 自制网页界面展示在线数据 | `stages` 的 `window.blockView.invoke` → `plugin.stage_action` → `host.http.request` | 舞台和文件查看器离线加载资源。由插件入口请求数据，查看器可显式声明 `invoke:true` |
 | 用系统浏览器访问或登录 | `system:open` + `host.system.open_url` | 窗口聚焦时由用户点击。仅打开链接无需 `network`。用户可右键笔记中的 HTTP 或 HTTPS 链接选「嵌入网页」，在正文中操作网页。插件不能自行加载、控制网页或创建原生窗口 |

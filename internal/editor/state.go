@@ -463,6 +463,7 @@ type Session struct {
 	embedPrunedRev       uint64
 	embedPrunedCount     int
 	webEmbeds            map[model.BlockID][]*webEmbed
+	previewSlots         map[model.BlockID]viewDestination
 	pendingInlineRestore bool
 	viewLayout           viewLayout
 
@@ -739,6 +740,7 @@ func (s *Session) bumpDocRev() {
 	s.selectionFormatCache = selectionFormat{}
 	s.findPlain = nil
 	s.docRev++
+	s.previewSlots = nil
 	s.docRevAtomic.Store(s.docRev)
 	// Hidden notes need not render another frame after a source edit.
 	if len(s.webEmbeds) > 0 {
@@ -1056,6 +1058,7 @@ func (s *Session) Close() {
 	s.releaseEmbeds()
 	clear(s.fileEmbeds)
 	clear(s.webEmbeds)
+	s.previewSlots = nil
 	s.viewLayout = viewLayout{}
 	s.resetMedia()
 	s.resetPathProbeCache()
@@ -1444,7 +1447,7 @@ func (s *Session) isCodeBlockPreviewable(canon, code string) bool {
 	if s == nil {
 		return codepreview.IsPreviewLanguage(canon)
 	}
-	return codepreview.IsPreviewLanguage(canon) || s.isMarkdownBlockPreview(canon) || s.pluginPreview(canon, code) != nil
+	return codepreview.IsPreviewLanguage(canon) || s.isMarkdownBlockPreview(canon) || s.previewViewKey(canon, code) != "" || s.pluginPreview(canon, code) != nil
 }
 
 func (s *Session) blockHandle(id model.BlockID) *ui.Handle {

@@ -188,7 +188,7 @@ func (p *inlinePage) Render(c *ui.Context) {
 	if p.failed.Load() || p.web.IsDestroyed() || !p.sup.InlineActive(p.view) {
 		p.failed.Store(true)
 		p.Close()
-		ui.Text(c, theme.Tr("插件视图不可用，请刷新或收起", "View unavailable. Refresh or collapse.")).FontSize(theme.FontBody).TextColor(theme.Ocean().TextSecondary)
+		ui.Text(c, theme.Tr("插件视图不可用，请刷新重试", "View unavailable. Refresh to retry.")).FontSize(theme.FontBody).TextColor(theme.Ocean().TextSecondary)
 		return
 	}
 	// An off-screen page must not keep calling the plugin after a tab switch.

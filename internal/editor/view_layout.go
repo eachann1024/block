@@ -29,6 +29,10 @@ func (s *Session) forgetPlacement(e *webEmbed) {
 }
 func (s *Session) renderWithView(c *ui.Context, w float32, readOnly bool) {
 	v := &s.viewLayout
+	if e := v.selected; e != nil && e.preview && s.blockViews.renderers[e.language].PreviewKey != e.inline.Key {
+		s.forgetPlacement(e)
+		e.close()
+	}
 	e, mode := v.selected, v.mode
 	if e == nil || s.notePreview || s.embedded || s.minimal || s.previewMedia != nil || s.webEmbedFor(e.webTarget) != e {
 		v.current = nil

@@ -3080,7 +3080,11 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 		s.renderMindMapCodeBlock(c, idx, b, isFocused, isHovered, readOnly)
 		return
 	}
-	custom := s.pluginPreview(canon, b.Code)
+	key := s.previewViewKey(b.Language, b.Code)
+	var custom *previewEntry
+	if key == "" {
+		custom = s.pluginPreview(canon, b.Code)
+	}
 	nativeTitle := s.blockViews.renderers[canon].NativeTitle
 	previewable := s.isCodeBlockPreviewable(canon, b.Code)
 	forceSource := s.codeBlockForceSourceForReadOnlySearch(idx, b)
@@ -3131,6 +3135,8 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 	bui.Probe(card, fmt.Sprintf("code-card-%d", id))
 
 	card.Children(func() {
+		var interactive *webEmbed
+		reload := false
 		// Top controls bar: left Source toggle (for Mermaid/LaTeX/CSV), right Copy + Lang pill
 		hdrRight := s.scale(theme.Space8)
 		buttonH, iconButtonRadius := theme.HeightMicro, float32(0)
@@ -3176,6 +3182,10 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				}
 			})
 
+			if b.Kind == model.BlockCode && b.Language != "" {
+				previewOnly = s.isPreviewOnlyCodeBlock(idx)
+				interactive = s.blockPreviewEmbed(b, key, previewOnly)
+			}
 			right := ui.Row(c.Key("code-hdr-right")).AlignItems(ui.Center).Gap(theme.Space4)
 			if glassShell {
 				right.MinWidth(0).Shrink(1)
@@ -3252,6 +3262,13 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 								}
 							}
 						}
+					}
+					if interactive != nil && s.viewLayout.current != interactive {
+						button := func(key string, ic icons.Icon, label string) bool {
+							return bui.IconButton(c, ic, bui.IconButtonOptions{ID: "preview-" + key, Label: label, Tooltip: label, Size: buttonH, IconSize: theme.IconInline, Radius: iconButtonRadius, CardBorder: glassShell}).KeepFocus().Clicked()
+						}
+						s.viewPlacementButtons(c, interactive, "", button)
+						reload = button("reload", icons.Refresh, theme.Tr("刷新", "Refresh"))
 					}
 					copyGlyph := icons.Copy
 					if s.codeCopiedBlock == id {
@@ -3336,9 +3353,21 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 		})
 
 		showMarkdownPreview := canon == "markdown" && previewable && !b.ShowSource && strings.TrimSpace(b.Code) != "" && !forceSource
-		if custom != nil {
+		if interactive != nil {
+			if s.viewLayout.current == interactive {
+				if bui.ActionButton(c, "return-view", theme.Tr("放回正文", "Return to note"), nil, bui.ButtonSecondary, false).Clicked() {
+					s.present(c, nil, "")
+				}
+			} else {
+				s.renderWebBody(c, interactive, "", reload)
+			}
+		} else if custom != nil {
 			if nativeTitle == "" || previewOnly {
 				s.renderPluginPreview(c, idx, b, custom, readOnly)
+			}
+		} else if key != "" {
+			if previewOnly {
+				ui.Text(c, theme.Tr("预览不可用，请切换到源码", "Preview unavailable. Switch to Source.")).TextColor(pal.TextSecondary).FontSize(theme.FontBody)
 			}
 		} else if showMarkdownPreview {
 			s.renderCodePreview(c, idx, b, canon, b.Code, readOnly)

@@ -33,6 +33,7 @@ type webEmbed struct {
 	key, anchor string
 	height      float32
 	resizing    bool
+	preview     bool // Owned by the code preview, never drawn below the block.
 	page        WebPreview
 	inline      *inlineMount
 }
@@ -244,7 +245,7 @@ func (s *Session) renderWebEmbeds(c *ui.Context, id model.BlockID) {
 		return
 	}
 	for _, e := range s.webEmbeds[id] {
-		if s.viewLayout.current == e {
+		if e.preview || s.viewLayout.current == e {
 			continue
 		}
 		if s.renderWebEmbed(c, e, "") {
@@ -267,9 +268,6 @@ func webTitle(raw string) string {
 }
 
 func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed, mode string) bool {
-	if e.page != nil && e.page.Closed() {
-		e.page = nil
-	}
 	pal := theme.Ocean()
 	radius := theme.RadiusMenuG
 	collapse := false
@@ -293,21 +291,7 @@ func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed, mode string) bool {
 			}
 			bui.FadeText(c.Key("address"), title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).Shrink(1)
 			if e.inline != nil {
-				for _, pos := range e.inline.Placements {
-					if pos == mode {
-						continue
-					}
-					ic, label := icons.Columns, theme.Tr("与笔记并排", "Show beside note")
-					switch pos {
-					case "float":
-						ic, label = icons.Copy, theme.Tr("浮动显示", "Float over note")
-					case "full":
-						ic, label = icons.Maximize, theme.Tr("放大显示", "Expand view")
-					}
-					if button(pos, ic, label) {
-						s.present(c, e, pos)
-					}
-				}
+				s.viewPlacementButtons(c, e, mode, button)
 				if mode != "" && button("restore", icons.ArrowLeft, theme.Tr("放回正文", "Return to note")) {
 					s.present(c, nil, "")
 				}
@@ -315,6 +299,9 @@ func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed, mode string) bool {
 			load = button("reload", icons.Refresh, theme.Tr("刷新", "Refresh"))
 			if e.link != "" && button("browser", icons.LinkOpen, theme.Tr("用默认浏览器打开", "Open in default browser")) {
 				c.OpenURL(e.link)
+			}
+			if e.preview {
+				return
 			}
 			if e.inline != nil {
 				collapse = button("collapse", icons.Close, theme.Tr("收起视图", "Close view"))
@@ -325,32 +312,62 @@ func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed, mode string) bool {
 		if collapse {
 			return
 		}
-		// Restore from local view state only. Reserve the full height during
-		// layout so a long note doesn't start every browser at once.
-		body := ui.Column(c.Key("page")).FillWidth().Clip().AlignItems(ui.Center).Justify(ui.Center)
-		if mode != "" {
-			body.Grow(1).MinHeight(0)
-		} else {
-			body.Height(s.scale(e.height))
-		}
-		r, vp := body.Bounds(), s.scrollRect
-		if r.W <= 0 || (mode == "" && vp.H <= 0) {
-			c.Invalidate()
-		} else if mode != "" || load || (r.Y+r.H >= vp.Y && r.Y <= vp.Y+vp.H) {
-			if (load || e.page == nil) && s.host.(webEmbedHost).WebNoteActive(s) {
-				s.loadWebPage(e)
-			}
-			if e.page != nil {
-				body.Children(func() { e.page.Render(c) })
-			} else if e.inline != nil {
-				body.Children(func() {
-					ui.Text(c, theme.Tr("正在载入卡片…", "Loading card…")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-				})
-			}
-		}
-		if mode == "" {
-			s.renderEmbedGrip(c, &e.height, &e.resizing, func() { s.rememberWebEmbed(e, true) })
-		}
+		s.renderWebBody(c, e, mode, load)
 	})
 	return collapse
+}
+
+func (s *Session) viewPlacementButtons(c *ui.Context, e *webEmbed, mode string, button func(string, icons.Icon, string) bool) {
+	for _, pos := range e.inline.Placements {
+		if pos == mode {
+			continue
+		}
+		ic, label := icons.Columns, theme.Tr("与笔记并排", "Show beside note")
+		switch pos {
+		case "float":
+			ic, label = icons.WindowRestore, theme.Tr("浮动显示", "Float over note")
+		case "full":
+			ic, label = icons.Maximize, theme.Tr("放大显示", "Expand view")
+		}
+		if button(pos, ic, label) {
+			s.present(c, e, pos)
+		}
+	}
+}
+
+func (s *Session) renderWebBody(c *ui.Context, e *webEmbed, mode string, load bool) {
+	if e.page != nil && e.page.Closed() {
+		e.page = nil
+	}
+
+	pal := theme.Ocean()
+	// Reserve layout height without starting every browser in a long note.
+	body := ui.Column(c.Key("page")).FillWidth().Clip().AlignItems(ui.Center).Justify(ui.Center)
+	if mode != "" {
+		body.Grow(1).MinHeight(0)
+	} else {
+		body.Height(s.scale(e.height))
+	}
+	r, vp := body.Bounds(), s.scrollRect
+	if r.W <= 0 || (mode == "" && vp.H <= 0) {
+		c.Invalidate()
+		// Keep the same live page attached while its new parent measures.
+		if e.page != nil && e.inline != nil {
+			body.Children(func() { e.page.Render(c) })
+		}
+	} else if mode != "" || load || (r.Y+r.H >= vp.Y && r.Y <= vp.Y+vp.H) {
+		if (load || e.page == nil) && s.host.(webEmbedHost).WebNoteActive(s) {
+			s.loadWebPage(e)
+		}
+		if e.page != nil {
+			body.Children(func() { e.page.Render(c) })
+		} else if e.inline != nil {
+			body.Children(func() {
+				ui.Text(c, theme.Tr("正在载入卡片…", "Loading card…")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+			})
+		}
+	}
+	if mode == "" {
+		s.renderEmbedGrip(c, &e.height, &e.resizing, func() { s.rememberWebEmbed(e, true) })
+	}
 }

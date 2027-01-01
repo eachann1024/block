@@ -682,7 +682,7 @@ Large-file streaming: [Template 04](04-large-file-viewer.md).
 <!-- recipe:start inline_views -->
 ## `inline_views` {#inline-views}
 
-Declare actions explicitly. Omitting `mounts` adds no menu. Choose `link_menu` or standalone `link_button` for links and `languages` with `block_button` for fences. Optional `placements` are `side`, `float` and `full`. See `examples/block-web` in the source tree.
+Declare actions explicitly. Omitting `mounts` adds no menu. Choose `link_menu` or standalone `link_button` for links and `languages` with `block_button` to open a fence manually. For automatic preview, set `"preview_view":"plot"` on the `lineplot` block type and declare `"languages":["lineplot"]` on the local view `plot`. Optional `placements` are `side`, `float` and `full`. See `examples/block-web` in the source tree.
 
 Right-click `[Service](http://127.0.0.1:8787/)` and choose **Service status (block-web)**. Serve `{"status":"ok"}` at `/status` on that local service. Only Refresh contacts it. Check Show host, reopen the note and verify that two copies of the link remember their settings independently.
 

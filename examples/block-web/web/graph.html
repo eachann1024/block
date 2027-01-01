@@ -1,13 +1,13 @@
 <!doctype html><html><head><meta charset="utf-8">
 <style>
-:root{color-scheme:light dark;font:15px system-ui}body{margin:16px;display:grid;gap:10px}
+:root{color-scheme:light dark;font:15px system-ui;background:Canvas;color:CanvasText;font-variant-numeric:tabular-nums}body{margin:16px;display:grid;gap:10px}
 header,label{display:flex;align-items:center;gap:12px}output{margin-left:auto;color:#5986de}
-canvas{width:100%;height:max(100px,calc(100vh - 150px))}input{flex:1;min-width:0;accent-color:#3e77db}
+label span{min-width:3em;text-align:right}canvas{width:100%;min-width:0;height:max(80px,calc(100vh - 135px))}input{flex:1;min-width:0;accent-color:#3e77db}
 </style></head><body>
 <header><b>y = ax + b</b><output aria-live="polite">…</output></header>
 <canvas></canvas>
-<label>a <input type="range" min="-8" max="8" step=".25" value="2"></label>
-<label>b <input type="range" min="-8" max="8" step=".25" value="1"></label>
+<label>a <input type="range" min="-8" max="8" step=".25" value="2"><span>2</span></label>
+<label>b <input type="range" min="-8" max="8" step=".25" value="1"><span>1</span></label>
 <script>
 (async()=>{
   const view=window.blockView, file=!!view.getFileInfo;
@@ -25,12 +25,21 @@ canvas{width:100%;height:max(100px,calc(100vh - 150px))}input{flex:1;min-width:0
   function draw(){
     const g=canvas.getContext("2d"),d=devicePixelRatio,w=canvas.clientWidth,h=canvas.clientHeight;
     canvas.width=w*d; canvas.height=h*d; g.scale(d,d);
-    g.translate(w/2,h/2);g.strokeStyle="#8192ad55";g.beginPath();
+    g.translate(w/2,h/2);g.strokeStyle="#8192ad35";g.lineWidth=1;g.beginPath();
     for(let i=-10;i<=10;i++){
       g.moveTo(i*w/20,-h/2);g.lineTo(i*w/20,h/2);
       g.moveTo(-w/2,i*h/20);g.lineTo(w/2,i*h/20);
     }
-    g.stroke();g.strokeStyle="#477eee";g.lineWidth=3;g.beginPath();
+    g.stroke();
+    g.strokeStyle=g.fillStyle=init.dark?"#acbdd7":"#64748b";
+    g.beginPath();g.moveTo(-w/2,0);g.lineTo(w/2,0);g.moveTo(0,-h/2);g.lineTo(0,h/2);g.stroke();
+    g.font="11px system-ui";
+    g.fillText("0",-10,13);g.fillText("x",w/2-10,13);g.fillText("y",5,11-h/2);
+    for(const n of [-5,5]){
+      g.fillText(String(n),n*w/20-4,13);
+      g.fillText(String(n),5,-n*h/20+4);
+    }
+    g.strokeStyle="#477eee";g.lineWidth=2.5;g.beginPath();
     values.forEach((v,i)=>g.lineTo((i/80-.5)*w,-v*h/20));g.stroke();
   }
   view.onEvent(e=>{if(e.event==="sampling")out.textContent="…"});
@@ -44,7 +53,8 @@ canvas{width:100%;height:max(100px,calc(100vh - 150px))}input{flex:1;min-width:0
       try{
         if(!file)await view.saveState(args);
         values=(await view.invoke("sample",args)).values;
-        out.textContent="y = "+args.a+"x "+(args.b<0?"− ":"+ ")+Math.abs(args.b);
+        const slope=args.a===1?"":args.a===-1?"−":String(args.a);
+        out.textContent="y = "+(args.a===0?args.b:slope+"x"+(args.b===0?"":(args.b<0?" − ":" + ")+Math.abs(args.b)));
         draw();
       }catch{out.textContent=init.locale.startsWith("zh")?"请重试":"Try again";}
       await new Promise(resolve=>setTimeout(resolve,120));
@@ -52,7 +62,11 @@ canvas{width:100%;height:max(100px,calc(100vh - 150px))}input{flex:1;min-width:0
     running=false;
   }
   new ResizeObserver(draw).observe(canvas);
-  a.oninput=b.oninput=refresh;
+  for(const input of [a,b]){
+    const show=()=>{input.nextElementSibling.textContent=input.value};
+    show();
+    input.oninput=()=>{show();refresh()};
+  }
   refresh();
 })().catch(()=>{document.querySelector("output").textContent="⚠";});
 </script></body></html>

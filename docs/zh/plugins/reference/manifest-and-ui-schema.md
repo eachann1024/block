@@ -939,7 +939,7 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `status_items` | 底部状态栏（`text <= 40` 禁 Emoji、`tooltip <= 200`，空 `text` 隐藏，**不支持自绘复杂图标组合**）：`id`、可选 `text`（`LocalizedText`）、`command`、`icon`；经 `host.status.set` 动态更新 |
 | `dialogs` | 模态弹窗：`id`、`title`、可选 `width`（`320`–`720`，默认 `460`）、`icon`；表面 `dialog:<id>`，经 `host.ui.open_dialog` 打开并返回 `dialog_token` |
 | `menubar_items` | 系统菜单栏图标（**仅绘制 `stroke_paths`/`accent_paths`，只写 `fill_paths` 会隐形！**）：`id`、`icon`、`tooltip` 及 `command`/`menu`（互斥，`menu <= 16`，支持 `separator: true` 与 `input: "clipboard"` 需 `system:clipboard_read`；动态 `host.menubar.set <= 20` 项、`title <= 16`、`payload <= 4096B` 仅内存态）/`drop`（`command`、`accept`、`extensions <= 32`，**拖放仅 macOS 支持**）至少其一。命令触发显 `…`，结束短显 `status` **4 秒**（后台发系统通知，macOS 裸二进制无法发系统通知） |
-| `block_types` | 最多 8 种原生块。用 `id`、`language`、`title` 声明，可选 `style`、`template`、`icon`、`keywords`、`order`。[会议清单示例](../templates/06-contributes-recipes.md#block-types-会议清单)。`style` 可用 `card`（默认）、`checklist` 和 `fields`。 |
+| `block_types` | 最多 8 种原生块。用 `id`、`language`、`title` 声明，可选 `preview_view`、`style`、`template`、`icon`、`keywords`、`order`。[会议清单示例](../templates/06-contributes-recipes.md#block-types-会议清单)。`style` 可用 `card`（默认）、`checklist` 和 `fields`。 |
 | `block_decorators` | `block_kind: "code"` 用 `id`、`language`、`renderer` 注册代码块，下文有示例。普通装饰用`id`、`signature_prefix`（`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`）、`default_callout`（`note`\|`tip`\|`important`\|`warning`\|`caution`）、可选 `block_kind`（`quote`\|`paragraph`\|`callout`）、`legacy_tag_prefix`、`callout_by_kind`、`empty_placeholder` |
 | `themes` | 外部 JSON 主题皮肤（**必须搭配 `entry`**，全局单活互斥）：`id`、`title`、`file`（相对 `.json <= 512 KiB`，严格解码禁未知字段，规范见 §4.5）；经 `host.ui.set_theme_skin` 切换 |
 | `inline_views` | 每项需要 `id`、双语 `title`、正整数 `state_version` 和匹配条件。可选 `default_height` 为 180 至 1600，默认 480。见[示例](../templates/06-contributes-recipes.md#inline-views)。 |
@@ -1090,7 +1090,8 @@ export default function render({code, language}) {
 ### 交互视图
 
 - 匹配条件为 `hosts`（最多 32 个小写精确主机，含非默认端口）或 `languages`（最多 16 个小写围栏语言），可同时使用。用 `block_types` 另外声明斜杠插入模板。
-- `mounts` 是入口数组，支持 `link_menu`、独占段落的 `link_button` 和 `block_button`。不声明就没有入口。旧版插件需要显式补上 `link_menu`。默认行内显示，`placements` 数组可增加 `side`（窄窗改上下）、`float` 和 `full`。布局不写入笔记。
+- 在 `block_types` 中设置 `"preview_view":"plot"`，让本插件 ID 为 `plot` 的本地 `inline_views` 视图接管该块的预览。`languages` 必须包含该块的 `language`。仅当前选用的块提供方生效，外站不能接管。桌面端预览进入可视区域时自动载入并收到本块源码（最多 128 KiB），无需点击。此时不显示重复的 `block_button`。切换源码可编辑，改动源码后重新初始化。协作访客仍使用原生块预览。
+- `mounts` 是入口数组，支持 `link_menu`、独占段落的 `link_button` 和 `block_button`。省略后不添加按钮或菜单。旧版插件需要显式补上 `link_menu`。默认行内显示，`placements` 数组可增加 `side`（窄窗改上下）、`float` 和 `full`。布局不写入笔记。
 - 本地视图使用 `entry:"web/page.html"`。选择后收到完整 URL 或围栏语言和源码。展开状态与数据按笔记、内容摘要、出现位置、安装和版本在本机恢复。收起清除记录，缺插件保留原文。
 - 外部网页用 `source:"link"`，不填 `entry` 或 `languages`，需要 `network` 及逐项列出相同主机的 `network_domains`。宿主直接打开原链接，限制主页面同源跳转，不注入插件接口。网页子资源由浏览器加载，插件 HTTP 白名单只管插件请求。重新挂载会重新载入网站，网站登录、作品和未保存数据不由插件恢复。
 - HTML 文件查看器声明 `invoke:true` 并提供运行时入口后可调用 `invoke`、`onEvent`。入口收到 `plugin.viewer_action` 和额外的 `viewer_id`，参数不自动包含文件路径或内容。与行内视图共用以下调用限制。

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -82,7 +83,7 @@ func main() {
 		fmt.Printf("[OK] stages: %d, inline views: %d\n", len(m.Contributes.Stages), len(m.Contributes.InlineViews))
 		for _, v := range m.Contributes.InlineViews {
 			fmt.Printf("[OK] view=%s mounts=%v placements=%v external=%t\n", v.ID, v.Mounts, v.Placements, v.Source == "link")
-			if len(v.Mounts) == 0 {
+			if len(v.Mounts) == 0 && !slices.ContainsFunc(m.Contributes.BlockTypes, func(b plugins.BlockTypeContrib) bool { return b.PreviewView == v.ID }) {
 				fmt.Printf("[WARN] view=%s has no editor entry\n", v.ID)
 			}
 		}

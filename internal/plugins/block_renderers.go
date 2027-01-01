@@ -26,7 +26,17 @@ func (s *Supervisor) BlockRenderers() map[string]blockview.Renderer {
 		if out == nil {
 			out = make(map[string]blockview.Renderer)
 		}
-		out[t.Language] = t.renderer(app, s.Locale())
+		r := t.renderer(app, s.Locale())
+		// Only the selected block provider may supply the automatic preview.
+		if t.PreviewView != "" && !app.NeedsUpdate && !s.hidden(app.Manifest.ID, "inline_views", t.PreviewView) {
+			for _, v := range app.Manifest.Contributes.InlineViews {
+				if v.ID == t.PreviewView {
+					r.PreviewKey = v.key(app)
+					break
+				}
+			}
+		}
+		out[t.Language] = r
 	}
 	if s.wasmEngine == nil {
 		return out

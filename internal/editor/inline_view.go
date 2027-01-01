@@ -1,15 +1,17 @@
 package editor
 
 import (
-	"block/internal/theme"
-	bui "block/internal/ui"
 	"encoding/json"
-	"github.com/egoist/mygo/ui"
 	"slices"
 	"sync/atomic"
 
+	"block/internal/blockview"
 	"block/internal/files"
 	"block/internal/media"
+	"block/internal/model"
+	"block/internal/theme"
+	bui "block/internal/ui"
+	"github.com/egoist/mygo/ui"
 )
 
 // The editor never receives a plugin runtime or a path to plugin assets.
@@ -40,12 +42,78 @@ func (s *Session) canEmbedTarget(t webTarget) bool {
 	return ok && !s.minimal && !s.notePreview && !s.embedded && s.previewMedia == nil
 }
 
+func (s *Session) previewViewKey(language, code string) string {
+	if language == "" || len(code) > blockview.MaxCode || s.blockViews.remote != nil || !s.canEmbedTarget(webTarget{language: language}) {
+		return ""
+	}
+	return s.blockViews.renderers[language].PreviewKey
+}
+
+// Keep one host object per fence across presentation changes. The WebView
+// itself is only created once its preview enters the active viewport.
+func (s *Session) blockPreviewEmbed(b *model.Block, key string, visible bool) *webEmbed {
+	t := blockTarget(b)
+	if e := s.webEmbedFor(t); e != nil {
+		if key != "" && e.inline != nil && e.inline.Key == key {
+			e.preview = true
+			if !visible {
+				s.forgetPlacement(e)
+				e.close()
+				return nil
+			}
+			return e
+		}
+		if !e.preview {
+			return nil
+		}
+		s.forgetPlacement(e)
+		e.close()
+		// Code blocks have only one target. Preserve its state if disabled.
+		delete(s.webEmbeds, b.ID)
+	}
+	if key == "" || !visible {
+		return nil
+	}
+	for _, opt := range s.inlineChoices(t) {
+		if opt.Key != key || opt.Remote {
+			continue
+		}
+		// Index once per document revision, not once per visible preview.
+		if s.previewSlots == nil {
+			s.previewSlots = make(map[model.BlockID]viewDestination)
+			s.webKeys(func(candidate webTarget, k, anchor string) {
+				if candidate.language != "" {
+					s.previewSlots[candidate.id] = viewDestination{k, anchor}
+				}
+			})
+		}
+		slot, ok := s.previewSlots[b.ID]
+		if !ok {
+			return nil
+		}
+		e := &webEmbed{webTarget: t, key: slot.key, anchor: slot.anchor, height: clampEmbedHeight(opt.Height), preview: true}
+		var saved string
+		if s.persistsViewState() {
+			v := files.GetNoteViewState(s.notePath).Embeds[slot.key]
+			if v.Open && v.WebAnchor == slot.anchor && v.InlineProvider == key {
+				saved = v.InlineState
+				e.height = clampEmbedHeight(v.Height)
+			}
+		}
+		e.inline = newInlineMount(opt, saved)
+		s.addWebEmbed(e)
+		s.rememberWebEmbed(e, true)
+		return e
+	}
+	return nil
+}
+
 func (s *Session) viewButtons(c *ui.Context, t webTarget, slot string) {
 	if s.webEmbedFor(t) != nil {
 		return
 	}
 	for _, opt := range s.inlineChoices(t) {
-		if !slices.Contains(opt.Mounts, slot) {
+		if !slices.Contains(opt.Mounts, slot) || (slot == "block_button" && s.blockViews.renderers[t.language].PreviewKey == opt.Key) {
 			continue
 		}
 		label := opt.Title

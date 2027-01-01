@@ -987,6 +987,11 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 		if err := bt.validate(renderers, checkText); err != nil {
 			return warnings, err
 		}
+		if bt.PreviewView != "" && !slices.ContainsFunc(c.InlineViews, func(v InlineViewContrib) bool {
+			return v.ID == bt.PreviewView && v.Source == "" && slices.Contains(v.Languages, bt.Language)
+		}) {
+			return warnings, fmt.Errorf("block_types %q preview_view requires a local inline view for %q", bt.ID, bt.Language)
+		}
 		renderers[bt.Language] = true
 	}
 	for _, bd := range c.BlockDecorators {

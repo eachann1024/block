@@ -28,6 +28,7 @@ type Fence struct {
 // Renderer is supplied by the local plugin supervisor or by a guest connection.
 type Renderer struct {
 	ID          string
+	PreviewKey  string // Local only. Never sent in a collaboration catalog.
 	NativeTitle string // nonempty only for host-built, synchronous block types
 	Render      func(context.Context, string) *View
 }

@@ -6,7 +6,7 @@ With local tools, start with `list_installed_plugins` and `get_plugin_status` fo
 
 | Need | First choice | Limits and alternatives |
 | --- | --- | --- |
-| Interactive link and fence views | [Inline views](https://docs.block.cooool.top/plugins/templates/06-contributes-recipes.md#inline-views) (`inline_views`) | Choose launchers with `mounts` and layouts with `placements`. HTTP requires `network` and nonempty `network_domains` |
+| Interactive link and fence views | [Inline views](https://docs.block.cooool.top/plugins/templates/06-contributes-recipes.md#inline-views) (`inline_views`) | Use `preview_view` on custom blocks for automatic previews. Choose manual launchers with `mounts` and layouts with `placements`. HTTP requires `network` and nonempty `network_domains` |
 | Fetch data or call a local service | Declare `network` in the manifest and call `host.http.request` in the entry, see [HTTP example](https://docs.block.cooool.top/plugins/reference/workflows.md#network) (`patterns/network`) | Optional `network_domains` restricts request and redirect hosts. Prefer a narrow list, e.g. `127.0.0.1:11434` for `patterns/local-ai` |
 | Live data in your own web UI | `stages` with `window.blockView.invoke` → `plugin.stage_action` → `host.http.request` | Stage and file viewer assets load offline. Fetch in the plugin entry. Viewers can opt in with `invoke:true` |
 | Visit a site or sign in using the system browser | `system:open` with `host.system.open_url` | Requires a user action in a focused window. Opening a link alone needs no `network`. Users can right-click an HTTP or HTTPS link and choose **Embed web page** in the note. Plugins cannot load or control the embedded site or create native windows |
