@@ -153,3 +153,8 @@ Block 自 `v1.0.947` 引入内置沙盒入口（`entry.js` / `entry.wasm`），�
 - **新安装与校验**：一律拒绝任何包含 `entry.command`（含 `"command": null` 或混用 `entry.js` 与 `entry.command`）的清单。
 - **已安装旧插件表现**：升级 Block 后，仅含 `entry.command` 的旧安装仍保留在列表中并标记「需要更新 / Update required」：强制暂停运行并隐藏启停开关，保留 `apps-data/<id>/` 私有数据；当商店存在严格更高 SemVer 版本或通过手动导入同 `id` 新版沙盒包时可原地升级。
 - **开发者 4 步迁移**：① 保持 `manifest.id` 不变并递增 `manifest.version`；② 将 `entry.command` 改为 `entry.js`（ES module + `/runtime/block-sdk.js`）或 `entry.wasm`；③ 把直接读写宿主机、联网和起子进程迁移到 `host.fs.*`、`host.http.request`、`host.exec.run`；④ 核对新增敏感权限及 `permission_reasons`（`host.secrets.*` 按安装来源隔离，正式发布保持同一商店来源）。
+
+
+## 视图自检
+
+在仓库根目录运行 `go run ./cmd/block-plugin-check -view-probe examples/block-web`。可选探针对本地行内视图和启用 invoke 的查看器发送 `check`，要求用 `host.inline.emit` 向当前实例发 `ready`，并返回 `{ok:true,probe:p.payload.probe}`。仅验证运行时往返，仍需在客户端检查布局和真实页面。开发模式记录插件、视图、方法、耗时和响应大小，不记录参数。

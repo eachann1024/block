@@ -102,16 +102,21 @@ func (s *Session) rememberWebEmbed(e *webEmbed, open bool) {
 		if nv.Embeds == nil {
 			nv.Embeds = make(map[string]files.EmbedViewState)
 		}
-		v := files.EmbedViewState{Open: true, Height: clampEmbedHeight(e.height), WebAnchor: e.anchor}
-		if e.inline != nil {
-			v.InlineProvider = e.inline.Key
-			v.InlineState = e.inline.state()
-		}
-		nv.Embeds[key] = v
+		nv.Embeds[key] = e.savedView()
 	})
 }
 
+func (e *webEmbed) savedView() files.EmbedViewState {
+	v := files.EmbedViewState{Open: true, Height: clampEmbedHeight(e.height), WebAnchor: e.anchor}
+	if e.inline != nil {
+		v.InlineProvider = e.inline.Key
+		v.InlineState = e.inline.state()
+	}
+	return v
+}
+
 func (s *Session) addWebEmbed(e *webEmbed) {
+	e.setDestination(e.key, e.anchor)
 	if s.webEmbeds == nil {
 		s.webEmbeds = make(map[model.BlockID][]*webEmbed)
 	}
@@ -132,9 +137,10 @@ func (s *Session) pruneWebEmbeds() {
 	for id, entries := range s.webEmbeds {
 		idx := s.blockIndexByID(id)
 		entries = slices.DeleteFunc(entries, func(e *webEmbed) bool {
-			if idx >= 0 && len(e.spans(&s.doc.Blocks[idx])) > 0 {
+			if idx >= 0 && e.matches(&s.doc.Blocks[idx]) {
 				return false
 			}
+			s.forgetPlacement(e)
 			e.close()
 			s.rememberWebEmbed(e, false)
 			return true
@@ -145,10 +151,63 @@ func (s *Session) pruneWebEmbeds() {
 			s.webEmbeds[id] = entries
 		}
 	}
+	s.rekeyWebEmbeds()
+}
+
+// Occurrence numbers can change even when a mounted block is untouched.
+// Remove old slots as a group before assigning new ones, including swaps.
+// The existing page and its save callback follow the original block ID.
+func (s *Session) rekeyWebEmbeds() {
+	if len(s.webEmbeds) == 0 || s.doc == nil {
+		return
+	}
+	type move struct {
+		e           *webEmbed
+		key, anchor string
+	}
+	var moves []move
+	// Skip hashing unrelated code blocks and links on every text edit.
+	live := make(map[viewContent]bool)
+	for _, group := range s.webEmbeds {
+		for _, e := range group {
+			live[e.content()] = true
+		}
+	}
+	s.matchingWebKeys(live, func(t webTarget, key, anchor string) {
+		if e := s.webEmbedFor(t); e != nil && (e.key != key || e.anchor != anchor) {
+			moves = append(moves, move{e, key, anchor})
+		}
+	})
+	if len(moves) == 0 {
+		return
+	}
+	apply := func(nv *files.NoteViewState) {
+		if nv != nil {
+			if nv.Embeds == nil {
+				nv.Embeds = make(map[string]files.EmbedViewState)
+			}
+			for _, m := range moves {
+				delete(nv.Embeds, m.e.key)
+			}
+		}
+		for _, m := range moves {
+			e := m.e
+			e.setDestination(m.key, m.anchor)
+			if nv != nil {
+				nv.Embeds[e.key] = e.savedView()
+			}
+		}
+	}
+	if s.persistsViewState() {
+		files.UpdateNoteViewState(s.notePath, apply)
+	} else {
+		apply(nil)
+	}
 }
 
 func (s *Session) toggleWebEmbed(t webTarget) {
 	if e := s.webEmbedFor(t); e != nil {
+		s.forgetPlacement(e)
 		e.close()
 		s.rememberWebEmbed(e, false)
 		entries := slices.DeleteFunc(s.webEmbeds[t.id], func(other *webEmbed) bool { return other == e })
@@ -173,7 +232,7 @@ func (s *Session) loadWebPage(e *webEmbed) {
 	e.close()
 	if e.inline != nil {
 		if h, ok := s.host.(inlineHost); ok {
-			e.page = h.NewInlinePreview(e.link, e.inline.Key, e.inline.state(), s.inlineSaver(e))
+			e.page = h.NewInlinePreview(e.link, e.language, e.code, e.inline.Key, e.inline.state(), s.inlineSaver(e))
 		}
 		return
 	}
@@ -185,7 +244,10 @@ func (s *Session) renderWebEmbeds(c *ui.Context, id model.BlockID) {
 		return
 	}
 	for _, e := range s.webEmbeds[id] {
-		if s.renderWebEmbed(c, e) {
+		if s.viewLayout.current == e {
+			continue
+		}
+		if s.renderWebEmbed(c, e, "") {
 			s.toggleWebEmbed(e.webTarget)
 			c.Invalidate()
 			return
@@ -204,14 +266,18 @@ func webTitle(raw string) string {
 	return host + u.EscapedPath()
 }
 
-func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed) bool {
+func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed, mode string) bool {
 	if e.page != nil && e.page.Closed() {
 		e.page = nil
 	}
 	pal := theme.Ocean()
 	radius := theme.RadiusMenuG
 	collapse := false
-	ui.Column(c.Key(e)).FillWidth().Radius(radius).ClipInset(0, 0, 0, 0, radius).Background(pal.Card).Border(1, pal.Hairline).Children(func() {
+	card := ui.Column(c.Key(e)).FillWidth().Radius(radius).ClipInset(0, 0, 0, 0, radius).Background(pal.Card).Border(1, pal.Hairline)
+	if mode != "" {
+		card.FillHeight()
+	}
+	card.Children(func() {
 		button := func(key string, icon icons.Icon, label string) bool {
 			return bui.IconButton(c, icon, bui.IconButtonOptions{ID: key, Label: label, Tooltip: label, Size: theme.HeightCompact}).KeepFocus().Clicked()
 		}
@@ -219,25 +285,58 @@ func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed) bool {
 		ui.Row(c.Key("web-title")).FillWidth().Height(embedTitleHeight).Padding(0, theme.Space8, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			title := webTitle(e.link)
 			if e.inline != nil {
-				title = e.inline.Title + " — " + media.ReaderHost(e.link)
+				source := e.language
+				if source == "" {
+					source = media.ReaderHost(e.link)
+				}
+				title = source + " — " + e.inline.Title
 			}
 			bui.FadeText(c.Key("address"), title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).Shrink(1)
+			if e.inline != nil {
+				for _, pos := range e.inline.Placements {
+					if pos == mode {
+						continue
+					}
+					ic, label := icons.Columns, theme.Tr("与笔记并排", "Show beside note")
+					switch pos {
+					case "float":
+						ic, label = icons.Copy, theme.Tr("浮动显示", "Float over note")
+					case "full":
+						ic, label = icons.Maximize, theme.Tr("放大显示", "Expand view")
+					}
+					if button(pos, ic, label) {
+						s.present(c, e, pos)
+					}
+				}
+				if mode != "" && button("restore", icons.ArrowLeft, theme.Tr("放回正文", "Return to note")) {
+					s.present(c, nil, "")
+				}
+			}
 			load = button("reload", icons.Refresh, theme.Tr("刷新", "Refresh"))
-			if button("browser", icons.LinkOpen, theme.Tr("用默认浏览器打开", "Open in default browser")) {
+			if e.link != "" && button("browser", icons.LinkOpen, theme.Tr("用默认浏览器打开", "Open in default browser")) {
 				c.OpenURL(e.link)
 			}
-			embedSwitch(c, true, func() { collapse = true })
+			if e.inline != nil {
+				collapse = button("collapse", icons.Close, theme.Tr("收起视图", "Close view"))
+			} else {
+				embedSwitch(c, true, func() { collapse = true })
+			}
 		})
 		if collapse {
 			return
 		}
 		// Restore from local view state only. Reserve the full height during
 		// layout so a long note doesn't start every browser at once.
-		body := ui.Column(c.Key("page")).FillWidth().Height(s.scale(e.height)).Clip().AlignItems(ui.Center).Justify(ui.Center)
+		body := ui.Column(c.Key("page")).FillWidth().Clip().AlignItems(ui.Center).Justify(ui.Center)
+		if mode != "" {
+			body.Grow(1).MinHeight(0)
+		} else {
+			body.Height(s.scale(e.height))
+		}
 		r, vp := body.Bounds(), s.scrollRect
-		if r.W <= 0 || vp.H <= 0 {
+		if r.W <= 0 || (mode == "" && vp.H <= 0) {
 			c.Invalidate()
-		} else if load || (r.Y+r.H >= vp.Y && r.Y <= vp.Y+vp.H) {
+		} else if mode != "" || load || (r.Y+r.H >= vp.Y && r.Y <= vp.Y+vp.H) {
 			if (load || e.page == nil) && s.host.(webEmbedHost).WebNoteActive(s) {
 				s.loadWebPage(e)
 			}
@@ -249,7 +348,9 @@ func (s *Session) renderWebEmbed(c *ui.Context, e *webEmbed) bool {
 				})
 			}
 		}
-		s.renderEmbedGrip(c, &e.height, &e.resizing, func() { s.rememberWebEmbed(e, true) })
+		if mode == "" {
+			s.renderEmbedGrip(c, &e.height, &e.resizing, func() { s.rememberWebEmbed(e, true) })
+		}
 	})
 	return collapse
 }

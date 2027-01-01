@@ -150,3 +150,8 @@ Block introduced embedded sandbox entries (`entry.js` / `entry.wasm`) in `v1.0.9
 - **New Installs & Checks**: Any manifest containing `entry.command` (including `"command": null` or mixed with `entry.js`) is rejected.
 - **Existing Retired Installs**: Remain listed as **Update required** (execution suspended, toggle hidden, `apps-data/<id>/` preserved) and upgrade in place when a strictly higher SemVer Store release or manual same-`id` sandboxed package is installed.
 - **4-Step Migration**: (1) Keep `manifest.id` and bump `manifest.version`; (2) switch `entry.command` to `entry.js` (`/runtime/block-sdk.js`) or `entry.wasm`; (3) migrate host file I/O, HTTP, and subprocess calls to `host.fs.*`, `host.http.request`, and `host.exec.run`; (4) update sensitive permissions and `permission_reasons` (keep the same Store provenance if using `host.secrets.*`).
+
+
+## View diagnostics
+
+Run `go run ./cmd/block-plugin-check -view-probe examples/block-web` from the repo root. The optional probe sends `check` to local inline views and enabled viewer bridges. Emit `ready` to that instance with `host.inline.emit` and return `{ok:true,probe:p.payload.probe}`. This checks runtime round trips only. Verify pages and layout in the client. Dev logs include plugin, view, method, elapsed time and response size without payloads.

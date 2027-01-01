@@ -16,7 +16,7 @@ Add this object to `contributes.file_viewers`. Each `.prices` file opens with pi
 
 ## Use an offline web viewer
 
-For online data in a Stage, route `window.blockView.invoke` to `plugin.stage_action` and call `host.http.request` with `network` in the entry. File viewers have no `invoke`. A focused user action can open a browser using `system:open` and `host.system.open_url`. See the [network example](../reference/workflows.md#network) (`patterns/network`).
+For online data in a Stage, route `window.blockView.invoke` to `plugin.stage_action` and call `host.http.request` with `network` in the entry. File viewers with `invoke:true` use the same `invoke` and `onEvent` via `plugin.viewer_action`. A focused user action can open a browser using `system:open` and `host.system.open_url`. See the [network example](../reference/workflows.md#network) (`patterns/network`).
 
 Follow this template whenever you want Block to open any custom file format in a tab (docx, xlsx, epub, PDF, images, audio/video, 3D models—small or multi-GB), with one golden rule: **never Base64-buffer large files in JS memory—stream them zero-copy over Block's same-origin HTTP Range protocol**.
 

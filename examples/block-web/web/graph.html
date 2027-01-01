@@ -1,0 +1,58 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+:root{color-scheme:light dark;font:15px system-ui}body{margin:16px;display:grid;gap:10px}
+header,label{display:flex;align-items:center;gap:12px}output{margin-left:auto;color:#5986de}
+canvas{width:100%;height:max(100px,calc(100vh - 150px))}input{flex:1;min-width:0;accent-color:#3e77db}
+</style></head><body>
+<header><b>y = ax + b</b><output aria-live="polite">…</output></header>
+<canvas></canvas>
+<label>a <input type="range" min="-8" max="8" step=".25" value="2"></label>
+<label>b <input type="range" min="-8" max="8" step=".25" value="1"></label>
+<script>
+(async()=>{
+  const view=window.blockView, file=!!view.getFileInfo;
+  const init=file?await view.getFileInfo():await view.getInitState();
+  document.documentElement.style.colorScheme=init.dark?"dark":"light";
+  const out=document.querySelector("output"), canvas=document.querySelector("canvas");
+  const [a,b]=document.querySelectorAll("input");
+  const source=file?await view.readText():init.code;
+  const nums=source.trim().split(/\s+/).map(Number);
+  if(nums.length!==2 || !nums.every(n=>Number.isFinite(n)&&Math.abs(n)<=8)){
+    out.textContent=init.locale.startsWith("zh")?"请输入两个 −8 到 8 的数字":"Enter two numbers from −8 to 8";return;
+  }
+  a.value=init.state?.a??nums[0]; b.value=init.state?.b??nums[1];
+  let values=[],pending=false,running=false;
+  function draw(){
+    const g=canvas.getContext("2d"),d=devicePixelRatio,w=canvas.clientWidth,h=canvas.clientHeight;
+    canvas.width=w*d; canvas.height=h*d; g.scale(d,d);
+    g.translate(w/2,h/2);g.strokeStyle="#8192ad55";g.beginPath();
+    for(let i=-10;i<=10;i++){
+      g.moveTo(i*w/20,-h/2);g.lineTo(i*w/20,h/2);
+      g.moveTo(-w/2,i*h/20);g.lineTo(w/2,i*h/20);
+    }
+    g.stroke();g.strokeStyle="#477eee";g.lineWidth=3;g.beginPath();
+    values.forEach((v,i)=>g.lineTo((i/80-.5)*w,-v*h/20));g.stroke();
+  }
+  view.onEvent(e=>{if(e.event==="sampling")out.textContent="…"});
+  async function refresh(){
+    pending=true;
+    if(running)return;
+    running=true;
+    while(pending){
+      pending=false;
+      const args={a:+a.value,b:+b.value};
+      try{
+        if(!file)await view.saveState(args);
+        values=(await view.invoke("sample",args)).values;
+        out.textContent="y = "+args.a+"x "+(args.b<0?"− ":"+ ")+Math.abs(args.b);
+        draw();
+      }catch{out.textContent=init.locale.startsWith("zh")?"请重试":"Try again";}
+      await new Promise(resolve=>setTimeout(resolve,120));
+    }
+    running=false;
+  }
+  new ResizeObserver(draw).observe(canvas);
+  a.oninput=b.oninput=refresh;
+  refresh();
+})().catch(()=>{document.querySelector("output").textContent="⚠";});
+</script></body></html>

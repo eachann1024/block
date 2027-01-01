@@ -956,7 +956,7 @@ declare namespace BlockPlugin {
       };
       result: { status: number; headers: Record<string, string>; bytes: number; final_url: string; body?: string; body_base64?: string; saved_path?: string };
     };
-    /** Send an event to the inline view that initiated this call. */
+    /** Send an event to the originating inline view or file viewer. */
     "host.inline.emit": {
       params: {
         /** Use the instance ID supplied with this invocation. */

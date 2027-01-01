@@ -464,6 +464,7 @@ type Session struct {
 	embedPrunedCount     int
 	webEmbeds            map[model.BlockID][]*webEmbed
 	pendingInlineRestore bool
+	viewLayout           viewLayout
 
 	// MindMap block UI
 	mindMapStates              map[model.BlockID]*mindmap.BlockState
@@ -1055,6 +1056,7 @@ func (s *Session) Close() {
 	s.releaseEmbeds()
 	clear(s.fileEmbeds)
 	clear(s.webEmbeds)
+	s.viewLayout = viewLayout{}
 	s.resetMedia()
 	s.resetPathProbeCache()
 	clear(s.textLayoutCache)

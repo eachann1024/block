@@ -682,7 +682,9 @@ window.__blockSetTheme=th;
 <!-- recipe:start inline_views -->
 ## `inline_views` {#inline-views}
 
-右键选择“用「服务状态」打开链接”。示例链接为 `[服务](http://127.0.0.1:8787/)`。本机服务需在 `/status` 返回 `{"status":"ok"}`。只有点击查询才联网，勾选“显示主机”后关闭笔记再打开可验证恢复。用两个相同链接验证每张卡片独立。
+入口由插件显式声明，省略 `mounts` 不会添加菜单。链接可声明 `link_menu` 或独占段落的 `link_button`，围栏用 `languages` 加 `block_button`。可选 `placements` 包括并排 `side`、浮动 `float` 和放大 `full`。完整示例见源码仓 `examples/block-web`。
+
+右键选择“服务状态 (block-web)”。示例链接为 `[服务](http://127.0.0.1:8787/)`。本机服务需在 `/status` 返回 `{"status":"ok"}`。只有点击查询才联网，勾选“显示主机”后关闭笔记再打开可验证恢复。用两个相同链接验证每张卡片独立。
 
 File: `manifest.json`
 ```json
@@ -691,7 +693,7 @@ File: `manifest.json`
   "name":{"zh":"网页卡片","en":"Web card"},"summary":{"zh":"在链接下查看本机服务状态。","en":"Check a local service below a link."},
   "entry":{"js":"main.js"},"permissions":["network"],"network_domains":["127.0.0.1:8787"],
   "contributes":{"inline_views":[{"id":"status","title":{"zh":"服务状态","en":"Service status"},
-    "hosts":["127.0.0.1:8787"],"entry":"web/status.html","state_version":1,"default_height":200}]},
+    "hosts":["127.0.0.1:8787"],"mounts":["link_menu"],"placements":["side","float","full"],"entry":"web/status.html","state_version":1,"default_height":200}]},
   "icon":{"view_box":"0 0 24 24","stroke_paths":["M4 12h4l4-8 4 16 2-8h3"]}
 }
 ```
@@ -751,7 +753,7 @@ output{display:block;font-size:20px;margin-top:18px;overflow-wrap:anywhere}
 **用户会这么说**：「做一个铺满窗口的灵感卡片舞台，自由排版并与后台双向通信」。
 **要点**：全局单开离线 WebView，`entry` 须在 `web/`（上限 8，按 `Esc` 关）；`full_window: true` 注入 `--stage-titlebar-height` 与安全距。 `getInitState()` 将 `state` 键扁平摊到顶层（无 `state` 外壳）；`invoke(act)` 调 `plugin.stage_action`。
 
-舞台需要联网数据时，从 `window.blockView.invoke` 到 `plugin.stage_action`，再由入口以 `network` 权限调用 `host.http.request`。文件查看器没有 `invoke`。用户点击外部链接可由前台插件用 `system:open` 调用 `host.system.open_url`。见 [联网示例](../reference/workflows.md#network)（`patterns/network`）。
+舞台需要联网数据时，从 `window.blockView.invoke` 到 `plugin.stage_action`，再由入口以 `network` 权限调用 `host.http.request`。文件查看器声明 `invoke:true` 后，使用相同的 `invoke` 和 `onEvent`，由 `plugin.viewer_action` 处理。用户点击外部链接可由前台插件用 `system:open` 调用 `host.system.open_url`。见 [联网示例](../reference/workflows.md#network)（`patterns/network`）。
 
 File: `manifest.json`
 ```json

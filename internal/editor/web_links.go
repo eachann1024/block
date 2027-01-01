@@ -12,9 +12,10 @@ import (
 // A styled link may cover several spans. The run index is local to its
 // cell or paragraph; a URL is not a unique identifier for a link.
 type webTarget struct {
-	id            model.BlockID
-	link          string
-	row, col, run int
+	id             model.BlockID
+	link           string
+	row, col, run  int
+	language, code string
 }
 
 func webRuns(b *model.Block, visit func(webTarget, []model.Span, int, int)) {
@@ -30,7 +31,7 @@ func webRuns(b *model.Block, visit func(webTarget, []model.Span, int, int)) {
 			for j < len(spans) && spans[j].Link == sp.Link && spans[j].ImageSrc == "" && spans[j].LinkTitle == sp.LinkTitle && spans[j].LinkRef == sp.LinkRef {
 				j++
 			}
-			visit(webTarget{b.ID, sp.Link, row, col, run}, spans, i, j)
+			visit(webTarget{id: b.ID, link: sp.Link, row: row, col: col, run: run}, spans, i, j)
 			run++
 			i = j
 		}
@@ -80,21 +81,61 @@ func (t webTarget) spans(b *model.Block) (result []model.Span) {
 	return
 }
 
+func blockTarget(b *model.Block) webTarget {
+	return webTarget{id: b.ID, language: b.Language, code: b.Code, row: -1, col: -1}
+}
+func (t webTarget) matches(b *model.Block) bool {
+	if t.language != "" {
+		return b.Kind == model.BlockCode && blockTarget(b) == t
+	}
+	return len(t.spans(b)) > 0
+}
+
+type viewContent struct{ language, source string }
+
+func (t webTarget) content() viewContent {
+	if t.language != "" {
+		return viewContent{t.language, t.code}
+	}
+	return viewContent{source: t.link}
+}
+
 // The old URL hash remains valid for unique links. For repeated URLs
 // verify context and multiplicity before restoring a placeholder.
 func (s *Session) webKeys(visit func(webTarget, string, string)) {
+	s.matchingWebKeys(nil, visit)
+}
+
+func (s *Session) matchingWebKeys(live map[viewContent]bool, visit func(webTarget, string, string)) {
 	counts := make(map[string]int)
+	blockKeys := make(map[model.BlockID]string)
 
 	for i := range s.doc.Blocks {
-		webRuns(&s.doc.Blocks[i], func(t webTarget, _ []model.Span, _, _ int) {
-			counts[t.link]++
+		b := &s.doc.Blocks[i]
+		if b.Kind == model.BlockCode && b.Language != "" && (live == nil || live[blockTarget(b).content()]) {
+			key := fmt.Sprintf("web:block:%x:%x", sha256.Sum256([]byte(b.Language)), sha256.Sum256([]byte(b.Code)))
+			blockKeys[b.ID] = key
+			counts[key]++
+		}
+		webRuns(b, func(t webTarget, _ []model.Span, _, _ int) {
+			if live == nil || live[t.content()] {
+				counts[t.link]++
+			}
 		})
 	}
 	seen := make(map[string]int)
 	for i := range s.doc.Blocks {
 		b := &s.doc.Blocks[i]
+		if key, ok := blockKeys[b.ID]; ok {
+			// A distinct namespace prevents a code fence from ever restoring a URL.
+			visit(blockTarget(b), fmt.Sprintf("%s:%d", key, seen[key]), fmt.Sprint(counts[key]))
+			seen[key]++
+		}
 		var context string
 		webRuns(b, func(t webTarget, _ []model.Span, _, _ int) {
+			if counts[t.link] == 0 {
+				return
+			}
 			anchor := ""
 			if counts[t.link] > 1 {
 				if context == "" {
@@ -110,15 +151,15 @@ func (s *Session) webKeys(visit func(webTarget, string, string)) {
 
 func (s *Session) restoreWebLinks(saved map[string]files.EmbedViewState) {
 	s.webKeys(func(t webTarget, key, anchor string) {
-		if v, ok := saved[key]; ok && v.Open && v.WebAnchor == anchor && s.webEmbedFor(t) == nil && s.canEmbedWeb(t.link) {
+		if v, ok := saved[key]; ok && v.Open && v.WebAnchor == anchor && s.webEmbedFor(t) == nil && s.canEmbedTarget(t) && (t.language == "" || v.InlineProvider != "") {
 			e := &webEmbed{webTarget: t, key: key, anchor: anchor, height: clampEmbedHeight(v.Height)}
 			if v.InlineProvider != "" {
 				if h, ok := s.host.(inlineHost); ok && !h.InlineViewsReady() {
 					s.pendingInlineRestore = true
 					return
 				}
-				for _, opt := range s.inlineChoices(t.link) {
-					if opt.Key == v.InlineProvider {
+				for _, opt := range s.inlineChoices(t) {
+					if opt.Key == v.InlineProvider && len(opt.Mounts) > 0 {
 						e.inline = newInlineMount(opt, v.InlineState)
 						break
 					}
@@ -134,7 +175,7 @@ func (s *Session) restoreWebLinks(saved map[string]files.EmbedViewState) {
 
 func (s *Session) placeWebEmbed(t webTarget) { s.placeWebView(t, nil) }
 func (s *Session) placeWebView(t webTarget, mount *inlineMount) {
-	if !s.canEmbedWeb(t.link) {
+	if !s.canEmbedTarget(t) || (t.language != "" && mount == nil) || s.webEmbedFor(t) != nil {
 		return
 	}
 	var entry *webEmbed

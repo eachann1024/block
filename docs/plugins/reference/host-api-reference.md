@@ -51,7 +51,7 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.fs.stat` | `system:fs` | Inspect metadata, root_identity, and iCloud placeholder status of a granted path. | [Details](#host-fs-stat) |
 | `host.fs.write` | `system:fs` | Write UTF-8 or Base64 data to a granted path with atomic, offset, or append modes. | [Details](#host-fs-write) |
 | `host.http.request` | `network` (optional `network_domains`, file I/O also needs `system:fs`) | Send an HTTP(S) request via the host with optional file streaming. | [Details](#host-http-request) |
-| `host.inline.emit` | Only the originating instance during `plugin.inline_action` | Send an event to the inline view that initiated this call. | [Details](#host-inline-emit) |
+| `host.inline.emit` | Only the originating instance during `plugin.inline_action` or `plugin.viewer_action` | Send an event to the originating inline view or file viewer. | [Details](#host-inline-emit) |
 | `host.log` | None | Append structured diagnostic log entries to the host logs/block.log. | [Details](#host-log) |
 | `host.menubar.set` | `ui:menubar` (default-allowed) + `contributes.menubar_items` | Update a system menu bar item's title, tooltip, and dynamic menu entries. | [Details](#host-menubar-set) |
 | `host.mindmap.layout` | `editor:read` + `editor:write` + foreground user action | Change the active sheet layout, record an undo step and return a fresh snapshot. | [Details](#host-mindmap-layout) |
@@ -178,7 +178,9 @@ The table below is generated and verified automatically by `bun run docs:sync` v
    - Params: `{"stage_id", "action", "payload"}`; return value resolves frontend `window.blockView.invoke`.
 7. **`plugin.inline_action`** (`contributes.inline_views`)
    - Receives `{view_id, instance_id, action, payload}` from the selected link card. Return a JSON result within 15 seconds. The call grants no user gesture privileges. Send progress with `host.inline.emit` during this call only.
-8. **`plugin.shutdown`**
+8. **`plugin.viewer_action`**
+   - Opted-in HTML file viewers receive `{view_id,viewer_id,instance_id,action,payload}`. Reply with `host.inline.emit` during the call. No gesture privileges.
+9. **`plugin.shutdown`**
    - Params: `{}`; **never call `host.*` during shutdown**; return `{"ok": true}` and exit within 2s (timeout force-kills and waits for pipe reap).
 
 ---
@@ -981,9 +983,9 @@ const r = callHost("host.http.request", { method: "GET", url: "https://api.examp
 
 #### `host.inline.emit`
 
-Send an event to the inline view that initiated this call.
+Send an event to the originating inline view or file viewer.
 
-Permission / preconditions: Only the originating instance during `plugin.inline_action`
+Permission / preconditions: Only the originating instance during `plugin.inline_action` or `plugin.viewer_action`
 
 Params:
 

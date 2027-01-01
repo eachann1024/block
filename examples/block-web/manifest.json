@@ -1,0 +1,20 @@
+{
+  "app":"blockmd","schema_version":1,"id":"block-web","category":"tools","version":"1.1.0","author":"Block",
+  "name":{"zh":"网页与函数图","en":"Web and graphs"},
+  "summary":{"zh":"对照笔记查看网页和调整函数图。","en":"View websites and explore graphs beside your notes."},
+  "entry":{"js":"main.js"},
+  "permissions":["network"],"network_domains":["www.desmos.com"],
+  "contributes":{
+    "inline_views":[
+      {"id":"website","title":{"zh":"对照网页","en":"Compare page"},"source":"link","hosts":["www.desmos.com"],
+       "mounts":["link_button","link_menu"],"placements":["side","float","full"],"state_version":1},
+      {"id":"plot","title":{"zh":"打开函数图","en":"Explore graph"},"entry":"web/graph.html","languages":["lineplot"],
+       "mounts":["block_button"],"placements":["side","float","full"],"default_height":316,"state_version":1}
+    ],
+    "block_types":[{"id":"line","language":"lineplot","title":{"zh":"一次函数","en":"Linear function"},
+      "template":{"zh":"2 1","en":"2 1"}}],
+    "file_viewers":[{"id":"graph","title":{"zh":"函数图","en":"Line graph"},"extensions":["lineplot"],
+      "entry":"web/graph.html","invoke":true,"os_assoc":false}]
+  },
+  "icon":{"view_box":"0 0 24 24","stroke_paths":["M4 3v17h17M6 15l5-5 3 2 6-8"]}
+}

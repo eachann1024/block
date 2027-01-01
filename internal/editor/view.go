@@ -75,7 +75,7 @@ func shouldVirtualizeLargeBlocks(blocks []model.Block, active bool) bool {
 // Render draws the block editor, its inline blocks, and all floating overlays/rails.
 func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	bui.WithMenuScale(s.zoom(), func() {
-		s.render(c, viewportWidth, readOnly)
+		s.renderWithView(c, viewportWidth, readOnly)
 	})
 }
 
@@ -1536,10 +1536,16 @@ func (s *Session) renderBlockBody(c *ui.Context, line ui.Element, idx int, b *mo
 		s.renderTableBlock(c, idx, b, isFocused, isHovered, readOnly)
 	case model.BlockCode, model.BlockRawHTML:
 		s.renderCodeBlock(c, idx, b, isFocused, isHovered, readOnly)
+		if b.Kind == model.BlockCode && b.Language != "" {
+			s.viewButtons(c, blockTarget(b), "block_button")
+		}
 	default:
 		if target, ok := s.standaloneWebLink(b); ok {
-			if s.webEmbedFor(target) == nil {
+			if e := s.webEmbedFor(target); e == nil {
 				s.renderEmbedLink(c, line, idx, b, isFocused, isHovered, readOnly, deleteArmed, func() { s.toggleWebEmbed(target) })
+				s.viewButtons(c, target, "link_button")
+			} else if e == s.viewLayout.current {
+				s.renderRichTextBlock(c, line, idx, b, isFocused, isHovered, readOnly, deleteArmed)
 			}
 		} else if link := s.embedLink(b); link != "" {
 			s.renderFileEmbed(c, line, idx, b, link, isFocused, isHovered, readOnly, deleteArmed)

@@ -91,6 +91,9 @@ func ValidatePluginStages(pluginDir string, m *Manifest) error {
 	if m == nil || m.Contributes == nil || (len(m.Contributes.Stages) == 0 && len(m.Contributes.InlineViews) == 0) {
 		return nil
 	}
+	if len(m.Contributes.Stages) == 0 && !slices.ContainsFunc(m.Contributes.InlineViews, func(v InlineViewContrib) bool { return v.Source != "link" }) {
+		return nil
+	}
 	root, err := os.OpenRoot(pluginDir)
 	if err != nil {
 		return err
@@ -129,6 +132,9 @@ func ValidatePluginStages(pluginDir string, m *Manifest) error {
 
 	entries := slices.Clone(m.Contributes.Stages)
 	for _, v := range m.Contributes.InlineViews {
+		if v.Source == "link" {
+			continue
+		}
 		entries = append(entries, StageContrib{ID: v.ID, Entry: v.Entry})
 	}
 	for _, st := range entries {

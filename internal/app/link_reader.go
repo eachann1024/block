@@ -29,6 +29,8 @@ func webProfileName() string {
 }
 
 type readerPage struct {
+	active                         func() bool
+	renderGeneration               uint64
 	offWindow                      func()
 	hidden                         bool
 	web                            *mygo.WebView
@@ -45,9 +47,13 @@ func (p *readerPage) Focused(c *ui.Context) bool {
 }
 
 func (w *Workspace) NewWebPreview(raw string) editor.WebPreview {
+	return w.newReaderPage(raw, nil)
+}
+
+func (w *Workspace) newReaderPage(raw string, active func() bool) editor.WebPreview {
 	win := w.Window()
 	host := media.ReaderHost(raw)
-	p := &readerPage{raw: raw, started: time.Now(), notify: func() {
+	p := &readerPage{active: active, raw: raw, started: time.Now(), notify: func() {
 		w.notify(theme.Tr("已阻止跨站跳转。可用浏览器打开原链接", "Cross-site redirect blocked. Open original link in browser."), "info")
 	}}
 	if host == "" || win == nil || win.IsDestroyed() || !mygo.App.IsReady() {
@@ -57,7 +63,12 @@ func (w *Workspace) NewWebPreview(raw string) editor.WebPreview {
 	p.offWindow = win.OnClosed(p.Close)
 	// Never reuse the HTML file preview server, its preload scripts, the
 	// plugin bridge or the application's default website data store.
-	profile := mygo.NewSession(webProfileName())
+	var profile *mygo.Session
+	if active != nil {
+		profile = mygo.NewEphemeralSession()
+	} else {
+		profile = mygo.NewSession(webProfileName())
+	}
 	web, err := win.NewWebView(mygo.WebViewOptions{
 		BackgroundColor: stagePaletteHex(theme.Ocean().Paper),
 		Page:            mygo.PageOptions{Untrusted: true, Session: profile, DevTools: mygo.DevToolsDisabled},
@@ -83,7 +94,7 @@ func (w *Workspace) NewWebPreview(raw string) editor.WebPreview {
 	// Installing a navigation handler replaces MyGo's default origin check.
 	// Only the original scheme, host and port may replace the main frame.
 	page.OnWillNavigate(func(e *mygo.NavigateEvent) {
-		if !media.SameReaderOrigin(e.URL, raw) {
+		if (p.active != nil && !p.active()) || !media.SameReaderOrigin(e.URL, raw) {
 			e.PreventDefault()
 			p.blocked.Store(true)
 			invalidate()
@@ -121,6 +132,9 @@ func (p *readerPage) mute(mute bool) {
 }
 
 func (p *readerPage) Render(c *ui.Context) {
+	if p.active != nil && !p.active() {
+		p.failed.Store(true)
+	}
 	if p.blocked.Swap(false) {
 		p.notify()
 	}
@@ -129,6 +143,10 @@ func (p *readerPage) Render(c *ui.Context) {
 		p.failed.Store(true)
 	}
 	if p.failed.Load() || p.web == nil || p.web.IsDestroyed() {
+		// A failed document is a terminal placeholder. Invalidate the previous
+		// element's unmount callback so it cannot trigger a fresh navigation.
+		p.failed.Store(true)
+		p.renderGeneration++
 		if p.web != nil && !p.web.IsDestroyed() {
 			p.web.Destroy()
 		}
@@ -141,5 +159,17 @@ func (p *readerPage) Render(c *ui.Context) {
 	}
 	p.setHidden(false)
 	p.mute(c.WindowHidden())
-	ui.WebView(c.Key(p), p.web).Fill().Bind(&p.handle).OnUnmount(func() { p.mute(true); p.setHidden(true) }).DrawOver(func(_ *ui.Painter, rect ui.Rect) { bui.SetWebViewHole(rect) })
+	p.renderGeneration++
+	gen := p.renderGeneration
+	ui.WebView(c.Key(p), p.web).Fill().Bind(&p.handle).OnUnmount(func() {
+		if gen != p.renderGeneration || p.failed.Load() {
+			return
+		}
+		if p.active != nil {
+			p.Close()
+			return
+		}
+		p.mute(true)
+		p.setHidden(true)
+	}).DrawOver(func(_ *ui.Painter, rect ui.Rect) { bui.SetWebViewHole(rect) })
 }

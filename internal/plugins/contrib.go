@@ -1124,6 +1124,9 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 		if err := id("file_viewers", fv.ID); err != nil {
 			return warnings, err
 		}
+		if fv.Invoke && (fv.Renderer == "table" || m.Entry.IsEmpty() || (m.HasDeclaredPermission(PermNetwork) && len(m.NetworkDomains) == 0)) {
+			return warnings, fmt.Errorf("file_viewers %q invoke requires a WebView, runtime and explicit domains for network", fv.ID)
+		}
 		w, err := validateFileViewerContribWithOptions(fv, opts)
 		if w != "" {
 			warnings = append(warnings, w)

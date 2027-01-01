@@ -41,29 +41,47 @@ const pluginInlinePreloadScript = `(() => {
 
 func (w *Workspace) InlineViewsReady() bool { return w.Plugins().InlineViewsReady() }
 
-func (w *Workspace) InlineChoices(host string) []editor.InlineChoice {
+func (w *Workspace) InlineChoices(host, language string) []editor.InlineChoice {
 	var out []editor.InlineChoice
-	for _, v := range w.Plugins().InlineViews(host) {
-		out = append(out, editor.InlineChoice{Key: v.Key, Title: v.Title, PluginID: v.PluginID, Height: float32(v.DefaultHeight)})
+	for _, v := range w.Plugins().InlineViews(host, language) {
+		out = append(out, editor.InlineChoice{Mounts: v.Mounts, Placements: v.Placements, Remote: v.Remote, Key: v.Key, Title: v.Title, PluginID: v.PluginID, Height: float32(v.DefaultHeight)})
 	}
 	return out
 }
 
+// A page owns its invocation lifetime and progress stream. No editor,
+// file path or window handle is sent to the plugin entry.
+type viewChannel struct {
+	sup      *plugins.Supervisor
+	view     plugins.InlineView
+	id       string
+	page     *mygo.Page
+	ctx      context.Context
+	cancel   context.CancelFunc
+	busy     atomic.Bool
+	lastCall time.Time
+}
+
+func newViewChannel(sup *plugins.Supervisor, v plugins.InlineView, page *mygo.Page) *viewChannel {
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &viewChannel{sup: sup, view: v, page: page, id: hex.EncodeToString(nonce[:]), ctx: ctx, cancel: cancel}
+}
+
 type inlinePage struct {
-	sup                  *plugins.Supervisor
-	view                 plugins.InlineView
-	link, id             string
-	ctx                  context.Context
-	cancel               context.CancelFunc
+	*viewChannel
+	link, language, code string
+	renderGeneration     uint64
 	web                  *mygo.WebView
-	page                 *mygo.Page
 	offWindow            func()
 	handle               ui.Handle
-	busy, failed, closed atomic.Bool
+	failed, closed       atomic.Bool
 	mu                   sync.Mutex
 	state                string
 	save                 func(string)
-	lastCall             time.Time
 }
 
 var inlinePages sync.Map // *mygo.Page -> *inlinePage
@@ -75,11 +93,17 @@ func unavailableInlinePage() *inlinePage {
 	return p
 }
 
-func (w *Workspace) NewInlinePreview(link, key, state string, save func(string)) editor.WebPreview {
+func (w *Workspace) NewInlinePreview(link, language, code, key, state string, save func(string)) editor.WebPreview {
 	sup := w.Plugins()
-	for _, v := range sup.InlineViews(media.ReaderHost(link)) {
+	for _, v := range sup.InlineViews(media.ReaderHost(link), language) {
 		if v.Key != key {
 			continue
+		}
+		if v.Remote {
+			if language != "" || !sup.InlineActive(v) {
+				return unavailableInlinePage()
+			}
+			return w.newReaderPage(link, func() bool { return sup.InlineActive(v) })
 		}
 		win := w.Window()
 		if win == nil || win.IsDestroyed() || !mygo.App.IsReady() || RegisterPluginStageRuntime() != nil {
@@ -88,10 +112,6 @@ func (w *Workspace) NewInlinePreview(link, key, state string, save func(string))
 		rules, ready := ensurePluginStageContentRules(w.RequestRedraw)
 		if !ready {
 			return nil // The content-rule callback schedules another frame.
-		}
-		var nonce [16]byte
-		if _, err := rand.Read(nonce[:]); err != nil {
-			return unavailableInlinePage()
 		}
 		web, err := win.NewWebView(mygo.WebViewOptions{
 			BackgroundColor: stagePaletteHex(theme.Ocean().Paper),
@@ -107,8 +127,12 @@ func (w *Workspace) NewInlinePreview(link, key, state string, save func(string))
 			web.Destroy()
 			return unavailableInlinePage()
 		}
-		ctx, cancel := context.WithCancel(context.Background())
-		p := &inlinePage{sup: sup, view: v, link: link, id: hex.EncodeToString(nonce[:]), ctx: ctx, cancel: cancel, web: web, page: page, state: state, save: save}
+		ch := newViewChannel(sup, v, page)
+		if ch == nil {
+			web.Destroy()
+			return unavailableInlinePage()
+		}
+		p := &inlinePage{viewChannel: ch, link: link, language: language, code: code, web: web, state: state, save: save}
 		inlinePages.Store(page, p)
 		p.offWindow = win.OnClosed(p.Close)
 		page.SetPermissionHandler(func(mygo.PermissionRequest) bool { return false })
@@ -168,7 +192,13 @@ func (p *inlinePage) Render(c *ui.Context) {
 		return
 	}
 	// An off-screen page must not keep calling the plugin after a tab switch.
-	ui.WebView(c.Key(p), p.web).Fill().Bind(&p.handle).OnUnmount(p.Close).DrawOver(func(_ *ui.Painter, r ui.Rect) { bui.SetWebViewHole(r) })
+	p.renderGeneration++
+	gen := p.renderGeneration
+	ui.WebView(c.Key(p), p.web).Fill().Bind(&p.handle).OnUnmount(func() {
+		if p.renderGeneration == gen {
+			p.Close()
+		}
+	}).DrawOver(func(_ *ui.Painter, r ui.Rect) { bui.SetWebViewHole(r) })
 }
 
 // Only the originating offline page can reach its own three operations.
@@ -235,7 +265,7 @@ func (p *inlinePage) initState() any {
 	if p.state != "" {
 		state = json.RawMessage(p.state)
 	}
-	return map[string]any{"view_id": p.view.ID, "instance_id": p.id, "url": p.link, "state": state, "state_version": p.view.StateVersion, "dark": theme.IsDark(), "locale": string(theme.Language())}
+	return map[string]any{"view_id": p.view.ID, "instance_id": p.id, "url": p.link, "language": p.language, "code": p.code, "state": state, "state_version": p.view.StateVersion, "dark": theme.IsDark(), "locale": string(theme.Language())}
 }
 
 func (p *inlinePage) saveState(raw []byte) error {
@@ -254,7 +284,10 @@ func (p *inlinePage) saveState(raw []byte) error {
 	return nil
 }
 
-func (p *inlinePage) invoke(ctx context.Context, action string, payload json.RawMessage) (any, error) {
+func (p *viewChannel) invoke(ctx context.Context, action string, payload any) (any, error) {
+	if p.ctx.Err() != nil {
+		return nil, errInlineExpired
+	}
 	if !p.busy.CompareAndSwap(false, true) {
 		return nil, errors.New("inline action in progress")
 	}

@@ -252,7 +252,7 @@ function undoPreview(book, edit) {
 
 **自制页面取在线数据**
 
-舞台和文件查看器的 HTML、脚本与资源放在 `web/`。舞台调用 `window.blockView.invoke`，入口在 `plugin.stage_action` 请求预定的接口，只把要显示的数据返回。文件查看器没有这个调用，交互查询可改用舞台或面板。下例需要一个在 `http://127.0.0.1:8787/status` 返回 `{"status":"ok"}` 的服务。也可把 URL 和清单中的主机一起换成自己的 HTTPS 服务。安装并允许网络访问后，运行「查看服务状态」，点击 Refresh。
+舞台和文件查看器的 HTML、脚本与资源放在 `web/`。舞台调用 `window.blockView.invoke`，入口在 `plugin.stage_action` 请求预定的接口，只把要显示的数据返回。文件查看器声明 `invoke:true` 后，使用相同的 `invoke` 和 `onEvent`，由 `plugin.viewer_action` 处理。下例需要一个在 `http://127.0.0.1:8787/status` 返回 `{"status":"ok"}` 的服务。也可把 URL 和清单中的主机一起换成自己的 HTTPS 服务。安装并允许网络访问后，运行「查看服务状态」，点击 Refresh。
 
 File: `manifest.json`
 ```json

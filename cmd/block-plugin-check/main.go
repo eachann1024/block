@@ -13,11 +13,13 @@ import (
 	"block/internal/plugins"
 )
 
+var probeViews = flag.Bool("view-probe", false, "exercise the optional check action on local views and file viewers")
+
 func main() {
 	bilingualFlag := flag.Bool("bilingual", false, "require bilingual README (README.md + README.en.md) and English UI (auto-enabled for official blockmd-plugins/* repos)")
 	flag.Parse()
 	if flag.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "Usage: block-plugin-check [-bilingual] <plugin-dir>")
+		fmt.Fprintln(os.Stderr, "Usage: block-plugin-check [-bilingual] [-view-probe] <plugin-dir>")
 		os.Exit(2)
 	}
 	pluginDir, err := filepath.Abs(flag.Arg(0))
@@ -73,11 +75,17 @@ func main() {
 		}
 		fmt.Printf("[OK] themes: %d theme skin(s) validated cleanly\n", len(m.Contributes.Themes))
 	}
-	if m.Contributes != nil && len(m.Contributes.Stages) > 0 {
+	if m.Contributes != nil && (len(m.Contributes.Stages) > 0 || len(m.Contributes.InlineViews) > 0) {
 		if err := plugins.ValidatePluginStages(pluginDir, m); err != nil {
 			fail("stage validation failed: %v", err)
 		}
-		fmt.Printf("[OK] stages: %d stage(s) validated cleanly\n", len(m.Contributes.Stages))
+		fmt.Printf("[OK] stages: %d, inline views: %d\n", len(m.Contributes.Stages), len(m.Contributes.InlineViews))
+		for _, v := range m.Contributes.InlineViews {
+			fmt.Printf("[OK] view=%s mounts=%v placements=%v external=%t\n", v.ID, v.Mounts, v.Placements, v.Source == "link")
+			if len(v.Mounts) == 0 {
+				fmt.Printf("[WARN] view=%s has no editor entry\n", v.ID)
+			}
+		}
 	}
 	if m.Contributes != nil && len(m.Contributes.FileViewers) > 0 {
 		if err := plugins.ValidatePluginFileViewers(pluginDir, m); err != nil {
@@ -108,6 +116,9 @@ func main() {
 		fmt.Println("[OK] docs: manifest English fields, README.md (zh), and README.en.md (en) validated")
 	}
 
+	if *probeViews && m.IsDeclarativeOnly() {
+		fail("view probe needs a runtime")
+	}
 	if m.IsDeclarativeOnly() {
 		sandboxDir, err := os.MkdirTemp("", "block-plugin-check-lang-*")
 		if err != nil {
@@ -241,6 +252,12 @@ func runLocaleChecks(m *plugins.Manifest, pluginDir, locale string, enforceNoChi
 	}
 	fmt.Printf("[OK] [%s] lifecycle: plugin.initialize ready=true\n", locale)
 
+	if *probeViews {
+		if err := rt.CheckViewBridges(ctx); err != nil {
+			return nil, err
+		}
+		fmt.Printf("[OK] [%s] view action and event round trips passed\n", locale)
+	}
 	surfaces := allPluginSurfaces(m)
 	snapshots := make(map[plugins.Surface]string, len(surfaces))
 	for _, surf := range surfaces {

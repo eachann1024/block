@@ -51,7 +51,7 @@
 | `host.fs.stat` | `system:fs` | 查询授权路径的文件元数据、root_identity 与 iCloud 占位状态。 | [详情](#host-fs-stat) |
 | `host.fs.write` | `system:fs` | 向授权路径写入文本或二进制数据（支持原子替换、偏移覆盖与追加）。 | [详情](#host-fs-write) |
 | `host.http.request` | `network`（可用 `network_domains` 限域；文件流转另需 `system:fs`） | 由宿主代发 HTTP(S) 请求，支持文件流式上传与落盘。 | [详情](#host-http-request) |
-| `host.inline.emit` | 仅限当前 `plugin.inline_action` 对应的实例 | 向发起本次调用的行内视图发送事件。 | [详情](#host-inline-emit) |
+| `host.inline.emit` | 仅限当前 `plugin.inline_action` 或 `plugin.viewer_action` 对应的实例 | 向本次调用的行内视图或文件查看器发送事件。 | [详情](#host-inline-emit) |
 | `host.log` | 无需权限 | 追加结构化诊断日志到宿主 logs/block.log。 | [详情](#host-log) |
 | `host.menubar.set` | `ui:menubar`（默认放行，免声明）+ `contributes.menubar_items` | 更新系统菜单栏图标的文字、提示与动态菜单项。 | [详情](#host-menubar-set) |
 | `host.mindmap.layout` | `editor:read` + `editor:write` + 前台用户操作 | 更改当前画布页的布局，记录撤销并返回新快照。 | [详情](#host-mindmap-layout) |
@@ -178,7 +178,9 @@
    - 请求：`{"stage_id", "action", "payload"}`；返回值直接 resolve 前端 `window.blockView.invoke`。
 7. **`plugin.inline_action`**（`contributes.inline_views`）
    - 接收卡片发来的 `{view_id, instance_id, action, payload}`，15 秒内返回 JSON。调用不授予用户手势权限。仅在调用期间可用 `host.inline.emit` 回传进度。
-8. **`plugin.shutdown`**
+8. **`plugin.viewer_action`**
+   - HTML 文件查看器声明 `invoke:true` 后，接收 `{view_id,viewer_id,instance_id,action,payload}`。用 `host.inline.emit` 回传事件。无用户手势权限。
+9. **`plugin.shutdown`**
    - 请求：`{}`；**关闭阶段严禁调用任何 `host.*`**，返回 `{"ok": true}` 并在 2s 内退出（超时强杀并等管道回收）。
 
 ---
@@ -981,9 +983,9 @@ const r = callHost("host.http.request", { method: "GET", url: "https://api.examp
 
 #### `host.inline.emit`
 
-向发起本次调用的行内视图发送事件。
+向本次调用的行内视图或文件查看器发送事件。
 
-权限与前置条件：仅限当前 `plugin.inline_action` 对应的实例
+权限与前置条件：仅限当前 `plugin.inline_action` 或 `plugin.viewer_action` 对应的实例
 
 参数：
 

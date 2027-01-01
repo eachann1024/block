@@ -2258,8 +2258,11 @@ func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, owner
 			return
 		}
 		if s.webEmbedFor(target) == nil {
-			for _, opt := range s.inlineChoices(target.link) {
-				title := fmt.Sprintf(theme.Tr("用「%s」打开链接（%s）", "Open link with %s (%s)"), opt.Title, opt.PluginID)
+			for _, opt := range s.inlineChoices(target) {
+				if !slices.Contains(opt.Mounts, "link_menu") {
+					continue
+				}
+				title := fmt.Sprintf("%s (%s)", opt.Title, opt.PluginID)
 				if m.Item(title).ID(fmt.Sprintf("inline:%d:%s", s.ctxMenuSeq, opt.Key)).Chosen() {
 					s.clearInlinePathContextMenuLock()
 					s.placeWebView(target, newInlineMount(opt, ""))

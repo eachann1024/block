@@ -87,6 +87,8 @@ const pluginFileViewerPreloadScript = `(() => {
   // MyGo decodes calls concurrently, so stamp edits before sending their payloads.
   let editRev = 0;
   window.blockView = Object.freeze({
+    invoke: (action, payload) => window.mygo.call("blockFileViewer.Invoke",action,payload ?? {}),
+    onEvent: fn => window.mygo.on("block:stage-event", fn),
     getFileInfo: () => window.mygo.call("blockFileViewer.GetFileInfo"),
     readText: () => window.mygo.call("blockFileViewer.ReadText"),
     readBase64: () => window.mygo.call("blockFileViewer.ReadBase64"),
@@ -144,6 +146,7 @@ var (
 )
 
 type pluginFileViewerPageBinding struct {
+	channel    *viewChannel
 	workspace  *Workspace
 	pluginID   string
 	viewerID   string
@@ -167,6 +170,12 @@ func registerPluginFileViewerPage(page *mygo.Page, b pluginFileViewerPageBinding
 	if page == nil {
 		return
 	}
+	if b.workspace != nil {
+		sup := b.workspace.Plugins()
+		if grant, ok := sup.ViewerGrant(b.pluginID, b.viewerID, b.pluginRoot, b.entry); ok {
+			b.channel = newViewChannel(sup, grant, page)
+		}
+	}
 	if b.canWrite {
 		b.version = &pluginViewerFileVersion{}
 	}
@@ -180,6 +189,9 @@ func unregisterPluginFileViewerPage(page *mygo.Page) {
 		return
 	}
 	pluginFileViewerPages.mu.Lock()
+	if ch := pluginFileViewerPages.m[page].channel; ch != nil {
+		ch.cancel()
+	}
 	delete(pluginFileViewerPages.m, page)
 	pluginFileViewerPages.mu.Unlock()
 }
@@ -437,6 +449,17 @@ func resolveBridgeFileViewer(ctx context.Context) (pluginFileViewerPageBinding, 
 		surf = b.surf.Load()
 	}
 	return b, surf, info, nil
+}
+
+func (*pluginFileViewerBridge) Invoke(ctx context.Context, action string, payload any) (any, error) {
+	b, _, info, err := resolveBridgeFileViewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if b.channel == nil || info.PluginRoot != b.pluginRoot || info.Entry != b.entry {
+		return nil, errors.New("file viewer invoke is not enabled")
+	}
+	return b.channel.invoke(ctx, action, payload)
 }
 
 func (s *pluginFileViewerBridge) GetFileInfo(ctx context.Context) (map[string]any, error) {

@@ -28,7 +28,7 @@ Match what the user asks for below, then copy that section as a minimal runnable
 | Hide folder names in tree/search | `ignored_dirs` | `sidebar.set_ignored_dirs` | Exempt (`ui:sidebar`) |
 | Open custom format in tab | `file_viewers` | `blockView` (`readText`/`getFileUrl`) | Zero perms & no `main.js` |
 | Full-window custom HTML stage | `stages` | `stage.open`/`emit`/`close` | Exempt (`ui:commands`) |
-| Interactive cards under links | `inline_views` | `plugin.inline_action`, `host.inline.emit` | HTTP requires `network` and allowed domains |
+| Interactive link and fence views | `inline_views` | `plugin.inline_action`, `host.inline.emit` | HTTP requires `network` and allowed domains |
 | Syntax highlighting for files/blocks | `languages` | No host API (declarative) | `permissions: []`, no `main.js` |
 | Custom light/dark app skin | `themes` | `ui.set_theme_skin`/`theme_skin_state` | Exempt (`ui:appearance`) |
 | Dot/grid paper behind editor | `backdrops` | `ui.set_backdrop`/`backdrop` | Exempt (`ui:appearance`) |
@@ -682,7 +682,9 @@ Large-file streaming: [Template 04](04-large-file-viewer.md).
 <!-- recipe:start inline_views -->
 ## `inline_views` {#inline-views}
 
-Right-click `[Service](http://127.0.0.1:8787/)` and choose **Open link with Service status**. Serve `{"status":"ok"}` at `/status` on that local service. Only Refresh contacts it. Check Show host, reopen the note and verify that two copies of the link remember their settings independently.
+Declare actions explicitly. Omitting `mounts` adds no menu. Choose `link_menu` or standalone `link_button` for links and `languages` with `block_button` for fences. Optional `placements` are `side`, `float` and `full`. See `examples/block-web` in the source tree.
+
+Right-click `[Service](http://127.0.0.1:8787/)` and choose **Service status (block-web)**. Serve `{"status":"ok"}` at `/status` on that local service. Only Refresh contacts it. Check Show host, reopen the note and verify that two copies of the link remember their settings independently.
 
 File: `manifest.json`
 ```json
@@ -691,7 +693,7 @@ File: `manifest.json`
   "name":{"zh":"网页卡片","en":"Web card"},"summary":{"zh":"在链接下查看本机服务状态。","en":"Check a local service below a link."},
   "entry":{"js":"main.js"},"permissions":["network"],"network_domains":["127.0.0.1:8787"],
   "contributes":{"inline_views":[{"id":"status","title":{"zh":"服务状态","en":"Service status"},
-    "hosts":["127.0.0.1:8787"],"entry":"web/status.html","state_version":1,"default_height":200}]},
+    "hosts":["127.0.0.1:8787"],"mounts":["link_menu"],"placements":["side","float","full"],"entry":"web/status.html","state_version":1,"default_height":200}]},
   "icon":{"view_box":"0 0 24 24","stroke_paths":["M4 12h4l4-8 4 16 2-8h3"]}
 }
 ```
@@ -751,7 +753,7 @@ output{display:block;font-size:20px;margin-top:18px;overflow-wrap:anywhere}
 **Users say**: "Open a full-window HTML prompt-card stage with two-way RPC."
 **Key points**: Globally single-active offline WebView (`entry` in `web/`; cap: 8; `Esc` closes); `full_window: true` injects titlebar/inset vars. `getInitState()` flattens `state` keys to top level; `invoke(act)` calls `plugin.stage_action`.
 
-For online data in a Stage, route `window.blockView.invoke` to `plugin.stage_action` and call `host.http.request` with `network` in the entry. File viewers have no `invoke`. A focused user action can open a browser using `system:open` and `host.system.open_url`. See the [network example](../reference/workflows.md#network) (`patterns/network`).
+For online data in a Stage, route `window.blockView.invoke` to `plugin.stage_action` and call `host.http.request` with `network` in the entry. File viewers with `invoke:true` use the same `invoke` and `onEvent` via `plugin.viewer_action`. A focused user action can open a browser using `system:open` and `host.system.open_url`. See the [network example](../reference/workflows.md#network) (`patterns/network`).
 
 File: `manifest.json`
 ```json

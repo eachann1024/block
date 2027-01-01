@@ -252,7 +252,7 @@ Declare `network` in `permissions` and use `callHost("host.http.request", {url:"
 
 **Display live data in your own UI**
 
-Bundle Stage and file viewer HTML, scripts and assets under `web/`. The Stage calls `window.blockView.invoke`. Its plugin handles `plugin.stage_action`, requests a predefined endpoint and returns only display data. File viewers lack this call. Use a Stage or panel for interactive queries. This example expects `{"status":"ok"}` at `http://127.0.0.1:8787/status`. You can change both the URL and the manifest host for your own HTTPS service. After installing and allowing network access, run **Check service status** and click Refresh.
+Bundle Stage and file viewer HTML, scripts and assets under `web/`. The Stage calls `window.blockView.invoke`. Its plugin handles `plugin.stage_action`, requests a predefined endpoint and returns only display data. File viewers with `invoke:true` use the same `invoke` and `onEvent` via `plugin.viewer_action`. This example expects `{"status":"ok"}` at `http://127.0.0.1:8787/status`. You can change both the URL and the manifest host for your own HTTPS service. After installing and allowing network access, run **Check service status** and click Refresh.
 
 File: `manifest.json`
 ```json

@@ -268,7 +268,7 @@ var hostMethodSpecsUI = []HostMethodSpec{
 	},
 	{
 		Method:  "host.inline.emit",
-		Summary: APIText{Zh: "向发起本次调用的行内视图发送事件。", En: "Send an event to the inline view that initiated this call."},
+		Summary: APIText{Zh: "向本次调用的行内视图或文件查看器发送事件。", En: "Send an event to the originating inline view or file viewer."},
 		Params: []APIFieldSpec{
 			{Name: "instance_id", Type: "string", Required: true, Note: APIText{Zh: "沿用本次调用的实例标识。", En: "Use the instance ID supplied with this invocation."}},
 			{Name: "event", Type: "string", Required: true, Note: APIText{Zh: "事件名，最多 48 字节。", En: "Event name, up to 48 bytes."}},

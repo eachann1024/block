@@ -80,6 +80,7 @@ func (ic FileViewerIcon) MarshalJSON() ([]byte, error) {
 // FileViewerContrib chooses an offline WebView or Block's table editor.
 // A native table declaration never gives plugin code access to file bytes.
 type FileViewerContrib struct {
+	Invoke     bool            `json:"invoke,omitempty"`
 	ID         string          `json:"id"`
 	Title      LocalizedText   `json:"title"`
 	Extensions []string        `json:"extensions"`

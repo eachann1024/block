@@ -942,7 +942,7 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `block_types` | 最多 8 种原生块。用 `id`、`language`、`title` 声明，可选 `style`、`template`、`icon`、`keywords`、`order`。[会议清单示例](../templates/06-contributes-recipes.md#block-types-会议清单)。`style` 可用 `card`（默认）、`checklist` 和 `fields`。 |
 | `block_decorators` | `block_kind: "code"` 用 `id`、`language`、`renderer` 注册代码块，下文有示例。普通装饰用`id`、`signature_prefix`（`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`）、`default_callout`（`note`\|`tip`\|`important`\|`warning`\|`caution`）、可选 `block_kind`（`quote`\|`paragraph`\|`callout`）、`legacy_tag_prefix`、`callout_by_kind`、`empty_placeholder` |
 | `themes` | 外部 JSON 主题皮肤（**必须搭配 `entry`**，全局单活互斥）：`id`、`title`、`file`（相对 `.json <= 512 KiB`，严格解码禁未知字段，规范见 §4.5）；经 `host.ui.set_theme_skin` 切换 |
-| `inline_views` | 每项声明 `id`、双语 `title`、`web/` 下的 `.html` 入口 `entry`、1 至 32 个精确小写主机（含非默认端口）组成的 `hosts` 和正整数 `state_version`。可选 `default_height` 为 180 至 1600，默认 480。见[可运行示例](../templates/06-contributes-recipes.md#inline-views)。 |
+| `inline_views` | 每项需要 `id`、双语 `title`、正整数 `state_version` 和匹配条件。可选 `default_height` 为 180 至 1600，默认 480。见[示例](../templates/06-contributes-recipes.md#inline-views)。 |
 | `stages` | 离线 WebView 舞台（全局单活，不随 `appZoom` 缩放，`Esc` 可关闭）：`id`、`title`、`entry`（`web/` 内 HTML）、`full_window`（`true` 时 `:root` 注入 `--stage-titlebar-height`/`--stage-inset-left`/`--stage-inset-right`，顶栏写 `--app-region: drag`、按钮 `no-drag`） |
 | `file_viewers` | 原生表格用 `renderer: "table"` 和 `separator`，省略 `entry`，详见[模板 04](../templates/04-large-file-viewer.md)。以下为网页模式。按标签页隔离的离线文件查看器/编辑器（LRU 最多 6 页，独立缩放 `0.25..4.0`；只读零 `main.js` 零权限；文件树遵循用户的「显示非 Markdown 文件」设置）：`id`、`title`、`extensions`（1–32 项）、`entry`（`web/` 内路径）、可选 `icon`、`editable`（`true` 需 `notes:write`/`system:fs` 解锁 `markDirty`/`save`）、`os_assoc`（默认 `true`）、`priority`（`-1000`..`1000`，默认 `85`，宿主将自动匹配优先级限制为最高 `85`） |
 | `languages` | 零进程零权限语法高亮（`category: "language"`、`permissions: []`），单行正则超时 `15ms`，详见 §6 |
@@ -1059,7 +1059,7 @@ export default function render({code, language}) {
 - **现代离线安全策略**：
   - 已移除误杀 SVG 命名空间与库注释的源码 `https?://` 正则扫描；
   - WebView `ContentRules` + 导航锁（`OnWillNavigate` / 禁弹窗）+ 严格离线 CSP：死锁 **`connect-src 'self' data: blob:`**（彻底封死 Windows WebView2 WebSocket 外泄），放开 `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'self' blob:; media-src 'self' data: blob:`；
-  - 舞台需要联网数据时，从 `window.blockView.invoke` 到 `plugin.stage_action`，再由入口以 `network` 权限调用 `host.http.request`。文件查看器没有 `invoke`。用户点击外部链接可由前台插件用 `system:open` 调用 `host.system.open_url`。见 [联网示例](workflows.md#network)（`patterns/network`）。
+  - 舞台需要联网数据时，从 `window.blockView.invoke` 到 `plugin.stage_action`，再由入口以 `network` 权限调用 `host.http.request`。文件查看器声明 `invoke:true` 后，使用相同的 `invoke` 和 `onEvent`，由 `plugin.viewer_action` 处理。用户点击外部链接可由前台插件用 `system:open` 调用 `host.system.open_url`。见 [联网示例](workflows.md#network)（`patterns/network`）。
   - 同源流响应（`/__block_file__`、`/web/*`、`/__asset/<token>/<name>`）采用 `http.ServeContent` 原生支持 HTTP `Range`，严禁加 `Content-Disposition: attachment`；
   - 自动采集前端 `window.onerror`、`unhandledrejection` 与 `console.error`（每页最多 30 条）上报宿主供「复制报错给 AI」使用；`apps-dev` 插件自动开启 DevTools。
   - `stages` 在 `full_window: true` 时自动往 `:root` 注入 `--stage-titlebar-height`、`--stage-inset-left`、`--stage-inset-right` 三个 CSS 变量（顶栏拖动手柄写 `--app-region: drag`、按钮 `no-drag`）；`Esc` 在无弹窗时直接关闭 Stage。注意 `stages` 不会自动注入 `palette` 或 `dataset.theme`，需自行通过 `getInitState()` 与 `onEvent("theme.changed")` 适配主题。
@@ -1078,18 +1078,26 @@ export default function render({code, language}) {
 | `revealInFolder()` | `file_viewers` | `() => Promise<{ ok: true }>` | 窗口聚焦态下在 Finder / 资源管理器中高亮定位当前绑定文件（Stage 中请通过 `invoke` 调用 `host.system.reveal`） |
 | `reportError(detail)` | `file_viewers` / `stages` | `(detail: string) => Promise<void>` | 主动上报前端错误到宿主（返回 `Promise<void>`，单页自动捕获最多 30 条） |
 | `onThemeChange(fn)` | `file_viewers` | `(fn: (palette) => void) => unsub` | 监听亮/暗主题切换；同时支持定义全局回调 `window.__blockSetTheme = (mode, palette) => ...` 与 `document.documentElement.dataset.theme` |
+| `getInitState()` | `inline_views` | `() => Promise<object>` | 本地视图的来源、实例及上次保存的状态，见下方字段说明 |
+| `saveState(value)` | `inline_views` | `(value: unknown) => Promise<void>` | 保存本机 JSON 状态，最多 32 KiB |
+| `invoke(action, payload)` | `inline_views`, `file_viewers` | `(action: string, payload?: unknown) => Promise<unknown>` | 本地视图和启用调用的查看器分别使用 `plugin.inline_action` 和 `plugin.viewer_action` |
+| `onEvent(fn)` | `inline_views`, `file_viewers` | `(fn: (ev) => void) => unsub` | 仅接收本实例在调用期间通过 `host.inline.emit` 发来的事件 |
 | `getInitState()` | `stages` | `() => Promise<{ plugin_id, stage_id, route, locale, dark, ...stateFields }>` | **将 `host.stage.open` 传入的 `state` 对象直接铺平到顶层**（非对象时放 `value`），并附加 `plugin_id`/`stage_id`/`route`/`locale`/`dark`（**无 `state` 包装层，无 `theme` 字段**） |
 | `invoke(action, payload)` | `stages` | `(action: string, payload?: any) => Promise<any>` | 调用后端 `main.js` 的 `plugin.stage_action` 并返回结果 |
 | `onEvent(fn)` | `stages` | `(fn: (ev) => void) => unsub` | 监听 `"stage.state"`、`"theme.changed"`、`"locale.changed"` 及 `host.stage.emit` 推送事件 |
 | `close()` | `stages` | `() => Promise<void>` | 请求宿主关闭当前舞台 WebView |
 
-### 链接行内视图
+### 交互视图
 
-普通 HTTP(S) 链接由宿主匹配。仅在用户右键选择后，离线页面才会收到这条完整 URL（含参数），不传笔记路径、正文或选区。原生网页没有插件桥。关闭卡片移除本机记录。保持展开时，按笔记、链接摘要、出现位置、插件安装和状态版本恢复。视图离开可见区会卸载，重建后实例标识会变。缺失、停用或不兼容时保留原链接。旧宿主不支持此声明。
+- 匹配条件为 `hosts`（最多 32 个小写精确主机，含非默认端口）或 `languages`（最多 16 个小写围栏语言），可同时使用。用 `block_types` 另外声明斜杠插入模板。
+- `mounts` 是入口数组，支持 `link_menu`、独占段落的 `link_button` 和 `block_button`。不声明就没有入口。旧版插件需要显式补上 `link_menu`。默认行内显示，`placements` 数组可增加 `side`（窄窗改上下）、`float` 和 `full`。布局不写入笔记。
+- 本地视图使用 `entry:"web/page.html"`。选择后收到完整 URL 或围栏语言和源码。展开状态与数据按笔记、内容摘要、出现位置、安装和版本在本机恢复。收起清除记录，缺插件保留原文。
+- 外部网页用 `source:"link"`，不填 `entry` 或 `languages`，需要 `network` 及逐项列出相同主机的 `network_domains`。宿主直接打开原链接，限制主页面同源跳转，不注入插件接口。网页子资源由浏览器加载，插件 HTTP 白名单只管插件请求。重新挂载会重新载入网站，网站登录、作品和未保存数据不由插件恢复。
+- HTML 文件查看器声明 `invoke:true` 并提供运行时入口后可调用 `invoke`、`onEvent`。入口收到 `plugin.viewer_action` 和额外的 `viewer_id`，参数不自动包含文件路径或内容。与行内视图共用以下调用限制。
 
 每张卡片使用独立的临时浏览会话。收起或卸载会取消当前请求。禁用插件或隐藏视图后，原实例失效。重新启用后可刷新或再次打开卡片。插件重新安装或状态版本变更后需重新选择。
 
-- `getInitState()` 返回 `{view_id,instance_id,url,state,state_version,dark,locale}`。`saveState(value)` 保存不超过 32 KiB 的 JSON，不保存凭据和原始链接。
+- `getInitState()` 返回 `{view_id,instance_id,url,language,code,state,state_version,dark,locale}`。`saveState(value)` 保存不超过 32 KiB 的 JSON，不保存凭据和原始链接。
 - `invoke(action,payload)` 调用入口 `plugin.inline_action`，参数为 `{view_id,instance_id,action,payload}`，不授予用户手势。每实例同时一次，开始间隔至少 100 ms，15 秒超时。动作和事件名匹配 `^[a-z0-9][a-z0-9_-]{0,47}$`。
 - `onEvent(fn)` 接收本次调用经 `host.inline.emit` 发来的 `{event,payload}`。请求载荷、响应和事件各限 64 KiB。联网只在入口使用 `host.http.request`，必须授权 `network` 并声明非空 `network_domains`，重定向同样受限。
 

@@ -16,7 +16,7 @@
 
 ## 使用离线网页查看器
 
-舞台需要联网数据时，从 `window.blockView.invoke` 到 `plugin.stage_action`，再由入口以 `network` 权限调用 `host.http.request`。文件查看器没有 `invoke`。用户点击外部链接可由前台插件用 `system:open` 调用 `host.system.open_url`。见 [联网示例](../reference/workflows.md#network)（`patterns/network`）。
+舞台需要联网数据时，从 `window.blockView.invoke` 到 `plugin.stage_action`，再由入口以 `network` 权限调用 `host.http.request`。文件查看器声明 `invoke:true` 后，使用相同的 `invoke` 和 `onEvent`，由 `plugin.viewer_action` 处理。用户点击外部链接可由前台插件用 `system:open` 调用 `host.system.open_url`。见 [联网示例](../reference/workflows.md#network)（`patterns/network`）。
 
 想让 Block 在标签页里打开任意自定义格式（如 docx、xlsx、epub、PDF、图片、音视频、3D 模型等，无论小文件还是 GB 级大文件），都照这份模板做；核心原则只有一条：**绝不把大文件 Base64 塞进 JS 内存，而是走同源 HTTP Range 流零拷贝直出**。
 

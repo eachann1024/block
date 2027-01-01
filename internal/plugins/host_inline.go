@@ -1,33 +1,69 @@
 package plugins
 
 import (
+	"block/internal/files"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"block/internal/media"
 )
 
-// Inline views are local plugin documents. A match only offers a menu item.
+// Views describe content. Only explicit mounts contribute editor actions.
 type InlineViewContrib struct {
 	ID            string        `json:"id"`
 	Title         LocalizedText `json:"title"`
-	Entry         string        `json:"entry"`
+	Entry         string        `json:"entry,omitempty"`
+	Source        string        `json:"source,omitempty"`
+	Mounts        []string      `json:"mounts,omitempty"`
+	Placements    []string      `json:"placements,omitempty"`
+	Languages     []string      `json:"languages,omitempty"`
 	Hosts         []string      `json:"hosts"`
 	StateVersion  int           `json:"state_version"`
 	DefaultHeight int           `json:"default_height,omitempty"`
 }
 
 func (v InlineViewContrib) validate(m *Manifest) error {
-	if clean, err := validateStageEntryPath(v.Entry); err != nil || clean != v.Entry || strings.ContainsAny(v.Entry, "?#%") || !strings.HasSuffix(v.Entry, ".html") {
+	if v.Source == "link" {
+		if v.Entry != "" || len(v.Languages) != 0 || !m.HasDeclaredPermission(PermNetwork) {
+			return errors.New("source link requires network, hosts and no entry or languages")
+		}
+		for _, host := range v.Hosts {
+			if !slices.Contains(m.NetworkDomains, host) {
+				return errors.New("source link requires each host in network_domains")
+			}
+		}
+	} else if v.Source != "" {
+		return errors.New("unknown inline view source")
+	} else if clean, err := validateStageEntryPath(v.Entry); err != nil || clean != v.Entry || strings.ContainsAny(v.Entry, "?#%") || !strings.HasSuffix(v.Entry, ".html") {
 		return errors.New("inline_views.entry must be a canonical web/*.html path")
 	}
-	if len(v.Hosts) == 0 || len(v.Hosts) > 32 {
-		return errors.New("inline_views.hosts requires 1–32 exact hosts")
+	if len(v.Languages) > 16 {
+		return errors.New("too many view languages")
+	}
+	for _, lang := range v.Languages {
+		if !blockLanguage.MatchString(lang) {
+			return fmt.Errorf("invalid view language %q", lang)
+		}
+	}
+	for i, mount := range v.Mounts {
+		valid := (mount == "block_button" && len(v.Languages) > 0) || ((mount == "link_button" || mount == "link_menu") && len(v.Hosts) > 0)
+		if !valid || slices.Contains(v.Mounts[:i], mount) {
+			return fmt.Errorf("invalid or duplicate view mount %q", mount)
+		}
+	}
+	for i, pos := range v.Placements {
+		if (pos != "side" && pos != "float" && pos != "full") || slices.Contains(v.Placements[:i], pos) {
+			return fmt.Errorf("invalid or duplicate view placement %q", pos)
+		}
+	}
+	if len(v.Hosts)+len(v.Languages) == 0 || len(v.Hosts) > 32 {
+		return errors.New("inline_views.hosts requires hosts (up to 32) or languages")
 	}
 	for _, h := range v.Hosts {
 		if h == "" || strings.ContainsAny(h, "*/?#@\\") || media.ReaderHost("https://"+h+"/") != h {
@@ -47,6 +83,9 @@ func (v InlineViewContrib) validate(m *Manifest) error {
 type InlineView struct {
 	PluginID, ID, Title, Root, Entry, Key string
 	StateVersion, DefaultHeight           int
+	Mounts, Placements                    []string
+	Remote                                bool
+	viewer                                bool
 	epoch, notebook                       uint64
 }
 
@@ -54,8 +93,8 @@ func (s *Supervisor) InlineViewsReady() bool {
 	return s == nil || s.hydrated.Load()
 }
 
-func (s *Supervisor) InlineViews(host string) []InlineView {
-	if s == nil || host == "" {
+func (s *Supervisor) InlineViews(host, language string) []InlineView {
+	if s == nil || (host == "") == (language == "") {
 		return nil
 	}
 	loc := s.Locale()
@@ -71,9 +110,9 @@ func (s *Supervisor) InlineViews(host string) []InlineView {
 			continue
 		}
 		for _, v := range m.Contributes.InlineViews {
-			if slices.Contains(v.Hosts, host) && !s.hidden(m.ID, "inline_views", v.ID) {
+			if (slices.Contains(v.Hosts, host) || slices.Contains(v.Languages, language)) && !s.hidden(m.ID, "inline_views", v.ID) {
 				out = append(out, InlineView{
-					PluginID: m.ID, ID: v.ID, Title: v.Title.Resolve(loc), Root: a.InstallDir, Entry: v.Entry,
+					Mounts: v.Mounts, Placements: v.Placements, Remote: v.Source == "link", PluginID: m.ID, ID: v.ID, Title: v.Title.Resolve(loc), Root: a.InstallDir, Entry: v.Entry,
 					Key:          fmt.Sprintf("%s/%s@%d:%d", m.ID, v.ID, a.InstalledAt.UnixNano(), v.StateVersion),
 					StateVersion: v.StateVersion, DefaultHeight: v.DefaultHeight,
 					epoch: s.installEpoch[m.ID], notebook: s.notebookEpoch.Load(),
@@ -84,8 +123,24 @@ func (s *Supervisor) InlineViews(host string) []InlineView {
 	return out
 }
 
+// File viewers opt in independently. Pin the grant at page creation, never
+// look up a replacement runtime on behalf of an old document.
+func (s *Supervisor) ViewerGrant(plugin, id, root, entry string) (InlineView, bool) {
+	if s == nil {
+		return InlineView{}, false
+	}
+	s.mu.RLock()
+	v := InlineView{PluginID: plugin, ID: id, Root: root, Entry: entry, viewer: true, epoch: s.installEpoch[plugin], notebook: s.notebookEpoch.Load()}
+	s.mu.RUnlock()
+	return v, s.InlineActive(v)
+}
+
 func (s *Supervisor) InlineActive(v InlineView) bool {
-	if s == nil || s.hidden(v.PluginID, "inline_views", v.ID) {
+	kind := "inline_views"
+	if v.viewer {
+		kind = "file_viewers"
+	}
+	if s == nil || s.hidden(v.PluginID, kind, v.ID) {
 		return false
 	}
 	s.mu.RLock()
@@ -97,8 +152,16 @@ func (s *Supervisor) InlineActive(v InlineView) bool {
 		if a.Manifest.ID != v.PluginID || !a.Enabled || a.NeedsUpdate || a.InstallDir != v.Root || a.Manifest.Contributes == nil {
 			continue
 		}
+		if v.viewer {
+			for _, fv := range a.Manifest.Contributes.FileViewers {
+				if fv.ID == v.ID && fv.Entry == v.Entry && fv.Invoke {
+					return true
+				}
+			}
+			return false
+		}
 		for _, c := range a.Manifest.Contributes.InlineViews {
-			if c.ID == v.ID && c.Entry == v.Entry && c.StateVersion == v.StateVersion {
+			if c.ID == v.ID && c.Entry == v.Entry && c.StateVersion == v.StateVersion && v.Remote == (c.Source == "link") {
 				return true
 			}
 		}
@@ -130,7 +193,7 @@ func (rt *Runtime) emitInline(raw json.RawMessage) (any, *rpcError) {
 }
 
 func (s *Supervisor) InvokeInline(ctx context.Context, v InlineView, instance, action string, payload any, emit func(string, any)) (json.RawMessage, error) {
-	if !uriActionRe.MatchString(action) || instance == "" || !s.InlineActive(v) {
+	if v.Remote || !uriActionRe.MatchString(action) || instance == "" || !s.InlineActive(v) {
 		return nil, errors.New("invalid or expired inline action")
 	}
 	raw, err := json.Marshal(payload)
@@ -155,10 +218,15 @@ func (s *Supervisor) InvokeInline(ctx context.Context, v InlineView, instance, a
 		return nil, errors.New("inline view changed")
 	}
 	// Do not grant user-gesture privileges to an embedded document.
-	params := map[string]any{"view_id": v.ID, "instance_id": instance, "action": action, "payload": raw}
 	var out json.RawMessage
 	ctx = context.WithValue(ctx, inlineCallKey{}, &inlineCall{ctx, instance, emit})
-	if err := rt.call(ctx, "plugin.inline_action", params, &out); err != nil {
+	method, params := viewRequest(v.ID, v.viewer, instance, action, raw)
+	started := time.Now()
+	err = rt.call(ctx, method, params, &out)
+	if s.IsDevPlugin(v.PluginID) {
+		files.LogInfof("plugin view: plugin=%s view=%s method=%s elapsed_ms=%d bytes=%d rpc_ok=%t", v.PluginID, v.ID, method, time.Since(started).Milliseconds(), len(out), err == nil)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if ctx.Err() != nil || !s.InlineActive(v) || len(out) > maxInlineMessage {
@@ -167,4 +235,62 @@ func (s *Supervisor) InvokeInline(ctx context.Context, v InlineView, instance, a
 	return out, nil
 }
 
+// Preserve JSON types across the Go -> plugin boundary. A bare []byte
+// would be encoded as a base64 string by encoding/json.
+func viewRequest(id string, viewer bool, instance, action string, raw json.RawMessage) (string, map[string]any) {
+	params := map[string]any{"view_id": id, "instance_id": instance, "action": action, "payload": raw}
+	if viewer {
+		params["viewer_id"] = id
+		return "plugin.viewer_action", params
+	}
+	return "plugin.inline_action", params
+}
+
 type inlineCallKey struct{}
+
+// CheckViewBridges runs only on request in the isolated plugin checker.
+// Require a response AND a correlated event, so a default {} cannot pass.
+func (rt *Runtime) CheckViewBridges(ctx context.Context) error {
+	count := 0
+	check := func(id, method string) error {
+		count++
+		var heard atomic.Bool
+		call := &inlineCall{ctx: ctx, instance: fmt.Sprintf("check-%d", count), emit: func(name string, _ any) {
+			if name == "ready" {
+				heard.Store(true)
+			}
+		}}
+		_, args := viewRequest(id, method == "plugin.viewer_action", call.instance, "check", json.RawMessage(`{"probe":42}`))
+		var result struct {
+			OK    bool `json:"ok"`
+			Probe int  `json:"probe"`
+		}
+		if err := rt.call(context.WithValue(ctx, inlineCallKey{}, call), method, args, &result); err != nil {
+			return fmt.Errorf("%s %s: %w", method, id, err)
+		}
+		if !result.OK || result.Probe != 42 || !heard.Load() {
+			return fmt.Errorf("%s %s: check must emit ready for this instance and return {ok:true,probe:payload.probe}", method, id)
+		}
+		return nil
+	}
+	if c := rt.manifest.Contributes; c != nil {
+		for _, v := range c.InlineViews {
+			if v.Source != "link" {
+				if err := check(v.ID, "plugin.inline_action"); err != nil {
+					return err
+				}
+			}
+		}
+		for _, v := range c.FileViewers {
+			if v.Invoke {
+				if err := check(v.ID, "plugin.viewer_action"); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if count == 0 {
+		return errors.New("no local views or opted-in viewers to probe")
+	}
+	return nil
+}
