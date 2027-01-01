@@ -227,14 +227,23 @@ func paintSwatch(p *ui.Painter, r ui.Rect, s theme.SkinSwatch, pal theme.Palette
 	}
 }
 
+// Reserve the ring and paper gap even when inactive so previews stay still on selection.
+func appearanceTileFrame(p *ui.Painter, r ui.Rect, ink ui.Color, selected bool, line, radius float32) ui.Rect {
+	inset := line + theme.Space2
+	if selected {
+		p.Stroke(r, ink, radius+inset, line)
+	}
+	return ui.Rect{X: r.X + inset, Y: r.Y + inset, W: max(0, r.W-2*inset), H: max(0, r.H-2*inset)}
+}
+
 // Landscape coordinates use the 100 × 36 design grid inside the selection ring.
 func paintAccentTile(p *ui.Painter, r ui.Rect, scene model.AccentColor, ink, paper ui.Color, selected, hovered bool) {
+	r = appearanceTileFrame(p, r, ink, selected, 1.5, theme.RadiusMD)
 	bg, relief := paper.Mix(ink, .13), ink
 	if selected {
-		p.Stroke(r, ink, theme.RadiusLG, 1.5)
-		const inset = 3
-		r = ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}
-		bg, relief = ink, paper
+		// Keep white lettering legible even when the dark palette has a pastel swatch.
+		bg = theme.AccentSwatch(scene, false).Mix(theme.OceanLight.Text, .18)
+		relief = theme.OceanLight.Paper.Alpha(.7)
 	}
 	if hovered {
 		bg = bg.Mix(relief, .08)

@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
@@ -243,7 +242,7 @@ func accentTiles(c *ui.Context, id, label string, active *int, options []bui.Seg
 	bui.Probe(track, id)
 	track.Children(func() {
 		for i, opt := range options {
-			item := seg.Segment(i).Width(accentTileWidth).Height(theme.HeightLarge).Center().
+			item := seg.Segment(i).Width(accentTileWidth).Height(theme.SettingsRowHeight).Center().Padding(0, 0, 0, theme.Space8).
 				Radius(theme.RadiusLG).Label(opt.Label).Cursor(ui.CursorPointer)
 			bui.Probe(item, opt.ID)
 			selected, hovered := i == *active, item.Hovered()
@@ -252,20 +251,12 @@ func accentTiles(c *ui.Context, id, label string, active *int, options []bui.Seg
 			fg := ink.Mix(pal.Text, .28)
 			if selected {
 				fg = theme.OceanLight.AccentText
-				if pal.Dark {
-					fg = theme.OceanDark.AccentText
-				}
 			}
 			item.Draw(func(p *ui.Painter, r ui.Rect) {
 				paintAccentTile(p, r, accentTileColors[i], ink, pal.Paper, selected, hovered)
 			})
 			item.Children(func() {
 				bui.ControlText(c, opt.Label, theme.FontBody, theme.LineBody, theme.WeightTitle).TextColor(fg)
-				if selected {
-					ui.Box(c).Absolute().Right(theme.Space8).Top((theme.HeightLarge - theme.IconMicro) / 2).Children(func() {
-						icons.DrawStroke(c, icons.Check, theme.IconMicro, fg)
-					})
-				}
 			})
 		}
 	})
@@ -477,26 +468,23 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, deco model.Bran
 						// Resolve colors at paint time so offscreen tiles skip the work
 						// and draw closures do not retain an entire palette per tile.
 						btn.Children(func() {
-							ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+							ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
 								// The picture is the control: its edge shows hover and selection.
 								ui.Box(c).FillWidth().Height(themeTileHeight).Draw(func(p *ui.Painter, r ui.Rect) {
+									r = appearanceTileFrame(p, r, pal.Accent, active, theme.Space2, theme.RadiusLG)
 									paintThemeTile(p, r, choice, dark, deco)
-									edge, line := pal.Hairline, float32(1)
-									if active {
-										edge, line = pal.Accent, theme.Space2
-									} else if hovered {
+									edge := pal.Hairline
+									if hovered && !active {
 										edge = pal.TextSecondary
 									}
-									half := line / 2
-									p.Stroke(ui.Rect{X: r.X + half, Y: r.Y + half, W: max(0, r.W-line), H: max(0, r.H-line)}, edge, max(0, theme.RadiusLG-half), line)
+									p.Stroke(r, edge, theme.RadiusLG, 1)
 								})
-								ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.Center).Gap(theme.Space4).Children(func() {
-									fg := pal.Text
+								ui.Row(c).FillWidth().MinWidth(0).Center().Children(func() {
+									fg, weight := pal.TextSecondary, theme.WeightRegular
 									if active {
-										fg = pal.Accent
-										icons.DrawStroke(c, icons.Check, 14, fg)
+										fg, weight = pal.Accent, theme.WeightTitle
 									}
-									bui.FadeControlText(c, label, theme.FontSmall, theme.LineSmall, 0).MaxWidth(max(1, cellWidth-theme.Space24)).TextColor(fg)
+									bui.FadeControlText(c, label, theme.FontSmall, theme.LineSmall, weight).MaxWidth(max(1, cellWidth-theme.Space24)).TextColor(fg)
 								})
 							})
 						})
