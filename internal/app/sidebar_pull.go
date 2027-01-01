@@ -16,9 +16,11 @@ type sidebarPull struct {
 
 func (ef *EdgeFloatController) updateLeftPull(c *ui.Context, root, zone ui.Element, textLeft float32, animated, blocked bool) bool {
 	s := &ef.leftPull
-	if !animated || !c.WindowActive() {
+	// Clear the light under the open card so a quick close cannot reveal its fade.
+	enabled := animated && c.WindowActive()
+	if !enabled || ef.LeftOpen() {
 		zone.Jump("sidebar-pull", 0)
-		*s = sidebarPull{}
+		*s = sidebarPull{enabled: enabled}
 		return false
 	}
 	// Only the button tracks the pointer. For the rest of the margin request
@@ -28,15 +30,13 @@ func (ef *EdgeFloatController) updateLeftPull(c *ui.Context, root, zone ui.Eleme
 	start := textLeft - theme.Space20
 	near := ef.leftZoneHovered || (root.Hovered() && x >= 0 && x < start && y >= 0 && y < b.H &&
 		(!theme.GlassShellEnabled() || y >= glassDrawerTop))
-	if !ef.LeftOpen() {
-		root.HandleInput(func(ev ui.InputEvent) bool {
-			return ev.Kind == ui.InputPointerMove && ev.Button < 0 && (near || ev.X < start)
-		})
-	}
+	root.HandleInput(func(ev ui.InputEvent) bool {
+		return ev.Kind == ui.InputPointerMove && ev.Button < 0 && (near || ev.X < start)
+	})
 	// Track height directly, spring only the light's intensity and size.
 	s.enabled = true
 	var target float32
-	if near && !blocked && !ef.LeftOpen() {
+	if near && !blocked {
 		target = 1
 		if x > sidebarPullReach {
 			target = max(0, (start-x)/max(1, start-sidebarPullReach))
@@ -48,13 +48,12 @@ func (ef *EdgeFloatController) updateLeftPull(c *ui.Context, root, zone ui.Eleme
 }
 
 func sidebarPullTransition() ui.ElementTransition {
-	offscreen := &ui.Motion{XPercent: -100, X: -theme.Space20, Opacity: 1}
+	// Enter only. An exit copy slides behind the paper and flashes in its gutter.
 	return ui.ElementTransition{
 		Animation: &bui.PointerFollow,
 		Colors:    true,
 		Shadows:   true,
-		Enter:     offscreen,
-		Exit:      offscreen,
+		Enter:     &ui.Motion{XPercent: -100, X: -theme.Space20, Opacity: 1},
 	}
 }
 
