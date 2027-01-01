@@ -8,8 +8,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"block/assets"
 	"block/internal/files"
 	"block/internal/fuzzy"
 	"block/internal/icons"
@@ -18,6 +20,19 @@ import (
 	bui "block/internal/ui"
 
 	"github.com/egoist/mygo/ui"
+)
+
+var (
+	aiSleepingDark = sync.OnceValue(func() ui.ImageSource {
+		data, _ := assets.Read("mascot/ai-sleeping-dark.webp")
+		img, _ := ui.DecodeImage(data)
+		return img
+	})
+	aiSleepingLight = sync.OnceValue(func() ui.ImageSource {
+		data, _ := assets.Read("mascot/ai-sleeping-light.webp")
+		img, _ := ui.DecodeImage(data)
+		return img
+	})
 )
 
 // PanelRenderOptions customizes how RenderPanelWithOptions draws the AI panel
@@ -1500,10 +1515,11 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 	}
 
 	root.Children(func() {
-		local := c.renderSettingsSource(cUI, pal, &cfg)
 		if !cfg.Enabled {
+			c.renderAIDisabledState(cUI, pal, &cfg)
 			return
 		}
+		local := c.renderSettingsSource(cUI, pal, &cfg)
 		if !local {
 			renderProviders := func() {
 				bui.SettingsSectionTitleWithIcon(cUI, func() {
@@ -3368,4 +3384,105 @@ func renderSkinAIIndicator(cUI *ui.Context, pal theme.Palette, spec *theme.Theme
 				TextColor(pal.Text.Alpha(opacity)).SingleLine()
 		})
 	})
+}
+
+func (c *Controller) renderAIDisabledState(cUI *ui.Context, pal theme.Palette, cfg *model.AIProviderConfig) {
+	_, winH := cUI.Size()
+	if winH <= 0 {
+		winH = 760
+	}
+	stageH := max(float32(360), winH-theme.TitleBarHeight-theme.Space24*3)
+	col := ui.Column(cUI.Key("ai-disabled-stage")).FillWidth().MinWidth(0).MinHeight(stageH).AlignItems(ui.Center)
+	bui.Probe(col, "ai-disabled-stage")
+	col.Children(func() {
+		ui.Box(cUI).FillWidth().Grow(theme.EmptyLiftTop).Shrink(1)
+		ui.Column(cUI).MaxWidth(theme.EmptyStateWidth).MinWidth(0).AlignItems(ui.Center).PaddingX(theme.Space16).Children(func() {
+			img := aiSleepingLight()
+			if pal.Dark {
+				img = aiSleepingDark()
+			}
+			if img != nil {
+				ui.Image(cUI.Key("ai-disabled-mascot"), img).Size(244, 184).Fit(ui.Contain).Shrink(0).IgnoreInput(true)
+			} else {
+				icons.Mascot(cUI, icons.MascotAIDisabled, theme.EmptyMascotSize)
+			}
+			ui.Text(cUI, theme.Tr("AI 正在休眠", "AI is resting")).
+				FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
+				FontWeight(theme.WeightTitle).TextColor(pal.Text).
+				Margin(theme.Space12, 0, 0, 0)
+			ui.Text(cUI, theme.Tr("随时唤醒，支持按需选择供应商或本机工具。", "Wake it up anytime with your own provider or local CLI.")).
+				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				TextColor(pal.TextSecondary).TextAlign(ui.Center).
+				Margin(theme.Space6, 0, 0, 0)
+
+			ui.Box(cUI).Margin(theme.Space20, 0, 0, 0).Children(func() {
+				btn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
+					ID:       "ai-enable-cta",
+					Label:    theme.Tr("启用 AI", "Enable AI"),
+					Style:    bui.ButtonPrimary,
+					Pill:     true,
+					Height:   theme.HeightLarge,
+					PaddingX: theme.Space20,
+					LeadingCustom: func(size float32, colors theme.IconColors, _ bool) {
+						ui.Box(cUI).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+							paintPowerGlyph(p, r, colors.Line)
+						})
+					},
+				})
+				if btn.Clicked() {
+					cfg.Enabled = true
+					_ = c.SaveProviderConfig(*cfg)
+				}
+			})
+
+			ui.Row(cUI).FillWidth().MaxWidth(440).Wrap().Justify(ui.Center).AlignItems(ui.Center).
+				Gap(theme.Space20).Margin(theme.Space24, 0, 0, 0).Padding(theme.Space16, 0, 0, 0).
+				BorderWidth(1, 0, 0, 0).BorderColor(pal.SettingsNeutral().RowDivider).
+				Children(func() {
+					caps := []struct {
+						icon  icons.Icon
+						label string
+					}{
+						{icons.Sparkles, theme.Tr("润色与总结", "Polish & summarize")},
+						{icons.FindSearch, theme.Tr("检索笔记", "Search notes")},
+						{icons.ToolTerminal, theme.Tr("本机 Agent", "Local agents")},
+					}
+					for _, capItem := range caps {
+						ui.Row(cUI).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
+							icons.Draw(cUI, capItem.icon, theme.IconAction, pal.DuoIconColors(pal.Accent))
+							ui.Text(cUI, capItem.label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+								TextColor(pal.TextSecondary).SingleLine()
+						})
+					}
+				})
+		})
+		ui.Box(cUI).FillWidth().Grow(theme.EmptyLiftBottom).Shrink(1)
+	})
+}
+
+func paintPowerGlyph(p *ui.Painter, r ui.Rect, fg ui.Color) {
+	if r.W <= 0 || r.H <= 0 {
+		return
+	}
+	s := min(r.W, r.H)
+	cx, cy := r.X+r.W/2, r.Y+r.H/2
+	rad := s * 0.34
+	sw := max(float32(1.4), s*0.105)
+	var arc ui.Path
+	// Open power arc leaving a clean notch at the top for the vertical stem.
+	const steps = 28
+	start := -math.Pi/2 + 0.58
+	end := 3*math.Pi/2 - 0.58
+	for i := 0; i <= steps; i++ {
+		t := start + (end-start)*float64(i)/steps
+		x := cx + rad*float32(math.Cos(t))
+		y := cy + s*0.04 + rad*float32(math.Sin(t))
+		if i == 0 {
+			arc.MoveTo(x, y)
+		} else {
+			arc.LineTo(x, y)
+		}
+	}
+	p.StrokePath(&arc, sw, fg)
+	p.Line(cx, cy-rad*1.05, cx, cy-rad*0.1, sw, fg)
 }

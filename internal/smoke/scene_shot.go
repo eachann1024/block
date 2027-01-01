@@ -562,6 +562,17 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		if pt, ok := bui.TargetCenter("annotation-model-trigger"); ok {
 			tt.ClickAt(pt.X, pt.Y)
 		}
+	case "settings-ai-disabled":
+		cfg := ws.AI().ProviderConfig()
+		cfg.Enabled = false
+		if err := ws.AI().SaveProviderConfig(cfg); err != nil {
+			return SceneShotResult{}, err
+		}
+		ws.OpenSettings("ai")
+		tt.Frame()
+		tt.Advance(200 * time.Millisecond)
+		tt.Frame()
+		tt.Frame()
 	case "settings-ai-models":
 		ws.AI().SeedModelManagerPreview()
 		ws.OpenSettings("ai")
