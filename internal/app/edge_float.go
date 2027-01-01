@@ -151,7 +151,8 @@ func (ef *EdgeFloatController) PrepareFrame(
 	activeSess *editor.Session,
 ) (canLeft, canRight bool, leftInset, rightInset float32) {
 	blocked := aiImmersive || w.IsPageHistoryOpen() || w.exportCtrl.IsOpen() || w.modals.HasActiveModal()
-	canLeft = !blocked && layout.SidebarYielded && !layout.SidebarDrawer
+	// A manually collapsed sidebar and one that yielded to the editor share the same edge preview.
+	canLeft = !blocked && !layout.SidebarDocked && !layout.SidebarDrawer
 	canRight = !blocked && !inSettings && w.ai.IsOpen() && !layout.ChatDocked
 
 	if ef.active == edgeSideLeft && !canLeft {
@@ -190,7 +191,7 @@ func (ef *EdgeFloatController) PrepareFrame(
 	}
 
 	// Pure floating overlay: opening or closing an edge card never pushes or reflows
-	// the main editor column; only keep a static 10px edge clearance when a yielded panel
+	// the main editor column; only keep a static 10px edge clearance when a hidden panel
 	// exposes an edge hot-zone so the 54px block-handle gutter never overlaps the 8px hot-zone.
 	if (canLeft || layout.SidebarDrawer) && activeSess != nil {
 		naturalMargin := (layout.MainWidth - activeSess.OuterFlowWidth()) * 0.5
