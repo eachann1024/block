@@ -811,18 +811,22 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					chipOrActionPressed = true
 				}
 			}
-			if current.path != "" && (file.Path == "" || file.Read != nil || file.Unavailable != "") {
-				row := ui.Column(cUI.Key("ai-external-file")).FillWidth().Gap(theme.Space6)
+			showChip := current.path != "" && file.Unavailable == "" && (file.Path == "" || file.Read != nil)
+			if current.path != "" && file.Unavailable != "" {
+				row := ui.Column(cUI.Key("ai-external-file")).FillWidth()
 				row.Children(func() {
-					c.renderContextRow(cUI, pal, current, choice, !busy && (strings.TrimSpace(draft) != "" || len(atts) > 0))
+					bui.FadeText(cUI, file.Unavailable).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 				})
 				if row.PressedInside() {
 					chipOrActionPressed = true
 				}
 			}
-			if sel != nil || len(refs) > 0 || len(skills) > 0 {
+			if showChip || sel != nil || len(refs) > 0 || len(skills) > 0 {
 				tagRow := ui.Row(cUI.Key("ai-composer-tags")).FillWidth().Gap(theme.Space6).Wrap()
 				tagRow.Children(func() {
+					if showChip {
+						c.renderContextChip(cUI, pal, current, fullscreen)
+					}
 					if sel != nil {
 						c.renderSelectionChip(cUI, pal, sel)
 					}
@@ -834,6 +838,15 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					}
 				})
 				if tagRow.PressedInside() {
+					chipOrActionPressed = true
+				}
+			}
+			if showChip && choice.mode == externalConfirm && !busy && (strings.TrimSpace(draft) != "" || len(atts) > 0) {
+				row := ui.Column(cUI.Key("ai-external-file")).FillWidth().Gap(theme.Space6)
+				row.Children(func() {
+					c.renderContextConfirm(cUI, pal, file, choice)
+				})
+				if row.PressedInside() {
 					chipOrActionPressed = true
 				}
 			}
@@ -1241,17 +1254,9 @@ func (c *Controller) renderSelectionChip(cUI *ui.Context, pal theme.Palette, sel
 	})
 }
 
-func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id string, isRef bool, name string, fullscreen bool) {
+func (c *Controller) composerChip(cUI *ui.Context, pal theme.Palette, id string, right float32) ui.Element {
 	ais := pal.AISurface()
-	label := name
-	ic := icons.Note
-	if isRef {
-		label = filepath.Base(name)
-	} else {
-		label = "/" + name
-		ic = icons.Sparkles
-	}
-	chip := ui.Row(cUI.Key(id)).Height(theme.HeightCompact).MaxWidthPercent(100).MinWidth(0).Padding(0, theme.Space4, 0, theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).Radius(theme.RadiusMD)
+	chip := ui.Row(cUI.Key(id)).Height(theme.HeightCompact).MaxWidthPercent(100).MinWidth(0).Padding(0, right, 0, theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).Radius(theme.RadiusMD)
 	hovered := chip.Hovered()
 	border := ais.CapsuleBorder
 	bg := ais.CapsuleBG
@@ -1264,13 +1269,30 @@ func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id stri
 	} else {
 		bui.AnimateSurfaceColors(chip, bg, border, true)
 	}
+	return chip
+}
+
+func composerChipLabel(cUI *ui.Context, pal theme.Palette, ic icons.Icon, label string, hovered, fullscreen bool) {
 	labelFont := theme.FontSmall
 	if fullscreen {
 		labelFont = theme.FontBody
 	}
+	icons.DrawAnimated(cUI, ic, theme.IconAction, pal.DuoIconColors(pal.Accent), hovered).Shrink(0)
+	ui.Text(cUI, label).FontSize(labelFont).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+}
+
+func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id string, isRef bool, name string, fullscreen bool) {
+	label := name
+	ic := icons.Note
+	if isRef {
+		label = filepath.Base(name)
+	} else {
+		label = "/" + name
+		ic = icons.Sparkles
+	}
+	chip := c.composerChip(cUI, pal, id, theme.Space4)
 	chip.Children(func() {
-		icons.DrawAnimated(cUI, ic, theme.IconAction, pal.DuoIconColors(pal.Accent), hovered)
-		ui.Text(cUI, label).FontSize(labelFont).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+		composerChipLabel(cUI, pal, ic, label, chip.Hovered(), fullscreen)
 		xBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 			ID:       id + "-x",
 			Label:    theme.Tr("移除 ", "Remove ") + label,
@@ -1399,18 +1421,14 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette, cente
 	}
 }
 
-func (c *Controller) renderContextRow(u *ui.Context, pal theme.Palette, current composerContext, choice externalChoice, canSend bool) {
+func (c *Controller) renderContextChip(u *ui.Context, pal theme.Palette, current composerContext, fullscreen bool) {
 	f := current.external
 	name := filepath.Base(current.path)
-	if f.Unavailable != "" {
-		bui.FadeText(u, f.Unavailable).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
-		return
-	}
 	label := ""
 	if f.Selection != "" {
 		label = theme.Tr("仅选区", "Selection only")
 	}
-	chip := ui.Row(u.Key("ai-external-chip")).FillWidth().Height(theme.HeightChrome).AlignItems(ui.Center).Gap(theme.Space6)
+	chip := c.composerChip(u, pal, "ai-external-chip", theme.Space8)
 	bui.Probe(chip, "ai-external-chip")
 	tip := theme.Tr("每次发最新文本给模型，只读且不加入笔记本。", "Sends latest text each time. Read-only, outside notebook.")
 	if f.Editable && f.Selection != "" {
@@ -1426,15 +1444,10 @@ func (c *Controller) renderContextRow(u *ui.Context, pal theme.Palette, current 
 		tip = theme.Tr("提供路径，首条消息可附已存 Markdown。", "Shares path. First message may include saved Markdown.")
 	}
 	chip.Children(func() {
-		target := ui.ButtonBase(u.Key("ai-context-open")).Justify(ui.Start).Grow(1).Shrink(1).MinWidth(0).FillHeight().Gap(theme.Space6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(theme.Tr("打开 ", "Open ") + name)
+		target := ui.ButtonBase(u.Key("ai-context-open")).Justify(ui.Start).Grow(1).Shrink(1).MinWidth(0).FillHeight().Gap(theme.Space4).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(theme.Tr("打开 ", "Open ") + name)
 		bui.Tooltip(u, target, current.path+"\n"+tip)
 		target.Children(func() {
-			color := pal.Text
-			if target.Hovered() {
-				color = pal.Accent
-			}
-			icons.Draw(u, leading, theme.IconRow, pal.DuoIconColors(pal.TextSecondary)).Shrink(0)
-			ui.Text(u, name).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(color).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+			composerChipLabel(u, pal, leading, name, chip.Hovered(), fullscreen)
 		})
 		if target.Clicked() {
 			c.openComposerItem(current)
@@ -1448,19 +1461,20 @@ func (c *Controller) renderContextRow(u *ui.Context, pal theme.Palette, current 
 			bui.Tooltip(u, glyph, hint)
 		}
 	})
-	if choice.mode == externalConfirm && canSend {
-		msg := theme.Tr("向模型发送最新正文？后续沿用。", "Send latest text to this model now and in future?")
-		if f.Selection != "" {
-			msg = theme.Tr("只向模型发送选区？", "Send only the selection to this model?")
-		}
-		ui.Text(u, msg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
-		ui.Row(u).FillWidth().Justify(ui.End).Children(func() {
-			include, skip := bui.InlineConfirm(u, bui.InlineConfirmOptions{ID: "ai-external", ConfirmLabel: theme.Tr("附上并发送", "Attach & send"), CancelLabel: theme.Tr("仅发问题", "Send without file")})
-			if include {
-				c.sendExternalChoice(choice.key, externalInclude)
-			} else if skip {
-				c.sendExternalChoice(choice.key, externalSkip)
-			}
-		})
+}
+
+func (c *Controller) renderContextConfirm(u *ui.Context, pal theme.Palette, f ExternalFile, choice externalChoice) {
+	msg := theme.Tr("向模型发送最新正文？后续沿用。", "Send latest text to this model now and in future?")
+	if f.Selection != "" {
+		msg = theme.Tr("只向模型发送选区？", "Send only the selection to this model?")
 	}
+	ui.Text(u, msg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+	ui.Row(u).FillWidth().Justify(ui.End).Children(func() {
+		include, skip := bui.InlineConfirm(u, bui.InlineConfirmOptions{ID: "ai-external", ConfirmLabel: theme.Tr("附上并发送", "Attach & send"), CancelLabel: theme.Tr("仅发问题", "Send without file")})
+		if include {
+			c.sendExternalChoice(choice.key, externalInclude)
+		} else if skip {
+			c.sendExternalChoice(choice.key, externalSkip)
+		}
+	})
 }
