@@ -10491,7 +10491,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				})
 			}
 
-			// Scheme A Edge-Summoned Floating Sidebar / AI Cards & Colored Edge Hot-Zones.
+			// Paint the pull behind the drawer. The root sensor below samples the
+			// pointer after the editor has laid out its text column.
+			if canEdgeLeft {
+				w.edgeFloat.paintLeftPull(c, dockGap)
+			}
 			w.edgeFloat.RenderBodyOverlays(
 				c, body, w, vpW, inSettings, canEdgeLeft, canEdgeRight,
 				stSnap, activeNB, notebooks, entries, activeTab, activeSess, fileIcons,
@@ -10540,23 +10544,14 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, true, nil, nil, fileIcons, reveal)
 					}
 				})
-				if !glassShell {
-					renderEdgeHotZone(
-						c,
-						"edge-hotzone-left",
-						false,
-						theme.Tr("收起侧栏", "Collapse sidebar"),
-						func() {
-							w.ToggleSidebar(vpW)
-						},
-					)
-				}
 			}
 		})
 
-		if glassShell {
-			w.edgeFloat.RenderRootLeftHotZone(c, w, canEdgeLeft, layout.SidebarDrawer && !aiImmersive, activeSess, vpW)
+		var textLeft float32
+		if canEdgeLeft && noteEditorLive && !inSettings && activeStage == nil && !mindMapFS {
+			textLeft = activeSess.BodyTextLeft()
 		}
+		w.edgeFloat.renderLeftEdge(c, root, w, canEdgeLeft, layout.SidebarDrawer && !aiImmersive, activeSess, vpW, textLeft)
 
 		if solidHeader.Valid() {
 			tbProps.dockLeft = layout.SidebarWidth

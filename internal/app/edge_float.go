@@ -26,14 +26,16 @@ const (
 	glassDrawerTop         = theme.GlassCapsuleHeight + 2*theme.GlassShellPad
 )
 
-// EdgeFloatController drives Scheme A's left/right window-edge hot-zones,
+// EdgeFloatController drives the left/right window-edge hot-zones,
 // left-edge dwell summoning with outline-hover priority, instant right-edge summoning,
 // rounded Ocean Paper floating Sidebar / AI cards, and handle-safe editor insets.
 type EdgeFloatController struct {
 	active                   edgeFloatSide
 	leaveStart               time.Time
 	leftDwellStart           time.Time
+	leftPull                 sidebarPull
 	leftOutlineCooldownUntil time.Time
+	leftOutlineHovered       bool
 	suppressLeftUntilLeave   bool
 	suppressRightUntilLeave  bool
 	openDocRev               uint64
@@ -209,7 +211,7 @@ func (ef *EdgeFloatController) PrepareFrame(
 }
 
 // RenderBodyOverlays tracks edge dwell / leave timing on the workspace split body
-// and renders the rounded floating Sidebar / AI cards plus the left/right colored edge hot-zones.
+// and renders the rounded floating Sidebar / AI cards and the right edge hot-zone.
 func (ef *EdgeFloatController) RenderBodyOverlays(
 	c *ui.Context,
 	body ui.Element,
@@ -225,18 +227,11 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	activeSess *editor.Session,
 	fileIcons workspaceFileIcons,
 ) {
-	if !canLeft && !canRight {
-		ef.leftZoneHovered = false
-		ef.rightZoneHovered = false
-		ef.leftDwellStart = time.Time{}
-		return
-	}
-	if !canLeft {
-		ef.leftZoneHovered = false
-		ef.leftDwellStart = time.Time{}
-	}
 	if !canRight {
 		ef.rightZoneHovered = false
+		if !canLeft {
+			return
+		}
 	}
 
 	if !c.WindowActive() {
@@ -290,37 +285,11 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 
 	editorBusy := activeSess != nil && activeSess.IsBusyForEdgeFloat()
 	editorScrolling := activeSess != nil && activeSess.IsScrollingRecently(now)
-	outlineActive := activeSess != nil && activeSess.IsOutlineHovered()
-	if outlineActive {
-		ef.leftOutlineCooldownUntil = now.Add(outlineEdgeCooldownDur)
-	}
-	leftOutlineBlocked := outlineActive || (!ef.leftOutlineCooldownUntil.IsZero() && now.Before(ef.leftOutlineCooldownUntil))
-	if !ef.leftOutlineCooldownUntil.IsZero() && !now.Before(ef.leftOutlineCooldownUntil) {
-		ef.leftOutlineCooldownUntil = time.Time{}
-	}
 
-	renderHotZones := func() {
-		if canLeft && !glassShell {
-			ef.leftZoneHovered = renderEdgeHotZone(
-				c,
-				"edge-hotzone-left",
-				false,
-				theme.Tr("贴边展开侧栏", "Show sidebar at edge"),
-				func() {
-					ef.leftDwellStart = time.Time{}
-					if ef.active == edgeSideLeft {
-						ef.closeSide(w, edgeSideLeft, true)
-					} else {
-						ef.openSide(edgeSideLeft, activeSess, true)
-					}
-					c.Invalidate()
-				},
-			)
-		}
-
+	renderRightZone := func() {
 		if canRight {
 			prevHover := ef.rightZoneHovered
-			ef.rightZoneHovered = renderEdgeHotZone(
+			rightZone := renderEdgeHotZone(
 				c,
 				"edge-hotzone-right",
 				true,
@@ -334,6 +303,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 					c.Invalidate()
 				},
 			)
+			ef.rightZoneHovered = rightZone.Hovered()
 			if ef.rightZoneHovered && !prevHover && ef.active != edgeSideRight &&
 				!ef.suppressRightUntilLeave && !ef.primaryDown && !editorBusy && !editorScrolling {
 				ef.openSide(edgeSideRight, activeSess, true)
@@ -342,55 +312,27 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 		}
 	}
 
-	// When no card is open, render the narrow edge hot-zones before the floating
+	// When no card is open, render the right hot-zone before the floating
 	// cards without attaching flagTrackPointer to the full workspace body.
-	hotZonesRendered := false
+	rightZoneRendered := false
 	if ef.active == edgeSideNone {
-		renderHotZones()
-		hotZonesRendered = true
+		renderRightZone()
+		rightZoneRendered = true
 	}
 
-	inLeftZone := canLeft && ((inVertBounds && leftEdgeHotZoneContainsX(px, glassShell)) || ef.leftZoneHovered)
 	inRightZone := canRight && ((inVertBounds && px >= bodyW-theme.EdgeHotZoneWidth && px <= bodyW) || ef.rightZoneHovered)
 
-	if !inLeftZone {
-		ef.suppressLeftUntilLeave = false
-	}
 	if !inRightZone {
 		ef.suppressRightUntilLeave = false
 	}
 
-	// 1. Edge hover summoning: left edge uses a quiet dwell timer and yields to outline rail hover + cooldown
-	// (handled at root level in Glass mode by RenderRootLeftHotZone); right edge remains instant when not scrolling/busy.
-	if !glassShell {
-		if inLeftZone && ef.active != edgeSideLeft && !ef.suppressLeftUntilLeave && !ef.primaryDown && !editorBusy {
-			if leftOutlineBlocked {
-				ef.leftDwellStart = time.Time{}
-				if !outlineActive && !ef.leftOutlineCooldownUntil.IsZero() {
-					c.After(ef.leftOutlineCooldownUntil.Sub(now) + 5*time.Millisecond)
-				}
-			} else {
-				if ef.leftDwellStart.IsZero() {
-					ef.leftDwellStart = now
-					c.After(edgeFloatDwellDuration + 5*time.Millisecond)
-					c.Invalidate()
-				} else if elapsed := now.Sub(ef.leftDwellStart); elapsed >= edgeFloatDwellDuration {
-					ef.openSide(edgeSideLeft, activeSess, true)
-					c.Invalidate()
-				} else {
-					c.After(edgeFloatDwellDuration - elapsed + 5*time.Millisecond)
-				}
-			}
-		} else {
-			ef.leftDwellStart = time.Time{}
-		}
-	}
+	// Right-edge summoning remains instant.
 	if inRightZone && ef.active != edgeSideRight && !ef.suppressRightUntilLeave && !ef.primaryDown && !editorBusy && !editorScrolling {
 		ef.openSide(edgeSideRight, activeSess, true)
 		c.Invalidate()
 	}
 
-	// 2. Active card hold / 160ms leave-grace state machine.
+	// Active card hold and leave grace.
 	switch ef.active {
 	case edgeSideLeft:
 		inCardCorridor := (inVertBounds && px <= cardInset+leftCardW+theme.EdgeFloatHoverBuffer) || ef.cardHovered || ef.leftZoneHovered
@@ -446,7 +388,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	efPal := pal.EdgeFloat()
 	ef.cardHovered = false
 
-	// 3. Rounded Floating Left Sidebar Card.
+	// Floating left sidebar.
 	if canLeft && ef.active == edgeSideLeft {
 		c.Key("edge-float-sidebar")
 		cardBox := ui.Row(c).Absolute().
@@ -455,6 +397,8 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 			Bind(&ef.leftCardHandle)
 		if inSettings {
 			cardBox.TransformOrigin(0.10, 0).Transition(bui.SettingsDrawerGenieTransition())
+		} else if !ef.leftPull.at.IsZero() {
+			cardBox.Transition(sidebarPullTransition())
 		} else {
 			cardBox.Transition(bui.EdgeFloatCardTransition(false))
 		}
@@ -482,7 +426,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 		}
 	}
 
-	// 4. Rounded Floating Right AI Card.
+	// Floating right AI card.
 	if canRight && ef.active == edgeSideRight {
 		c.Key("edge-float-ai")
 		aiBox := ui.Column(c).Absolute().
@@ -505,129 +449,100 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 		})
 	}
 
-	// 5. Invisible Left & Right Edge Hot-Zones (rendered here when a card is open).
-	if !hotZonesRendered {
-		renderHotZones()
+	// Keep the right hot-zone above the open card.
+	if !rightZoneRendered {
+		renderRightZone()
 	}
 }
 
-// RenderRootLeftHotZone renders the Liquid Glass left window-edge sensor directly
-// inside root (outside body's GlassShellPad) so window x=0..6px stays live for hover
-// and click without bleeding into the paper card.
-func (ef *EdgeFloatController) RenderRootLeftHotZone(
-	c *ui.Context,
-	w *Workspace,
-	canLeft bool,
-	drawerOpen bool,
-	activeSess *editor.Session,
-	vpW float32,
-) {
-	if !theme.GlassShellEnabled() {
-		return
-	}
-	if drawerOpen {
-		renderEdgeHotZoneIn(
-			c,
-			"edge-hotzone-left",
-			false,
-			true,
-			theme.Tr("收起侧栏", "Collapse sidebar"),
-			func() {
-				w.ToggleSidebar(vpW)
-			},
-		)
-		return
-	}
+// Both shells place the six-pixel sensor at the window edge, outside the
+// editor's hit chain. Only the glass shell extends up beside the titlebar.
+func (ef *EdgeFloatController) renderLeftEdge(c *ui.Context, root ui.Element, w *Workspace, canLeft, drawer bool, sess *editor.Session, vpW, textLeft float32) {
 	if !canLeft {
+		ef.leftZoneHovered = false
+		ef.leftDwellStart = time.Time{}
+		ef.leftPull = sidebarPull{}
+		ef.leftOutlineHovered = false
+		ef.leftOutlineCooldownUntil = time.Time{}
+		ef.suppressLeftUntilLeave = false
+		if drawer {
+			renderEdgeHotZone(c, "edge-hotzone-left", false, theme.Tr("收起侧栏", "Collapse sidebar"), func() {
+				w.ToggleSidebar(vpW)
+			})
+		}
 		return
 	}
+	zone := renderEdgeHotZone(c, "edge-hotzone-left", false, theme.Tr("贴边展开侧栏", "Show sidebar at edge"), func() {
+		if ef.LeftOpen() {
+			ef.closeSide(w, edgeSideLeft, true)
+		} else {
+			ef.openSide(edgeSideLeft, sess, true)
+		}
+		c.Invalidate()
+	})
+	// Body overlays checked the card corridor before the root was built.
+	if hovered := zone.Hovered(); hovered != ef.leftZoneHovered {
+		ef.leftZoneHovered = hovered
+		if ef.LeftOpen() {
+			c.Invalidate()
+		}
+	}
+	if !ef.leftZoneHovered {
+		ef.suppressLeftUntilLeave = false
+	}
+
 	now := c.Now()
-	editorBusy := activeSess != nil && activeSess.IsBusyForEdgeFloat()
-	outlineActive := activeSess != nil && activeSess.IsOutlineHovered()
-	if outlineActive {
+	disabled := !c.WindowActive() || ef.suppressLeftUntilLeave || bui.PrimaryPointerDown(c) || (sess != nil && sess.IsBusyForEdgeFloat())
+	outline := sess != nil && sess.IsOutlineHovered()
+	if ef.leftOutlineHovered && !outline {
 		ef.leftOutlineCooldownUntil = now.Add(outlineEdgeCooldownDur)
 	}
-	leftOutlineBlocked := outlineActive || (!ef.leftOutlineCooldownUntil.IsZero() && now.Before(ef.leftOutlineCooldownUntil))
-	prevHover := ef.leftZoneHovered
-	ef.leftZoneHovered = renderEdgeHotZoneIn(
-		c,
-		"edge-hotzone-left",
-		false,
-		true,
-		theme.Tr("贴边展开侧栏", "Show sidebar at edge"),
-		func() {
-			ef.leftDwellStart = time.Time{}
-			if ef.active == edgeSideLeft {
-				ef.closeSide(w, edgeSideLeft, true)
-			} else {
-				ef.openSide(edgeSideLeft, activeSess, true)
-			}
-			c.Invalidate()
-		},
-	)
-	if ef.leftZoneHovered != prevHover {
-		c.Invalidate()
+	ef.leftOutlineHovered = outline
+	cooling := outline || now.Before(ef.leftOutlineCooldownUntil)
+	animated := textLeft > 0 && !c.Preferences().ReduceMotion
+	near := ef.updateLeftPull(c, root, zone, textLeft, animated, disabled || cooling)
+	if cooling && !outline && (near || ef.leftZoneHovered) {
+		c.After(ef.leftOutlineCooldownUntil.Sub(now))
 	}
-	if ef.leftZoneHovered && ef.active != edgeSideLeft && !ef.suppressLeftUntilLeave && !ef.primaryDown && !editorBusy {
-		if leftOutlineBlocked {
-			ef.leftDwellStart = time.Time{}
-			if !outlineActive && !ef.leftOutlineCooldownUntil.IsZero() {
-				c.After(ef.leftOutlineCooldownUntil.Sub(now) + 5*time.Millisecond)
-			}
-		} else if ef.leftDwellStart.IsZero() {
-			ef.leftDwellStart = now
-			c.After(edgeFloatDwellDuration + 5*time.Millisecond)
-			c.Invalidate()
-		} else if elapsed := now.Sub(ef.leftDwellStart); elapsed >= edgeFloatDwellDuration {
-			ef.openSide(edgeSideLeft, activeSess, true)
-			c.Invalidate()
-		} else {
-			c.After(edgeFloatDwellDuration - elapsed + 5*time.Millisecond)
-		}
-	} else if !ef.leftZoneHovered {
+	if !ef.leftZoneHovered || ef.LeftOpen() || disabled || cooling {
 		ef.leftDwellStart = time.Time{}
+		return
 	}
+	if ef.leftDwellStart.IsZero() {
+		ef.leftDwellStart = now
+	}
+	wait := edgeFloatDwellDuration - now.Sub(ef.leftDwellStart)
+	if animated {
+		wait = max(wait, ef.leftPull.untilReady(now))
+	}
+	if wait > 0 {
+		c.After(wait)
+		return
+	}
+	ef.openSide(edgeSideLeft, sess, true)
+	c.Invalidate()
 }
 
 // renderEdgeHotZone is the invisible window-edge sensor that summons a
 // floating card; it draws nothing so the edge stays clean.
-func renderEdgeHotZone(c *ui.Context, zoneID string, rightEdge bool, label string, onClick func()) bool {
-	return renderEdgeHotZoneIn(c, zoneID, rightEdge, false, label, onClick)
-}
-
-func renderEdgeHotZoneIn(c *ui.Context, zoneID string, rightEdge bool, inRoot bool, label string, onClick func()) bool {
-	pad := float32(0)
-	glass := theme.GlassShellEnabled()
-	if glass && !inRoot {
-		pad = theme.GlassShellPad
-	}
-	zoneW := theme.EdgeHotZoneWidth + pad
-	if !rightEdge {
-		if glass {
-			zoneW = theme.EdgeHotZoneGlassWidth
-		} else {
-			zoneW = theme.EdgeHotZoneLeftSolid
-		}
-	}
-	zone := ui.ButtonBase(c.Key(zoneID)).Absolute().Width(zoneW).
-		Cursor(ui.CursorPointer).KeepFocus().Label(label)
-	if glass && inRoot {
-		zone.Top(theme.GlassShellPad).Bottom(theme.GlassShellPad)
-	} else {
-		zone.Top(0).Bottom(0)
-	}
+func renderEdgeHotZone(c *ui.Context, zoneID string, rightEdge bool, label string, onClick func()) ui.Element {
+	zone := ui.ButtonBase(c.Key(zoneID)).Absolute().Cursor(ui.CursorPointer).KeepFocus().Label(label)
 	if rightEdge {
-		zone.Right(-pad)
-	} else if inRoot {
-		zone.Left(0)
+		pad := float32(0)
+		if theme.GlassShellEnabled() {
+			pad = theme.GlassShellPad
+		}
+		zone.Right(-pad).Top(0).Bottom(0).Width(theme.EdgeHotZoneWidth + pad)
+	} else if theme.GlassShellEnabled() {
+		zone.Left(0).Top(theme.GlassShellPad).Bottom(theme.GlassShellPad).Width(theme.EdgeHotZoneGlassWidth)
 	} else {
-		zone.Left(-pad)
+		zone.Left(0).Top(TitlebarHeight).Bottom(0).Width(theme.EdgeHotZoneLeftSolid)
 	}
 	bui.Probe(zone, zoneID)
 	if zone.Clicked() && onClick != nil {
 		onClick()
 	}
-	return zone.Hovered()
+	return zone
 }
 
 func (w *Workspace) renderFloatingSidebarCard(

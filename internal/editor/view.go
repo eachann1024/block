@@ -186,6 +186,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	}
 	s.updateFullBodyWidth()
 	s.column = s.layoutColumn(vp, ticks)
+	s.edgeTextLeft = animEdgeL + s.column.left + s.leftContentGutter()
 	commentAtLayout := s.commentAnchor
 	wasInMargin := s.frameAnnotations.railWidth >= annotationCardMinWidth
 	s.frameAnnotations = s.placeAnnotations(c, editorBounds.X+animEdgeL, canvasWidth)

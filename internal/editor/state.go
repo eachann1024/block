@@ -404,6 +404,7 @@ type Session struct {
 	column                 editorColumn
 
 	// Edge-float safe insets & scroll suppression
+	edgeTextLeft       float32
 	edgeInsetLeft      float32
 	edgeInsetRight     float32
 	edgeLastScrollY    float32

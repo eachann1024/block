@@ -27,6 +27,14 @@ func (s *Session) OuterFlowWidth() float32 {
 	return s.outerFlowWidth()
 }
 
+// BodyTextLeft returns the laid-out, unindented text edge in window coordinates.
+func (s *Session) BodyTextLeft() float32 {
+	if s.editorRect.W <= 0 || s.edgeTextLeft <= 0 {
+		return 0
+	}
+	return s.editorRect.X + s.edgeTextLeft
+}
+
 // DocRevision returns the monotonic document mutation counter used to detect active typing.
 func (s *Session) DocRevision() uint64 {
 	return s.docRevAtomic.Load()
