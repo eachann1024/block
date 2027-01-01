@@ -190,9 +190,8 @@ func (ef *EdgeFloatController) PrepareFrame(
 		}
 	}
 
-	// Pure floating overlay: opening or closing an edge card never pushes or reflows
-	// the main editor column; only keep a static 10px edge clearance when a hidden panel
-	// exposes an edge hot-zone so the 54px block-handle gutter never overlaps the 8px hot-zone.
+	// Keep the block handles clear of the edge pull without reflowing the
+	// editor when the drawer opens or closes.
 	if (canLeft || layout.SidebarDrawer) && activeSess != nil {
 		naturalMargin := (layout.MainWidth - activeSess.OuterFlowWidth()) * 0.5
 		if naturalMargin < theme.EdgeFloatSafeClear {
@@ -456,8 +455,8 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	}
 }
 
-// Both shells place the six-pixel sensor at the window edge, outside the
-// editor's hit chain. Only the glass shell extends up beside the titlebar.
+// The closed editor exposes the whole pull. Keep only the narrow edge
+// sensor over an open drawer so the first row and disclosure buttons work.
 func (ef *EdgeFloatController) renderLeftEdge(c *ui.Context, root ui.Element, w *Workspace, canLeft, drawer bool, sess *editor.Session, vpW, textLeft float32) {
 	if !canLeft {
 		ef.leftZoneHovered = false
@@ -481,6 +480,15 @@ func (ef *EdgeFloatController) renderLeftEdge(c *ui.Context, root ui.Element, w 
 		}
 		c.Invalidate()
 	})
+	animated := textLeft > 0 && !c.Preferences().ReduceMotion
+	if animated && !ef.LeftOpen() {
+		zone.Width(sidebarPullReach)
+		if theme.GlassShellEnabled() {
+			zone.HitTest(func(x, y float32, r ui.Rect) bool {
+				return x-r.X < theme.EdgeHotZoneGlassWidth || y-r.Y >= glassDrawerTop
+			})
+		}
+	}
 	// Body overlays checked the card corridor before the root was built.
 	if hovered := zone.Hovered(); hovered != ef.leftZoneHovered {
 		ef.leftZoneHovered = hovered
@@ -488,8 +496,10 @@ func (ef *EdgeFloatController) renderLeftEdge(c *ui.Context, root ui.Element, w 
 			c.Invalidate()
 		}
 	}
-	if !ef.leftZoneHovered {
-		ef.suppressLeftUntilLeave = false
+	if ef.suppressLeftUntilLeave && !ef.leftZoneHovered {
+		// On Escape, Hovered still describes the previous narrow sensor.
+		x, y, _ := zone.PointerPosition()
+		ef.suppressLeftUntilLeave = animated && x >= 0 && x < sidebarPullReach && y >= 0 && y < zone.Bounds().H
 	}
 
 	now := c.Now()
@@ -500,7 +510,6 @@ func (ef *EdgeFloatController) renderLeftEdge(c *ui.Context, root ui.Element, w 
 	}
 	ef.leftOutlineHovered = outline
 	cooling := outline || now.Before(ef.leftOutlineCooldownUntil)
-	animated := textLeft > 0 && !c.Preferences().ReduceMotion
 	near := ef.updateLeftPull(c, root, zone, textLeft, animated, disabled || cooling)
 	if cooling && !outline && (near || ef.leftZoneHovered) {
 		c.After(ef.leftOutlineCooldownUntil.Sub(now))
