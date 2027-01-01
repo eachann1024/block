@@ -557,6 +557,7 @@ type SegmentOption struct {
 	Badge    string
 	Disabled bool
 	DotColor *ui.Color
+	Leading  func(c *ui.Context, fg ui.Color)
 	Spinning bool
 	Tooltip  string
 }
@@ -665,6 +666,8 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 				ui.Row(c.Key("seg-content")).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Children(func() {
 					if opt.Spinning {
 						ui.Spinner(c.Key("seg-spinner")).FontSize(theme.FontMeta).TextColor(pal.Accent).Label(opt.Label)
+					} else if opt.Leading != nil {
+						opt.Leading(c, col)
 					} else if opt.DotColor != nil {
 						ui.Box(c.Key("seg-dot")).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
 							Radius(theme.RadiusPill).Background(*opt.DotColor).Shrink(0)

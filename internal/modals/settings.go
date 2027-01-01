@@ -598,13 +598,13 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 
 	glassShell := theme.GlassShellEnabled()
 	styleNavRow := func(btn ui.Element, active, hovered, pressed bool) {
-		if glassShell {
-			bui.GlassListRowSurface(btn, active || pressed, false)
-			if hovered && !active && !pressed {
+		if active {
+			bui.EditorialNavActiveSurface(btn, pal)
+		} else if glassShell {
+			bui.GlassListRowSurface(btn, pressed, false)
+			if hovered && !pressed {
 				btn.Background(pal.Hover)
 			}
-		} else if active {
-			btn.Background(pal.Selected).Border(1, pal.SelectedBorder)
 		} else if pressed || hovered {
 			btn.Background(pal.Hover).Border(0.5, ui.Transparent)
 		} else {
@@ -670,7 +670,14 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						if disabled {
 							icon.Opacity(theme.DisabledOpacity)
 						}
-						icon.Children(func() { ent.DrawIcon(c, theme.IconRow, pal.DuoIconColors(fg), ent.Lit || active || hovered || pressed) })
+						icon.Children(func() {
+							// Keep installed plugin icons quiet and monochrome at rest so built-in nav stays calm.
+							lit := active || hovered || pressed
+							if !child && ent.Lit {
+								lit = true
+							}
+							ent.DrawIcon(c, theme.IconRow, pal.DuoIconColors(fg), lit)
+						})
 					}
 					label := ent.Title
 					if ent.Beta {
@@ -735,7 +742,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						active := tab == spec.id
 						navID := "settings-tab-" + spec.id
 						title := theme.Tr(spec.zh, spec.en)
-						btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
+						btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, theme.Space10).Gap(theme.Space8).
 							AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 							Label(title).Transition(bui.CascadeRowTransition(i))
 						hovered := btn.Hovered()
@@ -1008,6 +1015,9 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 
 	root := ui.Column(c.Key("settings-page")).Grow(1).MinWidth(0).Fill().Background(canvasBG).
 		TabStop(false).FocusRing(false).Bind(&m.settingsFocusHandle)
+	root.Draw(func(p *ui.Painter, r ui.Rect) {
+		bui.PaintEditorialBackdrop(p, r, pal, c.Preferences().HighContrast)
+	})
 	bui.ApplyUIFontFeatures(root)
 	bui.Probe(root, "settings-page")
 
@@ -1080,12 +1090,40 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		padTop += theme.GlassTopOverlayClear
 	}
 
+	builtinEditorial := tab == "appearance" || tab == "ai" || tab == "folders" || tab == "shortcuts" || tab == "about"
+	if builtinEditorial && !listing {
+		padTop = theme.Space12
+		contentGap = theme.Space12
+		if theme.GlassShellEnabled() && !showCloseBtn {
+			padTop += theme.GlassTopOverlayClear
+		}
+	}
 	root.Children(func() {
 		bui.Scroll(c.Key(scrollID), scroll).Grow(1).MinHeight(0).MinWidth(0).Fill().
-			Background(canvasBG).Padding(padTop, padX, padBottom, padX).AlignItems(ui.Center).Children(func() {
+			Background(ui.Transparent).Padding(padTop, padX, padBottom, padX).AlignItems(ui.Center).Children(func() {
 			ui.Column(c.Key("settings-content")).FillWidth().MinWidth(0).MaxWidth(contentWidth).
 				Gap(contentGap).Children(func() {
-				if !hideBodyHeader {
+				if builtinEditorial {
+					ui.Row(c.Key("settings-editorial-top-row")).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.End).Gap(theme.Space8).Children(func() {
+						seal := theme.Tr("松烟夜", "Pine Ink")
+						if !pal.Dark {
+							seal = theme.Tr("生宣昼", "Raw Paper")
+						}
+						bui.SettingsEditorialSeal(c, seal)
+						if showCloseBtn {
+							backBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
+								ID:       "settings-back",
+								Label:    theme.Tr("返回", "Back"),
+								Tooltip:  theme.Tr("关闭设置", "Close settings"),
+								Variant:  bui.IconChrome,
+								IconSize: theme.IconInline,
+							})
+							if backBtn.Clicked() {
+								m.CloseSettings()
+							}
+						}
+					})
+				} else if !hideBodyHeader {
 					ui.Column(c.Key("settings-header-wrap")).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 						header := ui.Row(c.Key("settings-header")).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12)
 						header.Children(func() {
@@ -1245,7 +1283,13 @@ func (m *Manager) notifySettingsTabChanged(previous, current string) {
 
 func (m *Manager) renderSettingsAITab(c *ui.Context) {
 	pal := theme.Ocean()
-	ui.Column(c.Key("settings-ai-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
+	ui.Column(c.Key("settings-ai-body")).FillWidth().Gap(theme.Space20).Children(func() {
+		bui.SettingsEditorialHeader(
+			c,
+			theme.Tr("AI Agent", "AI Agent"),
+			theme.Tr("API 供应商、默认模型与本机 Agent", "API providers, default model & local agents"),
+			nil,
+		)
 		if m.RenderAISettings != nil {
 			m.RenderAISettings(c)
 		} else {
@@ -1264,6 +1308,7 @@ func (m *Manager) renderSettingsAITab(c *ui.Context) {
 
 func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 	pal := theme.Ocean()
+	ed := pal.Editorial()
 	uPal := pal.UpdaterColors()
 	st := m.currentState()
 
@@ -1284,137 +1329,134 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 		waitingForStable = snap.WaitingForStable
 	}
 
-	ui.Column(c.Key("settings-about-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
-		// Card 1: Brand, Version & Updates.
-		bui.SettingsSection(c, func() {
-			bui.SettingsRowFrame(ui.Row(c.Key("settings-about-brand-row"))).
-				Padding(theme.Space12, 0, theme.Space12, 0).Justify(ui.SpaceBetween).Children(func() {
-				ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space12).Children(func() {
-					ui.Box(c).Size(48, 48).Radius(theme.RadiusLG).Clip().Shrink(0).Children(func() {
-						ui.Image(c.Key("settings-about-emblem"), aboutLogo()).Fill().Fit(ui.Cover)
-					})
-					ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Start).Children(func() {
-						ui.Text(c, "Block").FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
-							FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
+	body := ui.Column(c.Key("settings-about-body")).FillWidth().MinWidth(0).Gap(theme.Space20)
+	width := body.Bounds().W
+	if width <= 0 {
+		if winW, _ := c.Size(); winW > 0 {
+			width = max(1, winW-theme.SidebarDefaultWidth-2*theme.SettingsPagePad)
+		}
+	}
+	twoCol := width <= 0 || width >= bui.EditorialTwoColMinW
 
-						ui.Row(c).MaxWidthPercent(100).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-							copied := !m.aboutCopiedAt.IsZero() && time.Since(m.aboutCopiedAt) < 1400*time.Millisecond
-							verLabel := fmt.Sprintf("v%s", curVer)
-							verFG := pal.TextSecondary
-							verBG := pal.CodeBG
-							verBD := pal.Hairline
-							if copied {
-								verLabel = fmt.Sprintf("%s v%s", theme.Tr("已复制", "Copied"), curVer)
-								verFG = pal.Success
-								verBG = pal.SuccessSurface
-								verBD = ui.Transparent
-							}
-							verBtn := ui.ButtonBase(c.Key("settings-about-version")).Padding(theme.MonoChipPadY, theme.MonoChipPadX).
-								MinWidth(0).Shrink(1).AlignItems(ui.Center).Justify(ui.Center).
-								Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(verLabel)
-							verHover := verBtn.Hovered()
-							verPress := verBtn.Pressed()
-							if !copied {
-								if verPress {
-									verBG = pal.Selected
-								} else if verHover {
-									verBG = pal.Hover
-								}
-							}
-							if theme.GlassShellEnabled() && !copied {
-								bui.GlassControlSurface(verBtn, verHover, verPress, false)
-							} else {
-								bui.AnimateSurfaceColors(verBtn, verBG, verBD, true)
-							}
-							bui.TactileButton(verBtn, verHover, verPress, false)
-							bui.Probe(verBtn, "settings-about-version")
-							verBtn.Children(func() {
-								ui.Text(c, verLabel).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-									FontWeight(theme.WeightMono).TextColor(verFG).MaxWidthPercent(100).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").TruncateMiddle()
-							})
-							if verBtn.Clicked() {
-								c.Services().WriteClipboard("v" + curVer)
-								m.aboutCopiedAt = time.Now()
-								time.AfterFunc(1450*time.Millisecond, m.requestRedraw)
-							}
-
-							badgeLabel := theme.Tr("稳定版", "Stable")
-							badgeBG := uPal.BadgeAccentBG
-							badgeFG := uPal.BadgeAccentFG
-							if instCh == updater.ReleaseNightly {
-								badgeLabel = theme.Tr("长青版", "Evergreen")
-								badgeBG = uPal.BadgeGoodBG
-								badgeFG = uPal.BadgeGoodFG
-							}
-							badge := ui.Row(c.Key("settings-about-channel-badge")).
-								Height(theme.Space20).PaddingX(theme.Space8).
-								AlignItems(ui.Center).Justify(ui.Center).
-								Radius(theme.RadiusPill).Background(badgeBG).Shrink(0)
-							bui.Probe(badge, "settings-about-channel-badge")
-							badge.Children(func() {
-								ui.Text(c, badgeLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-									FontWeight(theme.WeightControl).TextColor(badgeFG).SingleLine()
-							})
-						})
-					})
+	body.Children(func() {
+		// Colophon hero: real app emblem, serif title, copyable version, channel pill & update action.
+		bui.SettingsRowFrame(ui.Row(c.Key("settings-about-brand-row"))).
+			Padding(theme.Space6, 0, theme.Space16, 0).Justify(ui.SpaceBetween).Wrap().
+			BorderWidth(0, 0, 1, 0).BorderColor(ed.RuleLine).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space12).Children(func() {
+				ui.Box(c).Size(48, 48).Radius(theme.RadiusLG).Clip().Shrink(0).Children(func() {
+					ui.Image(c.Key("settings-about-emblem"), aboutLogo()).Fill().Fit(ui.Cover)
 				})
+				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Start).Children(func() {
+					ui.Text(c, "Block").Font(theme.EditorialSerifFont()).
+						FontSize(theme.FontPage).FixedLineHeight(theme.LinePage).
+						FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
 
-				ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-					if snap.HasActionableUpdate() {
-						btnLabel := fmt.Sprintf(theme.Tr("更新至 v%s", "Update to v%s"), snap.LatestVersion)
-						if snap.Status == updater.StatusReady {
-							btnLabel = fmt.Sprintf(theme.Tr("重启至 v%s", "Restart for v%s"), snap.LatestVersion)
+					ui.Row(c).MaxWidthPercent(100).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+						copied := !m.aboutCopiedAt.IsZero() && time.Since(m.aboutCopiedAt) < 1400*time.Millisecond
+						verLabel := fmt.Sprintf("v%s", curVer)
+						verFG := pal.TextSecondary
+						verBG := ed.SlipBG
+						verBD := ed.SlipBorder
+						if copied {
+							verLabel = fmt.Sprintf("%s v%s", theme.Tr("已复制", "Copied"), curVer)
+							verFG = pal.Success
+							verBG = pal.SuccessSurface
+							verBD = ui.Transparent
 						}
-						btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-							ID: "settings-open-updater", Label: btnLabel, Style: bui.ButtonLink, LeadingDot: true,
-							Height: theme.HeightCompact, PaddingX: theme.Space10, CompactText: true,
+						verBtn := ui.ButtonBase(c.Key("settings-about-version")).Padding(theme.MonoChipPadY, theme.MonoChipPadX).
+							MinWidth(0).Shrink(1).AlignItems(ui.Center).Justify(ui.Center).
+							Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(verLabel)
+						verHover := verBtn.Hovered()
+						verPress := verBtn.Pressed()
+						if !copied {
+							if verPress {
+								verBG = pal.Selected
+							} else if verHover {
+								verBG = pal.Hover
+							}
+						}
+						bui.AnimateSurfaceColors(verBtn, verBG, verBD, true)
+						bui.TactileButton(verBtn, verHover, verPress, false)
+						bui.Probe(verBtn, "settings-about-version")
+						verBtn.Children(func() {
+							ui.Text(c, verLabel).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								FontWeight(theme.WeightMono).TextColor(verFG).MaxWidthPercent(100).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").TruncateMiddle()
 						})
-						if btn.Clicked() {
-							m.OpenUpdater()
+						if verBtn.Clicked() {
+							c.Services().WriteClipboard("v" + curVer)
+							m.aboutCopiedAt = time.Now()
+							time.AfterFunc(1450*time.Millisecond, m.requestRedraw)
 						}
-					} else {
-						checking := snap.Status == updater.StatusChecking
-						btnLabel := theme.Tr("检查更新", "Check for updates")
-						if checking {
-							btnLabel = theme.Tr("检查中…", "Checking…")
+
+						badgeLabel := theme.Tr("稳定版", "Stable")
+						badgeBG := uPal.BadgeAccentBG
+						badgeFG := uPal.BadgeAccentFG
+						if instCh == updater.ReleaseNightly {
+							badgeLabel = theme.Tr("长青版", "Evergreen")
+							badgeBG = uPal.BadgeGoodBG
+							badgeFG = uPal.BadgeGoodFG
 						}
-						refIc := icons.Refresh
-						btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-							ID:       "settings-check-updates",
-							Label:    btnLabel,
-							Leading:  &refIc,
-							Style:    bui.ButtonSecondary,
-							Disabled: checking,
-							Loading:  checking,
-							Height:   theme.HeightChrome,
-							PaddingX: theme.Space10,
+						badge := ui.Row(c.Key("settings-about-channel-badge")).
+							Height(theme.Space20).PaddingX(theme.Space8).
+							AlignItems(ui.Center).Justify(ui.Center).
+							Radius(theme.RadiusPill).Background(badgeBG).Shrink(0)
+						bui.Probe(badge, "settings-about-channel-badge")
+						badge.Children(func() {
+							ui.Text(c, badgeLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+								FontWeight(theme.WeightControl).TextColor(badgeFG).SingleLine()
 						})
-						if btn.Clicked() {
-							m.OpenUpdaterAndCheck()
-						}
-					}
+					})
 				})
 			})
 
-			chModes := []updater.ReleaseChannel{updater.ReleaseStable, updater.ReleaseNightly}
-			chIdx := max(slices.Index(chModes, relCh), 0)
-			installing := snap.Status == updater.StatusInstalling
-			bui.SettingsRow(c, theme.Tr("更新通道", "Update channel"), func() {
-				if bui.SegmentedControl(c, "settings-update-channel-seg", &chIdx, []bui.SegmentOption{
-					{ID: "settings-upd-ch-stable", Label: theme.Tr("稳定版", "Stable"), Disabled: installing},
-					{ID: "settings-upd-ch-nightly", Label: theme.Tr("长青版", "Evergreen"), Disabled: installing},
-				}) {
-					picked := chModes[chIdx]
-					if m.Updater != nil {
-						m.Updater.SetReleaseChannel(picked)
-					} else {
-						m.mutateState(func(s *model.AppState) {
-							s.UpdateChannel = string(picked)
-						})
+			ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+				if snap.HasActionableUpdate() {
+					btnLabel := fmt.Sprintf(theme.Tr("更新至 v%s", "Update to v%s"), snap.LatestVersion)
+					if snap.Status == updater.StatusReady {
+						btnLabel = fmt.Sprintf(theme.Tr("重启至 v%s", "Restart for v%s"), snap.LatestVersion)
+					}
+					btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+						ID: "settings-open-updater", Label: btnLabel, Style: bui.ButtonLink, LeadingDot: true,
+						Height: theme.HeightCompact, PaddingX: theme.Space10, CompactText: true,
+					})
+					if btn.Clicked() {
+						m.OpenUpdater()
+					}
+				} else {
+					checking := snap.Status == updater.StatusChecking
+					btnLabel := theme.Tr("检查更新", "Check for updates")
+					if checking {
+						btnLabel = theme.Tr("检查中…", "Checking…")
+					}
+					refIc := icons.Refresh
+					btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+						ID:       "settings-check-updates",
+						Label:    btnLabel,
+						Leading:  &refIc,
+						Style:    bui.ButtonSecondary,
+						Disabled: checking,
+						Loading:  checking,
+						Height:   theme.HeightChrome,
+						PaddingX: theme.Space10,
+					})
+					if btn.Clicked() {
+						m.OpenUpdaterAndCheck()
 					}
 				}
 			})
+		})
 
+		renderLeft := func() {
+			bui.SettingsEditorialSectionRule(
+				c,
+				func() { bui.EditorialGlyphBox(c, "branch", theme.IconMicro, pal.TextSecondary) },
+				theme.Tr("更新通道", "Update channel"),
+				nil,
+			)
+			chModes := []updater.ReleaseChannel{updater.ReleaseStable, updater.ReleaseNightly}
+			chIdx := max(slices.Index(chModes, relCh), 0)
+			installing := snap.Status == updater.StatusInstalling
 			hintText := ""
 			showStayNightly := false
 			switch {
@@ -1424,64 +1466,63 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 				hintText = fmt.Sprintf(theme.Tr("已回稳定版，v%s 起恢复更新", "Stable updates resume at v%s."), curVer)
 				showStayNightly = true
 			}
-			if hintText != "" {
-				hintRow := ui.Row(c.Key("settings-update-channel-hint")).
-					FillWidth().MinWidth(0).Margin(0, 0, theme.Space12, 0).
-					Padding(theme.Space10, theme.Space12).Gap(theme.Space12).
-					AlignItems(ui.Center).Justify(ui.SpaceBetween)
-				if theme.GlassShellEnabled() {
-					hintBG := pal.Warning.Alpha(0.08)
-					if relCh == updater.ReleaseNightly {
-						hintBG = pal.Success.Alpha(0.08)
+			bui.SettingsEditorialRowStacked(c, nil, hintText, true, func() {
+				if bui.SegmentedControlWithOptions(c, "settings-update-channel-seg", &chIdx, []bui.SegmentOption{
+					{ID: "settings-upd-ch-stable", Label: theme.Tr("稳定版", "Stable"), Disabled: installing},
+					{ID: "settings-upd-ch-nightly", Label: theme.Tr("长青版", "Evergreen"), Disabled: installing},
+				}, bui.SegmentedControlOptions{FillWidth: true}) {
+					picked := chModes[chIdx]
+					if m.Updater != nil {
+						m.Updater.SetReleaseChannel(picked)
+					} else {
+						m.mutateState(func(s *model.AppState) { s.UpdateChannel = string(picked) })
 					}
-					hintRow.Radius(theme.RadiusListG).Background(hintBG)
-				} else {
-					hintRow.Radius(theme.RadiusLG).Background(pal.Shell)
 				}
-				bui.Probe(hintRow, "settings-update-channel-hint")
-				hintRow.Children(func() {
-					ui.Text(c, hintText).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
-					if showStayNightly {
+				if showStayNightly {
+					hintRow := ui.Row(c.Key("settings-update-channel-hint")).
+						FillWidth().MinWidth(0).Padding(theme.Space6, theme.Space8).Gap(theme.Space8).
+						AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(theme.RadiusSM).Background(pal.WarningSurface)
+					bui.Probe(hintRow, "settings-update-channel-hint")
+					hintRow.Children(func() {
+						ui.Text(c, hintText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 						stayBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-							ID:          "settings-stay-nightly",
-							Disabled:    installing,
-							Label:       theme.Tr("保留长青版", "Stay on Evergreen"),
-							Style:       bui.ButtonSecondary,
-							Height:      theme.HeightChrome,
-							PaddingX:    theme.Space10,
-							CompactText: true,
+							ID: "settings-stay-nightly", Disabled: installing,
+							Label: theme.Tr("保留长青版", "Stay on Evergreen"), Style: bui.ButtonSecondary,
+							Height: theme.HeightChrome, PaddingX: theme.Space10, CompactText: true,
 						})
 						if stayBtn.Clicked() {
 							if m.Updater != nil {
 								m.Updater.SetReleaseChannel(updater.ReleaseNightly)
 							} else {
-								m.mutateState(func(s *model.AppState) {
-									s.UpdateChannel = string(updater.ReleaseNightly)
-								})
+								m.mutateState(func(s *model.AppState) { s.UpdateChannel = string(updater.ReleaseNightly) })
 							}
 						}
-					}
-				})
-			}
+					})
+				}
+			})
 
 			autoDownloadOn := st.UpdateAutoDownload
 			if m.Updater != nil {
 				autoDownloadOn = snap.AutoDownload
 			}
 			autoDownloadLabel := theme.Tr("自动下载更新", "Auto-download updates")
-			bui.SettingsRow(c.Key("settings-about-auto-download"), autoDownloadLabel, func() {
-				if bui.TogglePill(c, "settings-update-auto-download-pill", autoDownloadLabel, &autoDownloadOn, false) {
-					enabled := autoDownloadOn
-					if m.Updater != nil {
-						m.Updater.SetAutoDownload(enabled)
-					} else {
-						m.mutateState(func(s *model.AppState) {
-							s.UpdateAutoDownload = enabled
-						})
+			bui.SettingsEditorialRow(
+				c.Key("settings-about-auto-download"),
+				func() { icons.Draw(c, icons.Download, theme.IconAction, pal.DuoIconColors(pal.TextSecondary)) },
+				autoDownloadLabel,
+				true,
+				func() {
+					if bui.TogglePill(c, "settings-update-auto-download-pill", autoDownloadLabel, &autoDownloadOn, false) {
+						enabled := autoDownloadOn
+						if m.Updater != nil {
+							m.Updater.SetAutoDownload(enabled)
+						} else {
+							m.mutateState(func(s *model.AppState) { s.UpdateAutoDownload = enabled })
+						}
 					}
-				}
-			})
+				},
+			)
 
 			srcMode := updater.NormalizeSourceMode(st.UpdateSource)
 			if m.Updater != nil {
@@ -1489,29 +1530,112 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 			}
 			srcModes := []updater.SourceMode{updater.SourceAuto, updater.SourceMirror, updater.SourceGitHub}
 			srcIdx := max(slices.Index(srcModes, srcMode), 0)
-			bui.SettingsRow(c.Key("settings-about-update-source"), theme.Tr("更新源", "Update source"), func() {
-				if bui.SegmentedControl(c, "settings-update-source-seg", &srcIdx, []bui.SegmentOption{
-					{ID: "settings-upd-src-auto", Label: theme.Tr("自动", "Auto")},
-					{ID: "settings-upd-src-mirror", Label: theme.Tr("国内加速", "Mirror")},
-					{ID: "settings-upd-src-github", Label: "GitHub"},
-				}) {
-					picked := srcModes[srcIdx]
-					if m.Updater != nil {
-						m.Updater.SetSourceMode(picked)
-					} else {
-						m.mutateState(func(s *model.AppState) {
-							s.UpdateSource = string(picked)
-						})
+			bui.SettingsEditorialRowStacked(
+				c.Key("settings-about-update-source"),
+				func() { bui.EditorialGlyphBox(c, "globe", theme.IconAction, pal.TextSecondary) },
+				theme.Tr("更新源", "Update source"),
+				false,
+				func() {
+					if bui.SegmentedControlWithOptions(c, "settings-update-source-seg", &srcIdx, []bui.SegmentOption{
+						{ID: "settings-upd-src-auto", Label: theme.Tr("自动", "Auto")},
+						{ID: "settings-upd-src-mirror", Label: theme.Tr("国内加速", "Mirror")},
+						{ID: "settings-upd-src-github", Label: "GitHub"},
+					}, bui.SegmentedControlOptions{FillWidth: true}) {
+						picked := srcModes[srcIdx]
+						if m.Updater != nil {
+							m.Updater.SetSourceMode(picked)
+						} else {
+							m.mutateState(func(s *model.AppState) { s.UpdateSource = string(picked) })
+						}
 					}
-				}
+				},
+			)
+		}
+
+		renderRight := func() {
+			bui.SettingsEditorialSectionRule(
+				c,
+				func() { icons.Draw(c, icons.ShieldCheck, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)) },
+				theme.Tr("隐私", "Privacy"),
+				nil,
+			)
+			telemetryOn := !st.TelemetryOff
+			telemetryLabel := theme.Tr("匿名使用统计", "Anonymous usage stats")
+			bui.SettingsEditorialRow(
+				c,
+				func() { bui.EditorialGlyphBox(c, "chart", theme.IconAction, pal.TextSecondary) },
+				telemetryLabel,
+				true,
+				func() {
+					if bui.TogglePill(c, "settings-about-telemetry-pill", telemetryLabel, &telemetryOn, false) {
+						off := !telemetryOn
+						m.mutateState(func(s *model.AppState) { s.TelemetryOff = off })
+					}
+				},
+			)
+			bui.SettingsEditorialRow(
+				c,
+				func() { icons.Draw(c, icons.ShieldCheck, theme.IconAction, pal.DuoIconColors(pal.TextSecondary)) },
+				theme.Tr("隐私政策", "Privacy policy"),
+				true,
+				func() {
+					privacyIc := icons.ShieldCheck
+					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+						ID:       "settings-about-privacy-policy",
+						Label:    theme.Tr("打开隐私政策", "Open privacy policy"),
+						Leading:  &privacyIc,
+						Style:    bui.ButtonSecondary,
+						Height:   theme.HeightChrome,
+						PaddingX: theme.Space10,
+					}).Clicked() {
+						c.OpenURL("https://block.cooool.top/privacy/")
+					}
+				},
+			)
+			bui.SettingsEditorialRow(
+				c,
+				func() { icons.Draw(c, icons.MessageSquare, theme.IconAction, pal.DuoIconColors(pal.TextSecondary)) },
+				theme.Tr("开源与社区", "Open source & community"),
+				false,
+				func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
+						ghIc := icons.Github
+						if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+							ID: "settings-about-github", Label: "GitHub", Leading: &ghIc,
+							Style: bui.ButtonSecondary, Height: theme.HeightChrome, PaddingX: theme.Space10,
+						}).Clicked() {
+							c.OpenURL("https://github.com/eachann1024/block")
+						}
+						fbIc := icons.MessageSquare
+						if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+							ID: "settings-about-feedback", Label: theme.Tr("反馈", "Feedback"), Leading: &fbIc,
+							Style: bui.ButtonSecondary, Height: theme.HeightChrome, PaddingX: theme.Space10,
+						}).Clicked() {
+							c.OpenURL("https://github.com/eachann1024/block/issues")
+						}
+					})
+				},
+			)
+		}
+
+		if twoCol {
+			ui.Row(c.Key("settings-about-cols")).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(theme.Space20).Children(func() {
+				ui.Column(c.Key("settings-about-left")).Grow(1).Basis(0).MinWidth(0).Children(renderLeft)
+				ui.Column(c.Key("settings-about-right")).Grow(1).Basis(0).MinWidth(0).Children(renderRight)
 			})
-		})
+		} else {
+			ui.Column(c.Key("settings-about-stack")).FillWidth().MinWidth(0).Gap(theme.Space16).Children(func() {
+				renderLeft()
+				renderRight()
+			})
+		}
 
 		if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
-			bui.SettingsGroup(c, theme.Tr("启动与关闭", "Startup and closing"), nil, func() {
+			ui.Column(c.Key("settings-about-startup")).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+				bui.SettingsEditorialSectionRule(c, nil, theme.Tr("启动与关闭", "Startup and closing"), nil)
 				launch := st.LaunchAtLogin
 				launchLabel := theme.Tr("登录时启动", "Start at login")
-				bui.SettingsRow(c, launchLabel, func() {
+				bui.SettingsEditorialRow(c, nil, launchLabel, true, func() {
 					if bui.Switch(c, "settings-launch-at-login", launchLabel, &launch) {
 						if err := systemintegration.SetAutoStart(launch); err != nil {
 							files.LogWarnf("set auto start (%v) failed: %v", launch, err)
@@ -1522,71 +1646,13 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 				})
 				tray := st.CloseToTray
 				trayLabel := theme.Tr("关窗后后台运行", "Keep running after close")
-				bui.SettingsRow(c, trayLabel, func() {
+				bui.SettingsEditorialRow(c, nil, trayLabel, false, func() {
 					if bui.Switch(c, "settings-close-to-tray", trayLabel, &tray) {
 						m.mutateState(func(s *model.AppState) { s.CloseToTray = tray })
 					}
 				})
 			})
 		}
-
-		bui.SettingsGroup(c, theme.Tr("隐私", "Privacy"), nil, func() {
-
-			telemetryOn := !st.TelemetryOff
-			telemetryLabel := theme.Tr("匿名使用统计", "Anonymous usage stats")
-			bui.SettingsRow(c, telemetryLabel, func() {
-				if bui.TogglePill(c, "settings-about-telemetry-pill", telemetryLabel, &telemetryOn, false) {
-					off := !telemetryOn
-					m.mutateState(func(s *model.AppState) {
-						s.TelemetryOff = off
-					})
-				}
-			})
-
-			bui.SettingsRow(c, theme.Tr("隐私政策", "Privacy policy"), func() {
-				privacyIc := icons.ShieldCheck
-				if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-					ID:       "settings-about-privacy-policy",
-					Label:    theme.Tr("打开隐私政策", "Open privacy policy"),
-					Leading:  &privacyIc,
-					Style:    bui.ButtonSecondary,
-					Height:   theme.HeightChrome,
-					PaddingX: theme.Space10,
-				}).Clicked() {
-					c.OpenURL("https://block.cooool.top/privacy/")
-				}
-			})
-		})
-
-		// Open Source & Community.
-		bui.SettingsSection(c, func() {
-			bui.SettingsRow(c, theme.Tr("开源与社区", "Open source & community"), func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-					ghIc := icons.Github
-					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-						ID:       "settings-about-github",
-						Label:    "GitHub",
-						Leading:  &ghIc,
-						Style:    bui.ButtonSecondary,
-						Height:   theme.HeightChrome,
-						PaddingX: theme.Space10,
-					}).Clicked() {
-						c.OpenURL("https://github.com/eachann1024/block")
-					}
-					fbIc := icons.MessageSquare
-					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-						ID:       "settings-about-feedback",
-						Label:    theme.Tr("反馈", "Feedback"),
-						Leading:  &fbIc,
-						Style:    bui.ButtonSecondary,
-						Height:   theme.HeightChrome,
-						PaddingX: theme.Space10,
-					}).Clicked() {
-						c.OpenURL("https://github.com/eachann1024/block/issues")
-					}
-				})
-			})
-		})
 	})
 }
 
@@ -2189,19 +2255,41 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 		assetsName = "assets"
 	}
 
-	ui.Column(c.Key("settings-folders-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
-		// Sidebar visibility card.
-		bui.SettingsGroup(c.Key("settings-folders-sidebar"), theme.Tr("侧栏", "Sidebar"), nil, func() {
+	ruleCount := len(st.FolderRules) + len(st.IgnoredSearchFolders)
+	if hideAssets {
+		ruleCount++
+	}
+	body := ui.Column(c.Key("settings-folders-body")).FillWidth().MinWidth(0).Gap(theme.Space20)
+	width := body.Bounds().W
+	if width <= 0 {
+		if winW, _ := c.Size(); winW > 0 {
+			width = max(1, winW-theme.SidebarDefaultWidth-2*theme.SettingsPagePad)
+		}
+	}
+	twoCol := width <= 0 || width >= bui.EditorialTwoColMinW
 
-			showRow := bui.WrappingSettingsRow(ui.Row(c.Key("folder-row-non-md")))
+	body.Children(func() {
+		sealText := fmt.Sprintf(theme.Tr("%d 条规则", "%d rules"), ruleCount)
+		bui.SettingsEditorialHeader(
+			c,
+			theme.Tr("文件夹", "Folders"),
+			theme.Tr("侧栏可见性、隐藏文件夹与搜索排除", "Sidebar visibility, hidden folders & search"),
+			func() { bui.MonoChip(c, sealText) },
+		)
+
+		renderNonMD := func() {
+			showRow := ui.Row(c.Key("folder-row-non-md")).FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
+				Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10)
 			showRow.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				bui.RecordBounds("folder-hide-non-md", r)
 				bui.RecordBounds("settings-hide-non-md", r)
 			})
 			showRow.Children(func() {
 				label := theme.Tr("显示非 Markdown 文件", "Show non-Markdown files")
-				ui.Text(c, label).
-					FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+				ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+					icons.Draw(c, icons.Note, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
+					ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).SingleLine()
+				})
 				if bui.TogglePill(c, "settings-show-non-md-pill", label, &showNonMD, false) {
 					nextHide := !showNonMD
 					m.mutateState(func(s *model.AppState) {
@@ -2210,33 +2298,56 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 					})
 				}
 			})
-
-			hiddenFilesRow := bui.WrappingSettingsRow(ui.Row(c.Key("folder-row-hidden-files")))
+		}
+		renderHidden := func() {
+			hiddenFilesRow := ui.Row(c.Key("folder-row-hidden-files")).FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
+				Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10)
 			hiddenFilesRow.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				bui.RecordBounds("folder-show-hidden-files", r)
 				bui.RecordBounds("settings-show-hidden-files", r)
 			})
 			hiddenFilesRow.Children(func() {
 				label := theme.Tr("显示隐藏项", "Show hidden items")
-				ui.Text(c, label).
-					FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+				eyeIc := icons.EyeOff
+				if showHidden {
+					eyeIc = icons.Eye
+				}
+				ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+					icons.Draw(c, eyeIc, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
+					ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).SingleLine()
+				})
 				if bui.TogglePill(c, "settings-show-hidden-files-pill", label, &showHidden, false) {
 					nextShow := showHidden
-					m.mutateState(func(s *model.AppState) {
-						s.ShowHiddenFiles = nextShow
-					})
+					m.mutateState(func(s *model.AppState) { s.ShowHiddenFiles = nextShow })
 				}
 			})
-		})
+		}
+		if twoCol {
+			ui.Row(c.Key("settings-folders-sidebar")).FillWidth().MinWidth(0).Gap(theme.Space20).Children(func() {
+				ui.Box(c).Grow(1).Basis(0).MinWidth(0).Children(renderNonMD)
+				ui.Box(c).Grow(1).Basis(0).MinWidth(0).Children(renderHidden)
+			})
+		} else {
+			ui.Column(c.Key("settings-folders-sidebar")).FillWidth().MinWidth(0).Children(func() {
+				renderNonMD()
+				renderHidden()
+			})
+		}
 
 		// Hidden folders grid.
-		hiddenWrap := ui.Column(c.Key("settings-folders-hidden")).FillWidth().MinWidth(0)
+		hiddenCount := len(st.FolderRules)
+		if hideAssets {
+			hiddenCount++
+		}
+		hiddenWrap := ui.Column(c.Key("settings-folders-hidden")).FillWidth().MinWidth(0).Gap(theme.Space10)
 		hiddenWrap.Children(func() {
-			bui.SettingsSectionTitle(c, theme.Tr("隐藏文件夹", "Hidden folders"), nil)
+			bui.SettingsEditorialSectionRule(
+				c,
+				func() { icons.Draw(c, icons.Folder, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)) },
+				theme.Tr("隐藏文件夹", "Hidden folders"),
+				func() { bui.MonoChip(c, strconv.Itoa(hiddenCount)) },
+			)
 			hiddenCol := ui.Column(c.Key("settings-folders-hidden-card")).FillWidth().MinWidth(0)
-			if theme.GlassShellEnabled() {
-				bui.GroupCardSurface(hiddenCol).Padding(theme.Space12)
-			}
 			hiddenCol.Children(func() {
 				rules := st.FolderRules
 				removeAssets := false
@@ -2311,14 +2422,16 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 		})
 
 		// Global search exclusions grid.
-		ignoreWrap := ui.Column(c.Key("settings-ignore-search")).FillWidth().MinWidth(0)
+		ignoreWrap := ui.Column(c.Key("settings-ignore-search")).FillWidth().MinWidth(0).Gap(theme.Space10)
 		bui.Probe(ignoreWrap, "settings-ignore-search")
 		ignoreWrap.Children(func() {
-			bui.SettingsSectionTitle(c, theme.Tr("搜索排除", "Search exclusions"), nil)
+			bui.SettingsEditorialSectionRule(
+				c,
+				func() { icons.Draw(c, icons.FindSearch, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)) },
+				theme.Tr("搜索排除", "Search exclusions"),
+				func() { bui.MonoChip(c, strconv.Itoa(len(st.IgnoredSearchFolders))) },
+			)
 			ignoreCol := ui.Column(c.Key("settings-ignore-search-card")).FillWidth().MinWidth(0)
-			if theme.GlassShellEnabled() {
-				bui.GroupCardSurface(ignoreCol).Padding(theme.Space12)
-			}
 			ignoreCol.Children(func() {
 				notebooks := m.knownNotebooks(st)
 				labels := searchIgnoreLabels(st.IgnoredSearchFolders, notebooks)
@@ -2741,66 +2854,142 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 		}
 	}
 
-	ui.Column(c.Key("settings-shortcuts-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
+	pal := theme.Ocean()
+	body := ui.Column(c.Key("settings-shortcuts-body")).FillWidth().MinWidth(0).Gap(theme.Space20)
+	width := body.Bounds().W
+	if width <= 0 {
+		if winW, _ := c.Size(); winW > 0 {
+			width = max(1, winW-theme.SidebarDefaultWidth-2*theme.SettingsPagePad)
+		}
+	}
+	twoCol := width <= 0 || width >= bui.EditorialTwoColMinW
+
+	body.Children(func() {
+		var hdrTrailing func()
 		if hasPlugins {
-			ui.Row(c.Key("settings-shortcuts-toolbar")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12).Children(func() {
+			hdrTrailing = func() {
 				bui.SegmentedControl(c, "settings-shortcuts-scope", &m.shortcutScope, []bui.SegmentOption{
 					{Label: theme.Tr("全部", "All")},
 					{Label: theme.Tr("内置", "Built-in")},
 					{Label: theme.Tr("插件", "Plugins")},
 				})
-				resetAll()
-			})
+			}
 		}
+		bui.SettingsEditorialHeader(
+			c,
+			theme.Tr("快捷键", "Shortcuts"),
+			theme.Tr("全局唤出、应用内与插件快捷键", "Global summon, in-app & plugin shortcuts"),
+			hdrTrailing,
+		)
 
 		m.renderShortcutConflictNotice(c)
 
-		if m.shortcutScope == 0 || m.shortcutScope == 1 {
-			var trailing func()
-			if !hasPlugins {
-				trailing = resetAll
-			}
-			bui.SettingsGroup(c.Key("settings-shortcuts-global"), theme.Tr("全局", "Global"), trailing, func() {
-				bui.SettingsRow(c, theme.Tr("全局唤出", "Global summon"), func() {
-					m.shortcutRecorderTray(c, "settings-rec-search", "global_summon", searchSpec)
+		type scEntry struct {
+			render func()
+		}
+		renderGrid := func(id string, items []scEntry) {
+			if !twoCol {
+				ui.Column(c.Key(id)).FillWidth().MinWidth(0).Children(func() {
+					for _, it := range items {
+						it.render()
+					}
 				})
-				bui.SettingsRow(c, theme.Tr("速记小窗", "Quick note"), func() {
-					m.shortcutRecorderTray(c, "settings-rec-quick", "quick_note", quickSpec)
+				return
+			}
+			ui.Column(c.Key(id)).FillWidth().MinWidth(0).Children(func() {
+				for i := 0; i < len(items); i += 2 {
+					ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space20).Children(func() {
+						ui.Box(c).Grow(1).Basis(0).MinWidth(0).Children(items[i].render)
+						if i+1 < len(items) {
+							ui.Box(c).Grow(1).Basis(0).MinWidth(0).Children(items[i+1].render)
+						} else {
+							ui.Box(c).Grow(1).Basis(0).MinWidth(0)
+						}
+					})
+				}
+			})
+		}
+
+		if m.shortcutScope == 0 || m.shortcutScope == 1 {
+			ui.Column(c.Key("settings-shortcuts-global")).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
+				bui.SettingsEditorialSectionRule(
+					c,
+					func() { bui.EditorialGlyphBox(c, "globe", theme.IconMicro, pal.TextSecondary) },
+					theme.Tr("全局", "Global"),
+					resetAll,
+				)
+				renderGrid("settings-shortcuts-global-grid", []scEntry{
+					{func() {
+						bui.SettingsEditorialRow(c, func() { bui.EditorialGlyphBox(c, "globe", theme.IconAction, pal.Accent) }, theme.Tr("全局唤出", "Global summon"), true, func() {
+							m.shortcutRecorderTray(c, "settings-rec-search", "global_summon", searchSpec)
+						})
+					}},
+					{func() {
+						bui.SettingsEditorialRow(c, func() { icons.Draw(c, icons.Note, theme.IconAction, pal.LitDuoIconColors(pal.Accent)) }, theme.Tr("速记小窗", "Quick note"), true, func() {
+							m.shortcutRecorderTray(c, "settings-rec-quick", "quick_note", quickSpec)
+						})
+					}},
 				})
 			})
 
-			bui.SettingsGroup(c.Key("settings-shortcuts-inapp"), theme.Tr("应用内", "In app"), nil, func() {
-				bui.SettingsRow(c, theme.Tr("快速打开", "Quick open"), func() {
-					m.shortcutRecorderTray(c, "settings-keycap-quick-open", "quick_open", EffectiveShortcut(st, "quick_open"))
-				})
-				bui.SettingsRow(c, theme.Tr("搜索笔记", "Search notes"), func() {
-					m.shortcutRecorderTray(c, "settings-keycap-search", "search", EffectiveShortcut(st, "search"))
-				})
-				bui.SettingsRow(c, theme.Tr("页内查找", "Find in page"), func() {
-					m.shortcutRecorderTray(c, "settings-keycap-find", "find", EffectiveShortcut(st, "find"))
-				})
-				bui.SettingsRow(c, theme.Tr("新建笔记", "New note"), func() {
-					m.shortcutRecorderTray(c, "settings-keycap-new", "new_note", EffectiveShortcut(st, "new_note"))
-				})
-				bui.SettingsRow(c, theme.Tr("切换侧栏", "Toggle sidebar"), func() {
-					m.shortcutRecorderTray(c, "settings-keycap-sidebar", "toggle_sidebar", EffectiveShortcut(st, "toggle_sidebar"))
-				})
-				if m.AIEnabled == nil || m.AIEnabled() {
-					bui.SettingsRow(c, theme.Tr("切换 AI 面板", "Toggle AI panel"), func() {
+			inApp := []scEntry{
+				{func() {
+					bui.SettingsEditorialRow(c, func() { icons.Draw(c, icons.Zap, theme.IconAction, pal.DuoIconColors(pal.TextSecondary)) }, theme.Tr("快速打开", "Quick open"), true, func() {
+						m.shortcutRecorderTray(c, "settings-keycap-quick-open", "quick_open", EffectiveShortcut(st, "quick_open"))
+					})
+				}},
+				{func() {
+					bui.SettingsEditorialRow(c, func() { icons.Draw(c, icons.FindSearch, theme.IconAction, pal.DuoIconColors(pal.TextSecondary)) }, theme.Tr("搜索笔记", "Search notes"), true, func() {
+						m.shortcutRecorderTray(c, "settings-keycap-search", "search", EffectiveShortcut(st, "search"))
+					})
+				}},
+				{func() {
+					bui.SettingsEditorialRow(c, func() { icons.Draw(c, icons.Note, theme.IconAction, pal.DuoIconColors(pal.TextSecondary)) }, theme.Tr("页内查找", "Find in page"), true, func() {
+						m.shortcutRecorderTray(c, "settings-keycap-find", "find", EffectiveShortcut(st, "find"))
+					})
+				}},
+				{func() {
+					bui.SettingsEditorialRow(c, func() { icons.Draw(c, icons.NotePlus, theme.IconAction, pal.DuoIconColors(pal.TextSecondary)) }, theme.Tr("新建笔记", "New note"), true, func() {
+						m.shortcutRecorderTray(c, "settings-keycap-new", "new_note", EffectiveShortcut(st, "new_note"))
+					})
+				}},
+				{func() {
+					bui.SettingsEditorialRow(c, func() { icons.Draw(c, icons.SidebarCollapse, theme.IconAction, pal.DuoIconColors(pal.TextSecondary)) }, theme.Tr("切换侧栏", "Toggle sidebar"), true, func() {
+						m.shortcutRecorderTray(c, "settings-keycap-sidebar", "toggle_sidebar", EffectiveShortcut(st, "toggle_sidebar"))
+					})
+				}},
+			}
+			if m.AIEnabled == nil || m.AIEnabled() {
+				inApp = append(inApp, scEntry{func() {
+					bui.SettingsEditorialRow(c, func() { icons.Draw(c, icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.TextSecondary)) }, theme.Tr("切换 AI 面板", "Toggle AI panel"), true, func() {
 						m.shortcutRecorderTray(c, "settings-keycap-ai", "toggle_ai", EffectiveShortcut(st, "toggle_ai"))
 					})
-				}
-				bui.SettingsRow(c, theme.Tr("导出", "Export"), func() {
-					m.shortcutRecorderTray(c, "settings-keycap-export", "export_image", EffectiveShortcut(st, "export_image"))
-				})
-				bui.SettingsRow(c, theme.Tr("偏好设置", "Settings"), func() {
-					bui.ShortcutKeycap(c, bui.SettingsShortcut)
-				})
+				}})
+			}
+			inApp = append(inApp,
+				scEntry{func() {
+					bui.SettingsEditorialRow(c, func() { icons.Draw(c, icons.Download, theme.IconAction, pal.DuoIconColors(pal.TextSecondary)) }, theme.Tr("导出", "Export"), true, func() {
+						m.shortcutRecorderTray(c, "settings-keycap-export", "export_image", EffectiveShortcut(st, "export_image"))
+					})
+				}},
+				scEntry{func() {
+					bui.SettingsEditorialRow(c, func() { icons.Draw(c, icons.Sliders, theme.IconAction, pal.DuoIconColors(pal.TextSecondary)) }, theme.Tr("偏好设置", "Settings"), true, func() {
+						bui.ShortcutKeycap(c, bui.SettingsShortcut)
+					})
+				}},
+			)
+			ui.Column(c.Key("settings-shortcuts-inapp")).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
+				bui.SettingsEditorialSectionRule(
+					c,
+					func() { icons.Draw(c, icons.SettingsShortcuts, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)) },
+					theme.Tr("应用内", "In app"),
+					nil,
+				)
+				renderGrid("settings-shortcuts-inapp-grid", inApp)
 			})
 		}
 
 		if (m.shortcutScope == 0 || m.shortcutScope == 2) && hasPlugins {
-			pal := theme.Ocean()
 			type pluginGroup struct {
 				id   string
 				name string
@@ -2822,18 +3011,29 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 				groups[idx].cmds = append(groups[idx].cmds, cmd)
 			}
 			for _, grp := range groups {
-				bui.SettingsGroup(c.Key("settings-shortcuts-plugin-"+grp.id), grp.name, func() {
-					ui.Text(c, theme.Tr("插件", "Plugin")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.TextSecondary).SingleLine()
-				}, func() {
+				ui.Column(c.Key("settings-shortcuts-plugin-"+grp.id)).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
+					bui.SettingsEditorialSectionRule(
+						c,
+						func() { icons.Draw(c, icons.Plug, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)) },
+						grp.name,
+						func() {
+							ui.Text(c, theme.Tr("插件", "Plugin")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+								TextColor(pal.TextSecondary).SingleLine()
+						},
+					)
+					entries := make([]scEntry, 0, len(grp.cmds))
 					for _, cmd := range grp.cmds {
+						cmd := cmd
 						action := PluginCommandShortcutAction(cmd.PluginID, cmd.CommandID)
 						eff := EffectivePluginCommandShortcut(st, cmd.PluginID, cmd.CommandID, cmd.DefaultShortcut)
 						probeID := "settings-keycap-plugin-" + cmd.PluginID + "-" + cmd.CommandID
-						bui.SettingsRow(c, cmd.Title, func() {
-							m.shortcutRecorderTray(c, probeID, action, eff)
-						})
+						entries = append(entries, scEntry{func() {
+							bui.SettingsEditorialRow(c, func() { icons.Draw(c, icons.LinkCopy, theme.IconAction, pal.DuoIconColors(pal.TextSecondary)) }, cmd.Title, false, func() {
+								m.shortcutRecorderTray(c, probeID, action, eff)
+							})
+						}})
 					}
+					renderGrid("settings-shortcuts-plugin-grid-"+grp.id, entries)
 				})
 			}
 		}

@@ -116,9 +116,14 @@ func SettingsRowFrame(el ui.Element) ui.Element {
 	if n := len(settingsSectionRows); n > 0 {
 		isFirst := settingsSectionRows[n-1] == 0
 		settingsSectionRows[n-1]++
-		if !isFirst && theme.GlassShellEnabled() {
-			el.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).
-				BorderColor(theme.Ocean().Glass(false).SettingsRowDivider)
+		if !isFirst {
+			if theme.GlassShellEnabled() {
+				el.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).
+					BorderColor(theme.Ocean().Glass(false).SettingsRowDivider)
+			} else {
+				el.BorderWidth(1, 0, 0, 0).
+					BorderColor(theme.Ocean().Editorial().RuleLine)
+			}
 		}
 	} else if settingsStandaloneHasTitle {
 		settingsStandaloneRows++

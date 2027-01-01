@@ -47,12 +47,12 @@ func FolderTile(c *ui.Context, s FolderTileSpec) (removed bool) {
 		Radius(theme.RadiusXL)
 
 	hov := tile.Hovered()
-	bg := pal.Card
-	bd := ui.Transparent
-	hasBorder := false
+	ed := pal.Editorial()
+	bg := ed.SlipBG
+	bd := ed.SlipBorder
+	hasBorder := true
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
-		hasBorder = true
 		bd = g.SettingsCardBorder
 		if pal.Dark {
 			bg = pal.Hover.Over(g.SettingsCardBG)
@@ -66,8 +66,11 @@ func FolderTile(c *ui.Context, s FolderTileSpec) (removed bool) {
 			}
 		}
 		tile.Border(theme.GlassBorderWidth, bd)
-	} else if hov {
-		bg = pal.Hover
+	} else {
+		if hov {
+			bg = ed.SlipHoverBG
+		}
+		tile.Border(1, bd)
 	}
 	AnimateSurfaceColors(tile, bg, bd, hasBorder)
 
@@ -145,7 +148,7 @@ func FolderAddTile(c *ui.Context, id, label string, anchor *ui.Rect) (clicked bo
 
 	// One DrawOver per element: dashed border, probe bounds, and optional menu anchor.
 	btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		p.StrokeDashed(r, pal.BtnBorder, theme.RadiusXL, 1)
+		p.StrokeDashed(r, pal.Editorial().SlipAddBorder, theme.RadiusXL, 1)
 		RecordBounds(id, r)
 		if anchor != nil {
 			*anchor = r

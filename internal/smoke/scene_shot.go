@@ -514,6 +514,10 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		}
 	case "settings":
 		ws.OpenSettings("appearance")
+	case "settings-shortcuts":
+		ws.OpenSettings("shortcuts")
+	case "settings-about":
+		ws.OpenSettings("about")
 	case "settings-font":
 		// Body font picker with the keyboard cursor on the row next to the checked one.
 		if err := openBodyFontPicker(ws, tt); err != nil {

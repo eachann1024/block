@@ -1506,7 +1506,9 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 		}
 		if !local {
 			renderProviders := func() {
-				bui.SettingsSectionTitle(cUI, theme.Tr("API 供应商", "API providers"), func() {
+				bui.SettingsEditorialSectionRule(cUI, func() {
+					icons.Draw(cUI, icons.Sparkles, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
+				}, theme.Tr("API 供应商", "API providers"), func() {
 					plusIcon := icons.Plus
 					addBtn := bui.SettingsTextAction(cUI, "ai-add-provider-btn", theme.Tr("添加", "Add"), &plusIcon)
 					addBtn.Label(theme.Tr("添加供应商", "Add provider"))
@@ -1529,6 +1531,8 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 						card := ui.Column(cUI.Key("prov-item-" + p.ID)).FillWidth().MinWidth(0)
 						if glassShell {
 							bui.GroupCardSurface(card).Padding(theme.Space4, theme.GlassGroupPadX)
+						} else {
+							card.BorderWidth(0, 0, 1, 0).BorderColor(pal.Editorial().RuleLine).PaddingY(theme.Space4)
 						}
 						card.Children(func() {
 							row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
@@ -1632,7 +1636,9 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 			}
 		} else {
 			// Local CLI Agents
-			bui.SettingsGroup(cUI, theme.Tr("本机 Agent", "Local agents"), func() {
+			bui.SettingsGroupWithIcon(cUI, func() {
+				icons.Draw(cUI, icons.ToolTerminal, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
+			}, theme.Tr("本机 Agent", "Local agents"), func() {
 				plusIcon := icons.Plus
 				addAgBtn := bui.SettingsTextAction(cUI, "ai-add-agent-btn", theme.Tr("添加", "Add"), &plusIcon)
 				addAgBtn.Label(theme.Tr("添加 Agent", "Add agent"))
@@ -2825,7 +2831,9 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 	if annotCfg.Model == "" {
 		lbl = theme.Tr("选择模型", "Select model")
 	}
-	bui.SettingsGroup(cUI, theme.Tr("默认模型", "Default model"), nil, func() {
+	bui.SettingsGroupWithIcon(cUI, func() {
+		icons.Draw(cUI, icons.Sliders, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
+	}, theme.Tr("默认模型", "Default model"), nil, func() {
 		bui.SettingsRow(cUI, theme.Tr("批注与插件", "Annotations & plugins"), func() {
 			if annotCfg.Provider == "" && annotCfg.Model == "" {
 				ui.Text(cUI, theme.Tr("先启用 API 供应商", "Enable an API provider")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)

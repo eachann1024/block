@@ -21,6 +21,9 @@ func paintThemeTile(p *ui.Painter, r ui.Rect, choice theme.SkinChoice, dark bool
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
+	if paintEditorialPostcard(p, r, choice, dark) {
+		return
+	}
 	s := theme.PreviewSkin(dark, choice.Skin)
 	glass := choice.Skin == nil || choice.Skin.ShellStyle != "solid"
 	if choice.Skin != nil && choice.Skin.UI.Sidebar.Scene != "" {
@@ -224,6 +227,108 @@ func paintSwatch(p *ui.Painter, r ui.Rect, s theme.SkinSwatch, pal theme.Palette
 			dx, dy := dir[0]*sign, dir[1]*sign
 			p.Line(x+5*dx, y+5*dy, x+7*dx, y+7*dy, 1, pal.Text)
 		}
+	}
+}
+
+// paintEditorialPostcard renders atmospheric postcard artwork for the three
+// core themes (Vellum / Glass / Ocean); custom plugin skins keep the mini window.
+func paintEditorialPostcard(p *ui.Painter, r ui.Rect, choice theme.SkinChoice, dark bool) bool {
+	kind := ""
+	switch {
+	case choice.ID == "" || choice.Skin == nil:
+		kind = "glass"
+	case choice.Skin.ID == "classic-solid":
+		kind = "vellum"
+	case choice.Skin.ID == "ocean-salt":
+		kind = "ocean"
+	default:
+		return false
+	}
+	pal := theme.OceanLight
+	if dark {
+		pal = theme.OceanDark
+	}
+	ed := pal.Editorial()
+	p.Clip(r, theme.RadiusLG, func() {
+		sx, sy := r.W/160, r.H/92
+		pt := func(x, y float32) (float32, float32) { return r.X + x*sx, r.Y + y*sy }
+		switch kind {
+		case "vellum":
+			p.FillGradient(r, ui.LinearGradient{
+				Angle: 160,
+				Stops: []ui.GradientStop{{At: 0, Color: ed.VellumTop}, {At: 1, Color: ed.VellumBot}},
+			}, 0)
+			var hill ui.Path
+			x, y := pt(0, 56)
+			hill.MoveTo(x, y)
+			cx, cy := pt(48, 28)
+			px, py := pt(96, 52)
+			hill.QuadTo(cx, cy, px, py)
+			cx, cy = pt(132, 68)
+			px, py = pt(160, 40)
+			hill.QuadTo(cx, cy, px, py)
+			p.FillPath(hill.LineTo(r.X+r.W, r.Y+r.H).LineTo(r.X, r.Y+r.H).Close(), ed.VellumHill)
+			sr := 9 * min(sx, sy)
+			sx0, sy0 := pt(122, 24)
+			p.Fill(ui.Rect{X: sx0 - sr, Y: sy0 - sr, W: 2 * sr, H: 2 * sr}, ed.VellumSun, sr)
+		case "glass":
+			p.FillGradient(r, ui.LinearGradient{
+				Angle: 150,
+				Stops: []ui.GradientStop{{At: 0, Color: ed.GlassTop}, {At: 1, Color: ed.GlassBot}},
+			}, 0)
+			gr := 68 * min(sx, sy)
+			gx, gy := pt(38, 16)
+			p.FillRadialGradient(ui.Rect{X: gx - gr, Y: gy - gr, W: 2 * gr, H: 2 * gr}, ui.RadialGradient{
+				Radius: gr,
+				Stops:  []ui.GradientStop{{At: 0, Color: ed.GlassGlow.Alpha(float32(ed.GlassGlow.A) / 255 * 0.72)}, {At: 1, Color: ed.GlassGlow.Alpha(0)}},
+			}, gr)
+			pane := ui.Rect{X: r.X + 18*sx, Y: r.Y + 18*sy, W: 66 * sx, H: 40 * sy}
+			p.Fill(pane, ed.GlassBox, theme.RadiusMD)
+			p.Stroke(pane, ed.GlassRim, theme.RadiusMD, 1)
+		case "ocean":
+			p.FillGradient(r, ui.LinearGradient{
+				Angle: 165,
+				Stops: []ui.GradientStop{{At: 0, Color: ed.OceanTop}, {At: 1, Color: ed.OceanBot}},
+			}, 0)
+			var w1, w2 ui.Path
+			x, y := pt(0, 50)
+			w1.MoveTo(x, y)
+			cx, cy := pt(38, 36)
+			px, py := pt(78, 52)
+			w1.QuadTo(cx, cy, px, py)
+			cx, cy = pt(120, 68)
+			px, py = pt(160, 44)
+			w1.QuadTo(cx, cy, px, py)
+			p.FillPath(w1.LineTo(r.X+r.W, r.Y+r.H).LineTo(r.X, r.Y+r.H).Close(), ed.OceanWave1)
+			x, y = pt(0, 64)
+			w2.MoveTo(x, y)
+			cx, cy = pt(44, 52)
+			px, py = pt(94, 66)
+			w2.QuadTo(cx, cy, px, py)
+			cx, cy = pt(128, 76)
+			px, py = pt(160, 58)
+			w2.QuadTo(cx, cy, px, py)
+			p.FillPath(w2.LineTo(r.X+r.W, r.Y+r.H).LineTo(r.X, r.Y+r.H).Close(), ed.OceanWave2)
+		}
+	})
+	return true
+}
+
+func editorialPostcardText(choice theme.SkinChoice, dark bool) (fg, sub ui.Color, subtitle string, isPostcard bool) {
+	pal := theme.OceanLight
+	if dark {
+		pal = theme.OceanDark
+	}
+	ed := pal.Editorial()
+	switch {
+	case choice.ID == "" || choice.Skin == nil:
+		return ed.GlassText, ed.GlassSub, theme.Tr("通透毛玻璃外壳", "Liquid translucent shell"), true
+	case choice.Skin.ID == "classic-solid":
+		return ed.VellumText, ed.VellumSub, theme.Tr("经典通栏与柔和分隔", "Classic bar & dividers"), true
+	case choice.Skin.ID == "ocean-salt":
+		return ed.OceanText, ed.OceanSub, theme.Tr("海盐蓝与昼夜海景", "Sea Salt Blue & scenery"), true
+	default:
+		return pal.Text, pal.TextSecondary, "", false
 	}
 }
 
