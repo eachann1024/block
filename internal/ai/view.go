@@ -89,7 +89,7 @@ func (c *Controller) RenderPanelWithOptions(cUI *ui.Context, opts PanelRenderOpt
 	c.mu.Unlock()
 
 	glassShell := c.panelGlassStyle()
-	panel := ui.Column(cUI.Key("ai-chat-panel")).FillHeight().TextColor(pal.Text)
+	panel := ui.Column(cUI.Key("ai-chat-panel")).Bind(&c.panelHandle).FillHeight().TextColor(pal.Text)
 	if !glassShell {
 		panel.Background(pal.Paper)
 	}
@@ -106,21 +106,12 @@ func (c *Controller) RenderPanelWithOptions(cUI *ui.Context, opts PanelRenderOpt
 	bui.Probe(panel, "ai-chat-panel")
 	chrome := ensureStreamChrome(panel)
 
-	c.mu.RLock()
-	_, pickerOpen := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
-	anyOverlayOpen := c.historyOpen || c.deckOpen || c.lightboxOpen
-	c.mu.RUnlock()
-	if !anyOverlayOpen && pickerOpen && panel.Shortcut(0, ui.KeyEscape) {
-		c.mu.Lock()
-		c.pickerDismissed = true
-		c.mu.Unlock()
-	}
-
 	floatingComposer := glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) && !centered
 	panel.Children(func() {
 		c.renderPanelHeader(cUI, pal, fullscreen, blocked, panelW, opts)
 
 		if blocked {
+			c.DismissComposerPicker()
 			c.renderBlockedCover(cUI, pal, fullscreen, provCfg.Enabled)
 			return
 		}
@@ -372,7 +363,16 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 		estH = float32(len(convs))*rowH + float32(max(len(convs)-1, 0))*theme.Space2 + menuPad*2 + 2
 	}
 
+	closeHistory := func() {
+		c.mu.Lock()
+		c.historyOpen = false
+		c.mu.Unlock()
+	}
 	renderHistoryBody := func(panel ui.Element, innerH float32) {
+		if panel.OverlayShortcut(0, ui.KeyEscape) && !cUI.ShortcutRepeated() {
+			closeHistory()
+			c.composerHandle.Focus(cUI)
+		}
 		panel.Padding(menuPad).Gap(theme.Space2)
 		type histMenuCursorKey struct{}
 		histCursor := ui.Local(panel, histMenuCursorKey{}, func() int { return -1 })
@@ -492,11 +492,8 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 			MaxHeightCap:  historyMaxH,
 			NoPadding:     true,
 			DisableMotion: bui.IsProbeEnabled(),
-			OnClose: func() {
-				c.mu.Lock()
-				c.historyOpen = false
-				c.mu.Unlock()
-			},
+			DisableEsc:    true,
+			OnClose:       closeHistory,
 		}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
 			renderHistoryBody(panel, layout.InnerMaxHeight)
 		})
@@ -524,11 +521,6 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 				Enter:    &ui.Motion{Opacity: 0.01},
 				Exit:     &ui.Motion{},
 			})
-		if scrim.Clicked() {
-			c.mu.Lock()
-			c.historyOpen = false
-			c.mu.Unlock()
-		}
 
 		panel := ui.Column(cUI.Key("ai-history-popover")).Absolute().Left(x).Top(y).
 			Width(menuW).MaxHeight(maxH).Height(maxH).
@@ -542,10 +534,8 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 		}
 		renderHistoryBody(panel, innerH)
 
-		if panel.OverlayShortcut(0, ui.KeyEscape) || (!anchor.PressedInside() && panel.PressedOutside()) {
-			c.mu.Lock()
-			c.historyOpen = false
-			c.mu.Unlock()
+		if scrim.Clicked() || (!anchor.PressedInside() && panel.PressedOutside()) {
+			closeHistory()
 		}
 	})
 }
@@ -1111,6 +1101,11 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		}
 	}
 
+	closeDeck := func() {
+		c.mu.Lock()
+		c.deckOpen = false
+		c.mu.Unlock()
+	}
 	bui.FloatingMenuPanel(cUI, bui.FloatingMenuPanelOptions{
 		ID:            "ai-deck",
 		Spec:          spec,
@@ -1120,12 +1115,10 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		NoPadding:     true,
 		FixedHeight:   true,
 		DisableMotion: bui.IsProbeEnabled(),
-		OnClose: func() {
-			c.mu.Lock()
-			c.deckOpen = false
-			c.mu.Unlock()
-		},
+		DisableEsc:    true,
+		OnClose:       closeDeck,
 	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
+		composing := false
 		panel.Children(func() {
 			ui.Row(cUI).Grow(1).MinHeight(0).FillWidth().MinWidth(0).AlignItems(ui.Stretch).Children(func() {
 				// 1. Left full-height rail (only when multiple configured backends exist).
@@ -1223,6 +1216,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 								ID: "ai-deck-search", Height: theme.Space24, AutoFocus: true,
 								Placeholder: theme.Tr("搜索模型", "Search models"),
 							}).CaretWidth(2).Bind(&c.deckSearchHandle)
+							composing = sInput.Composing()
 							if sInput.Changed() {
 								*deckCursor = 0
 								c.deckScroll.Y = 0
@@ -1234,11 +1228,6 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							}
 							sInput.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 								switch k.Key {
-								case ui.KeyEscape:
-									c.mu.Lock()
-									c.deckOpen = false
-									c.mu.Unlock()
-									return true
 								case ui.KeyDown:
 									if len(filtered) > 0 {
 										*deckCursor = (*deckCursor + 1 + len(filtered)) % len(filtered)
@@ -1322,6 +1311,10 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 				})
 			})
 		})
+		if panel.OverlayShortcut(0, ui.KeyEscape) && !cUI.ShortcutRepeated() && !composing {
+			closeDeck()
+			c.composerHandle.Focus(cUI)
+		}
 	})
 }
 

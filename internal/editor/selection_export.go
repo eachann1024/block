@@ -128,3 +128,10 @@ func truncatePlainTooltip(s string, maxRunes int) string {
 	}
 	return string(runes[:maxRunes]) + "…"
 }
+
+// CanDismissTextSelection leaves Escape to active editor tools and composition.
+func (s *Session) CanDismissTextSelection(c *ui.Context) bool {
+	return !s.hasBlockingOverlay() && !s.HasOverlayInputFocused(c) && !s.InlineTitleFocused(c) &&
+		!s.HasMindMapEscapeOwner(c) && !s.HasMindMapFocus(c) && !s.isAnyInputComposing() &&
+		!s.frameCodeComposing && s.dragBlockID == 0 && !s.isTableExtending()
+}

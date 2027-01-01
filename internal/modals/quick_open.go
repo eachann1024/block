@@ -185,7 +185,7 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 		height := quickOpenHeaderHeight + labelH + listH + theme.Space8
 		bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 			ID: "quick-open", Spec: bui.PlaceAtPoint((vpW-width)/2, top).WithGap(0), Width: width, EstHeight: height, MaxHeightCap: height,
-			NoPadding: true, Role: ui.RoleDialog, OnClose: m.CloseQuickOpen,
+			NoPadding: true, Role: ui.RoleDialog, DisableEsc: true, OnClose: m.CloseQuickOpen,
 		}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
 			panel.Label(theme.Tr("快速打开", "Quick open")).Modal().TabStop(false).FocusRing(false).Clip()
 			move := func(delta int) {
@@ -233,9 +233,6 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 							return true
 						case k.Mods == 0 && k.Key == ui.KeyEnter:
 							m.openQuickOpenFile(q.selected)
-							return true
-						case k.Mods == 0 && k.Key == ui.KeyEscape:
-							m.CloseQuickOpen()
 							return true
 						case k.Mods == ui.Cmd && k.Key == ui.KeyW:
 							m.CloseQuickOpen()
@@ -297,6 +294,11 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 				})
 			})
 			if input.Valid() && !input.Composing() {
+				// TextKey has no repeat flag. A held IME cancel must not
+				// also close Quick Open when composition ends.
+				if panel.OverlayShortcut(0, ui.KeyEscape) && !c.ShortcutRepeated() {
+					m.CloseQuickOpen()
+				}
 				if panel.OverlayShortcut(0, ui.KeyDown) {
 					move(1)
 				}

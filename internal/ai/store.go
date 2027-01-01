@@ -271,6 +271,7 @@ type Controller struct {
 	tabDrafts        map[uint64]tabDraft
 
 	composerEpoch           int
+	panelHandle             ui.Handle
 	composerHandle          ui.Handle
 	composerComposing       bool
 	composerSelectEnd       bool
@@ -1254,7 +1255,7 @@ func (c *Controller) ContainsPoint(x, y float32) bool {
 func (c *Controller) HasActiveOverlay() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	_, pickerOpen := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
+	_, pickerOpen := c.activePickerTokenLocked()
 	return c.historyOpen || c.deckOpen || c.lightboxOpen || pickerOpen
 }
 
@@ -1263,7 +1264,7 @@ func (c *Controller) HasActiveOverlay() bool {
 func (c *Controller) BlocksEscape() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	_, pickerOpen := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
+	_, pickerOpen := c.activePickerTokenLocked()
 	return c.historyOpen || c.deckOpen || c.lightboxOpen || pickerOpen || c.composerComposing
 }
 
@@ -3529,13 +3530,13 @@ func (c *Controller) cancelPickerScanLocked() {
 
 func (c *Controller) refreshPickerIfNeeded() {
 	c.mu.Lock()
-	tok, active := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
+	tok, active := c.activePickerTokenLocked()
 	if !c.pickerInjected && active && strings.HasPrefix(tok, "/") {
 		selected := c.selectedBackendLocked()
 		c.mu.Unlock()
 		c.ensureBackendCommandsAsync(selected, false)
 		c.mu.Lock()
-		tok, active = activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
+		tok, active = c.activePickerTokenLocked()
 	}
 	if c.pickerInjected || c.host == nil {
 		c.mu.Unlock()

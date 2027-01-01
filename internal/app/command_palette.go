@@ -225,6 +225,12 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 
 		if in.Valid() {
 			composing := in.Composing()
+			// Claim Escape ahead of the dialog backdrop even when the search
+			// field loses focus. TextKey cannot distinguish an IME cancel repeat.
+			if in.OverlayShortcut(0, ui.KeyEscape) && !c.ShortcutRepeated() && !composing {
+				p.Close()
+				return
+			}
 			in.OnTextKey(func(k ui.TextKey) bool {
 				if composing {
 					return false
@@ -238,9 +244,6 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 					return true
 				case ui.KeyEnter:
 					runSelected()
-					return true
-				case ui.KeyEscape:
-					p.Close()
 					return true
 				case ui.KeyW:
 					if k.Mods == ui.Cmd {

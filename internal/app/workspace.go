@@ -9438,6 +9438,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	w.flushOrScheduleDirtySessions()
 	w.syncFeedbackDock()
 
+	// Resolve the docked layout before binding the composer again. Otherwise
+	// the old fullscreen input consumes the focus request on its final frame.
+	if w.ai.IsOpen() && w.ai.IsFullscreen() && w.allowSurfaceShortcuts(c) && !w.ai.BlocksEscape() &&
+		c.Shortcut(0, ui.KeyEscape) && !c.ShortcutRepeated() {
+		w.ai.ExitFullscreenOnEscape(c)
+	}
 	inSettingsNow := w.modals.IsSettingsOpen()
 	w.mu.Lock()
 	w.lastViewportW = vpW
@@ -9626,6 +9632,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	}
 	webPreviewPath := w.activeWebPreviewPath()
 	sessOwnsEsc := noteEditorLive && (activeSess.HasOverlayInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen() || activeSess.InlineTitleFocused(c))
+	if noteEditorLive && !inSettings && !aiImmersive && !mindMapFS && activeStage == nil && !layout.SidebarDrawer && activeSess.IsMarkdownNote() {
+		w.handleAIEscape(c, activeSess)
+	}
 	if activeStage != nil && !activeStage.FullWindow && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.OwnsEscape(c) && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
 		if sup := w.Plugins(); sup != nil {
 			sup.CloseStage(activeStage.PluginID, activeStage.StageID)
@@ -9635,9 +9644,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	if layout.SidebarDrawer && !aiImmersive && !inSettings && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.OwnsEscape(c) && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
 		w.ToggleSidebar(vpW)
 		layout.SidebarDrawer = false
-	}
-	if aiImmersive && !inSettings && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.palette.IsOpen() && !w.exportCtrl.IsOpen() && !w.IsPageHistoryOpen() && !w.ai.BlocksEscape() && c.Shortcut(0, ui.KeyEscape) {
-		w.ai.ToggleFullscreen()
 	}
 
 	frameBackdrop := w.activeBackdropSpec(false)
@@ -10591,6 +10597,15 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 		if mindMapAIOpen {
 			w.renderMindMapFullscreenAIPanel(c, stSnap, mindMapAIPanelW, mindMapAIMaxW, mindMapAITop)
+		}
+
+		if w.ai.IsOpen() && w.ai.HasActiveOverlay() {
+			editorInput := noteEditorLive && (activeSess.HasOverlayInputFocused(c) || activeSess.InlineTitleFocused(c))
+			if w.sidebarUI.OwnsEditorYield(c) || editorInput {
+				w.ai.DismissComposerPicker()
+			} else if w.allowSurfaceShortcuts(c) && !w.tabMenu.TabMenuOpen && !layout.SidebarDrawer {
+				w.ai.HandleComposerPickerEscape(c)
+			}
 		}
 
 		// 3. Modal Overlays (Search, About, Performance, Updater, Collab).
@@ -11799,7 +11814,7 @@ func (w *Workspace) renderMindMapFullscreenAIPanel(c *ui.Context, stSnap model.A
 					CloseShortcut: modals.EffectiveShortcut(stSnap, "toggle_ai"),
 				})
 			})
-			if !w.ai.BlocksEscape() && w.mindMapAIHandle.FocusWithin(c) && aiCard.OverlayShortcut(0, ui.KeyEscape) {
+			if !w.ai.BlocksEscape() && w.mindMapAIHandle.FocusWithin(c) && aiCard.OverlayShortcut(0, ui.KeyEscape) && !c.ShortcutRepeated() {
 				w.ai.SetOpen(false)
 				c.Invalidate()
 			}

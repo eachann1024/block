@@ -18,17 +18,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func activePickerToken(text string, composing bool, dismissed bool) (string, bool) {
-	if composing || dismissed {
+func (c *Controller) activePickerTokenLocked() (string, bool) {
+	if c.composerComposing || c.pickerDismissed {
 		return "", false
 	}
+	text := c.draftText
 	idx := strings.LastIndexAny(text, " \t\n\r")
 	tok := text
 	if idx >= 0 {
 		tok = text[idx+1:]
 	}
 	if strings.HasPrefix(tok, "@") || strings.HasPrefix(tok, "/") {
-		return tok, true
+		return tok, !textEndsInsideAttachmentToken(text, c.draftAttachments)
 	}
 	return "", false
 }
@@ -369,10 +370,7 @@ func (c *Controller) applyPickerChoiceLocked(it pickItem, token string) (newDraf
 
 func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen bool, below bool) {
 	c.mu.Lock()
-	token, open := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
-	if open && textEndsInsideAttachmentToken(c.draftText, c.draftAttachments) {
-		open = false
-	}
+	token, open := c.activePickerTokenLocked()
 	if !open {
 		c.mu.Unlock()
 		return
@@ -688,10 +686,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	}
 	host := c.host
 	selectEnd := c.composerSelectEnd
-	_, pickerOpen := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
-	if pickerOpen && textEndsInsideAttachmentToken(c.draftText, c.draftAttachments) {
-		pickerOpen = false
-	}
+	_, pickerOpen := c.activePickerTokenLocked()
 	onPickAttachments := c.onPickAttachments
 	c.mu.Unlock()
 	if file.Path != "" {
@@ -916,19 +911,12 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					c.draftText = labels.source(curText)
 				}
 				curText = c.draftText
-				tok, open := activePickerToken(curText, c.composerComposing, c.pickerDismissed)
-				if open && textEndsInsideAttachmentToken(curText, c.draftAttachments) {
-					open = false
-				}
+				tok, open := c.activePickerTokenLocked()
 				var items []pickItem
 				if open {
 					items = c.pickerItemsLocked(tok)
 				}
 				switch {
-				case k.Key == ui.KeyEscape && open:
-					c.pickerDismissed = true
-					c.mu.Unlock()
-					return true
 				case k.Key == ui.KeyUp && open && len(items) > 0:
 					if c.pickIndex > 0 {
 						c.pickIndex--

@@ -4917,12 +4917,14 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 				st.renderFullscreenEscHint(c, id, cfg)
 			}
 		})
+		// TextKey has no repeat flag. Fullscreen outline fields leave Escape
+		// to this shortcut so holding it cannot also pop the next layer.
 		if st.Fullscreen && !cb.BlockEscape && !hadModalPopup && st.EditingID == 0 && !st.EditFocusPending && st.EditCompose == "" &&
 			st.LinkNodeID == 0 && !st.LinkFocusPending && !st.LinkComposing &&
 			st.ComposeText == "" && !st.OutlineComposing && !st.SourceComposing &&
 			!st.FindHandle.Focused(c) && !st.FindFocusPending && !st.FindComposing &&
 			!(st.FindOpen && st.FindBarHandle.FocusWithin(c)) &&
-			!st.OutlineHandle.FocusWithin(c) && overlay.OverlayShortcut(0, ui.KeyEscape) {
+			overlay.OverlayShortcut(0, ui.KeyEscape) && !c.ShortcutRepeated() {
 			switch {
 			case st.cancelCanvasGesture(), st.dismissTools():
 				c.Invalidate()
@@ -4931,6 +4933,10 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 			case st.View == ViewMap && st.hasMultiSelect():
 				st.clearMultiSelect()
 			case st.View == ViewOutline && st.OutlineZoomID != 0:
+				if st.OutlineHandle.FocusWithin(c) {
+					st.applyOutlineAction(c, &outlineAction{kind: outlineActZoomOut}, cb)
+					return
+				}
 				if cur := st.outlineActiveRoot(); cur != nil && cur != st.Root && !cur.IsTopic() && cur.Parent != st.Root {
 					st.OutlineZoomID = cur.Parent.ID
 				} else {
@@ -6203,6 +6209,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			st.lastKeyMod = ev.Mods
 			if st.TutorialOpen {
 				return false
+			}
+			if ev.Key == ui.KeyEscape && ev.Mods == 0 && ev.Repeat && fullscreen {
+				return true
 			}
 			if ev.Key == ui.KeyEscape && ev.Mods == 0 && (st.EditingID != 0 || st.LinkNodeID != 0) {
 				st.SpaceHeld = false

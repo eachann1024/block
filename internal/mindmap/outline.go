@@ -40,7 +40,6 @@ const (
 	outlineActRedo
 	outlineActZoomTo
 	outlineActZoomOut
-	outlineActExitFullscreen
 	outlineActAddChild
 	outlineActDeleteNode
 	outlineActDuplicate
@@ -471,7 +470,7 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 	if st.outlinePending != nil {
 		act := st.outlinePending
 		st.outlinePending = nil
-		st.applyOutlineAction(c, act, fullscreen, cb)
+		st.applyOutlineAction(c, act, cb)
 		if st.OutlineFocusPending {
 			st.tabFocusClaimedThisFrame = true
 		}
@@ -658,16 +657,12 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 					return true
 				}
 			}
-			if k.Mods == 0 && k.Key == ui.KeyEscape {
+			if !fullscreen && k.Mods == 0 && k.Key == ui.KeyEscape {
 				if st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil || st.LinkNodeID != 0 {
 					return false
 				}
 				if st.OutlineZoomID != 0 {
 					st.outlinePending = &outlineAction{kind: outlineActZoomOut}
-					return true
-				}
-				if fullscreen {
-					st.outlinePending = &outlineAction{kind: outlineActExitFullscreen}
 					return true
 				}
 			}
@@ -1084,16 +1079,12 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 							st.outlinePending = &outlineAction{kind: outlineActArrowDown, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
 							return true
 						}
-					case k.Mods == 0 && k.Key == ui.KeyEscape:
+					case !fullscreen && k.Mods == 0 && k.Key == ui.KeyEscape:
 						if st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil || st.LinkNodeID != 0 {
 							return false
 						}
 						if st.OutlineZoomID != 0 {
 							st.outlinePending = &outlineAction{kind: outlineActZoomOut}
-							return true
-						}
-						if fullscreen {
-							st.outlinePending = &outlineAction{kind: outlineActExitFullscreen}
 							return true
 						}
 					}
@@ -1478,7 +1469,7 @@ func matchOutlineTodoPrefix(s string) (done bool, rest string, ok bool) {
 	}
 }
 
-func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, fullscreen bool, cb Callbacks) {
+func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, cb Callbacks) {
 	if act == nil || st.Root == nil {
 		return
 	}
@@ -1529,12 +1520,6 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 			st.OutlineZoomID = 0
 		}
 		c.Invalidate()
-		return
-	case outlineActExitFullscreen:
-		if fullscreen {
-			st.ExitFullscreen(cb)
-			c.Invalidate()
-		}
 		return
 	case outlineActTitleEnter:
 		section := st.outlineSection(activeRoot, act.nodeID)
