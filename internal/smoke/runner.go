@@ -69,6 +69,20 @@ func clickTarget(tt *ui.Tester, id string) error {
 	return nil
 }
 
+func openToolDrawer(tt *ui.Tester) error {
+	if err := clickTarget(tt, "titlebar-tools"); err != nil {
+		return err
+	}
+	tt.Frame()
+	tt.Advance(popupSettle)
+	for _, id := range []string{"tool-drawer", "brand-update", "brand-website", "brand-plugin-store", "brand-about"} {
+		if _, ok := bui.TargetBounds(id); !ok {
+			return fmt.Errorf("tool drawer missing %q", id)
+		}
+	}
+	return nil
+}
+
 // Body fonts live in the typography section of Appearance.
 func openBodyFontPicker(ws *app.Workspace, tt *ui.Tester) error {
 	ws.OpenSettings("appearance")
@@ -390,20 +404,11 @@ func RunAll(parentDir string) (*Report, error) {
 		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
 
-		// Brand menu drops below the mark when visible (hidden at narrow single-row glass widths to preserve drag room).
-		if markR, ok := bui.TargetBounds("app-brand-mark"); ok {
-			if err := clickTarget(tt, "app-brand-mark"); err != nil {
-				return "", err
-			}
-			if r, ok := bui.TargetBounds("brand-menu"); !ok || r.X < 0 || r.Y < markR.Y+markR.H {
-				return "", fmt.Errorf("brand-menu not below its mark: mark=%+v menu=%+v", markR, r)
-			}
-			if _, ok := bui.TargetBounds("brand-about"); !ok {
-				return "", fmt.Errorf("brand-menu rows missing")
-			}
-			tt.Key(0, ui.KeyEscape)
-			tt.Frame()
+		if err := openToolDrawer(tt); err != nil {
+			return "", err
 		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
 
 		// Upward notebook switcher above footer trigger
 		swTrig, ok := bui.TargetBounds("notebook-switcher")

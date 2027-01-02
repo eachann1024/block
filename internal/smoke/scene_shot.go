@@ -454,23 +454,19 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.Advance(400 * time.Millisecond)
 			tt.Frame()
 		}
-	case "brand-menu":
-		if err := clickTarget(tt, "app-brand-mark"); err != nil {
+	case "brand-menu", "tool-drawer", "tool-drawer-pinned":
+		// Keep the legacy scene name for callers that capture the app actions.
+		if err := openToolDrawer(tt); err != nil {
 			return SceneShotResult{}, err
 		}
-		tt.Frame()
-		tt.Advance(popupSettle)
-	case "tool-drawer", "tool-drawer-pinned":
-		actions := []string{"titlebar-tools"}
 		if scene == "tool-drawer-pinned" {
-			actions = append(actions, "tools-pin-collab", "tools-pin-feedback")
-		}
-		for _, id := range actions {
-			if err := clickTarget(tt, id); err != nil {
-				return SceneShotResult{}, err
+			for _, id := range []string{"tools-pin-collab", "tools-pin-feedback"} {
+				if err := clickTarget(tt, id); err != nil {
+					return SceneShotResult{}, err
+				}
+				tt.Frame()
+				tt.Advance(popupSettle)
 			}
-			tt.Frame()
-			tt.Advance(popupSettle)
 		}
 	case "pdf":
 		pdfPath := filepath.Join(nbDir, "Ocean Paper Guide.pdf")
