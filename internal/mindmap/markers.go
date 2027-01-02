@@ -551,19 +551,49 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 				}
 			} else {
 				if a.Style == 0 {
-					p.Fill(rect, pal.Paper, rad)
-					p.Stroke(rect, col, rad, sw)
+					if editingSummary {
+						haloW := float32(3.5) * z
+						haloR := ui.Rect{X: rect.X - haloW, Y: rect.Y - haloW, W: rect.W + haloW*2, H: rect.H + haloW*2}
+						haloAlpha, mixT := float32(0.22), float32(0.10)
+						if pal.Dark {
+							haloAlpha, mixT = 0.28, 0.16
+						}
+						p.Fill(haloR, col.Alpha(haloAlpha), rad+haloW)
+						p.Fill(rect, pal.Card.Mix(col, mixT), rad)
+						p.Stroke(rect, col, rad, max(1.6*z, 1.2))
+					} else if selected {
+						p.Fill(rect, pal.SelectionBG, rad)
+						p.Stroke(rect, pal.Accent, rad, max(1.5*z, 1.2))
+					} else {
+						p.Fill(rect, pal.Paper, rad)
+						p.Stroke(rect, col, rad, sw)
+					}
 				} else {
 					rad = presetRadius(rect, a.Style, z)
+					if editingSummary {
+						haloW := float32(3.5) * z
+						haloR := ui.Rect{X: rect.X - haloW, Y: rect.Y - haloW, W: rect.W + haloW*2, H: rect.H + haloW*2}
+						haloRad := float32(0)
+						if rad > 0 {
+							haloRad = rad + haloW
+						}
+						p.Fill(haloR, pal.Accent.Alpha(0.24), haloRad)
+					}
 					paintPreset(p, rect, a.Style, col, pal, z)
 					if solidPreset(a.Style) {
 						textCol = pal.Paper
 					}
-				}
-				if selected {
-					pad := max(float32(2.5)*z, 2)
-					ringR := ui.Rect{X: rect.X - pad, Y: rect.Y - pad, W: rect.W + pad*2, H: rect.H + pad*2}
-					p.Stroke(ringR, pal.Accent, rad+pad, max(1.6, 1.8*z))
+					if editingSummary {
+						p.Stroke(rect, pal.Accent, rad, max(1.5*z, 1.2))
+					} else if selected {
+						pad := float32(3) * z
+						ringR := ui.Rect{X: rect.X - pad, Y: rect.Y - pad, W: rect.W + pad*2, H: rect.H + pad*2}
+						ringRad := float32(0)
+						if rad > 0 {
+							ringRad = rad + pad
+						}
+						p.Stroke(ringR, pal.Accent, ringRad, max(1.6*z, 1.2))
+					}
 				}
 			}
 			if editingSummary || labelFade >= 1 {
