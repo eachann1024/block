@@ -1068,7 +1068,7 @@ func (s *Session) blockGap(prev, cur *model.Block) float32 {
 func (s *Session) recordRowBounds(c *ui.Context, idx int, id model.BlockID, r ui.Rect) {
 	s.recordVirtMeasuredHeight(idx, r.H)
 	if s.recordBlockWinRect(id, r) {
-		if s.frameSelectionToolbar || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || len(s.frameAnnotations.right) > 0 {
+		if s.column.railAnchor == id || s.frameSelectionToolbar || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || len(s.frameAnnotations.right) > 0 {
 			c.Invalidate()
 		}
 	}
@@ -1201,7 +1201,9 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly, hasPeers 
 			if !s.minimal {
 				// Keep the gutter width fixed as controls appear and disappear.
 				showDeleteArm := !readOnly && !overlayBlocking && !isDraggingAny && deleteArmed
-				showFold := !readOnly && b.Kind.IsHeading() && !overlayBlocking && (!isDraggingBlock || s.dragBlockID == id) && (showHandles || isFolded)
+				// A closed section still needs a visible marker while menus or a selection suppress controls.
+				canFold := !readOnly && b.Kind.IsHeading() && !overlayBlocking && (!isDraggingBlock || s.dragBlockID == id)
+				showFold := isFolded || (canFold && showHandles)
 				hasGutterControls := showDeleteArm || (blankPara && showBlankAdd) || (!blankPara && showHandles) || showFold
 
 				renderFold := func() {
@@ -1231,7 +1233,11 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly, hasPeers 
 					foldBtn := ui.ButtonBase(c.Key(foldID)).Size(btn24, btn24).Center().
 						Radius(theme.RadiusMD).Cursor(ui.CursorPointer).KeepFocus().
 						Label(tip)
-					bui.RichTooltip(c, foldBtn, foldSpec)
+					if canFold {
+						bui.RichTooltip(c, foldBtn, foldSpec)
+					} else {
+						foldBtn.IgnoreInput(true)
+					}
 					foldHover := foldBtn.Hovered()
 					foldPress := foldBtn.Pressed()
 					foldBG := ui.Transparent
@@ -1239,6 +1245,8 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly, hasPeers 
 						foldBG = pal.Selected
 					} else if foldHover {
 						foldBG = pal.Hover
+					} else if isFolded {
+						foldBG = pal.Accent.Alpha(0.10)
 					}
 					bui.AnimateSurfaceColors(foldBtn, foldBG, ui.Transparent, false)
 					bui.TactileButton(foldBtn, foldHover, foldPress, false)
@@ -1254,11 +1262,14 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly, hasPeers 
 						}
 						rotWrap.Children(func() {
 							ic := pal.HoverIconColors(foldHover || foldPress)
+							if isFolded {
+								ic = pal.DuoIconColors(pal.Accent)
+							}
 							icons.DrawAnimated(c, icons.ChevronRight, icGutter, ic, foldHover || foldPress)
 						})
 					})
 					bui.Probe(foldBtn, foldID)
-					if foldBtn.Clicked() {
+					if canFold && foldBtn.Clicked() {
 						s.pressJustBegan = false
 						s.toggleFold(id)
 						// Never leave the caret in a section we just hid.
