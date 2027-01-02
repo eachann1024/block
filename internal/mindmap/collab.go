@@ -821,6 +821,11 @@ func (st *BlockState) refreshPeerLocks(currentSheetPeers []PeerSelection, localC
 			st.finishEdit(false, cb)
 			st.notifyNodeLocked(now, lock)
 		}
+	} else if st.editingMarkID != "" {
+		if lock, ok := st.markLockedByPeer(st.editingMarkID); ok && shouldYield(lock) {
+			st.finishEdit(false, cb)
+			st.notifyNodeLocked(now, lock)
+		}
 	}
 	if st.LinkNodeID != 0 {
 		if lock, ok := st.peerNodeLocks[st.LinkNodeID]; ok && shouldYield(lock) {

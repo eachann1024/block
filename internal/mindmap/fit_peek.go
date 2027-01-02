@@ -26,7 +26,7 @@ const (
 
 func (st *BlockState) fitPeekBlocked() bool {
 	return !st.CameraInit || st.AutoFitPending || st.fsAnimActive || st.fsCamAnimActive ||
-		st.EditingID != 0 || st.LinkNodeID != 0 || st.ComposeText != "" || st.popup != "" ||
+		st.isInlineEditing() || st.LinkNodeID != 0 || st.ComposeText != "" || st.popup != "" ||
 		st.Panning || st.DragActive || st.TopicDragActive || st.BoxSelecting
 }
 

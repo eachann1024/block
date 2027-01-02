@@ -180,9 +180,14 @@ func markerShapes(root *Node) []*markerShape {
 				}
 			}
 		}
-		w := n.TopicOf().markWidths[a.Text]
+		labelKey := a.Kind + "\x00" + a.Text
+		w := n.TopicOf().markWidths[labelKey]
 		if w == 0 {
-			w = fallbackLineWidth(truncateRunes(a.Text, 28), theme.FontBody)
+			measureText := truncateRunes(a.Text, 28)
+			if a.Kind == "summary" {
+				measureText = a.Text
+			}
+			w = fallbackLineWidth(measureText, theme.FontBody)
 		}
 		w = max(64, w+24)
 		switch a.Kind {
@@ -354,6 +359,25 @@ func findMarkerShape(root *Node, id string) *markerShape {
 	return nil
 }
 
+func (a *markerShape) summaryLabelRect(text string, tm TextMeasurer) ui.Rect {
+	if a == nil || a.Kind != "summary" {
+		return ui.Rect{}
+	}
+	var w float32
+	if tm != nil {
+		w, _ = tm.MeasureText(0, ui.Span{Text: text, Size: theme.FontBody, Weight: theme.WeightControl})
+	}
+	if w == 0 {
+		w = fallbackLineWidth(text, theme.FontBody)
+	}
+	w = max(64, w+24)
+	x := a.bounds.MaxX + 42
+	if a.dir < 0 {
+		x = a.bounds.MinX - 42 - w
+	}
+	return ui.Rect{X: x, Y: (a.bounds.MinY+a.bounds.MaxY)/2 - 18, W: w, H: 36}
+}
+
 func (a *markerShape) anchorWorldRect() ui.Rect {
 	if a == nil {
 		return ui.Rect{}
@@ -408,7 +432,7 @@ func (a *markerShape) relationStem() (x, y [5]float32) {
 	return split(a.x), split(a.y)
 }
 
-func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID, hoveredMarkID string, preview *mapLook, labelFade float32) {
+func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID, hoveredMarkID string, preview *mapLook, labelFade float32, editingMarkID, editingMarkText string) {
 	z := cam.Scale
 	if z <= 0 {
 		return
@@ -419,9 +443,14 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 	view := Bounds{cam.X, cam.Y, cam.X + r.W/z, cam.Y + r.H/z}
 	for _, a := range marks {
 		b := a.bounds
+		l := a.label
+		editingSummary := a.Kind == "summary" && editingMarkID != "" && a.ID == editingMarkID
+		if editingSummary {
+			l = a.summaryLabelRect(editingMarkText, p)
+		}
 		extent := b
-		if l := a.label; l.W > 0 {
-			extent = extent.union(Bounds{l.X, l.Y, l.X+l.W, l.Y+l.H})
+		if l.W > 0 {
+			extent = extent.union(Bounds{l.X, l.Y, l.X + l.W, l.Y + l.H})
 		}
 		if !extent.overlapsWithin(view, 32/z+16) {
 			continue
@@ -508,7 +537,7 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 				LineTo(x(u[3]+dx*9-dy*5), y(v[3]+dy*9+dx*5))
 			p.StrokePath(&arrow, relW, relCol)
 		}
-		if l := a.label; l.W > 0 {
+		if l.W > 0 {
 			rect := ui.Rect{X: x(l.X), Y: y(l.Y), W: l.W * z, H: l.H * z}
 			rad := theme.RadiusMD * z
 			textCol := pal.Text
@@ -521,21 +550,33 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 					p.Stroke(rect, pal.Accent, rad, max(1.5, 1.6*z))
 				}
 			} else {
-				p.Fill(rect, pal.Paper, rad)
-				p.Stroke(rect, col, rad, sw)
+				if a.Style == 0 {
+					p.Fill(rect, pal.Paper, rad)
+					p.Stroke(rect, col, rad, sw)
+				} else {
+					rad = presetRadius(rect, a.Style, z)
+					paintPreset(p, rect, a.Style, col, pal, z)
+					if solidPreset(a.Style) {
+						textCol = pal.Paper
+					}
+				}
 				if selected {
 					pad := max(float32(2.5)*z, 2)
 					ringR := ui.Rect{X: rect.X - pad, Y: rect.Y - pad, W: rect.W + pad*2, H: rect.H + pad*2}
 					p.Stroke(ringR, pal.Accent, rad+pad, max(1.6, 1.8*z))
 				}
 			}
-			if labelFade >= 1 {
+			if editingSummary || labelFade >= 1 {
 				continue
 			}
 			if labelFade > 0 {
 				textCol = textCol.Alpha(1 - labelFade)
 			}
-			span := ui.Span{Text: truncateRunes(a.Text, 28), Size: theme.FontBody * z, Weight: theme.WeightControl, Color: textCol}
+			displayText := truncateRunes(a.Text, 28)
+			if a.Kind == "summary" {
+				displayText = a.Text
+			}
+			span := ui.Span{Text: displayText, Size: theme.FontBody * z, Weight: theme.WeightControl, Color: textCol}
 			w, h := p.MeasureText(0, span)
 			p.RichText(rect.X+(rect.W-w)/2, rect.Y+(rect.H-h)/2, 0, span)
 		}

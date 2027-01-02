@@ -75,6 +75,10 @@ Changes shows unified diffs in `.diff` and `.patch` files with old and new line 
 
 Switch from Tree, Changes or Diagram to Source in the title bar to edit. Tree and Changes retain your place when they can match it after an edit. Press ⌘F or Ctrl+F to search the full text, including collapsed branches. If a preview exceeds a limit or the file cannot be parsed, choose **Open source**.
 
+### Mind maps
+
+A summary topic wraps adjacent sibling nodes with a brace and edits inline on the canvas like a regular branch: creating a summary, double-clicking it, pressing Enter or F2, or typing while it is selected edits the full single-line text in place without truncating past 28 characters. Its style button opens the same preset and color panel as regular topics (inheriting branch color by default), and clearing the text keeps the previous label. Summary metadata remains inside the existing `<!-- @map ... -->` Markdown comment; nested child branches, tasks, and links on summaries are not yet supported.
+
 ### Mermaid flowcharts
 
 Standalone `.mmd` and `.mermaid` files and fenced `mermaid` blocks in notes use the native flowchart preview, keeping one shape per node, branch labels and return connections. Standalone diagrams display the title in YAML front matter and ignore renderer configuration. Pan horizontally to inspect wide charts at the editor's normal text size. Switch to Source to edit or inspect the unchanged Markdown. Native preview supports common flowchart directions, node shapes, subgraphs and link styles; click actions are not executed. Unsupported diagram types or graphs beyond 256 KiB, 256 nodes or 512 edges remain available as source. Export formats fall back to source when they cannot faithfully represent diagram semantics.

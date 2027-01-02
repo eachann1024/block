@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"block/internal/theme"
 	bui "block/internal/ui"
@@ -41,6 +42,7 @@ type workspace struct {
 	draft          string
 	markID         string
 	selectedMarkID string
+	editingMarkID  string
 	appearancePanel
 	relationDrag    *relationDrag
 	anchor         ui.Rect
@@ -377,7 +379,7 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 	if i < 0 || i >= len(st.sheets) || (cb.ReadOnly && op != "go") {
 		return
 	}
-	if st.EditingID != 0 {
+	if st.isInlineEditing() {
 		st.finishEdit(!cb.ReadOnly, cb)
 	}
 	st.saveViewport()
@@ -468,7 +470,7 @@ func (st *BlockState) moveSheet(from, to int, cb Callbacks) {
 	if cb.ReadOnly || from < 0 || from >= len(st.sheets) || to < 0 || to >= len(st.sheets) || from == to {
 		return
 	}
-	if st.EditingID != 0 {
+	if st.isInlineEditing() {
 		st.finishEdit(true, cb)
 	}
 	st.saveViewport()
@@ -776,6 +778,120 @@ func (st *BlockState) findMark(id string) (mark, bool) {
 	return found, ok
 }
 
+func (st *BlockState) markLockedByPeer(id string) (PeerNodePresence, bool) {
+	if st.Root == nil || id == "" {
+		return PeerNodePresence{}, false
+	}
+	var locked PeerNodePresence
+	found := false
+	walkMap(st.Root, func(n *Node) {
+		if found {
+			return
+		}
+		for _, m := range n.Decor.Marks {
+			if m.ID == id {
+				if peer, ok := st.lockedByPeer(n.ID); ok {
+					locked = peer
+					found = true
+					return
+				}
+			}
+		}
+	})
+	return locked, found
+}
+
+func (st *BlockState) beginMarkEdit(id string, fresh bool) {
+	m, ok := st.findMark(id)
+	if !ok || m.Kind != "summary" {
+		return
+	}
+	st.beginMarkEditWithText(id, m.Text, fresh, true)
+}
+
+func (st *BlockState) beginMarkEditWithText(id, initial string, fresh, selectAll bool) {
+	m, ok := st.findMark(id)
+	if !ok || m.Kind != "summary" {
+		return
+	}
+	if lock, locked := st.markLockedByPeer(id); locked {
+		st.notifyNodeLocked(time.Now(), lock)
+		return
+	}
+	st.cancelViewFocus()
+	st.resetTools()
+	st.setSingleSelection(0)
+	st.selectedMarkID = id
+	st.SpaceHeld = false
+	st.SpaceUsedForPan = false
+	st.lastKeyMod = 0
+	st.resetBoxSelect()
+	st.EditingID = 0
+	st.editingMarkID = id
+	st.editAt = nil
+	st.editLineSelect = false
+	st.EditSeq++
+	st.EditDraft = initial
+	st.EditCompose = ""
+	end := utf8.RuneCountInString(initial)
+	st.EditInput.ClearComposition()
+	if selectAll {
+		st.EditInput.Sync(initial, 0, end)
+	} else {
+		st.EditInput.Sync(initial, end, end)
+	}
+	st.editLastLayoutText = ""
+	st.EditFresh = fresh
+	st.EditSelectAll = selectAll
+	st.EditFocusPending = true
+	st.EditInsertNewlinePending = false
+	st.EnsureVisiblePending = true
+	st.ComposeText = ""
+	st.LinkNodeID = 0
+}
+
+func (st *BlockState) finishMarkEdit(commit bool, cb Callbacks) {
+	if st.editingMarkID == "" {
+		return
+	}
+	markID := st.editingMarkID
+	st.editingMarkID = ""
+	st.EditCompose = ""
+	st.EditInput.ClearComposition()
+	st.EditInput.Sync("", 0, 0)
+	st.editLastLayoutText = ""
+	st.EditFocusPending = false
+	st.EditInsertNewlinePending = false
+	st.EditHandle.CancelFocus()
+	st.EditSelectAll = false
+	st.editLineSelect = false
+	st.ComposeText = ""
+	st.lastKeyMod = 0
+	st.Measure.ClearTextOverride()
+	if commit && !cb.ReadOnly {
+		trimmed := strings.TrimSpace(strings.ReplaceAll(normalizeNodeLineEndings(st.EditDraft), "\n", " "))
+		if trimmed != "" {
+			changed := false
+			walkMap(st.Root, func(n *Node) {
+				for i := range n.Decor.Marks {
+					if n.Decor.Marks[i].ID == markID && n.Decor.Marks[i].Text != trimmed {
+						if !changed && !st.EditFresh {
+							st.captureRows()
+							st.pushUndo()
+						}
+						n.Decor.Marks[i].Text = trimmed
+						changed = true
+					}
+				}
+			})
+			if changed {
+				st.commitChange(cb)
+			}
+		}
+	}
+	st.EditFresh = false
+}
+
 func (st *BlockState) deleteSelectedMark(cb Callbacks) bool {
 	if cb.ReadOnly || st.selectedMarkID == "" {
 		return false
@@ -840,7 +956,11 @@ func (st *BlockState) addMarker(now time.Time, kind string, cb Callbacks) {
 			}
 		})
 		if matches && count == len(nodes) {
-			st.openMark(candidate)
+			if candidate.Kind == "summary" {
+				st.beginMarkEdit(candidate.ID, false)
+			} else {
+				st.openMark(candidate)
+			}
 			return
 		}
 	}
@@ -856,6 +976,8 @@ func (st *BlockState) addMarker(now time.Time, kind string, cb Callbacks) {
 	st.commitChange(cb)
 	if kind == "relation" {
 		st.selectMark(m.ID)
+	} else if kind == "summary" {
+		st.beginMarkEdit(m.ID, true)
 	} else {
 		st.openMark(m)
 	}
@@ -866,6 +988,10 @@ func (st *BlockState) openMark(m mark) {
 	st.selectedMarkID = m.ID
 	st.popup = m.Kind
 	st.markID = m.ID
+	if m.Kind == "summary" {
+		st.focusField = false
+		return
+	}
 	st.draft = m.Text
 	st.focusField = m.Kind != "frame"
 }
@@ -927,8 +1053,8 @@ func (st *BlockState) editAppearance(style, tone int, op string, cb Callbacks) {
 					ensurePush()
 					m.Text = trimmed
 				}
-			} else if op == "" && (m.Kind == "summary" || m.Kind == "relation" || m.Kind == "frame") {
-				if trimmed := strings.TrimSpace(st.draft); (m.Kind != "summary" || trimmed != "") && m.Text != trimmed {
+			} else if op == "" && (m.Kind == "relation" || m.Kind == "frame") {
+				if trimmed := strings.TrimSpace(st.draft); m.Text != trimmed {
 					ensurePush()
 					m.Text = trimmed
 				}

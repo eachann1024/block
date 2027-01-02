@@ -15,7 +15,7 @@ type CanvasEdit struct {
 }
 
 func (st *BlockState) EditCanvasNodes(edits []CanvasEdit, cb Callbacks) error {
-	if cb.ReadOnly || !st.CanChangeCanvas() || st.EditingID != 0 || st.LinkNodeID != 0 || st.SelectedID == 0 || len(edits) == 0 || len(edits) > 64 {
+	if cb.ReadOnly || !st.CanChangeCanvas() || st.isInlineEditing() || st.LinkNodeID != 0 || st.SelectedID == 0 || len(edits) == 0 || len(edits) > 64 {
 		return errors.New("mind map is busy or no nodes selected")
 	}
 	root := st.Root.Clone()

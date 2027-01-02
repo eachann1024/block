@@ -608,14 +608,19 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 		n.layoutMode = mode
 		if tm != nil {
 			for _, m := range n.Decor.Marks {
-				if m.Text == "" || root.markWidths[m.Text] > 0 {
+				labelKey := m.Kind + "\x00" + m.Text
+				if m.Text == "" || root.markWidths[labelKey] > 0 {
 					continue
 				}
 				if root.markWidths == nil {
 					root.markWidths = make(map[string]float32)
 				}
-				w, _ := tm.MeasureText(0, ui.Span{Text: truncateRunes(m.Text, 28), Size: theme.FontBody, Weight: theme.WeightControl})
-				root.markWidths[m.Text] = w
+				measureText := truncateRunes(m.Text, 28)
+				if m.Kind == "summary" {
+					measureText = m.Text
+				}
+				w, _ := tm.MeasureText(0, ui.Span{Text: measureText, Size: theme.FontBody, Weight: theme.WeightControl})
+				root.markWidths[labelKey] = w
 			}
 		}
 		n.customTone = n.Decor.Tone > 0 && n.Decor.Tone <= 6 || depth > 1 && parent.customTone
@@ -1966,9 +1971,11 @@ type PaintOptions struct {
 	BoxSelectRect   ui.Rect
 
 	// Active selected annotation mark ID (frame / summary / relation).
-	SelectedMarkID string
-	HoveredMarkID  string
-	relationDrag   *relationDrag
+	SelectedMarkID  string
+	HoveredMarkID   string
+	editingMarkID   string
+	editingMarkText string
+	relationDrag    *relationDrag
 
 	// Live dashed relation preview while picking the destination topic.
 	RelationPreviewFromID int
@@ -2085,7 +2092,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				break
 			}
 		}
-		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID, opt.HoveredMarkID, opt.previewLook, opt.labelFade)
+		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID, opt.HoveredMarkID, opt.previewLook, opt.labelFade, opt.editingMarkID, opt.editingMarkText)
 		paintRails(p, root, cam, r, pal, opt.previewLook)
 		// Paint the same branch geometry for live, animated and exported maps.
 		var fan branchFan

@@ -485,7 +485,7 @@ func (st *BlockState) renderSelectionBar(c *ui.Context, id string, cb Callbacks)
 					Danger:   a.danger,
 				}))
 				if btn.Clicked() {
-					if st.EditingID != 0 {
+					if st.isInlineEditing() {
 						st.finishEdit(true, cb)
 					}
 					a.run(btn)
@@ -571,6 +571,26 @@ func (st *BlockState) markActions(c *ui.Context, cb Callbacks) [][]selectionActi
 	if !ok {
 		return nil
 	}
+	if m.Kind == "summary" {
+		return [][]selectionAction{
+			{
+				{key: "mark-edit", icon: icons.Pencil, label: theme.Tr("编辑概要", "Edit summary"), shortcut: "F2",
+					run: func(ui.Element) { st.beginMarkEdit(m.ID, false) }},
+				{key: "mark-style", icon: icons.MapBrush, label: theme.Tr("主题样式", "Topic style"), active: st.popup == "summary",
+					run: func(btn ui.Element) {
+						open := st.popup != "summary"
+						st.resetTools()
+						if open {
+							st.anchor = btn.Bounds()
+							st.popup = "summary"
+							st.markID = m.ID
+						}
+					}},
+			},
+			{{key: "mark-del", icon: icons.Trash, label: theme.Tr("移除标记", "Remove annotation"), danger: true,
+				run: func(ui.Element) { st.deleteSelectedMark(cb); st.focusCanvas(c, cb) }}},
+		}
+	}
 	open := func(focusField bool) func(ui.Element) {
 		return func(btn ui.Element) {
 			st.anchor = btn.Bounds()
@@ -580,10 +600,7 @@ func (st *BlockState) markActions(c *ui.Context, cb Callbacks) [][]selectionActi
 	}
 	var edit []selectionAction
 	{
-		label := theme.Tr("编辑概要", "Edit summary")
-		if m.Kind == "frame" {
-			label = theme.Tr("编辑外框标题", "Edit frame title")
-		}
+		label := theme.Tr("编辑外框标题", "Edit frame title")
 		if m.Kind == "relation" {
 			label = theme.Tr("编辑关联说明", "Edit relation label")
 		}
@@ -733,13 +750,25 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 			labelName = theme.Tr("外框", "Frame")
 		}
 		var items []bui.MenuItemSpec
+		editShortcut := ""
+		styleLabel := labelName + theme.Tr("样式", " style")
+		delShortcut := ""
+		if m.Kind == "summary" {
+			editShortcut = "F2"
+			styleLabel = theme.Tr("主题样式", "Topic style")
+			delShortcut = "⌫"
+		}
 		{
 			editIcon := icons.Pencil
 			items = append(items, bui.MenuItemSpec{
-				ID: id + "-mark-edit", Label: theme.Tr("编辑", "Edit ") + labelName, Icon: &editIcon,
+				ID: id + "-mark-edit", Label: theme.Tr("编辑", "Edit ") + labelName, Icon: &editIcon, Shortcut: editShortcut,
 				OnClick: func() {
-					st.openMark(m)
-					st.focusField = true
+					if m.Kind == "summary" {
+						st.beginMarkEdit(m.ID, false)
+					} else {
+						st.openMark(m)
+						st.focusField = true
+					}
 					c.Invalidate()
 				},
 			})
@@ -748,7 +777,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 		delIcon := icons.Trash
 		items = append(items,
 			bui.MenuItemSpec{
-				ID: id + "-mark-style", Label: labelName + theme.Tr("样式", " style"), Icon: &brushIcon,
+				ID: id + "-mark-style", Label: styleLabel, Icon: &brushIcon,
 				OnClick: func() {
 					st.openMark(m)
 					st.focusField = false
@@ -757,7 +786,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 			},
 			bui.MenuItemSpec{Separator: true},
 			bui.MenuItemSpec{
-				ID: id + "-mark-remove", Label: theme.Tr("移除", "Remove ") + labelName, Icon: &delIcon, Danger: true,
+				ID: id + "-mark-remove", Label: theme.Tr("移除", "Remove ") + labelName, Icon: &delIcon, Shortcut: delShortcut, Danger: true,
 				OnClick: func() {
 					st.deleteSelectedMark(cb)
 					closePanel()
@@ -904,16 +933,13 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 					previewColor = branches[tone-1]
 				}
 
-				if mode == "rename" || mode == "frame" || mode == "summary" || mode == "relation" {
+				isTopicStyle := mode == "style" || mode == "summary"
+				if mode == "rename" || mode == "frame" || mode == "relation" {
 					label := theme.Tr("重命名画布", "Rename sheet")
 					placeholder := theme.Tr("画布名称", "Sheet name")
 					if mode == "frame" {
 						label = theme.Tr("外框标题", "Frame title")
 						placeholder = theme.Tr("标题（可选）", "Optional title")
-					}
-					if mode == "summary" {
-						label = theme.Tr("概要", "Summary")
-						placeholder = theme.Tr("输入概要", "Summary text")
 					}
 					if mode == "relation" {
 						label = theme.Tr("关联说明", "Relation label")
@@ -954,14 +980,14 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 					}
 				}
 
-				if mode == "style" || mode == "frame" {
+				if isTopicStyle || mode == "frame" {
 					title := theme.Tr("预设", "Presets")
 					if mode == "frame" {
 						title = theme.Tr("外框样式", "Frame style")
 					}
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 						ui.Text(c, title).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
-						if mode == "style" && st.mapButton(c, id+"-panel-close", icons.Close, theme.Tr("关闭", "Close"), false).Clicked() {
+						if isTopicStyle && st.mapButton(c, id+"-panel-close", icons.Close, theme.Tr("关闭", "Close"), false).Clicked() {
 							closePanel()
 						}
 					})
@@ -1046,7 +1072,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				colorLabel := theme.Tr("主题颜色", "Topic color")
 				if mode == "frame" {
 					colorLabel = theme.Tr("边框颜色", "Frame color")
-				} else if mode != "style" {
+				} else if !isTopicStyle {
 					colorLabel = theme.Tr("线条颜色", "Line color")
 				}
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {

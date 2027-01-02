@@ -72,7 +72,7 @@ func (st *BlockState) openLooks(anchor ui.Rect, cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil {
 		return
 	}
-	if st.EditingID != 0 {
+	if st.isInlineEditing() {
 		st.finishEdit(true, cb)
 	}
 	st.resetTools()

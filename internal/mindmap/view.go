@@ -404,6 +404,7 @@ func (st *BlockState) clearTransientNodeState() {
 	st.LinkBrokenNotice = false
 	st.FindComposing = false
 	st.EditingID = 0
+	st.editingMarkID = ""
 	st.EditFocusPending = false
 	st.EditInsertNewlinePending = false
 	st.EditSelectAll = false
@@ -448,7 +449,7 @@ func (st *BlockState) HasFocus(c *ui.Context) bool {
 	case ViewSource:
 		return st.SourceComposing || st.SourceHandle.Focused(c)
 	default:
-		return st.EditingID != 0 ||
+		return st.isInlineEditing() ||
 			st.EditFocusPending ||
 			st.isInlineComposing() ||
 			st.FindFocusPending ||
@@ -488,7 +489,7 @@ func (st *BlockState) HasEscapeOwner(c *ui.Context) bool {
 	}
 	switch st.View {
 	case ViewMap:
-		if st.EditingID != 0 ||
+		if st.isInlineEditing() ||
 			st.EditFocusPending ||
 			st.isInlineComposing() ||
 			st.FindFocusPending ||
@@ -582,9 +583,13 @@ func (st *BlockState) HasFindActive(c *ui.Context) bool {
 }
 
 // HasCanvasFocus reports whether the Map canvas itself (not a text field) owns focus.
+func (st *BlockState) isInlineEditing() bool {
+	return st != nil && (st.EditingID != 0 || st.editingMarkID != "")
+}
+
 func (st *BlockState) HasCanvasFocus(c *ui.Context) bool {
 	return st != nil && c != nil && st.View == ViewMap && st.canvasFocusedOrPending(c) &&
-		st.EditingID == 0 && st.LinkNodeID == 0 && !st.FindHandle.Focused(c) &&
+		!st.isInlineEditing() && st.LinkNodeID == 0 && !st.FindHandle.Focused(c) &&
 		!st.FindFocusPending && !(st.FindOpen && st.FindBarHandle.FocusWithin(c))
 }
 
@@ -652,7 +657,7 @@ func (st *BlockState) CapturesShortcut(c *ui.Context, mods ui.Modifiers, key ui.
 			return (mods == 0 && (key == ui.KeyEnter || key == ui.KeyEscape || key == ui.KeyUp || key == ui.KeyDown)) ||
 				(key == ui.KeyTab && (mods == 0 || mods == ui.Shift))
 		}
-		if st.EditingID != 0 {
+		if st.isInlineEditing() {
 			if key == ui.KeyEnter && (mods == 0 || mods == ui.Shift || mods == ui.Alt || isMMPrimaryMod(mods)) {
 				return true
 			}
@@ -779,7 +784,7 @@ func (st *BlockState) DismissTransient(cb Callbacks) bool {
 		st.ExportMenuOpen = false
 		return true
 	}
-	if st.EditingID != 0 {
+	if st.isInlineEditing() {
 		st.finishEdit(false, cb)
 		st.restoreCanvasFocusAfterEdit(cb)
 		return true
@@ -935,7 +940,7 @@ func containListScroll(el ui.Element, scroll *ui.ScrollState) {
 }
 
 func (st *BlockState) keepCanvasButtonFocus(c *ui.Context, btn ui.Element) ui.Element {
-	if st != nil && c != nil && st.EditingID == 0 && st.LinkNodeID == 0 && !st.FindHandle.Focused(c) {
+	if st != nil && c != nil && !st.isInlineEditing() && st.LinkNodeID == 0 && !st.FindHandle.Focused(c) {
 		btn.KeepFocus()
 	}
 	return btn
@@ -3133,7 +3138,7 @@ func (st *BlockState) NavigateHistory(forward bool, cb Callbacks) {
 		st.FindComposing || st.OutlineComposing || st.ComposeText != "" || st.Panning || st.BoxSelecting || st.DragNodeID != 0 || st.TopicDragID != 0 {
 		return
 	}
-	if st.EditingID != 0 {
+	if st.isInlineEditing() {
 		if forward {
 			return
 		}
@@ -3344,6 +3349,7 @@ func (st *BlockState) beginEdit(n *Node, fresh bool) {
 	st.SpaceUsedForPan = false
 	st.lastKeyMod = 0
 	st.resetBoxSelect()
+	st.editingMarkID = ""
 	st.EditingID = n.ID
 	if fresh {
 		st.motionFor(n).born = time.Now()
@@ -3379,6 +3385,7 @@ func (st *BlockState) beginEditWithText(n *Node, initial string) {
 	st.SpaceUsedForPan = false
 	st.lastKeyMod = 0
 	st.resetBoxSelect()
+	st.editingMarkID = ""
 	st.EditingID = n.ID
 	st.editAt = nil
 	st.editLineSelect = false
@@ -3399,6 +3406,10 @@ func (st *BlockState) beginEditWithText(n *Node, initial string) {
 }
 
 func (st *BlockState) finishEdit(commit bool, cb Callbacks) {
+	if st.editingMarkID != "" {
+		st.finishMarkEdit(commit, cb)
+		return
+	}
 	if st.EditingID == 0 {
 		return
 	}
@@ -3542,6 +3553,7 @@ func (st *BlockState) beginLinkEdit(n *Node) {
 	st.lastKeyMod = 0
 	st.resetBoxSelect()
 	st.EditingID = 0
+	st.editingMarkID = ""
 	st.ExportMenuOpen = false
 	st.ShortcutsOpen = false
 	st.ImportResult = nil
@@ -4420,6 +4432,7 @@ func (st *BlockState) CancelFullscreen() {
 	st.inlineRenderedThisFrame = false
 	st.inlineRenderedLastFrame = false
 	st.EditingID = 0
+	st.editingMarkID = ""
 	st.EditDraft = ""
 	st.EditCompose = ""
 	st.EditInput.ClearComposition()
@@ -4638,7 +4651,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 	st.lastCfgSet = true
 	st.reduceMotion = c.Preferences().ReduceMotion
 	st.lastHasFocus = st.HasFocus(c)
-	st.lastInlineFocused = focused || st.lastHasFocus || st.EditingID != 0
+	st.lastInlineFocused = focused || st.lastHasFocus || st.isInlineEditing()
 	if !st.IsFullscreenOverlayActive() {
 		st.handleBlockShortcuts(c, false, cb)
 	}
@@ -4947,7 +4960,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 		})
 		// TextKey has no repeat flag. Fullscreen outline fields leave Escape
 		// to this shortcut so holding it cannot also pop the next layer.
-		if st.Fullscreen && !cb.BlockEscape && !hadModalPopup && st.EditingID == 0 && !st.EditFocusPending && !st.isInlineComposing() &&
+		if st.Fullscreen && !cb.BlockEscape && !hadModalPopup && !st.isInlineEditing() && !st.EditFocusPending && !st.isInlineComposing() &&
 			st.LinkNodeID == 0 && !st.LinkFocusPending && !st.LinkComposing &&
 			st.ComposeText == "" && !st.OutlineComposing && !st.SourceComposing &&
 			!st.FindHandle.Focused(c) && !st.FindFocusPending && !st.FindComposing &&
@@ -5640,7 +5653,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	bui.Probe(canvas, "mm-canvas-"+id)
 	fsRestore := !fullscreen && st.consumeFullscreenFocusRestore()
 	reqFocus, reqPreventScroll := st.consumeViewFocus()
-	if (fsRestore || reqFocus) && st.EditingID == 0 && st.LinkNodeID == 0 && !(st.FindOpen && st.FindFocusPending) {
+	if (fsRestore || reqFocus) && !st.isInlineEditing() && st.LinkNodeID == 0 && !(st.FindOpen && st.FindFocusPending) {
 		if fsRestore || reqPreventScroll {
 			canvas.Focus(ui.FocusOptions{PreventScroll: true})
 		} else {
@@ -5682,14 +5695,14 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	}
 	findFocused := st.FindOpen && (st.FindFocusPending || st.FindHandle.Focused(c) || st.FindBarHandle.FocusWithin(c))
 	canvasFocused := (canvas.Focused() || st.CanvasHandle.Focused(c)) &&
-		st.EditingID == 0 && st.LinkNodeID == 0 && !findFocused
+		!st.isInlineEditing() && st.LinkNodeID == 0 && !findFocused
 	st.LastCanvasFocused = canvasFocused
-	if st.EditingID != 0 || st.EditFocusPending || st.LinkNodeID != 0 || findFocused ||
-		(st.EditingID == 0 && st.LinkNodeID == 0 && !findFocused && canvas.Focused()) {
+	if st.isInlineEditing() || st.EditFocusPending || st.LinkNodeID != 0 || findFocused ||
+		(!st.isInlineEditing() && st.LinkNodeID == 0 && !findFocused && canvas.Focused()) {
 		st.tabFocusClaimedThisFrame = true
 	}
 
-	spaceAllowed := st.EditingID == 0 && st.LinkNodeID == 0 && !findFocused &&
+	spaceAllowed := !st.isInlineEditing() && st.LinkNodeID == 0 && !findFocused &&
 		!st.TutorialOpen && !st.ShortcutsOpen && !st.ExportMenuOpen && st.ImportResult == nil && st.ComposeText == "" &&
 		(canvasFocused || (fullscreen && !c.FocusTakesText()))
 	if st.SpaceHeld && (!spaceAllowed || !c.KeyDown(ui.KeySpace)) {
@@ -5743,20 +5756,28 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		st.Measure.ClearTextOverride()
 	}
 
-	// Enable direct typing & IME composition on the selected node when canvas owns focus.
-	if !cb.ReadOnly && st.EditingID == 0 && st.LinkNodeID == 0 && st.Root != nil {
+	// Enable direct typing & IME composition on the selected node or summary when canvas owns focus.
+	if !cb.ReadOnly && !st.isInlineEditing() && st.LinkNodeID == 0 && st.Root != nil {
 		caretR := ui.Rect{X: 8, Y: 8, W: 2, H: 16}
+		scale := st.Camera.Scale
+		if scale <= 0 {
+			scale = 1
+		}
 		if sel := st.selectedNode(); sel != nil && sel.W > 0 && sel.H > 0 {
 			sx, sy := st.Camera.WorldToScreen(sel.X, sel.Y-sel.H/2)
-			scale := st.Camera.Scale
-			if scale <= 0 {
-				scale = 1
-			}
 			caretR = ui.Rect{
 				X: clampFloat32(sx, 0, max(cw-2, 0)),
 				Y: clampFloat32(sy, 0, max(ch-16, 0)),
 				W: 2,
 				H: max(sel.H*scale, 16),
+			}
+		} else if shape := findMarkerShape(st.Root, st.selectedMarkID); shape != nil && shape.Kind == "summary" && shape.label.W > 0 {
+			sx, sy := st.Camera.WorldToScreen(shape.label.X, shape.label.Y)
+			caretR = ui.Rect{
+				X: clampFloat32(sx, 0, max(cw-2, 0)),
+				Y: clampFloat32(sy, 0, max(ch-16, 0)),
+				W: 2,
+				H: max(shape.label.H*scale, 16),
 			}
 		}
 		canvas.TextCaret(caretR)
@@ -5849,7 +5870,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			st.endTopicDrag(false, Callbacks{})
 			st.resetDrag()
 			st.resetBoxSelect()
-			if st.EditingID != 0 {
+			if st.isInlineEditing() {
 				st.finishEdit(true, cb)
 			}
 			wx, wy := st.Camera.ScreenToWorld(ev.X, ev.Y)
@@ -5935,8 +5956,12 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				if m := marker; m.ID != "" {
 					st.anchor = ui.Rect{X: st.canvasRect.X + ev.X, Y: st.canvasRect.Y + ev.Y}
 					if ev.Clicks >= 2 {
-						st.openMark(m)
-						st.focusField = true
+						if m.Kind == "summary" {
+							st.beginMarkEdit(m.ID, false)
+						} else {
+							st.openMark(m)
+							st.focusField = true
+						}
 					} else {
 						st.selectMark(m.ID)
 						if m.Kind == "relation" && ev.Mods == 0 {
@@ -6141,7 +6166,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			return true
 
 		case ui.InputCommand:
-			if st.EditingID != 0 || st.LinkNodeID != 0 {
+			if st.isInlineEditing() || st.LinkNodeID != 0 {
 				return false
 			}
 			switch ev.Text {
@@ -6167,7 +6192,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			return false
 
 		case ui.InputCompose:
-			if st.EditingID != 0 || st.LinkNodeID != 0 || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.showImportResult() || cb.ReadOnly || st.DragActive {
+			if st.isInlineEditing() || st.LinkNodeID != 0 || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.showImportResult() || cb.ReadOnly || st.DragActive {
 				st.ComposeText = ""
 				return false
 			}
@@ -6181,6 +6206,12 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 						st.notifyNodeLocked(c.Now(), lock)
 						return true
 					}
+				} else if m, ok := st.findMark(st.selectedMarkID); ok && m.Kind == "summary" {
+					if lock, ok := st.markLockedByPeer(m.ID); ok {
+						st.ComposeText = ""
+						st.notifyNodeLocked(c.Now(), lock)
+						return true
+					}
 				}
 			}
 			st.ComposeText = ev.Text
@@ -6189,6 +6220,18 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		case ui.InputText:
 			st.ComposeText = ""
 			if st.LinkNodeID != 0 || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.showImportResult() || cb.ReadOnly || st.DragActive {
+				return false
+			}
+			if st.editingMarkID != "" {
+				if st.EditFocusPending && (st.lastKeyMod&(ui.Cmd|ui.Ctrl|ui.Alt)) == 0 && isDirectEditText(ev.Text) {
+					if st.EditSelectAll {
+						st.EditDraft = ev.Text
+						st.EditSelectAll = false
+					} else {
+						st.EditDraft += ev.Text
+					}
+					return true
+				}
 				return false
 			}
 			if st.EditingID != 0 {
@@ -6230,6 +6273,10 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					st.beginEditWithText(n, ev.Text)
 					return true
 				}
+				if m, ok := st.findMark(st.selectedMarkID); ok && m.Kind == "summary" {
+					st.beginMarkEditWithText(m.ID, ev.Text, false, false)
+					return true
+				}
 			}
 			return false
 
@@ -6241,7 +6288,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			if ev.Key == ui.KeyEscape && ev.Mods == 0 && ev.Repeat && fullscreen {
 				return true
 			}
-			if ev.Key == ui.KeyEscape && ev.Mods == 0 && (st.EditingID != 0 || st.LinkNodeID != 0) {
+			if ev.Key == ui.KeyEscape && ev.Mods == 0 && (st.isInlineEditing() || st.LinkNodeID != 0) {
 				st.SpaceHeld = false
 				st.SpaceUsedForPan = false
 				if st.showImportResult() {
@@ -6269,7 +6316,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					st.LinkHandle.CancelFocus()
 					return true
 				}
-				if st.EditingID != 0 {
+				if st.isInlineEditing() {
 					if st.isInlineComposing() {
 						return false
 					}
@@ -6277,7 +6324,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					return true
 				}
 			}
-			if st.EditingID != 0 || st.LinkNodeID != 0 {
+			if st.isInlineEditing() || st.LinkNodeID != 0 {
 				st.SpaceHeld = false
 				st.SpaceUsedForPan = false
 				return false
@@ -6340,6 +6387,10 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				}
 				if ev.Key == ui.KeyEnter || ev.Key == ui.KeyF2 {
 					if m, ok := st.findMark(st.selectedMarkID); ok {
+						if m.Kind == "summary" {
+							st.beginMarkEdit(m.ID, false)
+							return true
+						}
 						if shape := findMarkerShape(st.Root, m.ID); shape != nil {
 							wr := shape.anchorWorldRect()
 							sx, sy := st.Camera.WorldToScreen(wr.X+wr.W*0.5, wr.Y)
@@ -6357,7 +6408,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		case ui.InputKeyUp:
 			st.lastKeyMod = 0
 			if ev.Key == ui.KeySpace && st.SpaceHeld {
-				shouldFold := !st.SpaceUsedForPan && st.EditingID == 0 && st.LinkNodeID == 0 &&
+				shouldFold := !st.SpaceUsedForPan && !st.isInlineEditing() && st.LinkNodeID == 0 &&
 					st.ComposeText == "" && !st.ShortcutsOpen && !st.ExportMenuOpen &&
 					!st.DragActive && !st.BoxSelecting
 				st.SpaceHeld = false
@@ -6446,7 +6497,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	}
 
 	var quickNode *Node
-	if !cb.ReadOnly && st.SelectedID != 0 && st.EditingID == 0 && st.LinkNodeID == 0 && !st.DragActive && !st.cameraMoving() && !st.boxSelectActive() && !st.ExportMenuOpen && !st.ShortcutsOpen && st.ImportResult == nil && st.Root != nil {
+	if !cb.ReadOnly && st.SelectedID != 0 && !st.isInlineEditing() && st.LinkNodeID == 0 && !st.DragActive && !st.cameraMoving() && !st.boxSelectActive() && !st.ExportMenuOpen && !st.ShortcutsOpen && st.ImportResult == nil && st.Root != nil {
 		if cand := st.Root.FindByID(st.SelectedID); cand != nil {
 			if _, locked := st.lockedByPeer(cand.ID); !locked {
 				quickNode = cand
@@ -6577,7 +6628,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				}
 				st.ensureNodeVisible(sel, r.W, r.H)
 				// Keys moving the selection pan smoothly; the edit field must land at once.
-				if st.EditingID == 0 && st.mapMotionEnabled() && st.Camera != before {
+				if !st.isInlineEditing() && st.mapMotionEnabled() && st.Camera != before {
 					st.camGlide = camGlide{from: before, to: st.Camera, last: before, start: time.Now()}
 					st.Camera = before
 					c.Invalidate()
@@ -6622,9 +6673,20 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			BoxSelectActive: boxActive,
 			BoxSelectRect:   st.boxSelectRect(),
 			SelectedMarkID: st.selectedMarkID,
-			HoveredMarkID: st.hoveredMarkID,
-			relationDrag: st.relationDrag,
-			FoldButtonID: st.foldButtonID,
+			HoveredMarkID:  st.hoveredMarkID,
+			relationDrag:   st.relationDrag,
+			FoldButtonID:   st.foldButtonID,
+		}
+		if !cb.ReadOnly {
+			if st.editingMarkID != "" {
+				opt.editingMarkID = st.editingMarkID
+				opt.editingMarkText = st.activeInlineEditText()
+			} else if st.ComposeText != "" && st.selectedNode() == nil {
+				if m, ok := st.findMark(st.selectedMarkID); ok && m.Kind == "summary" {
+					opt.editingMarkID = m.ID
+					opt.editingMarkText = st.ComposeText
+				}
+			}
 		}
 		if st.popup == "looks" && !cb.ReadOnly && st.preview.layout != "" {
 			opt.previewLook = &st.preview.look
@@ -6666,7 +6728,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	})
 
 	// Floating link hover tooltip when pointer hovers a node's link badge.
-	if canvasHovered && st.HoveredID != 0 && st.HoveredHit == HitLinkBadge && st.EditingID == 0 && st.LinkNodeID == 0 && !st.DragActive && !st.Panning && !st.BoxSelecting && !handReady && st.Root != nil {
+	if canvasHovered && st.HoveredID != 0 && st.HoveredHit == HitLinkBadge && !st.isInlineEditing() && st.LinkNodeID == 0 && !st.DragActive && !st.Panning && !st.BoxSelecting && !handReady && st.Root != nil {
 		if hn := st.Root.FindByID(st.HoveredID); hn != nil && strings.TrimSpace(hn.Link) != "" {
 			st.renderLinkHoverTooltip(c, id, hn, cw, ch, cb)
 		}
@@ -6706,8 +6768,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	st.advanceFitPeek(c)
 	st.showTools(c, id, cb)
 
-	// Transparent inline IME composition preview while directly typing CJK on a selected node.
-	if st.ComposeText != "" && st.EditingID == 0 && !cb.ReadOnly && st.Root != nil {
+	// Transparent inline IME composition preview while directly typing CJK on a selected node or summary.
+	if st.ComposeText != "" && !st.isInlineEditing() && !cb.ReadOnly && st.Root != nil {
 		if n := st.selectedNode(); n != nil {
 			m := st.inlineEditMetrics(n, pal, st.ComposeText)
 			compBox := ui.Row(c.Key("mm-ime-compose-" + id)).
@@ -6719,6 +6781,138 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					FontSize(m.fontSize).FontWeight(m.fontWeight).
 					TextColor(m.textColor).Underline().SingleLine()
 			})
+		} else if shape := findMarkerShape(st.Root, st.selectedMarkID); shape != nil && shape.Kind == "summary" {
+			m := st.inlineMarkEditMetrics(shape, pal, st.ComposeText, c)
+			compBox := ui.Row(c.Key("mm-ime-compose-mark-" + id)).
+				Absolute().Left(m.x).Top(m.y).Width(m.w).Height(m.h).
+				Background(ui.Transparent).IgnoreInput(true).
+				AlignItems(ui.Center).Justify(m.align)
+			compBox.Children(func() {
+				ui.Text(c, st.ComposeText).
+					FontSize(m.fontSize).FontWeight(m.fontWeight).
+					TextColor(m.textColor).Underline().SingleLine()
+			})
+		}
+	}
+
+	// Transparent inline summary editor aligned 1:1 with the summary topic box.
+	if st.editingMarkID != "" && !cb.ReadOnly {
+		shape := findMarkerShape(st.Root, st.editingMarkID)
+		if shape == nil || shape.Kind != "summary" {
+			st.finishMarkEdit(false, cb)
+		} else {
+			activeMarkText := st.activeInlineEditText()
+			if st.EnsureVisiblePending {
+				st.EnsureVisiblePending = false
+				wr := shape.summaryLabelRect(activeMarkText, c)
+				st.ensureWorldRectVisible(wr, cw, ch)
+			} else if activeMarkText != st.editLastLayoutText {
+				st.editLastLayoutText = activeMarkText
+				wr := shape.summaryLabelRect(activeMarkText, c)
+				scale := st.Camera.Scale
+				if scale <= 0 {
+					scale = 1
+				}
+				if wr.W <= (cw-72)/scale {
+					st.ensureWorldRectVisible(wr, cw, ch)
+				}
+			}
+			m := st.inlineMarkEditMetrics(shape, pal, activeMarkText, c)
+			focusPending := st.EditFocusPending
+			syncSelection := false
+			var syncAnchor, syncCaret int
+			if st.EditFocusPending {
+				st.EditFocusPending = false
+				syncSelection = true
+				end := utf8.RuneCountInString(st.EditDraft)
+				if st.EditSelectAll {
+					syncAnchor = 0
+					syncCaret = end
+				} else {
+					syncAnchor = end
+					syncCaret = end
+				}
+			}
+			lineRatio := m.lineHeight / m.fontSize
+			input := bui.RichInput(c, &st.EditInput, bui.RichInputOptions{
+				Key:           fmt.Sprintf("mm-inline-mark-edit-%s-%s-%d", id, st.editingMarkID, st.EditSeq),
+				Text:          st.EditDraft,
+				Font:          theme.ResolvedUIFont(),
+				FontSize:      m.fontSize,
+				FontWeight:    m.fontWeight,
+				LineHeight:    lineRatio,
+				PadTop:        m.padTop,
+				TextColor:     m.textColor,
+				TextAlign:     m.align,
+				SelectionBG:   m.selColor,
+				CaretColor:    m.caretColor,
+				FocusPending:  focusPending,
+				SyncSelection: syncSelection,
+				Anchor:        syncAnchor,
+				Caret:         syncCaret,
+				OnChange: func(newText string, _, _ int) {
+					st.EditDraft = newText
+				},
+				OnKey: func(key ui.Key, mods ui.Modifiers, curText string, _, _ int) bool {
+					if st.captureBlockKey(key, mods) {
+						st.EditDraft = curText
+						return true
+					}
+					switch key {
+					case ui.KeyEnter:
+						if mods == 0 {
+							st.EditDraft = curText
+							st.finishEdit(true, cb)
+							st.restoreCanvasFocusAfterEdit(cb)
+							return true
+						}
+						if mods == ui.Shift || mods == ui.Alt || isMMPrimaryMod(mods) {
+							return true
+						}
+					case ui.KeyEscape:
+						if mods == 0 {
+							if st.showImportResult() {
+								st.ImportResult = nil
+								st.ImportUndoBefore = ""
+								st.ImportUndoAfter = ""
+								return true
+							}
+							if st.ShortcutsOpen {
+								st.ShortcutsOpen = false
+								return true
+							}
+							if st.ExportMenuOpen {
+								st.ExportMenuOpen = false
+								return true
+							}
+							st.finishEdit(false, cb)
+							st.restoreCanvasFocusAfterEdit(cb)
+							return true
+						}
+					case ui.KeyTab:
+						st.EditDraft = curText
+						st.finishEdit(true, cb)
+						st.restoreCanvasFocusAfterEdit(cb)
+						return true
+					}
+					return bui.TakeHostChordKey(mods, key)
+				},
+			}).
+				Absolute().Left(m.x).Top(m.y).Width(m.w).Height(m.h).
+				Background(ui.Transparent).
+				Bind(&st.EditHandle)
+			if focusPending {
+				input.Focus(ui.FocusOptions{PreventScroll: true})
+			}
+			if !st.EditInput.Composing() {
+				st.EditCompose = ""
+			}
+			if input.Focused() {
+				st.tabFocusClaimedThisFrame = true
+			}
+			if input.FocusLeft() && !st.ShortcutsOpen && !st.ExportMenuOpen && st.ImportResult == nil {
+				st.finishEdit(true, cb)
+			}
 		}
 	}
 
@@ -7061,8 +7255,81 @@ func (st *BlockState) FitCanvas() {
 
 // foldButtonIDs lists the nodes whose collapse (−) button is currently drawn: the hovered one
 // and the single selected one. Hit-testing uses it so hidden buttons never trigger.
+func (st *BlockState) ensureWorldRectVisible(wr ui.Rect, vw, vh float32) {
+	if st.Camera.Scale <= 0 || vw <= 0 || vh <= 0 {
+		return
+	}
+	visW := vw / st.Camera.Scale
+	visH := vh / st.Camera.Scale
+	padX := min(float32(36)/st.Camera.Scale, visW*0.3)
+	padY := min(float32(30)/st.Camera.Scale, visH*0.3)
+	if wr.X < st.Camera.X+padX {
+		st.Camera.X = wr.X - padX
+	} else if wr.X+wr.W > st.Camera.X+visW-padX {
+		st.Camera.X = wr.X + wr.W - visW + padX
+	}
+	if wr.Y < st.Camera.Y+padY {
+		st.Camera.Y = wr.Y - padY
+	} else if wr.Y+wr.H > st.Camera.Y+visH-padY {
+		st.Camera.Y = wr.Y + wr.H - visH + padY
+	}
+}
+
+func (st *BlockState) inlineMarkEditMetrics(shape *markerShape, pal theme.Palette, activeText string, tm TextMeasurer) inlineEditMetrics {
+	scale := st.Camera.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	label := shape.summaryLabelRect(activeText, tm)
+	sx, sy := st.Camera.WorldToScreen(label.X, label.Y)
+	sw := label.W * scale
+	sh := label.H * scale
+	fontSize := max(theme.FontBody*scale, 6)
+	lineH := max(theme.FontBody*1.35*scale, 8)
+	padTop := max((sh-lineH)*0.5, 0)
+	insetX := max(float32(4)*scale, 2)
+
+	col := shape.nodes[0].paintLook(nil).color(shape.nodes[0], pal)
+	if shape.Tone > 0 {
+		col = pal.MindMapBranchColors()[shape.branch%6]
+	}
+	textCol, caretCol := pal.Text, pal.Accent
+	selCol := pal.EditorSelectionBG()
+	if solidPreset(shape.Style) {
+		textCol, caretCol = pal.Paper, pal.Paper
+		if !theme.SkinControlsColors() {
+			selCol = theme.PreviewSkin(!pal.Dark, nil).EditorSelectionBG()
+		} else if pal.Dark {
+			selCol = pal.Accent.Alpha(0.36)
+		} else {
+			selCol = pal.Accent.Alpha(0.48)
+		}
+	} else if theme.SkinControlsColors() {
+		caretCol = col
+		selCol = caretCol.Alpha(0.24)
+		if pal.Dark {
+			selCol = caretCol.Alpha(0.34)
+		}
+	}
+	return inlineEditMetrics{
+		x:          sx + insetX,
+		y:          sy,
+		w:          max(sw-insetX*2, 24),
+		h:          sh,
+		padTop:     padTop,
+		lineHeight: lineH,
+		fontSize:   fontSize,
+		fontWeight: theme.WeightControl,
+		textColor:  textCol,
+		caretColor: caretCol,
+		selColor:   selCol,
+		caretWidth: max(float32(1.6)*scale, 1.2),
+		align:      ui.Center,
+	}
+}
+
 func (st *BlockState) foldButtonIDs() [2]int {
-	if st.EditingID != 0 || st.DragNodeID != 0 || st.BoxSelecting || st.Panning ||
+	if st.isInlineEditing() || st.DragNodeID != 0 || st.BoxSelecting || st.Panning ||
 		st.LinkNodeID != 0 || st.ExportMenuOpen || st.ShortcutsOpen || st.showImportResult() {
 		return [2]int{}
 	}
@@ -7091,7 +7358,7 @@ func (st *BlockState) refreshHoverAt(sx, sy float32, readOnly bool) {
 // axes. Until it is clicked (focused) or in hand mode, vertical scrolling over
 // it keeps moving the note, so the page never gets stuck on an embedded map.
 func (st *BlockState) ownsSwipes() bool {
-	return st.hand || st.lastHasFocus || st.EditingID != 0
+	return st.hand || st.lastHasFocus || st.isInlineEditing()
 }
 
 // An owned canvas pans on both axes. Otherwise only horizontal-dominant
@@ -8154,7 +8421,7 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 // --- Export Dropdown Menu ---
 
 func (st *BlockState) restoreFocusAfterPopover(c *ui.Context, cb Callbacks) {
-	if st.EditingID != 0 {
+	if st.isInlineEditing() {
 		if el := c.Resolve(st.EditHandle); el.Valid() {
 			el.Focus(ui.FocusOptions{PreventScroll: true})
 		} else {
@@ -9123,7 +9390,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 		// Only the scrolling hint strip hands focus back to the canvas on click;
 		// the pinned Shortcuts button must still receive its own pointer events.
 		strip.HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputPointerDown && ev.Button == 0 && st.View == ViewMap && st.EditingID == 0 && st.LinkNodeID == 0 {
+			if ev.Kind == ui.InputPointerDown && ev.Button == 0 && st.View == ViewMap && !st.isInlineEditing() && st.LinkNodeID == 0 {
 				st.focusCanvas(c, cb)
 				return true
 			}
@@ -9298,7 +9565,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 				st.shortcutsFromBottom = true
 				st.openShortcutsPopover()
 			}
-			if st.EditingID != 0 {
+			if st.isInlineEditing() {
 				if el := c.Resolve(st.EditHandle); el.Valid() {
 					el.Focus(ui.FocusOptions{PreventScroll: true})
 				} else {
