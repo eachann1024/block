@@ -157,6 +157,8 @@ type BlockState struct {
 	EditInput                bui.RichInputState
 	editLastLayoutText       string
 	EditFresh                bool
+	editHistory              []nodeDraft
+	editIndex                int
 	EditSelectAll            bool
 	EditFocusPending         bool
 	EditInsertNewlinePending bool
@@ -412,6 +414,8 @@ func (st *BlockState) clearTransientNodeState() {
 	st.EditCompose = ""
 	st.EditInput.ClearComposition()
 	st.EditInput.Sync("", 0, 0)
+	st.editHistory = nil
+	st.editIndex = 0
 	st.editLastLayoutText = ""
 	st.ComposeText = ""
 	st.OutlineInsertNewlineID = 0
@@ -640,6 +644,9 @@ func (st *BlockState) CapturesShortcut(c *ui.Context, mods ui.Modifiers, key ui.
 		if isMMPrimaryAltMod(mods) && (key == ui.KeySlash || key == ui.KeyT) {
 			return true
 		}
+		if mods == ui.Shift && key == ui.KeyEnter {
+			return true
+		}
 		if mods == ui.Alt && (key == ui.KeyUp || key == ui.KeyDown || key == ui.KeyEnter) {
 			return true
 		}
@@ -658,6 +665,9 @@ func (st *BlockState) CapturesShortcut(c *ui.Context, mods ui.Modifiers, key ui.
 				(key == ui.KeyTab && (mods == 0 || mods == ui.Shift))
 		}
 		if st.isInlineEditing() {
+			if st.EditingID != 0 && ((isMMPrimaryMod(mods) && key == ui.KeyZ) || isMMRedoKey(mods, key)) {
+				return true
+			}
 			if key == ui.KeyEnter && (mods == 0 || mods == ui.Shift || mods == ui.Alt || isMMPrimaryMod(mods)) {
 				return true
 			}
@@ -832,6 +842,13 @@ func isMMPrimaryShiftMod(mods ui.Modifiers) bool {
 		return mods == ui.Cmd|ui.Shift
 	}
 	return mods == ui.Ctrl|ui.Shift || mods == ui.Cmd|ui.Shift
+}
+
+func isMMRedoKey(mods ui.Modifiers, key ui.Key) bool {
+	if isMMPrimaryShiftMod(mods) && key == ui.KeyZ {
+		return true
+	}
+	return isMMPrimaryMod(mods) && key == ui.KeyY
 }
 
 func isMMPrimaryAltMod(mods ui.Modifiers) bool {
@@ -2055,72 +2072,47 @@ func inheritSiblingGroup(sib, n *Node) {
 	}
 }
 
+// Keep selection on the original node until pushTreeUndo captures it.
+func parentSiblingRef(n, root *Node) *Node {
+	if n != nil && !n.IsTopic() && n.Parent != root && !n.Parent.IsTopic() {
+		return n.Parent
+	}
+	return n
+}
+
+func (st *BlockState) insertSiblingAfter(n *Node, text string) *Node {
+	sib := &Node{ID: st.allocID(), Text: text, Parent: n.Parent}
+	inheritSiblingGroup(sib, n)
+	n.Parent.Children = slices.Insert(n.Parent.Children, n.IndexInParent()+1, sib)
+	return sib
+}
+
 func (st *BlockState) opAddSibling(cb Callbacks) {
-	if cb.ReadOnly || st.Root == nil {
-		return
-	}
-	n := st.selectedNode()
-	if n == nil {
+	st.addSiblingAfter(st.selectedNode(), cb)
+}
+
+func (st *BlockState) opAddParentSibling(cb Callbacks) {
+	st.addSiblingAfter(parentSiblingRef(st.selectedNode(), st.Root), cb)
+}
+
+func (st *BlockState) addSiblingAfter(n *Node, cb Callbacks) {
+	if cb.ReadOnly || n == nil {
 		return
 	}
 	if n.IsTopic() {
-		// A central topic's sibling is another central topic.
-		st.opAddTopic(n, false, cb)
+		st.opAddTopic(n, cb)
 		return
 	}
 	st.pushTreeUndo()
-	idx := n.IndexInParent()
-	sib := &Node{
-		ID:     st.allocID(),
-		Text:   defaultTopicText(),
-		Parent: n.Parent,
-	}
-	inheritSiblingGroup(sib, n)
-	kids := n.Parent.Children
-	kids = append(kids, nil)
-	copy(kids[idx+2:], kids[idx+1:])
-	kids[idx+1] = sib
-	n.Parent.Children = kids
+	sib := st.insertSiblingAfter(n, defaultTopicText())
 	st.setSingleSelection(sib.ID)
 	st.EnsureVisiblePending = true
 	st.commitChange(cb)
 	st.beginEdit(sib, true)
 }
 
-func (st *BlockState) opAddSiblingBefore(cb Callbacks) {
-	if cb.ReadOnly || st.Root == nil {
-		return
-	}
-	n := st.selectedNode()
-	if n == nil {
-		return
-	}
-	if n.IsTopic() {
-		st.opAddTopic(n, true, cb)
-		return
-	}
-	st.pushTreeUndo()
-	idx := n.IndexInParent()
-	sib := &Node{
-		ID:     st.allocID(),
-		Text:   defaultTopicText(),
-		Parent: n.Parent,
-	}
-	inheritSiblingGroup(sib, n)
-	kids := n.Parent.Children
-	kids = append(kids, nil)
-	copy(kids[idx+1:], kids[idx:])
-	kids[idx] = sib
-	n.Parent.Children = kids
-	st.setSingleSelection(sib.ID)
-	st.EnsureVisiblePending = true
-	st.commitChange(cb)
-	st.beginEdit(sib, true)
-}
-
-// opAddTopic creates a new central topic next to ref (below, or above when before is
-// set), turning a single-topic map into a multi-topic canvas on first use.
-func (st *BlockState) opAddTopic(ref *Node, before bool, cb Callbacks) {
+// opAddTopic creates a new central topic below ref, turning a single-topic map into a multi-topic canvas on first use.
+func (st *BlockState) opAddTopic(ref *Node, cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil {
 		return
 	}
@@ -2137,9 +2129,6 @@ func (st *BlockState) opAddTopic(ref *Node, before bool, cb Callbacks) {
 		if t := ref.TopicOf(); t != nil {
 			if i := t.IndexInParent(); i >= 0 {
 				idx = i + 1
-				if before {
-					idx = i
-				}
 			}
 		}
 	}
@@ -3335,6 +3324,50 @@ func (st *BlockState) ensureNodeVisible(n *Node, vw, vh float32) {
 	}
 }
 
+// RichInput delegates undo and redo to its host. Keep uncommitted text local
+// so a text undo cannot accidentally remove the node or change another block.
+type nodeDraft struct {
+	text          string
+	anchor, caret int
+}
+
+func (st *BlockState) recordDraft(text string, anchor, caret int) {
+	if len(st.editHistory) == 0 || text == st.editHistory[st.editIndex].text {
+		return
+	}
+	st.EditDraft = text
+	st.editHistory = append(st.editHistory[:st.editIndex+1], nodeDraft{text, anchor, caret})
+	if len(st.editHistory) > 64 {
+		st.editHistory = slices.Delete(st.editHistory, 1, 2) // Keep the original text reachable.
+	}
+	st.editIndex = len(st.editHistory) - 1
+}
+
+func (st *BlockState) stepDraft(redo bool, cb Callbacks) {
+	if cb.ReadOnly || len(st.editHistory) == 0 {
+		return
+	}
+	if redo {
+		if st.editIndex+1 == len(st.editHistory) {
+			return
+		}
+		st.editIndex++
+	} else if st.editIndex > 0 {
+		st.editIndex--
+	} else {
+		n := st.Root.FindByID(st.EditingID)
+		if st.EditFresh && n != nil && st.EditDraft == n.Text && st.canUndo(cb) {
+			st.finishEdit(false, cb)
+			st.opUndo(cb)
+			st.restoreCanvasFocusAfterEdit(cb)
+		}
+		return
+	}
+	d := st.editHistory[st.editIndex]
+	st.EditDraft = d.text
+	st.EditInput.Sync(d.text, d.anchor, d.caret)
+}
+
 func (st *BlockState) beginEdit(n *Node, fresh bool) {
 	if n == nil {
 		return
@@ -3358,6 +3391,8 @@ func (st *BlockState) beginEdit(n *Node, fresh bool) {
 	st.editLineSelect = false
 	st.EditSeq++
 	st.EditDraft = n.Text
+	st.editHistory = []nodeDraft{{n.Text, 0, utf8.RuneCountInString(n.Text)}}
+	st.editIndex = 0
 	st.EditCompose = ""
 	st.EditInput.ClearComposition()
 	st.EditInput.Sync(n.Text, 0, utf8.RuneCountInString(n.Text))
@@ -3395,6 +3430,8 @@ func (st *BlockState) beginEditWithText(n *Node, initial string) {
 	end := utf8.RuneCountInString(initial)
 	st.EditInput.ClearComposition()
 	st.EditInput.Sync(initial, end, end)
+	st.editHistory = []nodeDraft{{n.Text, 0, utf8.RuneCountInString(n.Text)}, {initial, end, end}}
+	st.editIndex = 1
 	st.editLastLayoutText = ""
 	st.EditFresh = false
 	st.EditSelectAll = false
@@ -3418,6 +3455,8 @@ func (st *BlockState) finishEdit(commit bool, cb Callbacks) {
 	st.EditCompose = ""
 	st.EditInput.ClearComposition()
 	st.EditInput.Sync("", 0, 0)
+	st.editHistory = nil
+	st.editIndex = 0
 	st.editLastLayoutText = ""
 	st.EditFocusPending = false
 	st.EditInsertNewlinePending = false
@@ -4437,6 +4476,8 @@ func (st *BlockState) CancelFullscreen() {
 	st.EditCompose = ""
 	st.EditInput.ClearComposition()
 	st.EditInput.Sync("", 0, 0)
+	st.editHistory = nil
+	st.editIndex = 0
 	st.editLastLayoutText = ""
 	st.EditFocusPending = false
 	st.ComposeText = ""
@@ -6966,6 +7007,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					syncAnchor, syncCaret = end, end
 				}
 			}
+			if syncSelection {
+				st.recordDraft(st.EditDraft, syncAnchor, syncCaret)
+			}
 			lineRatio := m.lineHeight / m.fontSize
 			input := bui.RichInput(c, &st.EditInput, bui.RichInputOptions{
 				Key:           fmt.Sprintf("mm-inline-edit-%s-%d-%d", id, st.EditingID, st.EditSeq),
@@ -6983,17 +7027,34 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				SyncSelection: syncSelection,
 				Anchor:        syncAnchor,
 				Caret:         syncCaret,
-				OnChange: func(newText string, _, _ int) {
-					st.EditDraft = newText
+				OnChange:      st.recordDraft,
+				OnSelect: func(anchor, caret int) {
+					if len(st.editHistory) > 0 {
+						d := &st.editHistory[st.editIndex]
+						d.anchor, d.caret = anchor, caret
+					}
 				},
 				OnKey: func(key ui.Key, mods ui.Modifiers, curText string, _, _ int) bool {
 					if st.captureBlockKey(key, mods) {
 						st.EditDraft = curText
 						return true
 					}
+					if redo := isMMRedoKey(mods, key); redo || (isMMPrimaryMod(mods) && key == ui.KeyZ) {
+						st.stepDraft(redo, cb)
+						return true
+					}
 					switch key {
 					case ui.KeyEnter:
-						if mods == ui.Shift || mods == ui.Alt {
+						if mods == ui.Shift {
+							st.EditDraft = curText
+							st.finishEdit(true, cb)
+							st.opAddParentSibling(cb)
+							if st.EditingID == 0 {
+								st.restoreCanvasFocusAfterEdit(cb)
+							}
+							return true
+						}
+						if mods == ui.Alt {
 							st.EditInput.ReplaceSelection("\n")
 							return true
 						}
@@ -7728,11 +7789,11 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 		return false
 	}
 
-	// Shift shortcuts: Shift+Enter (sibling above), Shift+Tab (insert parent), Shift+Backspace (delete single), Shift+Up/Down (multi-select siblings)
+	// Shift shortcuts: Shift+Enter (parent sibling), Shift+Tab (insert parent), Shift+Backspace (delete single), Shift+Up/Down (multi-select siblings)
 	if mods == ui.Shift {
 		switch key {
 		case ui.KeyEnter:
-			st.opAddSiblingBefore(cb)
+			st.opAddParentSibling(cb)
 			return true
 		case ui.KeyTab:
 			st.opInsertParent(cb)
@@ -9072,7 +9133,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 			items: []scEntry{
 				{[]string{k("Tab", "Tab / Ins")}, theme.Tr("添加子节点", "Add child")},
 				{[]string{k("↵", "Enter")}, theme.Tr("下方添加同级", "Add sibling below")},
-				{[]string{k("⇧↵", "Shift+Enter")}, theme.Tr("上方添加同级", "Add sibling above")},
+				{[]string{k("⇧↵", "Shift+Enter")}, theme.Tr("在父节点下方添加同级", "Add sibling after parent")},
 				{[]string{k("⇧Tab", "Shift+Tab")}, theme.Tr("插入父节点", "Insert parent")},
 				{[]string{k("⇧⌫", "Shift+Del")}, theme.Tr("删节点，保留子级", "Delete node, keep children")},
 				{[]string{k("⌥↑↓", "Alt+↑↓")}, theme.Tr("同级上下移", "Move sibling up/down")},
@@ -9087,7 +9148,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 				{[]string{k("⌘⌥T", "Ctrl+Alt+T")}, theme.Tr("切换任务标记", "Toggle task")},
 				{[]string{k("⌘↵", "Ctrl+Enter")}, theme.Tr("切换完成状态", "Toggle completion")},
 				{[]string{k("⌘L", "Ctrl+L")}, theme.Tr("编辑链接", "Edit link")},
-				{[]string{k("⌥↵", "Alt+Enter")}, theme.Tr("打开链接", "Open link")},
+				{[]string{k("⌥↵", "Alt+Enter")}, theme.Tr("打开链接，编辑时换行", "Open link or break line while editing")},
 			},
 		},
 		{
@@ -9427,7 +9488,8 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 			k := mmShortcutLabel
 			items := []hintItem{
 				{keys: []string{k("↵", "Enter")}, label: theme.Tr("新行", "New")},
-				{keys: []string{k("⇧↵", "Shift+Enter"), k("⌥↵", "Alt+Enter")}, label: theme.Tr("换行", "Break")},
+				{keys: []string{k("⇧↵", "Shift+Enter")}, label: theme.Tr("父节点下方添加同级", "Add sibling after parent")},
+				{keys: []string{k("⌥↵", "Alt+Enter")}, label: theme.Tr("换行", "Break")},
 				{keys: []string{"Tab", k("⇧Tab", "Shift+Tab")}, label: theme.Tr("缩进", "Indent")},
 				{keys: []string{k("⌥↑↓", "Alt+↑↓")}, label: theme.Tr("移动", "Move")},
 				{keys: []string{k("⌘↵", "Ctrl+Enter")}, label: theme.Tr("待办", "Todo")},

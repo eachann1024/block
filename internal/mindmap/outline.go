@@ -26,6 +26,7 @@ const (
 	outlineActTitleEnter outlineActionKind = iota + 1
 	outlineActTitleDown
 	outlineActNodeEnter
+	outlineActParentSibling
 	outlineActIndent
 	outlineActOutdent
 	outlineActBackspaceStart
@@ -218,13 +219,6 @@ func clampInt(v, lo, hi int) int {
 		return hi
 	}
 	return v
-}
-
-func isOutlineRedoKey(mods ui.Modifiers, key ui.Key) bool {
-	if isMMPrimaryShiftMod(mods) && key == ui.KeyZ {
-		return true
-	}
-	return isMMPrimaryMod(mods) && key == ui.KeyY
 }
 
 // outlineVisibleFocusTarget picks a row that is actually rendered under the
@@ -498,7 +492,7 @@ func (st *BlockState) renderOutlineAddTopic(c *ui.Context, id string, cb Callbac
 		if topics := Topics(st.Root); len(topics) > 0 {
 			last = topics[len(topics)-1]
 		}
-		st.opAddTopic(last, false, cb)
+		st.opAddTopic(last, cb)
 		// Outline edits titles in place instead of the canvas inline editor.
 		st.EditingID = 0
 		st.EditFocusPending = false
@@ -635,7 +629,7 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 					return true
 				}
 			}
-			if isOutlineRedoKey(k.Mods, k.Key) {
+			if isMMRedoKey(k.Mods, k.Key) {
 				if !cb.ReadOnly {
 					st.outlinePending = &outlineAction{kind: outlineActRedo}
 					return true
@@ -678,7 +672,7 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 					return true
 				}
 			}
-			if k.Mods == 0 && k.Key == ui.KeyEnter {
+			if (k.Mods == 0 || k.Mods == ui.Shift) && k.Key == ui.KeyEnter {
 				if !cb.ReadOnly {
 					st.outlinePending = &outlineAction{kind: outlineActTitleEnter, nodeID: rootID}
 					return true
@@ -998,7 +992,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 							st.outlinePending = &outlineAction{kind: outlineActUndo}
 							return true
 						}
-					case isOutlineRedoKey(k.Mods, k.Key):
+					case isMMRedoKey(k.Mods, k.Key):
 						if !cb.ReadOnly {
 							st.outlinePending = &outlineAction{kind: outlineActRedo}
 							return true
@@ -1050,8 +1044,10 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 							return true
 						}
 					case k.Mods == ui.Shift && k.Key == ui.KeyEnter:
-						// Shift+Enter inserts a line break inside the current outline node.
-						return false
+						if !cb.ReadOnly {
+							st.outlinePending = &outlineAction{kind: outlineActParentSibling, nodeID: nodeID, text: live}
+						}
+						return true
 					case k.Mods == 0 && k.Key == ui.KeyTab:
 						if !cb.ReadOnly {
 							st.outlinePending = &outlineAction{kind: outlineActIndent, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
@@ -1482,14 +1478,15 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, cb C
 	}
 
 	switch act.kind {
-	case outlineActUndo:
+	case outlineActUndo, outlineActRedo:
 		st.OutlineUndoNodeID = 0
-		st.opUndo(cb)
-		c.Invalidate()
-		return
-	case outlineActRedo:
-		st.OutlineUndoNodeID = 0
-		st.opRedo(cb)
+		if act.kind == outlineActUndo {
+			st.opUndo(cb)
+		} else {
+			st.opRedo(cb)
+		}
+		st.OutlineFocusID = st.SelectedID
+		st.RequestFocus(true)
 		c.Invalidate()
 		return
 	case outlineActToggleFoldAll:
@@ -1707,6 +1704,18 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, cb C
 		st.OutlineUndoNodeID = 0
 		st.opToggleTaskDoneOrCreate(node, cb)
 		st.focusOutlineNode(node.ID, act.selStart)
+		c.Invalidate()
+
+	case outlineActParentSibling:
+		if cb.ReadOnly || node.IsTopic() {
+			return
+		}
+		st.commitOutlineLiveText(node.ID, live, cb)
+		st.pushUndo()
+		st.OutlineUndoNodeID = 0
+		created := st.insertSiblingAfter(parentSiblingRef(node, activeRoot), "")
+		st.focusOutlineNode(created.ID, 0)
+		st.commitChange(cb)
 		c.Invalidate()
 
 	case outlineActNodeEnter:
