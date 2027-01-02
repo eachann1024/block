@@ -1068,7 +1068,7 @@ func (s *Session) blockGap(prev, cur *model.Block) float32 {
 func (s *Session) recordRowBounds(c *ui.Context, idx int, id model.BlockID, r ui.Rect) {
 	s.recordVirtMeasuredHeight(idx, r.H)
 	if s.recordBlockWinRect(id, r) {
-		if s.column.railAnchor == id || s.frameSelectionToolbar || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || len(s.frameAnnotations.right) > 0 {
+		if s.frameSelectionToolbar || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || len(s.frameAnnotations.right) > 0 {
 			c.Invalidate()
 		}
 	}
@@ -1280,20 +1280,20 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly, hasPeers 
 					}
 
 				}
-				if showFold && s.compactGutter {
-					// Use the opposite margin so neither control can cover the heading.
-					ui.Box(c.Key("fold-end")).Absolute().Right(-rightPad).Top(s.blockHandleTopScaled(idx, b)).Children(renderFold)
-				}
 				gutter := ui.Box(c.Key("gutter")).Width(s.handleWidth()).Height(0).Shrink(0).
 					Margin(0, s.rowGap(), 0, 0)
 				bui.DisableContextMenu(gutter)
 				if hasGutterControls {
+					btn24 := s.gutterScale(24)
+					handleTop := s.blockHandleTopScaled(idx, b)
+					if isCollapsedDrag {
+						handleTop = (s.scale(theme.HeightCompact) - btn24) * 0.5
+					}
+					if showFold && s.compactGutter {
+						// Use the opposite margin so neither control can cover the heading.
+						ui.Box(c.Key("fold-end")).Absolute().Right(-rightPad).Top(handleTop).Children(renderFold)
+					}
 					gutter.Children(func() {
-						btn24 := s.gutterScale(24)
-						handleTop := s.blockHandleTopScaled(idx, b)
-						if isCollapsedDrag {
-							handleTop = (s.scale(theme.HeightCompact) - btn24) * 0.5
-						}
 						icGutter := s.gutterScale(theme.IconChrome)
 						strip := ui.Row(c.Key("handle-strip")).Absolute().Left(0).Right(0).Top(handleTop).Height(btn24).
 							Justify(ui.End).AlignItems(ui.Center).Gap(s.gutterScale(2)).PassThrough().

@@ -1,6 +1,8 @@
 package editor
 
 import (
+	"strings"
+
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
@@ -156,8 +158,54 @@ func (s *Session) blockFirstLineCenter(idx int, b *model.Block) float32 {
 	if b.Kind == model.BlockCallout {
 		return cardBorder + s.calloutFirstLineCenter(fontSize, lh)
 	}
-	if b.Kind == model.BlockQuote || b.QuoteDepth > 0 {
-		return s.scale(2) + lineH/2
+	center := lineH / 2
+	if b.Kind.IsHeading() {
+		center += s.headingInkOffset(idx, b, fontSize, lineH)
 	}
-	return lineH / 2
+	if b.Kind == model.BlockQuote || b.QuoteDepth > 0 {
+		center += s.scale(2)
+	}
+	return center
+}
+
+// The line box is centered on full-height glyphs. In Latin text the gap
+// from x-height to cap height and the depth of a descender are each about
+// 0.2 em. Each shifts the visible center down by half that distance.
+func (s *Session) headingInkOffset(idx int, b *model.Block, size, lineH float32) float32 {
+	text := b.PlainText()
+	if text == "" || text[0] >= 0x80 || len(text) >= readParagraphThreshold {
+		return 0
+	}
+	// Only wrapped headings need the cached layout to find the first break.
+	end := len(text)
+	if r, ok := s.blockTextRect(b.ID); ok && r.H > lineH+0.5 {
+		if layout, _, _, ok := s.blockTextLayout(idx); ok && len(layout.Lines()) > 0 {
+			end = layout.Lines()[0].End
+		}
+	}
+	var letter, tall, descender bool
+	for i, ch := range text {
+		// Byte and UTF-16 offsets agree until the first non-ASCII rune.
+		if i >= end || ch == '\n' {
+			break
+		}
+		switch {
+		case ch >= 'a' && ch <= 'z':
+			letter = true
+			tall = tall || strings.ContainsRune("bdfhijklt", ch)
+			descender = descender || strings.ContainsRune("gjpqy", ch)
+		case ch >= 'A' && ch <= 'Z', ch >= '0' && ch <= '9':
+			tall = true
+		case ch != ' ' && ch != '\t':
+			return 0
+		}
+	}
+	var offset float32
+	if letter && !tall {
+		offset += size * 0.1
+	}
+	if descender {
+		offset += size * 0.1
+	}
+	return offset
 }

@@ -85,7 +85,6 @@ type editorColumn struct {
 	left, width       float32
 	padLeft, padRight float32
 	rail              ui.Rect
-	railAnchor        model.BlockID
 	ticks             int
 }
 
@@ -114,28 +113,14 @@ func (s *Session) layoutColumn(vp ui.Rect, reserveRail bool) editorColumn {
 		col.padLeft, col.padRight = margin, canvas-margin-col.width
 	}
 	limit := max(1, int(vp.H*theme.OutlinePanelViewportRatio/theme.OutlineTickHitHeight))
-	items := s.Outline()
-	col.ticks = min(len(items), theme.OutlineMaxTicks, limit)
+	col.ticks = min(len(s.Outline()), theme.OutlineMaxTicks, limit)
 	if col.ticks == 0 {
 		return col
 	}
 	inset := max(theme.EdgeHotZoneWidth+theme.Space4, min(theme.OutlineRailLeftOffset, col.left-theme.Space4-theme.OutlineRailWidth))
 	w := min(theme.OutlineRailWidth, col.left-inset-theme.Space4)
 	h := float32(col.ticks) * theme.OutlineTickHitHeight
-	y := vp.Y + (vp.H-h)/2
-	// A lone tick belongs beside the heading. Keep it reachable after
-	// scrolling past it; multi-heading outlines stay grouped for navigation.
-	if len(items) == 1 {
-		item := items[0]
-		col.railAnchor = item.BlockID
-		if row, ok := s.blockRect(item.BlockID); ok {
-			idx := item.BlockIndex
-			b := &s.doc.Blocks[idx]
-			center := row.Y + s.blockGap(s.prevVisibleBlock(idx), b) + s.blockFirstLineCenter(idx, b)
-			y = clampFloat32(center-h/2, vp.Y, vp.Y+vp.H-h)
-		}
-	}
-	col.rail = ui.Rect{X: vp.X + inset, Y: y, W: w, H: h}
+	col.rail = ui.Rect{X: vp.X + inset, Y: vp.Y + (vp.H-h)/2, W: w, H: h}
 	return col
 }
 
@@ -923,12 +908,19 @@ func (s *Session) renderOutlineRail(c *ui.Context, scrollDragging bool) {
 				estPanelH := min(panelMaxH, float32(len(items))*bui.MenuPx(theme.HeightCompact)+bui.MenuPx(60))
 				bridgeH = max(bounds.H, estPanelH*0.5)
 			}
-			// Cover the path from an off-center tick to the popup.
-			bridgeH = min(vp.H, bridgeH)
-			bridgeY := clampFloat32(bounds.Y+(bounds.H-bridgeH)/2, vp.Y, vp.Y+vp.H-bridgeH)
-			bridge := ui.Box(c.Key("outline-bridge")).Absolute().Top(bridgeY).Left(railRight).
-				Width(popupLeft - railRight).Height(bridgeH).PassThrough()
-			bridgeHovered = s.pointerInElement(bridge)
+			bridgeStage := ui.Column(c.Key("outline-bridge-stage")).
+				Absolute().
+				Top(vp.Y).
+				Bottom(bottomEdge).
+				Left(railRight).
+				Width(popupLeft - railRight).
+				Justify(ui.Center).
+				AlignItems(ui.Center).
+				PassThrough()
+			bridgeStage.Children(func() {
+				bridge := ui.Box(c.Key("outline-bridge")).Width(popupLeft - railRight).Height(bridgeH).PassThrough()
+				bridgeHovered = s.pointerInElement(bridge)
+			})
 		}
 
 		popupStage := ui.Column(c.Key("outline-popup-stage")).
