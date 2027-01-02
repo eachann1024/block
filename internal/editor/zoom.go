@@ -31,7 +31,9 @@ func (s *Session) standardWidth() float32 {
 // their own column.
 func (s *Session) updateFullBodyWidth() {
 	s.fullBodyW = 0
-	if !theme.FullWidth() || s.embedded || s.notePreview || s.minimal || s.viewportWidth <= 0 {
+	// Expand only after both controls fit on the left. Otherwise widening
+	// the pane past the compact breakpoint would shrink the text column.
+	if !theme.FullWidth() || s.compactGutter || s.embedded || s.notePreview || s.minimal || s.viewportWidth <= 0 {
 		return
 	}
 	side := theme.OutlineRailMinLeftMargin + 1

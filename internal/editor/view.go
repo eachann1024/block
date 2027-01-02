@@ -175,17 +175,22 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	// body follows the pane it actually has so its right edge is never clipped.
 	s.viewportWidth = max(canvasWidth, 1)
 	vp, _, _ := s.overlayViewport(c)
-	ticks := s.outlineTickCount(vp)
+	// Split the grip and fold controls across the margins when the standard
+	// column plus the rail would otherwise squeeze the body.
+	if !s.minimal && !s.embedded && !s.notePreview && !s.outlineForceNarrow {
+		s.compactGutter = canvasWidth < s.scale(theme.EditorStandardWidth+2*editorRightInset)+2*theme.OutlineRailMinLeftMargin
+	}
+	reserveRail := s.canFitOutline(vp)
 	// The rail already clears the left edge sensor. Charging its inset
 	// again would rewrap the note after opening the sidebar drawer.
-	if ticks > 0 {
+	if reserveRail {
 		animEdgeL = 0
 	} else {
 		canvasWidth = max(canvasWidth-animEdgeL, 0)
 		s.viewportWidth = max(canvasWidth, 1)
 	}
 	s.updateFullBodyWidth()
-	s.column = s.layoutColumn(vp, ticks)
+	s.column = s.layoutColumn(vp, reserveRail)
 	s.edgeTextLeft = animEdgeL + s.column.left + s.leftContentGutter()
 	commentAtLayout := s.commentAnchor
 	wasInMargin := s.frameAnnotations.railWidth >= annotationCardMinWidth

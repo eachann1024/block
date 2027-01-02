@@ -88,27 +88,22 @@ type editorColumn struct {
 	ticks             int
 }
 
-func (s *Session) outlineTickCount(vp ui.Rect) int {
+func (s *Session) canFitOutline(vp ui.Rect) bool {
 	if s.minimal || s.embedded || s.notePreview || s.outlineForceNarrow || vp.H <= 0 {
-		return 0
+		return false
 	}
 	const margin = theme.OutlineRailMinLeftMargin
 	available := s.viewportWidth - margin - theme.ScrollGutter
-	if available < s.leftContentGutter()+s.rightContentInset()+s.markerWidth()+s.scale(20) {
-		return 0
-	}
-
-	limit := max(1, int(vp.H*theme.OutlinePanelViewportRatio/theme.OutlineTickHitHeight))
-	return min(len(s.Outline()), theme.OutlineMaxTicks, limit)
+	return available >= s.leftContentGutter()+s.rightContentInset()+s.markerWidth()+s.scale(20)
 }
 
-// Spend the spare right margin before narrowing the flow, keeping one
-// scrollbar gutter at its right edge.
-func (s *Session) layoutColumn(vp ui.Rect, ticks int) editorColumn {
+// Reserve the rail before counting headings so the first or last heading
+// only changes the ticks, never the text origin or line breaks.
+func (s *Session) layoutColumn(vp ui.Rect, reserveRail bool) editorColumn {
 	canvas := s.viewportWidth
 	width := min(canvas, s.outerFlowWidth())
-	col := editorColumn{left: (canvas - width) / 2, width: width, ticks: ticks}
-	if ticks == 0 {
+	col := editorColumn{left: (canvas - width) / 2, width: width}
+	if !reserveRail {
 		return col
 	}
 	const margin = theme.OutlineRailMinLeftMargin
@@ -116,6 +111,11 @@ func (s *Session) layoutColumn(vp ui.Rect, ticks int) editorColumn {
 		col.left = margin
 		col.width = min(width, canvas-margin-theme.ScrollGutter)
 		col.padLeft, col.padRight = margin, canvas-margin-col.width
+	}
+	limit := max(1, int(vp.H*theme.OutlinePanelViewportRatio/theme.OutlineTickHitHeight))
+	col.ticks = min(len(s.Outline()), theme.OutlineMaxTicks, limit)
+	if col.ticks == 0 {
+		return col
 	}
 	inset := max(theme.EdgeHotZoneWidth+theme.Space4, min(theme.OutlineRailLeftOffset, col.left-theme.Space4-theme.OutlineRailWidth))
 	w := min(theme.OutlineRailWidth, col.left-inset-theme.Space4)
