@@ -1181,8 +1181,12 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 	glassShell := theme.GlassShellEnabled()
 	scSearch := bui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutSearch, "cmd-k"))
 
+	topLandscape := !p.FloatingCard && p.BrandDeco.Mode != model.BrandDecoOff && pal.SidebarArt().Scene == ""
 	if glassShell {
 		if !p.FloatingCard {
+			if topLandscape && p.RenderGlassBrand != nil {
+				ui.Box(c.Key("sidebar-landscape-gap")).Height(theme.Space8).Shrink(0)
+			}
 			return
 		}
 		ui.Row(c.Key("sidebar-header-bar")).FillWidth().Shrink(0).
@@ -1220,9 +1224,9 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 	}
 
 	hdrPadT, hdrPadL, hdrPadR, hdrGap := theme.Space4, float32(12), float32(8), float32(2)
-	if !p.FloatingCard && theme.VellumEnabled() && p.BrandDeco.Mode != model.BrandDecoOff && pal.SidebarArt().Scene == "" {
+	if topLandscape && theme.VellumEnabled() {
 		// Let the landscape fade before the search and sort controls.
-		hdrPadT = theme.Space24
+		hdrPadT = theme.Space24 + theme.Space8
 	}
 	hdrBar := ui.Row(c.Key("sidebar-header-bar")).FillWidth().Shrink(0).
 		Padding(hdrPadT, hdrPadR, theme.Space6, hdrPadL).Gap(hdrGap).AlignItems(ui.Center)
