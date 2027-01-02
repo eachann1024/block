@@ -431,12 +431,14 @@ type Controller struct {
 	annotMenuTriggerBox ui.Rect
 	annotMenuScroll     ui.ScrollState
 	annotSearchHandle   ui.Handle
+	annotComposing      bool
 
 	modelMgrOpen      bool
 	modelMgrIsAPI     bool
 	modelMgrProvID    string
 	modelMgrBackend   model.BackendKind
 	modelMgrSearch    string
+	modelMgrComposing bool
 	modelMgrAnchors   map[string]ui.Rect
 	modelMgrScroll    ui.ScrollState
 	modelMgrSearchHdl ui.Handle

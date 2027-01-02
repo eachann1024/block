@@ -92,6 +92,7 @@ type SidebarUIState struct {
 	// Move picker: search text, folders opened inside it, and the folders
 	// recently moved into (newest first).
 	MoveQuery      string
+	MoveComposing  bool
 	MoveExpanded   map[string]bool
 	RecentMoveDirs []string
 	moveSeeded     bool
@@ -175,6 +176,7 @@ func (s *SidebarUIState) OpenBlankContextMenu(x, y float32) {
 	s.ContextPaths = nil
 	s.ContextX, s.ContextY = x, y
 	s.MoveSubmenuOpen = false
+	s.MoveComposing = false
 	s.MoveHoverHold = false
 }
 
@@ -213,6 +215,7 @@ func (s *SidebarUIState) ClosePopups() bool {
 	s.ContextOpen = false
 	s.ContextPaths = nil
 	s.MoveSubmenuOpen = false
+	s.MoveComposing = false
 	s.MoveHoverHold = false
 	s.MenuCursor, s.MoveCursor = -1, -1
 	s.CloseIconPicker()
@@ -3063,7 +3066,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				subCard = renderMovePicker(c, p, contextPaths, subAnchor, menuW, vpW, vpH)
 			}
 
-			if scrim.OverlayShortcut(0, ui.KeyEscape) {
+			if !(p.State.MoveSubmenuOpen && p.State.MoveComposing) && scrim.OverlayShortcut(0, ui.KeyEscape) {
 				if p.State.MoveSubmenuOpen {
 					p.State.MoveSubmenuOpen = false
 					p.State.MoveHoverHold = true

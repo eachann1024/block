@@ -2999,9 +2999,11 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 		NoPadding:     true,
 		FixedHeight:   true,
 		DisableMotion: bui.IsProbeEnabled(),
+		DisableEsc:    c.annotComposing,
 		OnClose: func() {
 			c.mu.Lock()
 			c.annotMenuOpen = false
+			c.annotComposing = false
 			c.mu.Unlock()
 		},
 	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
@@ -3061,6 +3063,8 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 							ID: "annotation-model-search", Height: theme.HeightCompact, AutoFocus: true,
 							Placeholder: theme.Tr("搜索模型", "Search models"),
 						}).CaretWidth(2).Bind(&c.annotSearchHandle)
+						composing := in.Composing()
+						c.annotComposing = composing
 						if in.Changed() {
 							*annotCursor = 0
 							c.annotMenuScroll.Y = 0
@@ -3068,10 +3072,14 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 							filteredAnnot = filterAnnotChoices(query)
 						}
 						in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
+							if composing {
+								return false
+							}
 							switch k.Key {
 							case ui.KeyEscape:
 								c.mu.Lock()
 								c.annotMenuOpen = false
+								c.annotComposing = false
 								c.mu.Unlock()
 								return true
 							case ui.KeyDown:

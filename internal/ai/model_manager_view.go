@@ -260,9 +260,11 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 		NoPadding:     true,
 		FixedHeight:   true,
 		DisableMotion: bui.IsProbeEnabled(),
+		DisableEsc:    c.modelMgrComposing,
 		OnClose: func() {
 			c.mu.Lock()
 			c.modelMgrOpen = false
+			c.modelMgrComposing = false
 			c.mu.Unlock()
 		},
 	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
@@ -277,13 +279,19 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 					ID: "ai-model-mgr-search", Height: theme.HeightCompact,
 					Placeholder: theme.Tr("搜索模型", "Search models"),
 				}).CaretWidth(2).Bind(&c.modelMgrSearchHdl)
+				composing := in.Composing()
+				c.modelMgrComposing = composing
 				if in.Changed() {
 					c.modelMgrScroll.Y = 0
 				}
 				in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
+					if composing {
+						return false
+					}
 					if k.Key == ui.KeyEscape {
 						c.mu.Lock()
 						c.modelMgrOpen = false
+						c.modelMgrComposing = false
 						c.mu.Unlock()
 						return true
 					}

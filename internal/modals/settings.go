@@ -187,6 +187,7 @@ type Manager struct {
 	fontPickerOpen         string
 	fontTriggerRects       map[string]ui.Rect
 	fontQuery              string
+	fontComposing          bool
 	fontCursor             int
 	fontScrollToCursor     bool
 	fontFamilies           []ui.FontFamily
@@ -1695,6 +1696,7 @@ type fontPickerCache struct {
 func (m *Manager) openFontPicker(role string) {
 	m.fontPickerOpen = role
 	m.fontQuery = ""
+	m.fontComposing = false
 	m.fontCursor = -1
 	m.fontScrollToCursor = false
 	m.fontScroll = ui.ScrollState{}
@@ -2056,8 +2058,10 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 		EstHeight:    popH,
 		MaxHeightCap: 304,
 		NoPadding:    true,
+		DisableEsc:   m.fontComposing,
 		OnClose: func() {
 			m.fontPickerOpen = ""
+			m.fontComposing = false
 		},
 	}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
 		panel.Padding(theme.Space6).Gap(theme.Space4).Clip()
@@ -2077,6 +2081,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 					ID: "font-picker-search", Height: theme.HeightCompact, AutoFocus: true,
 					Placeholder: theme.Tr("搜索字体", "Search fonts"),
 				}).Bind(&m.fontSearchHandle)
+				m.fontComposing = in.Composing()
 				if in.Changed() {
 					m.fontCursor = 0
 					m.fontScroll.Y = 0

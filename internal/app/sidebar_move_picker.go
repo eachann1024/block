@@ -65,6 +65,7 @@ func (s *SidebarUIState) noteRecentMove(dst string) {
 func seedMovePicker(s *SidebarUIState, active string, roots []string) {
 	s.moveSeeded = true
 	s.MoveQuery = ""
+	s.MoveComposing = false
 	s.MoveExpanded = make(map[string]bool)
 	if active == "" || len(roots) == 0 {
 		return
@@ -393,6 +394,7 @@ func renderMovePicker(c *ui.Context, p SidebarProps, srcPaths []string, rowRect 
 	}
 	closePicker := func() {
 		st.MoveSubmenuOpen = false
+		st.MoveComposing = false
 		st.MoveHoverHold = true
 		st.MoveCursor = -1
 	}
@@ -488,6 +490,7 @@ func renderMovePicker(c *ui.Context, p SidebarProps, srcPaths []string, rowRect 
 					Placeholder(theme.Tr("搜索文件夹", "Search folders")).PlaceholderColor(pal.Placeholder).AutoFocus()
 				bui.InputEditMenu(in)
 				bui.Probe(in, "tree-move-search")
+				st.MoveComposing = in.Composing()
 				if in.Changed() {
 					st.MoveCursor = -1
 					if strings.TrimSpace(st.MoveQuery) != "" {
