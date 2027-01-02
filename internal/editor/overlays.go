@@ -943,6 +943,12 @@ func (s *Session) SetSidebarDrawerOpen(open bool) {
 	s.sidebarDrawerOpen = open
 }
 
+// Selection and image tools sit directly over document text. Keep the
+// capsule opaque so glyphs cannot show through its icons.
+func editorToolbarCapsule(bar ui.Element, height float32) {
+	bui.Elevate(bui.SolidCapsuleSurface(bar).Height(height), theme.ElevationPopover)
+}
+
 func (s *Session) renderSelectionToolbar(c *ui.Context) {
 	if s.sidebarDrawerOpen {
 		s.clearToolbarBtnRects()
@@ -1032,7 +1038,7 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 			bar := ui.Row(c.Key("selection-toolbar")).Absolute().Left(pl.X).Top(pl.Y).
 				Height(barH).PaddingX(padX).Gap(space2).AlignItems(ui.Center)
 			if glassShell {
-				bui.GlassCapsuleSurface(bar)
+				editorToolbarCapsule(bar, barH)
 			} else {
 				bar.Padding(space4, padX)
 				bui.FloatingSurface(bar, bui.FloatingPopover)

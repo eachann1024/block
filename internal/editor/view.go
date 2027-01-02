@@ -5520,7 +5520,7 @@ func (s *Session) renderImageToolbarOverlay(c *ui.Context) {
 			pl,
 		)
 		if glassShell {
-			bui.GlassCapsuleSurface(bar).Height(barH)
+			editorToolbarCapsule(bar, barH)
 		} else {
 			bui.FloatingSurface(bar, bui.FloatingPopover)
 		}
