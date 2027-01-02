@@ -1043,7 +1043,6 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 	space4 := bui.MenuPx(theme.Space4)
 	space6 := bui.MenuPx(theme.Space6)
 	space8 := bui.MenuPx(theme.Space8)
-	buttonSize := bui.MenuPx(theme.HeightMicro)
 	card := bui.MenuShellSurface(ui.Column(c.Key("outline-hovercard")).
 		Width(cardW).Padding(space4)).
 		TransformOrigin(0, 0.5).
@@ -1062,7 +1061,7 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 		}
 		body.Children(func() {
 			ui.Column(c).FillWidth().MinWidth(0).Gap(space4).Children(func() {
-				ui.Row(c).FillWidth().MinHeight(buttonSize).AlignItems(ui.Center).Padding(0, buttonSize, 0, 0).Gap(space4).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(space4).Children(func() {
 					ui.Text(c, item.Title).Grow(1).MinWidth(0).
 						FontSize(bui.MenuPx(theme.FontBody)).FontWeight(theme.WeightTitle).TextColor(pal.Text).MaxLines(2)
 					if peers := s.collabOutlinePeersByItem(items)[cardIdx]; len(peers) > 0 {
@@ -1087,15 +1086,7 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 			s.JumpToBlock(item.BlockIndex)
 			c.Invalidate()
 		}
-		label := theme.Tr("目录视图", "Outline view")
-		expandBtn := bui.IconButton(c, icons.AiList, bui.IconButtonOptions{
-			ID: "outline-expand-btn", Label: label,
-			TooltipSpec: &bui.TooltipSpec{Rows: []bui.TooltipRow{{
-				Trigger: label, Badge: fmt.Sprintf("H%d", item.Level), Detail: fmt.Sprintf("%d / %d", cardIdx+1, len(items)),
-			}}},
-			Size: buttonSize, IconSize: bui.MenuPx(theme.IconInline), Radius: bui.MenuPx(theme.RadiusMD),
-		}).Absolute().Top(space4 + space6).Right(space4 + space6)
-		if expandBtn.Clicked() {
+		if body.RightClicked() {
 			*switchTarget = model.OutlineViewList
 			*switchRequested = true
 		}
