@@ -258,7 +258,8 @@ func GlassFloatingPanelSurface(el ui.Element) ui.Element {
 func GlassCapsuleSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(false)
-	glassSurfaceFillWithFallback(el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill), glass.Glass{Tint: g.CapsuleTint}, ui.Transparent, pal.Menu, g.MenuBG)
+	glassSurfaceFillWithFallback(el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill), glass.Glass{Style: glass.Clear, Tint: g.CapsuleTint}, ui.Transparent, pal.Menu, g.MenuBG).
+		Border(theme.GlassBorderWidth, g.CapsuleBorder).InsetShadow(0, 1, 0, 0, g.CapsuleTopHighlight)
 	return applyThemeShadows(el, g.CapsuleShadows)
 }
 
@@ -308,7 +309,9 @@ func (m hoverGlassMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]f
 	if m.hovered {
 		target = 1
 	}
-	if target != m.st.target {
+	if p.Preferences().ReduceMotion {
+		m.st.from, m.st.target, m.st.at = target, target, time.Time{}
+	} else if target != m.st.target {
 		m.st.from, m.st.target, m.st.at = m.st.value(now), target, now
 	}
 	hover := m.st.value(now)
@@ -367,7 +370,8 @@ func GlassToolbarFieldCapsuleSurface(el ui.Element) ui.Element {
 func glassToolbarCapsuleSurface(el ui.Element, soft bool) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(false)
-	glassSurfaceFillWithFallback(el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill), hoverGlassMaterial{glass: glass.Glass{Tint: g.CapsuleTint}, lift: g.CapsuleHoverLift, rim: g.CapsuleHoverRim, soft: soft}, ui.Transparent, pal.Menu, g.MenuBG)
+	glassSurfaceFillWithFallback(el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill), hoverGlassMaterial{glass: glass.Glass{Style: glass.Clear, Tint: g.CapsuleTint}, lift: g.CapsuleHoverLift, rim: g.CapsuleHoverRim, soft: soft}, ui.Transparent, pal.Menu, g.MenuBG).
+		Border(theme.GlassBorderWidth, g.CapsuleBorder).InsetShadow(0, 1, 0, 0, g.CapsuleTopHighlight)
 	return applyThemeShadows(el, g.CapsuleShadows)
 }
 
@@ -429,12 +433,13 @@ func glassToneBackground(tone ui.Color, hovered, pressed bool) ui.Color {
 	}
 }
 
-// GlassControlSurface styles a pill control on a sidebar or panel slab.
+// GlassControlSurface styles a regular control on a sidebar or panel slab.
+// Intentional chips and round controls specify their radius at the call site.
 func GlassControlSurface(el ui.Element, hovered, pressed, active bool) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(false)
 	bg := glassControlBackground(g, hovered, pressed, active)
-	glassSurfaceFill(el.Radius(theme.RadiusPill), nil, bg, bg.Over(pal.Sidebar)).
+	glassSurfaceFill(el.Radius(theme.RadiusMD), nil, bg, bg.Over(pal.Sidebar)).
 		Border(theme.GlassBorderWidth, g.ControlBorder)
 	glassControlFocus(el, pal, bg)
 	if g.ControlTopHighlight.A > 0 {

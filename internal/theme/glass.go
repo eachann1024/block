@@ -68,7 +68,7 @@ func (p Palette) GlassOutlineOn(bg ui.Color) ui.Color {
 // These shadow stacks are independent of accent, skin and vibrancy.
 var (
 	darkGlassSlabShadows     = []Shadow{{0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.22)}}
-	darkGlassCapsuleShadows  = []Shadow{{0, 2, 10, 0, ui.RGBA(0, 0, 0, 0.28)}}
+	darkGlassCapsuleShadows  = []Shadow{{0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.20)}}
 	darkGlassModalShadows    = []Shadow{{0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.48)}}
 	darkGlassMenuShadows     = []Shadow{{0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.42)}}
 	lightGlassSlabShadows    = []Shadow{{0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.07)}}
@@ -203,7 +203,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 				SlabShadows:            darkGlassSlabShadows,
 				PaperBorder:            p.Hairline,
 				CapsuleBG:              p.Card.Alpha(0.76),
-				CapsuleTint:            p.Card.Alpha(0.76),
+				CapsuleTint:            p.Card.Alpha(0.10),
 				CapsuleHoverLift:       p.Text.Alpha(0.055),
 				CapsuleHoverRim:        p.Text.Alpha(0.23),
 				CapsuleBorder:          p.BtnBorder,
@@ -260,7 +260,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 			SlabShadows:            darkGlassSlabShadows,
 			PaperBorder:            ui.RGBA(0xff, 0xff, 0xff, 0.06),
 			CapsuleBG:              ui.RGBA(0x38, 0x38, 0x38, 0.62),
-			CapsuleTint:            ui.RGBA(0x38, 0x38, 0x38, 0.62),
+			CapsuleTint:            ui.RGBA(0x28, 0x28, 0x28, 0.10),
 			CapsuleHoverLift:       ui.RGBA(0xff, 0xff, 0xff, 0.055),
 			CapsuleHoverRim:        ui.RGBA(0xff, 0xff, 0xff, 0.23),
 			CapsuleBorder:          ui.RGBA(0xff, 0xff, 0xff, 0.12),
@@ -337,7 +337,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 			SlabShadows:            lightGlassSlabShadows,
 			PaperBorder:            p.Hairline,
 			CapsuleBG:              p.Card.Alpha(0.86),
-			CapsuleTint:            p.Card.Alpha(0.86),
+			CapsuleTint:            p.Card.Alpha(0.12),
 			CapsuleHoverLift:       p.Text.Alpha(0.035),
 			CapsuleHoverRim:        p.Text.Alpha(0.15),
 			CapsuleBorder:          p.BtnBorder,
@@ -394,7 +394,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 		SlabShadows:            lightGlassSlabShadows,
 		PaperBorder:            ui.RGBA(0x11, 0x11, 0x10, 0.07),
 		CapsuleBG:              ui.RGBA(0xff, 0xff, 0xff, 0.82),
-		CapsuleTint:            ui.RGBA(0xff, 0xff, 0xff, 0.82),
+		CapsuleTint:            ui.RGBA(0xff, 0xff, 0xff, 0.12),
 		CapsuleHoverLift:       ui.RGBA(0x11, 0x11, 0x10, 0.035),
 		CapsuleHoverRim:        ui.RGBA(0x11, 0x11, 0x10, 0.15),
 		CapsuleBorder:          ui.RGBA(0x11, 0x11, 0x10, 0.09),

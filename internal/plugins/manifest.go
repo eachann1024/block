@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"golang.org/x/mod/semver"
@@ -778,14 +780,11 @@ func loadManifestWithOptions(pluginDir string, localDev bool) (*Manifest, error)
 		return nil, err
 	}
 	var m *Manifest
+	var warnings []string
 	if localDev && !isPluginCheckCLI() {
-		var warnings []string
 		m, warnings, err = ParseManifestLenient(raw)
 		if err != nil {
 			return nil, err
-		}
-		if len(warnings) > 0 {
-			files.LogWarnf("dev manifest %s normalized (%d warnings): %s", pluginDir, len(warnings), strings.Join(warnings, "; "))
 		}
 	} else {
 		m, err = DecodeManifestStrict(raw)
@@ -809,7 +808,51 @@ func loadManifestWithOptions(pluginDir string, localDev bool) (*Manifest, error)
 			}
 		}
 	}
+	if localDev && !isPluginCheckCLI() {
+		recordDevManifestNormalization(pluginDir, raw, warnings)
+	}
 	return m, nil
+}
+
+var devManifestLog struct {
+	sync.Mutex
+	seen map[string][sha256.Size]byte
+}
+
+func recordDevManifestNormalization(pluginDir string, raw []byte, warnings []string) {
+	key := filepath.Clean(pluginDir)
+	if abs, err := filepath.Abs(key); err == nil {
+		key = abs
+	}
+	digest := sha256.Sum256(raw)
+	devManifestLog.Lock()
+	if len(warnings) == 0 {
+		delete(devManifestLog.seen, key)
+		devManifestLog.Unlock()
+		return
+	}
+	if prev, ok := devManifestLog.seen[key]; ok && prev == digest {
+		devManifestLog.Unlock()
+		return
+	}
+	if len(devManifestLog.seen) >= 256 || devManifestLog.seen == nil {
+		devManifestLog.seen = make(map[string][sha256.Size]byte)
+	}
+	devManifestLog.seen[key] = digest
+	devManifestLog.Unlock()
+	harmless := true
+	for _, warning := range warnings {
+		switch warning {
+		case "manifest.author missing; defaulted to \"local\"", "manifest.icon missing or incomplete; assigned default two-tone icon", "manifest.icon missing; assigned default two-tone icon", "manifest.summary missing; defaulted to manifest.name":
+		default:
+			harmless = false
+		}
+	}
+	if harmless {
+		files.LogInfof("dev manifest %s defaults applied: %s", pluginDir, strings.Join(warnings, "; "))
+		return
+	}
+	files.LogWarnf("dev manifest %s normalized (%d warnings): %s", pluginDir, len(warnings), strings.Join(warnings, "; "))
 }
 
 // LoadManifestLenient reads manifest.json using the local-dev lenient track,

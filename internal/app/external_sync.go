@@ -822,13 +822,22 @@ func (w *Workspace) reconcileExternalTree(stop <-chan struct{}, folder string) b
 	list, err := files.ScanNotebook(folder, opts)
 	if err != nil {
 		w.mu.Lock()
-		changed := w.state.Folder == folder && w.entriesRevision == revision && w.lastScanErr != err.Error()
+		changed := w.state.Folder == folder && w.entriesRevision == revision && scanOptionsEqual(opts, w.scanOptionsLocked()) && w.lastScanErr != err.Error()
 		if changed {
 			w.lastScanErr = err.Error()
+			w.entriesRevision++
 		}
 		w.mu.Unlock()
 		if changed {
 			files.LogWarnf("external notebook scan failed: folder=%s err=%v", folder, err)
+			w.onExternalMain(stop, func() {
+				w.mu.RLock()
+				stillFailed := w.state.Folder == folder && w.lastScanErr == err.Error()
+				w.mu.RUnlock()
+				if stillFailed {
+					w.notify(theme.Tr("暂时无法读取笔记本，将保留已有文件列表。", "Notebook temporarily unreadable. Existing file list will be kept."), "error")
+				}
+			})
 		}
 		return changed
 	}
@@ -894,6 +903,7 @@ func (w *Workspace) publishExternalTree(stop <-chan struct{}, folder string, rev
 		w.ScheduleExternalReconcile("tree-changed", 40*time.Millisecond)
 		return false
 	}
+	recovered := w.lastScanErr != ""
 	w.lastScanErr = ""
 	if metaChanged || w.entries == nil {
 		w.entries = list
@@ -902,7 +912,7 @@ func (w *Workspace) publishExternalTree(stop <-chan struct{}, folder string, rev
 			files.SaveTreeSnapshotAsync(w.dataDir, folder, opts, list)
 		}
 	}
-	return changed
+	return changed || recovered
 }
 
 // Windows needs an open handle for directory identity. Capture identities on

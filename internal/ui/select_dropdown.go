@@ -182,7 +182,7 @@ func DropdownTrigger(c *ui.Context, opts DropdownTriggerOptions) ui.Element {
 			bg = glassControlBackground(g, hovered, pressed, open)
 			bd = g.ControlBorder
 		}
-		applyGlassControlColors(btn.Radius(theme.RadiusPill), pal, c.Preferences(), bg, bd)
+		applyGlassControlColors(btn, pal, c.Preferences(), bg, bd)
 		glassControlFocus(btn, pal, bg)
 	} else {
 		AnimateSurfaceColors(btn, bg, ui.Transparent, false)

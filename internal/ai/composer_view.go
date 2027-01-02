@@ -1232,7 +1232,7 @@ func (c *Controller) renderSelectionChip(cUI *ui.Context, pal theme.Palette, sel
 		if sel.PlainPreview != "" {
 			label = sel.PlainPreview
 		}
-		bui.GlassControlSurface(chip, chip.Hovered(), false, false).MaxWidthPercent(100).MinWidth(0)
+		bui.GlassControlSurface(chip, chip.Hovered(), false, false).Radius(theme.RadiusPill).MaxWidthPercent(100).MinWidth(0)
 	}
 	bui.Probe(chip, "ai-selection-chip")
 	tip := sel.Tooltip
@@ -1278,7 +1278,7 @@ func (c *Controller) composerChip(cUI *ui.Context, pal theme.Palette, id string,
 		bg = ais.HoverBG
 	}
 	if c.panelGlassStyle() {
-		bui.GlassControlSurface(chip, hovered, false, false)
+		bui.GlassControlSurface(chip, hovered, false, false).Radius(theme.RadiusPill)
 	} else {
 		bui.AnimateSurfaceColors(chip, bg, border, true)
 	}

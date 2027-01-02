@@ -160,7 +160,7 @@ func SettingsTextAction(c *ui.Context, id, label string, leading *icons.Icon) ui
 	if theme.GlassShellEnabled() {
 		bg = glassGhostBackground(pal.Glass(false), hov, prs, false)
 		fg = pal.GlassTextColor(fg, bg)
-		applyGlassControlColors(btn.Radius(theme.RadiusPill), pal, c.Preferences(), bg, ui.Transparent)
+		applyGlassControlColors(btn, pal, c.Preferences(), bg, ui.Transparent)
 		glassControlFocus(btn, pal, bg)
 	} else {
 		AnimateSurfaceColors(btn, bg, ui.Transparent, false)

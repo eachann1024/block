@@ -1904,7 +1904,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 										if it.Kind != "preset" {
 											short = full
 										}
-										bui.GlassControlSurface(chip, chip.Hovered(), false, it.Starred).
+										bui.GlassControlSurface(chip, chip.Hovered(), false, it.Starred).Radius(theme.RadiusPill).
 											Height(chipH).Padding(0, space4, 0, space8).Gap(space2).
 											AlignItems(ui.Center).MaxWidthPercent(100)
 									} else {

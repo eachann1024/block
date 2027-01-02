@@ -1326,7 +1326,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 								}
 							}
 							if theme.GlassShellEnabled() && !copied {
-								bui.GlassControlSurface(verBtn, verHover, verPress, false)
+								bui.GlassControlSurface(verBtn, verHover, verPress, false).Radius(theme.RadiusPill)
 							} else {
 								bui.AnimateSurfaceColors(verBtn, verBG, verBD, true)
 							}

@@ -388,7 +388,7 @@ func (c *Controller) renderComposerFileChip(cUI *ui.Context, pal theme.Palette, 
 		bg = ais.HoverBG
 	}
 	if theme.GlassShellEnabled() {
-		bui.GlassControlSurface(chip, hovered, false, false)
+		bui.GlassControlSurface(chip, hovered, false, false).Radius(theme.RadiusPill)
 	} else {
 		bui.AnimateSurfaceColors(chip, bg, border, true)
 	}

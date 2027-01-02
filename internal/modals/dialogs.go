@@ -133,7 +133,7 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 					}
 				}
 				if theme.GlassShellEnabled() {
-					bui.GlassControlSurface(verBtn, verHover, verPress, copied)
+					bui.GlassControlSurface(verBtn, verHover, verPress, copied).Radius(theme.RadiusPill)
 				} else {
 					bui.AnimateSurfaceColors(verBtn, verBG, ui.Transparent, false)
 				}

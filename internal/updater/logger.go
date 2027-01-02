@@ -98,7 +98,7 @@ func (l *diagLogger) write(level, event string, kv ...any) {
 	}
 	// LogLine keeps the wording ("err=... 404") instead of masking every
 	// argument that contains a slash as a path; the line is still masked.
-	files.LogLine(level, "updater "+strings.TrimSpace(summary[len(ts)+len(" ["+level+"] "):]))
+	files.LogLineInDir(dir, level, "updater "+strings.TrimSpace(summary[len(ts)+len(" ["+level+"] "):]))
 }
 
 func logInfo(event string, kv ...any) {

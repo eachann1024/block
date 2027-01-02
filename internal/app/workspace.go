@@ -4939,6 +4939,7 @@ func (w *Workspace) rescanNotebook() bool {
 	} else {
 		var metaChanged bool
 		changed, metaChanged = compareFileTrees(w.entries, list)
+		changed = changed || w.lastScanErr != ""
 		w.lastScanErr = ""
 		if metaChanged || w.entries == nil {
 			w.entries = list

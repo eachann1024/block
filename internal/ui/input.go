@@ -39,7 +39,7 @@ func TextInput(c *ui.Context, value *string, opts TextInputOptions) (frame, in u
 		h = theme.InputHeight
 	}
 	frame.Height(h).Radius(theme.RadiusSM)
-	hint := styleInputFrame(frame, in, theme.RadiusPill)
+	hint := styleInputFrame(frame, in, theme.RadiusMD)
 	centerControlInput(in, h, *value, opts, hint)
 	if opts.Disabled {
 		frame.Opacity(theme.DisabledOpacity)

@@ -1068,9 +1068,13 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 				return
 			}
 			c.Key("titlebar-tabs")
-			centerCap := bui.GlassToolbarCapsuleSurface(
-				ui.Row(c).Shrink(1).MinWidth(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center).Clip(),
-			)
+			centerCap := ui.Row(c).Shrink(1).MinWidth(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center).Clip()
+			if p.InSettings && p.RenderSettingsTrailing == nil {
+				// A static heading is part of the window chrome, not a button.
+				centerCap.Height(theme.GlassCapsuleHeight).DragWindow()
+			} else {
+				bui.GlassToolbarCapsuleSurface(centerCap)
+			}
 			if ghostActive {
 				centerCap.Border(1, pal.Accent.Alpha(0.45)).Background(pal.Accent.Alpha(0.06))
 			}
@@ -1080,7 +1084,7 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 					if p.RenderSettingsLeading != nil && p.RenderSettingsLeading(c) {
 						return
 					}
-					ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space4).DragWindow().Children(func() {
+					ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space12).DragWindow().Children(func() {
 						title := settingsHeaderTitle(p)
 						label := bui.FadeText(c, title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
 						bui.RevealFadedText(c, label, label, title)

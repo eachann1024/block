@@ -2648,7 +2648,7 @@ func (s *Session) renderReactionPill(c *ui.Context, id string, ann *model.Annota
 		s.frameAnnotations.hovered = ann.ID
 	}
 	if theme.GlassShellEnabled() {
-		bui.GlassControlSurface(pill, pillHovered, pillPressed, active)
+		bui.GlassControlSurface(pill, pillHovered, pillPressed, active).Radius(theme.RadiusPill)
 	} else {
 		bui.AnimateSurfaceColors(pill, pillBG, rc.Border, true)
 	}

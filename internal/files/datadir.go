@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -19,6 +20,8 @@ var (
 	dataDirMu       sync.RWMutex
 	dataDirOverride string
 	migrateOnce     sync.Once
+	testDataOnce    sync.Once
+	testDataDir     string
 )
 
 // SetDataDirOverride overrides the application data directory (primarily for tests).
@@ -50,6 +53,17 @@ func AppDataDir() string {
 		return filepath.Clean(env)
 	}
 
+	// Go test binaries must never default to a real notebook profile.
+	if testing.Testing() {
+		testDataOnce.Do(func() {
+			var err error
+			testDataDir, err = os.MkdirTemp("", "block-test-data-")
+			if err != nil {
+				panic(fmt.Errorf("create isolated test data: %w", err))
+			}
+		})
+		return testDataDir
+	}
 	base := platformDataBaseDir()
 	dir := filepath.Join(base, "Block")
 	migrateOnce.Do(func() {
@@ -154,12 +168,14 @@ func openLogFile(path string) *os.File {
 }
 
 func (l *fileLogger) writeLine(level, msg string, flushDisk bool) {
+	l.writeLineAt(resolveLogPath(), level, msg, flushDisk)
+}
+
+func (l *fileLogger) writeLineAt(targetPath, level, msg string, flushDisk bool) {
 	now := time.Now()
 	secs := now.Unix()
 	millis := now.Nanosecond() / int(time.Millisecond)
 	ts := fmt.Sprintf("%d.%03d", secs, millis)
-
-	targetPath := resolveLogPath()
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -219,6 +235,15 @@ func LogActionf(format string, args ...any) {
 // a whole before it reaches the disk.
 func LogLine(level, msg string) {
 	logger.writeLine(level, msg, level == "ERROR")
+}
+
+// LogLineInDir mirrors a subsystem log to that subsystem’s explicit profile.
+func LogLineInDir(dataDir, level, msg string) {
+	if dataDir == "" || filepath.Clean(dataDir) == filepath.Clean(AppDataDir()) {
+		LogLine(level, msg)
+		return
+	}
+	logger.writeLineAt(filepath.Join(dataDir, "logs", "block.log"), level, msg, level == "ERROR")
 }
 
 // LogErrorf writes an ERROR diagnostic entry to logs/block.log and flushes to disk.

@@ -332,7 +332,7 @@ func (c *Controller) renderPluginTitlebarTrailing(
 			status := ui.Row(ctx.Key("plugin-tb-uninstalling-" + pluginID)).Height(theme.HeightChrome).PaddingX(theme.Space8).
 				Gap(theme.Space6).Radius(theme.RadiusSM).AlignItems(ui.Center).Shrink(0)
 			if glassShell {
-				bui.GlassControlSurface(status, false, false, false).Height(theme.GlassCapsuleBtnSize)
+				bui.GlassControlSurface(status, false, false, false).Radius(theme.RadiusPill).Height(theme.GlassCapsuleBtnSize)
 			} else {
 				status.Background(pal.DangerSurface)
 			}
@@ -758,7 +758,7 @@ func (c *Controller) renderRunningActionPill(
 	}
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
-		bui.GlassControlSurface(pill, hov, prs, true).Height(theme.GlassCapsuleBtnSize).Shrink(1).MinWidth(0)
+		bui.GlassControlSurface(pill, hov, prs, true).Radius(theme.RadiusPill).Height(theme.GlassCapsuleBtnSize).Shrink(1).MinWidth(0)
 	} else {
 		bui.AnimateSurfaceColors(pill, bg, ui.Transparent, false)
 	}

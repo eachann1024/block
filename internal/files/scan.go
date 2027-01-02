@@ -2,6 +2,7 @@ package files
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"math"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -216,20 +219,44 @@ func isIgnoredDir(name string, opts ScanOptions) bool {
 // ScanNotebook walks root recursively and returns sorted FileEntry trees.
 // Directory symlinks are not followed to avoid cycles and workspace escapes.
 func ScanNotebook(root string, opts ScanOptions) ([]model.FileEntry, error) {
+	return scanNotebookWithReader(root, opts, os.ReadDir)
+}
+
+func scanNotebookWithReader(root string, opts ScanOptions, readDir func(string) ([]os.DirEntry, error)) ([]model.FileEntry, error) {
 	if strings.TrimSpace(root) == "" {
 		return nil, errors.New("notebook root is empty")
 	}
 	cleanRoot := filepath.Clean(root)
 	workers := min(max(runtime.GOMAXPROCS(0), 4), 16)
 	sem := make(chan struct{}, workers)
-	return readScanLevel(cleanRoot, opts, 0, sem)
+	initialRoot, err := os.Stat(cleanRoot)
+	if err != nil {
+		return nil, err
+	}
+	list, err := readScanLevel(cleanRoot, opts, 0, sem, readDir)
+	// A disconnected filesystem may recover quickly; retry at most once.
+	if errors.Is(err, syscall.ENOTCONN) {
+		time.Sleep(50 * time.Millisecond)
+		list, err = readScanLevel(cleanRoot, opts, 0, sem, readDir)
+	}
+	if err != nil {
+		return nil, err
+	}
+	finalRoot, err := os.Stat(cleanRoot)
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(initialRoot, finalRoot) {
+		return nil, errors.New("notebook root changed during scan")
+	}
+	return list, nil
 }
 
-func readScanLevel(dir string, opts ScanOptions, depth int, sem chan struct{}) ([]model.FileEntry, error) {
+func readScanLevel(dir string, opts ScanOptions, depth int, sem chan struct{}, readDir func(string) ([]os.DirEntry, error)) ([]model.FileEntry, error) {
 	if depth > maxScanDepth {
 		return nil, errors.New(theme.Tr("目录超过 256 层", "Folder depth exceeds 256"))
 	}
-	dirEntries, err := os.ReadDir(dir)
+	dirEntries, err := readDir(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -360,32 +387,41 @@ func readScanLevel(dir string, opts ScanOptions, depth int, sem chan struct{}) (
 
 	if len(pendingDirs) > 0 {
 		var dirWG sync.WaitGroup
+		scanErrors := make([]error, len(out))
+		scanChild := func(target pendingDir) {
+			children, childErr := readScanLevel(target.fullPath, opts, depth+1, sem, readDir)
+			if childErr != nil {
+				// Disappearance after enumeration is not an unreadable subtree. Recheck
+				// presence rather than treating a stale directory listing as complete.
+				if errors.Is(childErr, fs.ErrNotExist) {
+					if _, statErr := os.Lstat(target.fullPath); errors.Is(statErr, fs.ErrNotExist) {
+						out[target.idx] = model.FileEntry{}
+						return
+					}
+				}
+				scanErrors[target.idx] = fmt.Errorf("scan directory %s: %w", target.fullPath, childErr)
+				return
+			}
+			out[target.idx].Children = children
+		}
 		for _, pd := range pendingDirs {
 			select {
 			case sem <- struct{}{}:
 				dirWG.Add(1)
 				go func(target pendingDir) {
-					defer func() {
-						<-sem
-						dirWG.Done()
-					}()
-					children, childErr := readScanLevel(target.fullPath, opts, depth+1, sem)
-					if childErr != nil {
-						LogWarnf("scan directory %s failed: %v", target.fullPath, childErr)
-						children = nil
-					}
-					out[target.idx].Children = children
+					defer func() { <-sem; dirWG.Done() }()
+					scanChild(target)
 				}(pd)
 			default:
-				children, childErr := readScanLevel(pd.fullPath, opts, depth+1, sem)
-				if childErr != nil {
-					LogWarnf("scan directory %s failed: %v", pd.fullPath, childErr)
-					children = nil
-				}
-				out[pd.idx].Children = children
+				scanChild(pd)
 			}
 		}
 		dirWG.Wait()
+		// Never publish a partial tree as a complete snapshot.
+		if err := errors.Join(scanErrors...); err != nil {
+			return nil, err
+		}
+		out = slices.DeleteFunc(out, func(entry model.FileEntry) bool { return entry.Path == "" })
 	}
 
 	sortEntries(dir, out, opts.FileOrder, opts.SortMode)

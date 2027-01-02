@@ -126,7 +126,7 @@ func paintThemeWorkspace(p *ui.Painter, s theme.Palette, glass bool, deco model.
 		// Navigation and the open note float over the page.
 		capsule := func(x, cw float32) {
 			box := ui.Rect{X: x, Y: 2 * gap, W: cw, H: theme.GlassCapsuleHeight}
-			p.Fill(box, g.CapsuleTint, box.H/2)
+			p.Fill(box, g.CapsuleBG, box.H/2)
 			p.Stroke(box, g.CapsuleBorder, box.H/2, theme.Space2)
 		}
 		navX := paper.X + gap

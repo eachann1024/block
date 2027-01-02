@@ -26,8 +26,16 @@ func (l DiagnosticLine) IsHeading() bool { return l.Level == "" }
 // DiagnosticLog is the masked log attached to a feedback report: exactly the
 // bytes that are uploaded, and the lines behind them.
 type DiagnosticLog struct {
-	Lines []DiagnosticLine
-	Text  string
+	Lines      []DiagnosticLine
+	Text       string
+	CapturedAt time.Time
+	ValidUntil time.Time
+}
+
+// FreshAt keeps the preview and actual attachment identical: an expired preview
+// must be replaced and reviewed before the next explicit copy or send.
+func (d DiagnosticLog) FreshAt(now time.Time) bool {
+	return !d.CapturedAt.IsZero() && !d.ValidUntil.IsZero() && now.UnixNano() >= d.CapturedAt.UnixNano() && now.UnixNano() < d.ValidUntil.UnixNano() && now.Sub(d.CapturedAt) < 5*time.Minute
 }
 
 // Bytes is the upload size of the log.
@@ -100,10 +108,6 @@ type diagRun struct {
 }
 
 const (
-	// diagPrevTail is how much of the run before the current one is kept
-	// whole: when the app crashed or was restarted to get out of a problem,
-	// its last steps are the interesting part.
-	diagPrevTail = 60
 	// diagOlderProblems caps the warnings and errors kept from older runs.
 	diagOlderProblems = 40
 )
@@ -127,6 +131,10 @@ func isDiagNoise(msg string) bool {
 // foldKey is a message with its numbers and mask hashes blanked, so "ui
 // stall: frame=812ms" and "ui stall: frame=640ms" fold into one line.
 func foldKey(level, msg string) string {
+	// Preserve distinctions between failures (status, version, checksum, path).
+	if level == "WARN" || level == "ERROR" || level == "CRASH" {
+		return level + " " + msg
+	}
 	var b strings.Builder
 	b.WriteString(level)
 	b.WriteByte(' ')
@@ -169,7 +177,7 @@ func fold(in []diagEntry) []diagEntry {
 
 // readLogRuns reads the main log inside the retention window and splits it
 // into runs of the app.
-func readLogRuns(path string, cutoff time.Time) []diagRun {
+func readLogRuns(path string, cutoff, now time.Time) []diagRun {
 	var runs []diagRun
 	seenStart := map[string]bool{}
 	for _, name := range []string{filepath.Join(filepath.Dir(path), "block.prev.log"), path} {
@@ -181,7 +189,7 @@ func readLogRuns(path string, cutoff time.Time) []diagRun {
 		sc.Buffer(make([]byte, 64*1024), 1024*1024)
 		for sc.Scan() {
 			at, rest, ok := logLineTime(sc.Text())
-			if !ok || at.Before(cutoff) {
+			if !ok || at.Before(cutoff) || at.After(now) {
 				continue
 			}
 			level := "INFO"
@@ -301,18 +309,32 @@ func readCrashes(dir string, cutoff time.Time) []diagCrash {
 	return out
 }
 
-// ReadDiagnosticLog builds the log a feedback report carries, newest last:
-//
-//   - env: a summary of the app's state now, from the caller;
-//   - the current run whole (what the user did, ACT, and what went wrong);
-//   - the tail of the run before it, which ends in a crash or the restart
-//     the user did to get out of a problem;
-//   - warnings, errors and crashes from older runs in the retention window.
-//
-// Repeats are folded into one line with a count, and everything is masked
-// again line by line so entries written by older versions are covered too.
-// maxLines caps the result; older runs give way first.
+// On a long-lived process, do not mistake the last retained prior launch for
+// the current app or attach a whole day's activity.
+var diagnosticProcessStart = time.Now().Truncate(time.Millisecond)
+
+const diagnosticRecentWindow = time.Hour
+
+// ReadDiagnosticLog includes only the current process's recent diagnostics.
+// History remains on disk and must be selected explicitly in the preview.
 func ReadDiagnosticLog(maxLines int, env []string) DiagnosticLog {
+	return readDiagnosticLogAt(maxLines, env, false, time.Now(), diagnosticProcessStart)
+}
+
+// ReadDiagnosticLogWithHistory includes retained historical failures only
+// after the user opts in to that preview.
+func ReadDiagnosticLogWithHistory(maxLines int, env []string) DiagnosticLog {
+	return readDiagnosticLogAt(maxLines, env, true, time.Now(), diagnosticProcessStart)
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+func readDiagnosticLogAt(maxLines int, env []string, includeHistory bool, now, processStart time.Time) DiagnosticLog {
 	path := resolveLogPath()
 	logger.mu.Lock()
 	if logger.file != nil {
@@ -320,28 +342,47 @@ func ReadDiagnosticLog(maxLines int, env []string) DiagnosticLog {
 	}
 	logger.mu.Unlock()
 
-	cutoff := time.Now().Add(-logRetention)
-	runs := readLogRuns(path, cutoff)
-	for _, c := range readCrashes(filepath.Dir(path), cutoff) {
-		// A crash belongs to the run its process started; the crash itself
-		// happened later, so it closes that run.
-		idx, best := -1, 2*time.Minute
-		for i, r := range runs {
-			if d := r.start.Sub(c.launch).Abs(); d < best {
-				idx, best = i, d
+	validUntil := now.Add(5 * time.Minute)
+	narrowExpiry := func(at time.Time, window time.Duration) {
+		if end := at.Add(window); end.Before(validUntil) {
+			validUntil = end
+		}
+	}
+	cutoff := now.Add(-logRetention)
+	runs := readLogRuns(path, cutoff, now)
+	if includeHistory {
+		for _, c := range readCrashes(filepath.Dir(path), cutoff) {
+			if c.launch.After(now) || !c.launch.Before(processStart) {
+				continue
 			}
+			// Crash retention is keyed by the original launch; display may use
+			// later activity time but must not extend the attachment lifetime.
+			narrowExpiry(c.launch, logRetention)
+			// A crash belongs to the run its process started; the crash itself
+			// happened later, so it closes that run.
+			idx, best := -1, 2*time.Minute
+			for i, r := range runs {
+				// Crash association is approximate for old builds; never associate an
+				// orphan crash with the live process, even within two minutes.
+				if !r.launched || !r.start.Before(processStart) {
+					continue
+				}
+				if d := r.start.Sub(c.launch).Abs(); d < best {
+					idx, best = i, d
+				}
+			}
+			e := diagEntry{at: c.launch, level: "CRASH", msg: c.msg}
+			if idx < 0 {
+				runs = append(runs, diagRun{start: c.launch, entries: []diagEntry{e}, crashed: true})
+				continue
+			}
+			r := &runs[idx]
+			if n := len(r.entries); n > 0 {
+				e.at = r.entries[n-1].at
+			}
+			r.entries = append(r.entries, e)
+			r.crashed = true
 		}
-		e := diagEntry{at: c.launch, level: "CRASH", msg: c.msg}
-		if idx < 0 {
-			runs = append(runs, diagRun{start: c.launch, entries: []diagEntry{e}, crashed: true})
-			continue
-		}
-		r := &runs[idx]
-		if n := len(r.entries); n > 0 {
-			e.at = r.entries[n-1].at
-		}
-		r.entries = append(r.entries, e)
-		r.crashed = true
 	}
 	sortRuns(runs)
 
@@ -350,31 +391,57 @@ func ReadDiagnosticLog(maxLines int, env []string) DiagnosticLog {
 		entries []diagEntry
 	}
 	var sections []section
-	if n := len(runs); n > 0 {
-		cur := runs[n-1]
-		sections = append(sections, section{title: runTitle("this run", cur), entries: fold(cur.entries)})
-		if n > 1 {
-			prev := runs[n-2]
-			tail := fold(prev.entries)
-			title := "previous run, last steps"
-			if prev.crashed {
-				title = "previous run, crashed"
-			}
-			if len(tail) > diagPrevTail {
-				tail = tail[len(tail)-diagPrevTail:]
-			} else {
-				title = runTitle("previous run", prev)
-				if prev.crashed {
-					title += ", crashed"
-				}
-			}
-			sections = append(sections, section{title: title, entries: tail})
+
+	// Exclude startup leftovers, future timestamps, and stale same-process
+	// entries. Filter before folding, so stale repeated errors cannot inflate
+	// the current count. If the wall clock runs backwards past launch, fail
+	// closed to the environment summary instead of importing older errors.
+	currentCutoff := maxTime(processStart, now.Add(-diagnosticRecentWindow))
+	currentIdx := -1
+	for i := len(runs) - 1; i >= 0; i-- {
+		r := runs[i]
+		if r.crashed {
+			continue
 		}
+		if r.launched && r.start.Before(processStart) {
+			break
+		}
+		if r.start.After(now) {
+			continue
+		}
+		currentIdx = i
+		break
+	}
+	if currentIdx >= 0 {
+		cur := runs[currentIdx]
+		var recent []diagEntry
+		for _, e := range cur.entries {
+			if !e.at.Before(currentCutoff) && !e.at.After(now) {
+				recent = append(recent, e)
+				narrowExpiry(e.at, diagnosticRecentWindow)
+			}
+		}
+		if len(recent) > 0 {
+			sections = append(sections, section{title: "this run, last 1 hour", entries: fold(recent)})
+		}
+	}
+	if includeHistory {
+		// The optional historical section contains prior-session problems only.
+		// Keep current-session old activity excluded even on explicit opt-in.
 		var older []diagEntry
-		for _, r := range runs[:max(n-2, 0)] {
+		for i, r := range runs {
+			if i == currentIdx {
+				continue
+			}
+			if (!r.launched && !r.crashed) || !r.start.Before(processStart) {
+				// Rotated/retained fragments without a launch boundary cannot be
+				// attributed to a previous process. Never call them history.
+				continue
+			}
 			for _, e := range r.entries {
 				if e.level == "WARN" || e.level == "ERROR" || e.level == "CRASH" {
 					older = append(older, e)
+					narrowExpiry(e.at, logRetention)
 				}
 			}
 		}
@@ -389,16 +456,21 @@ func ReadDiagnosticLog(maxLines int, env []string) DiagnosticLog {
 
 	// Trim to maxLines: older sections give way first, each from its start.
 	if maxLines > 0 {
-		budget := maxLines - len(env) - len(sections)
+		envCost := 0
+		if len(env) > 0 {
+			env = env[:min(len(env), max(0, maxLines-1))]
+			if len(env) > 0 {
+				envCost = len(env) + 1
+			}
+		}
+		budget := max(0, maxLines-envCost-len(sections))
 		total := 0
 		for _, sec := range sections {
 			total += len(sec.entries)
 		}
 		for i := len(sections) - 1; i >= 0 && total > budget; i-- {
 			drop := min(total-budget, len(sections[i].entries))
-			if i == 0 {
-				drop = min(drop, len(sections[i].entries)-1)
-			}
+
 			sections[i].entries = sections[i].entries[drop:]
 			total -= drop
 		}
@@ -437,10 +509,9 @@ func ReadDiagnosticLog(maxLines int, env []string) DiagnosticLog {
 			write(DiagnosticLine{Level: "ENV", Message: Redact(e)})
 		}
 	}
-	today := time.Now().Format("2006-01-02")
-	// Show newest last, like any log: older runs first, this run at the end.
-	for i := len(sections) - 1; i >= 0; i-- {
-		sec := sections[i]
+	today := now.Local().Format("2006-01-02")
+	// Keep the current session first; historical diagnostics cannot imply a current fault.
+	for _, sec := range sections {
 		if len(sec.entries) == 0 {
 			continue
 		}
@@ -453,7 +524,7 @@ func ReadDiagnosticLog(maxLines int, env []string) DiagnosticLog {
 			write(DiagnosticLine{Time: stamp, Level: e.level, Message: e.msg, Count: e.count})
 		}
 	}
-	return DiagnosticLog{Lines: lines, Text: b.String()}
+	return DiagnosticLog{Lines: lines, Text: b.String(), CapturedAt: now, ValidUntil: validUntil}
 }
 
 // foldAll merges entries that differ only in numbers anywhere in the list,

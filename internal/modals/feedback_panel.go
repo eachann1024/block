@@ -3,7 +3,9 @@ package modals
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"reflect"
@@ -58,6 +60,7 @@ func (m *Manager) feedbackSyncLoop(wake chan struct{}) {
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
 	var loadLog feedbackLoadLog
+	failures := 0
 	for {
 		select {
 		case <-timer.C:
@@ -69,13 +72,22 @@ func (m *Manager) feedbackSyncLoop(wake chan struct{}) {
 			cancel()
 			m.postFeedback(func() { m.applyFeedbackConversation(conv, err) })
 			loadLog.record(err)
+			if err != nil {
+				failures = min(failures+1, 4)
+			} else {
+				failures = 0
+			}
 		}
-		next := time.Minute
-		if m.fb.panelOpen.Load() {
-			next = 20 * time.Second
-		}
-		timer.Reset(next)
+		timer.Reset(feedbackPollDelay(m.fb.panelOpen.Load(), failures))
 	}
+}
+
+func feedbackPollDelay(open bool, failures int) time.Duration {
+	base, limit := time.Minute, 5*time.Minute
+	if open {
+		base, limit = 20*time.Second, 2*time.Minute
+	}
+	return min(base*time.Duration(1<<min(max(failures, 0), 4)), limit)
 }
 
 // Only the sync loop owns this state. Keep a digest instead of retaining
@@ -89,7 +101,7 @@ type feedbackLoadLog struct {
 
 func (l *feedbackLoadLog) record(err error) {
 	if err == nil {
-		if l.repeats > 0 {
+		if !l.lastWarn.IsZero() {
 			files.LogInfof("feedback conversation load recovered (previous repeats=%d)", l.repeats)
 		}
 		*l = feedbackLoadLog{}
@@ -98,6 +110,13 @@ func (l *feedbackLoadLog) record(err error) {
 
 	now := time.Now()
 	kind, hash := reflect.TypeOf(err), sha256.Sum256([]byte(err.Error()))
+	// Equivalent network failures can have different request URLs and wrapper types.
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		kind, hash = nil, sha256.Sum256([]byte("deadline"))
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		kind, hash = nil, sha256.Sum256([]byte("eof"))
+	}
 	if kind == l.errType && hash == l.textHash {
 		l.repeats++
 		if now.Sub(l.lastWarn) < 10*time.Minute {
@@ -115,9 +134,7 @@ func (l *feedbackLoadLog) record(err error) {
 func (m *Manager) applyFeedbackConversation(conv feedback.Conversation, err error) {
 	fb := &m.fb
 	if err != nil {
-		if !fb.convLoaded {
-			fb.convFailed = true
-		}
+		fb.convFailed = true
 		return
 	}
 	// An ongoing thread already gave the author a log, so replies start
@@ -254,6 +271,12 @@ func (m *Manager) RenderFeedbackPanel(c *ui.Context, padTop float32) {
 func (m *Manager) renderFeedbackThread(c *ui.Context) {
 	pal := theme.Ocean()
 	msgs := m.feedbackMessages()
+	if m.fb.convFailed {
+		ui.Text(c.Key("feedback-load-error"), theme.Tr("暂时无法加载反馈，正在等待重试。", "Feedback is temporarily unavailable. Retrying shortly.")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).AlignSelf(ui.Center)
+		if len(msgs) == 0 && m.fb.sender == nil {
+			return
+		}
+	}
 	if len(msgs) == 0 && m.fb.sender == nil {
 		if !m.fb.convLoaded && !m.fb.convFailed && feedback.Endpoint() != "" {
 			ui.Box(c.Key("feedback-chat-loading")).FillWidth().Padding(theme.Space24, 0).Center().Children(func() {
@@ -828,6 +851,22 @@ func (m *Manager) renderFeedbackLogPane(c *ui.Context, padTop float32) {
 					TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 			})
 		})
+		ui.Row(c.Key("feedback-history-choice")).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+			label := theme.Tr("附带历史异常（最近 7 天）", "Include historical errors (last 7 days)")
+			if bui.SwitchWithOptions(c, bui.SwitchOptions{ID: "feedback-include-history", Label: label, Value: &fb.includeHistory, Size: bui.SwitchCompact}) {
+				m.refreshFeedbackLog()
+			}
+			ui.Text(c, label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
+		})
+		if fb.logLoading {
+			feedbackMeta(c, theme.Tr("正在准备脱敏日志…", "Preparing masked log…"), pal.TextSecondary)
+		} else if !fb.log.CapturedAt.IsZero() {
+			feedbackMeta(c, theme.Tr("生成时间 ", "Captured at ")+fb.log.CapturedAt.Local().Format("15:04:05"), pal.TextSecondary)
+		}
+		if fb.logExpiryNotice {
+			feedbackBand(c, "feedback-log-expired", theme.Tr("日志已过期，更新后请确认预览再发送或复制。", "The log expired. Review the refreshed preview, then send or copy again."), false, nil)
+		}
+
 		box := bui.Scroll(c.Key("feedback-log-lines"), &fb.logScroll).Column().FillWidth().MinWidth(0).
 			Grow(1).MinHeight(0).Padding(theme.Space8, theme.Space10)
 		if theme.GlassShellEnabled() {
@@ -851,7 +890,8 @@ func (m *Manager) renderFeedbackLogPane(c *ui.Context, padTop float32) {
 			if copied {
 				label, glyph = theme.Tr("已复制", "Copied"), icons.Check
 			}
-			if bui.ActionButton(c, "feedback-log-copy", label, &glyph, bui.ButtonSecondary, false).Clicked() {
+			if bui.ActionButton(c, "feedback-log-copy", label, &glyph, bui.ButtonSecondary, fb.logLoading).Clicked() && m.feedbackLogReadyForAction(time.Now()) {
+				fb.logExpiryNotice = false
 				c.Services().WriteClipboard(fb.log.Text)
 				fb.copiedAt = time.Now()
 				time.AfterFunc(1600*time.Millisecond, m.requestRedraw)

@@ -170,9 +170,6 @@ func IconButton(c *ui.Context, glyph icons.Icon, opts IconButtonOptions) ui.Elem
 		if opts.Active && opts.ActiveStyle != ActiveAccentFlat {
 			bdCol = g.ListSelectedBorder
 		}
-		if opts.Radius <= 0 {
-			btn.Radius(theme.RadiusPill)
-		}
 		applyGlassControlColors(btn, pal, c.Preferences(), bgCol, bdCol)
 		glassControlFocus(btn, pal, bgCol)
 	} else {
@@ -298,10 +295,11 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 	inDlg := inModal()
 	inFooter := inModalFooter()
 	glassMode := theme.GlassShellEnabled()
-	pillStyle := opts.Pill || inFooter ||
-		(glassMode && opts.Radius <= 0 && !opts.CompactText && opts.Style != ButtonLink && opts.Style != ButtonGhost) ||
+	pillShape := opts.Pill || inFooter ||
 		(inDlg && opts.Radius <= 0 && opts.Grow == 0 && !opts.CompactText &&
 			opts.Style != ButtonLink && (opts.Height <= 0 || opts.Height >= theme.HeightCompact))
+	pillStyle := pillShape ||
+		(glassMode && opts.Radius <= 0 && !opts.CompactText && opts.Style != ButtonLink && opts.Style != ButtonGhost)
 
 	h := opts.Height
 	if h <= 0 {
@@ -331,7 +329,7 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 	radius := opts.Radius
 	if radius <= 0 {
 		switch {
-		case pillStyle:
+		case pillShape:
 			radius = theme.RadiusPill
 		case inSec || h <= theme.HeightCompact:
 			radius = theme.RadiusSM
@@ -442,6 +440,20 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 		switch opts.Style {
 		case ButtonPrimary, ButtonModalDanger:
 			bg = bg.Alpha(0.96)
+		case ButtonAccentOutline:
+			// Retain the outline's quieter, visibly distinct emphasis.
+			// The soft accent family instead carries its intent in the fill.
+			if !opts.Loading {
+				bd = pal.Accent.Alpha(0.55)
+				switch {
+				case pressed:
+					bg = pal.Accent.Alpha(0.18)
+				case hovered:
+					bg = pal.Accent.Alpha(0.10)
+				default:
+					bg = ui.Transparent
+				}
+			}
 		case ButtonDanger:
 			if inFooter {
 				bg = bg.Alpha(0.96)

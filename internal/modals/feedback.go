@@ -66,6 +66,8 @@ type feedbackUI struct {
 	regularFiles     feedbackAttachments
 	updaterFiles     feedbackAttachments
 	includeLog       bool
+	includeHistory   bool
+	logExpiryNotice  bool
 	logRequest       uint64
 	regularLogChosen bool
 	logLoading       bool
@@ -185,13 +187,26 @@ func (m *Manager) showFeedbackPanel() {
 	m.feedbackOpen = true
 	m.fb.panelOpen.Store(true)
 	m.pokeFeedbackSync()
+	m.fb.includeHistory = false
+	m.fb.logExpiryNotice = false
+	m.refreshFeedbackLog()
+	m.requestRedraw()
+}
+
+func (m *Manager) refreshFeedbackLog() {
 	request := m.fb.beginLogRequest()
+	includeHistory := m.fb.includeHistory
 	var env []string
 	if m.DiagnosticSummaryFn != nil {
 		env = m.DiagnosticSummaryFn()
 	}
 	go func() {
-		log := files.ReadDiagnosticLog(feedbackLogLines, env)
+		var log files.DiagnosticLog
+		if includeHistory {
+			log = files.ReadDiagnosticLogWithHistory(feedbackLogLines, env)
+		} else {
+			log = files.ReadDiagnosticLog(feedbackLogLines, env)
+		}
 		m.postFeedback(func() { m.fb.acceptLog(request, log) })
 	}()
 	m.requestRedraw()
@@ -571,6 +586,21 @@ func (m *Manager) feedbackBusy() bool {
 	return m.fb.sender != nil || m.fb.submitting || m.feedbackBlocked() || (m.fb.includeLog && m.fb.logLoading)
 }
 
+// refresh for action never copies or sends a different snapshot than the user
+// saw. It switches to the updated preview and requires a fresh explicit action.
+func (m *Manager) feedbackLogReadyForAction(now time.Time) bool {
+	if m.fb.logLoading {
+		return false
+	}
+	if m.fb.log.FreshAt(now) {
+		return true
+	}
+	m.fb.logExpiryNotice = true
+	m.fb.view = feedbackViewLog
+	m.refreshFeedbackLog()
+	return false
+}
+
 func (m *Manager) submitFeedback() {
 	if m.feedbackBusy() {
 		return
@@ -580,6 +610,10 @@ func (m *Manager) submitFeedback() {
 		m.feedbackErr = problem
 		return
 	}
+	if m.fb.includeLog && !m.feedbackLogReadyForAction(time.Now()) {
+		return
+	}
+	m.fb.logExpiryNotice = false
 	m.fb.submitting = true
 	defer func() { m.fb.submitting = false }()
 	// The reply now comes back here; a saved email still rides along.
@@ -834,7 +868,7 @@ func feedbackLogSectionTitle(raw string) string {
 	case raw == "environment":
 		return theme.Tr("运行环境", "Environment")
 	case raw == "earlier runs, problems only":
-		return theme.Tr("早期异常", "Earlier errors")
+		return theme.Tr("历史异常（非本次启动）", "Historical errors (not this launch)")
 	case raw == "previous run, crashed":
 		return theme.Tr("上次崩溃", "Last crash")
 	case raw == "previous run, last steps":
@@ -847,6 +881,8 @@ func feedbackLogSectionTitle(raw string) string {
 			rest = strings.TrimSuffix(rest, ", crashed") + theme.Tr("（崩溃）", " (crashed)")
 		}
 		return theme.Tr("上次启动 ", "Last start ") + rest
+	case raw == "this run, last 1 hour":
+		return theme.Tr("本次运行（最近 1 小时）", "This run (last hour)")
 	case raw == "this run":
 		return theme.Tr("本次运行", "This run")
 	case raw == "previous run":

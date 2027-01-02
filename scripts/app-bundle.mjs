@@ -3,7 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createHash, randomBytes } from "node:crypto";
 import { accessSync, appendFileSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadFileAssociations } from "./file-associations.mjs";
@@ -21,8 +21,6 @@ export const legacyInstallPath = `/Applications/${["Thinkly", "Fast"].join(" ")}
 export const legacyInstalledExecutable = `${legacyInstallPath}/Contents/MacOS/${["thinkly", "fast"].join("-")}`;
 export const lsregisterPath =
   "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
-export const logDir = join(homedir(), "Library/Application Support/Block/logs");
-export const runtimeLogPath = join(logDir, "block.log");
 
 export const WINDOWS_INSTALLER_GUARD_PATHS = ["scripts/release/block.nsi", "scripts/file-associations.mjs"];
 
@@ -39,8 +37,9 @@ export function logIssue(level, msg) {
   const line = `[${ts}] [${level}] (build) ${msg}\n`;
   process.stderr.write(line);
   try {
-    mkdirSync(logDir, { recursive: true });
-    appendFileSync(runtimeLogPath, line);
+    const buildLogDir = join(repoRoot, "dist");
+    mkdirSync(buildLogDir, { recursive: true });
+    appendFileSync(join(buildLogDir, "build-issues.log"), line);
   } catch {}
 }
 
