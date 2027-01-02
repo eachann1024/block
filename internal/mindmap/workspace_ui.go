@@ -130,7 +130,12 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 		}
 	}
 	dividerW := float32(1) + theme.Space4*2
-	trailingW := theme.Space4 * 2
+	// The capsule border also takes space from the scroll viewport.
+	borderW := float32(1)
+	if theme.GlassShellEnabled() {
+		borderW = theme.GlassBorderWidth
+	}
+	trailingW := (theme.Space4 + borderW) * 2
 	if !cb.ReadOnly {
 		trailingW += dividerW + theme.GlassCapsuleBtnSize
 	}
