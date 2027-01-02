@@ -10,7 +10,7 @@ import (
 func (st *BlockState) CanChangeCanvas() bool {
 	return st.View == ViewMap && st.Root != nil && st.popup == "" && st.tool == "" && st.selectedMarkID == "" &&
 		st.pendingCut == nil && st.relationDrag == nil && st.TopicDragID == 0 && st.panState == "" &&
-		!st.inlineHeightResizing && st.EditCompose == "" && !st.EditFocusPending && !st.LinkFocusPending &&
+		!st.inlineHeightResizing && !st.isInlineComposing() && !st.EditFocusPending && !st.LinkFocusPending &&
 		!st.FindFocusPending && st.pendingView == ""
 }
 

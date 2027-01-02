@@ -154,6 +154,7 @@ type BlockState struct {
 	EditSeq                  int
 	EditDraft                string
 	EditCompose              string
+	EditInput                bui.RichInputState
 	editLastLayoutText       string
 	EditFresh                bool
 	EditSelectAll            bool
@@ -408,6 +409,8 @@ func (st *BlockState) clearTransientNodeState() {
 	st.EditSelectAll = false
 	st.editLineSelect = false
 	st.EditCompose = ""
+	st.EditInput.ClearComposition()
+	st.EditInput.Sync("", 0, 0)
 	st.editLastLayoutText = ""
 	st.ComposeText = ""
 	st.OutlineInsertNewlineID = 0
@@ -447,7 +450,7 @@ func (st *BlockState) HasFocus(c *ui.Context) bool {
 	default:
 		return st.EditingID != 0 ||
 			st.EditFocusPending ||
-			st.EditCompose != "" ||
+			st.isInlineComposing() ||
 			st.FindFocusPending ||
 			st.FindComposing ||
 			st.ComposeText != "" ||
@@ -487,7 +490,7 @@ func (st *BlockState) HasEscapeOwner(c *ui.Context) bool {
 	case ViewMap:
 		if st.EditingID != 0 ||
 			st.EditFocusPending ||
-			st.EditCompose != "" ||
+			st.isInlineComposing() ||
 			st.FindFocusPending ||
 			st.FindComposing ||
 			st.LinkComposing ||
@@ -3126,7 +3129,7 @@ func (st *BlockState) opToggleTaskDoneOrCreate(n *Node, cb Callbacks) {
 // Commit a pending rename before undo so redo can restore it, but never
 // interrupt an IME session or a drag.
 func (st *BlockState) NavigateHistory(forward bool, cb Callbacks) {
-	if cb.ReadOnly || st.TutorialOpen || st.View == ViewSource || st.EditCompose != "" || st.LinkNodeID != 0 ||
+	if cb.ReadOnly || st.TutorialOpen || st.View == ViewSource || st.isInlineComposing() || st.LinkNodeID != 0 ||
 		st.FindComposing || st.OutlineComposing || st.ComposeText != "" || st.Panning || st.BoxSelecting || st.DragNodeID != 0 || st.TopicDragID != 0 {
 		return
 	}
@@ -3350,6 +3353,8 @@ func (st *BlockState) beginEdit(n *Node, fresh bool) {
 	st.EditSeq++
 	st.EditDraft = n.Text
 	st.EditCompose = ""
+	st.EditInput.ClearComposition()
+	st.EditInput.Sync(n.Text, 0, utf8.RuneCountInString(n.Text))
 	st.editLastLayoutText = ""
 	st.EditFresh = fresh
 	st.EditSelectAll = true
@@ -3380,6 +3385,9 @@ func (st *BlockState) beginEditWithText(n *Node, initial string) {
 	st.EditSeq++
 	st.EditDraft = initial
 	st.EditCompose = ""
+	end := utf8.RuneCountInString(initial)
+	st.EditInput.ClearComposition()
+	st.EditInput.Sync(initial, end, end)
 	st.editLastLayoutText = ""
 	st.EditFresh = false
 	st.EditSelectAll = false
@@ -3397,6 +3405,8 @@ func (st *BlockState) finishEdit(commit bool, cb Callbacks) {
 	n := st.Root.FindByID(st.EditingID)
 	st.EditingID = 0
 	st.EditCompose = ""
+	st.EditInput.ClearComposition()
+	st.EditInput.Sync("", 0, 0)
 	st.editLastLayoutText = ""
 	st.EditFocusPending = false
 	st.EditInsertNewlinePending = false
@@ -3740,24 +3750,39 @@ func (st *BlockState) SwitchView(mode ViewMode, focus bool, cb Callbacks) {
 	}
 }
 
-// captureBlockTextKey queues block-scoped chords typed inside a text field so
+func (st *BlockState) isInlineComposing() bool {
+	return st.EditCompose != "" || st.EditInput.Composing()
+}
+
+func (st *BlockState) activeInlineEditText() string {
+	if st.EditInput.Composing() {
+		return st.EditInput.DisplayText()
+	}
+	return st.EditDraft + st.EditCompose
+}
+
+// captureBlockKey queues block-scoped chords typed inside a text field so
 // the field never swallows them.
-func (st *BlockState) captureBlockTextKey(k ui.TextKey) bool {
-	if isMMPrimaryMod(k.Mods) {
-		if mode, ok := viewForDigitKey(k.Key); ok {
+func (st *BlockState) captureBlockKey(key ui.Key, mods ui.Modifiers) bool {
+	if isMMPrimaryMod(mods) {
+		if mode, ok := viewForDigitKey(key); ok {
 			st.pendingView = mode
 			return true
 		}
 	}
-	if isMMPrimaryShiftMod(k.Mods) && k.Key == ui.KeyEnter {
+	if isMMPrimaryShiftMod(mods) && key == ui.KeyEnter {
 		st.pendingFSToggle = true
 		return true
 	}
-	if (isMMPrimaryShiftMod(k.Mods) && k.Key == ui.KeySlash) || (theme.IsMacOS() && k.Mods == 0 && k.Key == ui.KeyF1) {
+	if (isMMPrimaryShiftMod(mods) && key == ui.KeySlash) || (theme.IsMacOS() && mods == 0 && key == ui.KeyF1) {
 		st.pendingShortcuts = true
 		return true
 	}
 	return false
+}
+
+func (st *BlockState) captureBlockTextKey(k ui.TextKey) bool {
+	return st.captureBlockKey(k.Key, k.Mods)
 }
 
 // handleBlockShortcuts runs chords scoped to this block. They only fire while
@@ -4397,6 +4422,8 @@ func (st *BlockState) CancelFullscreen() {
 	st.EditingID = 0
 	st.EditDraft = ""
 	st.EditCompose = ""
+	st.EditInput.ClearComposition()
+	st.EditInput.Sync("", 0, 0)
 	st.editLastLayoutText = ""
 	st.EditFocusPending = false
 	st.ComposeText = ""
@@ -4920,7 +4947,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 		})
 		// TextKey has no repeat flag. Fullscreen outline fields leave Escape
 		// to this shortcut so holding it cannot also pop the next layer.
-		if st.Fullscreen && !cb.BlockEscape && !hadModalPopup && st.EditingID == 0 && !st.EditFocusPending && st.EditCompose == "" &&
+		if st.Fullscreen && !cb.BlockEscape && !hadModalPopup && st.EditingID == 0 && !st.EditFocusPending && !st.isInlineComposing() &&
 			st.LinkNodeID == 0 && !st.LinkFocusPending && !st.LinkComposing &&
 			st.ComposeText == "" && !st.OutlineComposing && !st.SourceComposing &&
 			!st.FindHandle.Focused(c) && !st.FindFocusPending && !st.FindComposing &&
@@ -5682,7 +5709,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	if !cb.ReadOnly && st.Root != nil {
 		if st.EditingID != 0 {
 			activeEditID = st.EditingID
-			activeEditText = st.EditDraft + st.EditCompose
+			activeEditText = st.activeInlineEditText()
 		} else if st.ComposeText != "" {
 			if sel := st.selectedNode(); sel != nil {
 				activeEditID = sel.ID
@@ -6243,7 +6270,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					return true
 				}
 				if st.EditingID != 0 {
-					if st.EditCompose != "" {
+					if st.isInlineComposing() {
 						return false
 					}
 					st.finishEdit(false, cb)
@@ -6445,7 +6472,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		if !cb.ReadOnly {
 			if st.EditingID != 0 {
 				paintEditID = st.EditingID
-				st.Measure.SetTextOverride(paintEditID, st.EditDraft+st.EditCompose)
+				st.Measure.SetTextOverride(paintEditID, st.activeInlineEditText())
 			} else if st.ComposeText != "" {
 				if sel := st.selectedNode(); sel != nil {
 					paintEditID = sel.ID
@@ -6696,16 +6723,15 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	}
 
 	// Transparent multi-line inline node editor aligned 1:1 inside the Scheme C vector node.
+	// Uses bui.RichInput (direct ui.TextInputClient) so native IME preedit (SetMarkedText) is
+	// immediately visible to layout measurement and the node expands dynamically while typing pinyin.
 	if st.EditingID != 0 && !cb.ReadOnly {
 		if n := st.Root.FindByID(st.EditingID); n != nil {
-			input := ui.TextAreaBase(c.Key(fmt.Sprintf("mm-inline-edit-%s-%d-%d", id, st.EditingID, st.EditSeq)), &st.EditDraft)
-			bui.InputEditMenu(input)
 			if st.EditInsertNewlinePending {
 				st.EditInsertNewlinePending = false
-				s0, s1 := input.TextSelection()
-				input.ReplaceText(s0, s1, "\n")
+				st.EditInput.ReplaceSelection("\n")
 			}
-			if updatedText := st.EditDraft + st.EditCompose; updatedText != activeEditText {
+			if updatedText := st.activeInlineEditText(); updatedText != activeEditText {
 				activeEditText = updatedText
 				st.editLastLayoutText = updatedText
 				st.Measure.SetTextOverride(st.EditingID, updatedText)
@@ -6722,130 +6748,131 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				}
 			}
 			m := st.inlineEditMetrics(n, pal, activeEditText)
-			input.
-				Absolute().Left(m.x).Top(m.y).Width(m.w).Height(m.h).
-				Padding(m.padTop, 0, 0, 0).
-				Background(ui.Transparent).
-				FontSize(m.fontSize).FontWeight(m.fontWeight).
-				FixedLineHeight(m.lineHeight).
-				NoWrap().Scrollbars(false).
-				TextAlign(m.align).TextColor(m.textColor).
-				CaretColor(m.caretColor).CaretWidth(m.caretWidth).
-				SelectionColor(m.selColor).
-				Bind(&st.EditHandle)
+			focusPending := st.EditFocusPending
+			syncSelection := false
+			var syncAnchor, syncCaret int
 			if st.EditFocusPending {
 				st.EditFocusPending = false
-				input.Focus(ui.FocusOptions{PreventScroll: true})
+				syncSelection = true
 				if st.EditSelectAll {
-					st.EditHandle.SelectAll(c)
+					syncAnchor = 0
+					syncCaret = utf8.RuneCountInString(st.EditDraft)
 				} else if pt := st.editAt; pt != nil {
 					caret := m.caretAt(st.EditDraft, *pt)
 					if st.editLineSelect {
-						start, end := editLineRange(st.EditDraft, caret)
-						input.SetTextSelection(start, end)
+						syncAnchor, syncCaret = editLineRange(st.EditDraft, caret)
 					} else {
-						input.SetTextSelection(caret, caret)
+						syncAnchor, syncCaret = caret, caret
 					}
 					st.editAt = nil
 					st.editLineSelect = false
 				} else {
-					st.EditHandle.Focus(c)
+					end := utf8.RuneCountInString(st.EditDraft)
+					syncAnchor, syncCaret = end, end
 				}
 			}
-			// Text keys can arrive between frames, after input has expired.
-			composing := input.Composing()
-			if !composing {
+			lineRatio := m.lineHeight / m.fontSize
+			input := bui.RichInput(c, &st.EditInput, bui.RichInputOptions{
+				Key:           fmt.Sprintf("mm-inline-edit-%s-%d-%d", id, st.EditingID, st.EditSeq),
+				Text:          st.EditDraft,
+				Font:          theme.ResolvedUIFont(),
+				FontSize:      m.fontSize,
+				FontWeight:    m.fontWeight,
+				LineHeight:    lineRatio,
+				PadTop:        m.padTop,
+				TextColor:     m.textColor,
+				TextAlign:     m.align,
+				SelectionBG:   m.selColor,
+				CaretColor:    m.caretColor,
+				FocusPending:  focusPending,
+				SyncSelection: syncSelection,
+				Anchor:        syncAnchor,
+				Caret:         syncCaret,
+				OnChange: func(newText string, _, _ int) {
+					st.EditDraft = newText
+				},
+				OnKey: func(key ui.Key, mods ui.Modifiers, curText string, _, _ int) bool {
+					if st.captureBlockKey(key, mods) {
+						st.EditDraft = curText
+						return true
+					}
+					switch key {
+					case ui.KeyEnter:
+						if mods == ui.Shift || mods == ui.Alt {
+							st.EditInput.ReplaceSelection("\n")
+							return true
+						}
+						if isMMPrimaryMod(mods) {
+							st.EditDraft = curText
+							st.finishEdit(true, cb)
+							if target := st.Root.FindByID(st.SelectedID); target != nil {
+								st.opToggleTaskDoneOrCreate(target, cb)
+							}
+							st.restoreCanvasFocusAfterEdit(cb)
+							return true
+						}
+						if mods == 0 {
+							st.EditDraft = curText
+							st.finishEdit(true, cb)
+							st.restoreCanvasFocusAfterEdit(cb)
+							return true
+						}
+					case ui.KeyEscape:
+						if mods == 0 {
+							// Dismiss topmost popover first without discarding the active rename draft.
+							if st.showImportResult() {
+								st.ImportResult = nil
+								st.ImportUndoBefore = ""
+								st.ImportUndoAfter = ""
+								return true
+							}
+							if st.ShortcutsOpen {
+								st.ShortcutsOpen = false
+								return true
+							}
+							if st.ExportMenuOpen {
+								st.ExportMenuOpen = false
+								return true
+							}
+							st.finishEdit(false, cb)
+							st.restoreCanvasFocusAfterEdit(cb)
+							return true
+						}
+					case ui.KeyTab:
+						if mods == ui.Shift {
+							st.EditDraft = curText
+							st.finishEdit(true, cb)
+							st.opInsertParent(cb)
+							if st.EditingID == 0 {
+								st.restoreCanvasFocusAfterEdit(cb)
+							}
+							return true
+						}
+						if mods == 0 {
+							st.EditDraft = curText
+							st.finishEdit(true, cb)
+							st.opAddChild(cb)
+							if st.EditingID == 0 {
+								st.restoreCanvasFocusAfterEdit(cb)
+							}
+							return true
+						}
+					}
+					return bui.TakeHostChordKey(mods, key)
+				},
+			}).
+				Absolute().Left(m.x).Top(m.y).Width(m.w).Height(m.h).
+				Background(ui.Transparent).
+				Bind(&st.EditHandle)
+			if focusPending {
+				input.Focus(ui.FocusOptions{PreventScroll: true})
+			}
+			if !st.EditInput.Composing() {
 				st.EditCompose = ""
 			}
 			if input.Focused() {
 				st.tabFocusClaimedThisFrame = true
 			}
-			input.ObserveInput(func(ev ui.InputEvent) {
-				switch ev.Kind {
-				case ui.InputCompose:
-					composing = ev.Text != ""
-					st.EditCompose = ev.Text
-				case ui.InputText, ui.InputCommand:
-					composing = false
-					st.EditCompose = ""
-				}
-			})
-			input.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
-				if k.Key == ui.KeyUnknown || composing || st.EditCompose != "" {
-					return false
-				}
-				if st.captureBlockTextKey(k) {
-					st.EditDraft = k.Text()
-					return true
-				}
-				switch k.Key {
-				case ui.KeyEnter:
-					if k.Mods == ui.Shift {
-						// Shift+Enter inserts a line break inside the topic text.
-						return false
-					}
-					if k.Mods == ui.Alt {
-						st.EditInsertNewlinePending = true
-						return true
-					}
-					if isMMPrimaryMod(k.Mods) {
-						st.EditDraft = k.Text()
-						st.finishEdit(true, cb)
-						if target := st.Root.FindByID(st.SelectedID); target != nil {
-							st.opToggleTaskDoneOrCreate(target, cb)
-						}
-						st.restoreCanvasFocusAfterEdit(cb)
-						return true
-					}
-					if k.Mods == 0 {
-						st.EditDraft = k.Text()
-						st.finishEdit(true, cb)
-						st.restoreCanvasFocusAfterEdit(cb)
-						return true
-					}
-				case ui.KeyEscape:
-					if k.Mods == 0 {
-						// Dismiss topmost popover first without discarding the active rename draft.
-						if st.showImportResult() {
-							st.ImportResult = nil
-							st.ImportUndoBefore = ""
-							st.ImportUndoAfter = ""
-							return true
-						}
-						if st.ShortcutsOpen {
-							st.ShortcutsOpen = false
-							return true
-						}
-						if st.ExportMenuOpen {
-							st.ExportMenuOpen = false
-							return true
-						}
-						st.finishEdit(false, cb)
-						st.restoreCanvasFocusAfterEdit(cb)
-						return true
-					}
-				case ui.KeyTab:
-					if k.Mods == ui.Shift {
-						st.EditDraft = k.Text()
-						st.finishEdit(true, cb)
-						st.opInsertParent(cb)
-						if st.EditingID == 0 {
-							st.restoreCanvasFocusAfterEdit(cb)
-						}
-						return true
-					}
-					if k.Mods == 0 {
-						st.EditDraft = k.Text()
-						st.finishEdit(true, cb)
-						st.opAddChild(cb)
-						if st.EditingID == 0 {
-							st.restoreCanvasFocusAfterEdit(cb)
-						}
-						return true
-					}
-				}
-				return false
-			}))
 			if input.FocusLeft() && !st.ShortcutsOpen && !st.ExportMenuOpen && st.ImportResult == nil {
 				st.finishEdit(true, cb)
 			}

@@ -102,6 +102,7 @@ type RichInputOptions struct {
 	FontWeight        int
 	LineHeight        float32
 	MinHeight         float32
+	PadTop            float32          // top padding inside the input box, keeping hit-testing and IME bounds aligned
 	InitialWidth      float32          // host's content width before first layout
 	InitialParagraph  *ParagraphLayout // immutable reading layout on focus
 	TextColor         ui.Color
@@ -240,6 +241,7 @@ type RichInputState struct {
 	displaySpans []ui.Span
 	font         ui.Font
 	align        ui.Align
+	padTop       float32
 	lastRect     ui.Rect
 
 	services         ui.Services
@@ -375,6 +377,30 @@ func (s *RichInputState) Dragging() bool {
 // Composing reports whether an IME preedit session is active.
 func (s *RichInputState) Composing() bool {
 	return s.composing && s.compose != ""
+}
+
+// DisplayText returns the current text with any active IME preedit spliced in place.
+func (s *RichInputState) DisplayText() string {
+	return s.virtualString()
+}
+
+// ClearComposition discards any active IME preedit without modifying committed text.
+func (s *RichInputState) ClearComposition() {
+	s.clearComposeState()
+	s.displayText = s.text
+}
+
+// ReplaceSelection replaces the active rune selection with ins via the normal edit path.
+func (s *RichInputState) ReplaceSelection(ins string) {
+	if s.readOnly {
+		return
+	}
+	lo, hi := s.OrderedSelection()
+	s.replaceRunes(lo, hi, ins)
+}
+
+func (s *RichInputState) boxPoint(p ui.Point) ui.Point {
+	return ui.Point{X: p.X, Y: p.Y - s.padTop}
 }
 
 func clampRune(v, maxLen int) int {
@@ -946,14 +972,14 @@ func (s *RichInputState) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextIn
 			actual.End = u1
 		}
 	}
-	return ui.Rect{X: cr.X, Y: cr.Y, W: w, H: cr.H}, actual, true
+	return ui.Rect{X: cr.X, Y: cr.Y + s.padTop, W: w, H: cr.H}, actual, true
 }
 
 func (s *RichInputState) IndexForPoint(p ui.Point) (int, bool) {
 	if s.lastRect.W <= 0 {
 		return 0, false
 	}
-	return s.positionAt(p).Index, true
+	return s.positionAt(s.boxPoint(p)).Index, true
 }
 
 func (s *RichInputState) positionAt(p ui.Point) ui.TextCaretPosition {
@@ -1850,7 +1876,7 @@ func (s *RichInputState) handleInput(ev ui.InputEvent) bool {
 		if s.Composing() {
 			s.UnmarkText()
 		}
-		cp := s.positionAt(s.pressPt)
+		cp := s.positionAt(s.boxPoint(s.pressPt))
 		pos := utf16ToRuneOff(s.text, cp.Index)
 		s.dragging = true
 		s.resetColumn()
@@ -1905,13 +1931,13 @@ func (s *RichInputState) handleInput(ev ui.InputEvent) bool {
 			}
 			s.pressLink = ""
 			s.pressLinkPending = false
-			startCP := s.positionAt(s.pressPt)
+			startCP := s.positionAt(s.boxPoint(s.pressPt))
 			startPos := utf16ToRuneOff(s.text, startCP.Index)
 			s.resetColumn()
 			s.moveCaretTo(startPos, startCP.Affinity, s.pressMods&ui.Shift != 0)
 			s.dragStart = [2]int{s.anchor, s.caret}
 		}
-		cp := s.positionAt(ui.Point{X: ev.X, Y: ev.Y})
+		cp := s.positionAt(s.boxPoint(ui.Point{X: ev.X, Y: ev.Y}))
 		pos := utf16ToRuneOff(s.text, cp.Index)
 		switch s.dragUnit {
 		case 2:
@@ -2762,10 +2788,14 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 		LineHeight: opts.LineHeight,
 	}
 	st.align = opts.TextAlign
+	st.padTop = opts.PadTop
 	st.displaySpans = dispSpans
 	st.displayText = st.virtualString()
 
 	box := ui.Box(c.Key(opts.Key)).FillWidth().Role(ui.RoleTextField)
+	if opts.PadTop > 0 {
+		box.Padding(opts.PadTop, 0, 0, 0)
+	}
 	if !opts.ReadOnly {
 		box.HandleTextInput(st).Cursor(ui.CursorText)
 	} else {

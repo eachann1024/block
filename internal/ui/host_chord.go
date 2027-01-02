@@ -20,13 +20,18 @@ func SetHostChordHandler(fn func(mods ui.Modifiers, key ui.Key) bool) {
 	hostChordHandler.Store(&fn)
 }
 
-// TakeHostChord 直接用作 OnTextKey：文本框没处理的组合键先交给宿主。
-func TakeHostChord(k ui.TextKey) bool {
-	if k.Mods&(ui.Cmd|ui.Ctrl|ui.Alt) == 0 {
+// TakeHostChordKey 将未处理的快捷键组合交给宿主。
+func TakeHostChordKey(mods ui.Modifiers, key ui.Key) bool {
+	if mods&(ui.Cmd|ui.Ctrl|ui.Alt) == 0 {
 		return false
 	}
 	fn := hostChordHandler.Load()
-	return fn != nil && (*fn)(k.Mods, k.Key)
+	return fn != nil && (*fn)(mods, key)
+}
+
+// TakeHostChord 直接用作 OnTextKey：文本框没处理的组合键先交给宿主。
+func TakeHostChord(k ui.TextKey) bool {
+	return TakeHostChordKey(k.Mods, k.Key)
 }
 
 // WithHostChords 包一层已有的 OnTextKey：文本框自己的按键优先，剩下的交给宿主。
