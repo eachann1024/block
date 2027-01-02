@@ -31,7 +31,6 @@ type TabMenuState struct {
 	// Persistent trigger handles bound to live titlebar elements so Escape restores
 	// focus without registering new handles each frame.
 	MenuTrigger       *ui.Handle
-	BrandTrigger      ui.Handle
 	ToolDrawerTrigger ui.Handle
 	PageMoreTrigger   ui.Handle
 	pictureTrigger    ui.Handle
@@ -66,9 +65,7 @@ type TabMenuState struct {
 	PageMenuAnchor   ui.Rect
 	CollabAnchor     ui.Rect
 
-	// Brand menu (cat mark) and context menu for plugin titlebar buttons.
-	BrandMenuOpen      bool
-	BrandMenuAnchor    ui.Rect
+	// Context menu for plugin titlebar buttons.
 	PluginCtxOpen      bool
 	PluginCtxInCapsule bool
 	PluginCtxSlotID    string
@@ -93,8 +90,7 @@ type TabMenuState struct {
 	listMotion    tabListMotion
 	// tabsNeedW is the tab cell width that shows every multi-tab title in full.
 	tabsNeedW float32
-	// brandHidden: the collapsed-sidebar brand mark yielded its width to the tabs.
-	brandHidden     bool
+
 	lastViewportW   float32
 	revealActiveTab bool
 	tabRevealUntil  time.Time
@@ -155,7 +151,6 @@ func (s *TabMenuState) Close() bool {
 	s.TabMenuOpen = false
 	s.ToolDrawerOpen = false
 	s.PageMenuOpen = false
-	s.BrandMenuOpen = false
 	s.PluginCtxOpen = false
 	s.PluginCtxInCapsule = false
 	s.PluginCtxSlotID = ""
@@ -185,7 +180,6 @@ func (s *TabMenuState) CloseAndRestoreFocus(c *ui.Context) bool {
 
 // Titlebar buttons toggling a menu, for TrackPopoverTrigger.
 const (
-	titlebarTriggerBrand    = "titlebar-brand"
 	titlebarTriggerTools    = "titlebar-tools"
 	titlebarTriggerPageMore = "titlebar-page-more"
 	titlebarTriggerPicture  = "titlebar-picture"
@@ -196,13 +190,13 @@ const (
 // closeOnOutsidePress closes the open titlebar menu when the pointer goes down
 // outside card, except on a titlebar menu button, whose click toggles it.
 func (s *TabMenuState) closeOnOutsidePress(card ui.Element) {
-	if bui.PressedOutsideTrigger(card, titlebarTriggerBrand, titlebarTriggerTools, titlebarTriggerPageMore, titlebarTriggerPicture, titlebarTriggerExtPath, titlebarTriggerTabList) {
+	if bui.PressedOutsideTrigger(card, titlebarTriggerTools, titlebarTriggerPageMore, titlebarTriggerPicture, titlebarTriggerExtPath, titlebarTriggerTabList) {
 		s.Close()
 	}
 }
 
 func (s *TabMenuState) anyOpen() bool {
-	return s.TabMenuOpen || s.ToolDrawerOpen || s.PageMenuOpen || s.BrandMenuOpen || s.PluginCtxOpen || s.ExtPathMenuOpen || s.TabListOpen
+	return s.TabMenuOpen || s.ToolDrawerOpen || s.PageMenuOpen || s.PluginCtxOpen || s.ExtPathMenuOpen || s.TabListOpen
 }
 
 // navigateTitlebarMenu reconciles the keyboard cursor against stable MenuItemSpec IDs
@@ -324,7 +318,6 @@ type TitlebarProps struct {
 	foldFileMode         bool
 	pins                 *titlebarPins
 	dockPlugin           *plugins.ResolvedTitlebarButton
-	updateSlot           titlebarUpdateSlot
 
 	MenuState *TabMenuState
 
@@ -403,16 +396,8 @@ type TitlebarProps struct {
 	PluginTabMenu              []plugins.ResolvedMenuItem
 	OnPluginTabMenu            func(item plugins.ResolvedMenuItem, path string)
 
-	// Brand mark: version shown in its tooltip and menu, plus the update hint it carries.
-	AppVersion        string
-	HasUpdate         bool
-	UpdateChecking    bool
-	UpdateTooltip     string
-	UpdateMenuLabel   string
-	UpdateHint        string
 	Update            updater.Indicator
 	OnOpenUpdater     func()
-	OnInstallUpdate   func()
 	OnOpenPluginStore func()
 	OnOpenAbout       func()
 	// StartupReveal drives the post-empty-shell entrance without remounting nodes.
@@ -502,46 +487,19 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 	}
 	closedW := leftLead + theme.ChromeBoxSize + theme.Space6
 	dockW := max(p.dockLeft, p.SidebarWidth, closedW)
-	baseLeft := closedW + (dockW-closedW)*reveal
+	showUpdate := p.Update.HasActionableUpdate()
+	if showUpdate {
+		closedW += theme.Space2 + theme.ChromeBoxSize
+	}
+	leftW := closedW + (dockW-closedW)*reveal
 	bar := titlebarRow(c, p).FillWidth().Height(TitlebarHeight).Shrink(0).AlignItems(ui.Center)
-	p.updateSlot = planTitlebarUpdate(c, bar, p)
-	availW := titlebarAvailableWidth(vpW, baseLeft, tb.Right)
-	// Decide the collapsed mark at its final width so it cannot switch
-	// halfway through a slide. Pins still use the current space.
-	markBudget := availW
-	if reveal > 0 && reveal < 1 {
-		markBudget = titlebarAvailableWidth(vpW, closedW, tb.Right)
-	}
-	planTitlebar(c, p, markBudget)
-	closedMark := titlebarBrandFits(c, p)
-	if p.InSettings {
-		closedMark = markBudget >= theme.SettingsContentFloor
-	}
-	if markBudget != availW {
-		planTitlebar(c, p, availW)
-	}
+
+	availW := titlebarAvailableWidth(vpW, leftW, tb.Right)
+	planTitlebar(c, p, availW)
 	if !p.InSettings && !p.AIImmersive && p.MenuState != nil {
 		p.pins = planTitlebarPins(bar, p, vpW, availW)
 	}
 
-	// The wordmark yields first. When it fits only one of the two states,
-	// give its space back gradually along with the navigation buttons.
-	markW := bui.AppMarkButtonWidth
-	if m := p.MenuState; m != nil && m.BrandMenuAnchor.W > 0 {
-		markW = m.BrandMenuAnchor.W
-	}
-	need := closedW + brandMarkGap + markW
-	if !p.InSettings {
-		need += 2*theme.HeightChrome + theme.Space2
-	}
-	leftW, markT := baseLeft, float32(0)
-	if closedMark {
-		leftW += (brandMarkGap + markW) * (1 - reveal)
-		markT = 1 - reveal
-	}
-	if dockW >= need {
-		markT += reveal
-	}
 	if p.AIImmersive {
 		leftW = leftLead
 	}
@@ -561,7 +519,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 	moving := false
 
 	bar.Children(func() {
-		// 1. Left cell: traffic-light clearance, fixed sidebar toggle, brand wordmark, and Back/Forward.
+		// 1. Left cell: traffic-light clearance, fixed sidebar toggle, optional update, and Back/Forward.
 		c.Key("titlebar-left")
 		left := ui.Row(c).FillHeight().Shrink(0).AlignItems(ui.Center).
 			Padding(0, 6, 0, leftLead).DragWindow()
@@ -596,14 +554,8 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 			}
 			renderSidebarToggleButton(c, p)
 
-			if markT > 0 {
-				mark := ui.Row(c.Key("titlebar-brand")).Shrink(0).AlignItems(ui.Center)
-				if markT < 1 {
-					mark.Width((markW + brandMarkGap) * markT).ClipX().Opacity(smoothStep(markT)).IgnoreInput(true)
-				}
-				mark.Children(func() { renderBrandMark(c, p, brandMarkGap, true) })
-			} else if p.HasUpdate {
-				renderHiddenMarkUpdateButton(c, p, brandMarkGap)
+			if showUpdate {
+				renderTitlebarUpdate(c, p, theme.Space2)
 			}
 			if reveal > 0 {
 				ui.Spacer(c.Key("titlebar-left-spacer"))
@@ -728,7 +680,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 				if p.RenderSettingsTrailing != nil {
 					p.RenderSettingsTrailing(c)
 				}
-				renderTitlebarUpdate(c, p)
+
 				if !p.SidebarWide {
 					closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 						ID:          "settings-back",
@@ -763,9 +715,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 	renderTitlebarMenus(c, p, availW)
 }
 
-// RenderGlassSidebarHeader draws the top 52px row inside the floating glass
-// sidebar slab (center-aligned at Y=34 with traffic lights and floating capsules).
-func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) ui.Element {
+func glassHeaderLead(c *ui.Context) float32 {
 	tb := bui.TitleBar(c)
 	leftLead := theme.Space8
 	if bui.MacTrafficLightClear() {
@@ -774,30 +724,31 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) ui.Element {
 	} else if tb.Left > 0 {
 		leftLead = max(leftLead, tb.Left-theme.GlassShellPad+theme.Space8)
 	}
-	actionsW := theme.GlassCapsuleBtnSize
+	return leftLead
+}
+
+// During a slide only the destination owns the update button. A minimum-width
+// sidebar may need all its space for the window controls and sidebar actions.
+func glassHeaderHasUpdate(c *ui.Context, p TitlebarProps) bool {
+	if !p.SidebarWide || !p.Update.HasActionableUpdate() {
+		return false
+	}
+	actions := 1
 	if !p.InSettings {
-		actionsW = theme.GlassCapsuleBtnSize*3 + theme.Space2*2
+		actions = 3
 	}
-	markW := bui.AppMarkButtonWidth
-	if p.MenuState != nil && p.MenuState.BrandMenuAnchor.W > 0 {
-		markW = p.MenuState.BrandMenuAnchor.W
-	}
-	// Mark and icon buttons already carry internal horizontal padding, so a 2px
-	// clearance keeps the logo visible whenever there is room for it.
-	padR := theme.Space6
-	need := leftLead + markW + theme.Space2 + actionsW + padR
-	hideMark := p.SidebarWidth < need
-	updateNeed := leftLead + theme.GlassCapsuleBtnSize + theme.Space2 + actionsW + padR
-	showHiddenUpdate := hideMark && p.HasUpdate && p.SidebarWidth >= updateNeed
+	return p.SidebarWidth >= glassHeaderLead(c)+theme.GlassCapsuleBtnSize+float32(actions)*(theme.GlassCapsuleBtnSize+theme.Space2)+theme.Space6
+}
+
+func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) ui.Element {
+	leftLead, padR := glassHeaderLead(c), theme.Space6
 	c.Key("titlebar-left")
 	hdr := ui.Row(c).FillWidth().Height(theme.GlassTitlebarHeight).Shrink(0).
 		Padding(0, padR, 0, leftLead).AlignItems(ui.Center).DragWindow()
 	bui.Probe(hdr, "titlebar-left")
 	hdr.Children(func() {
-		if !hideMark {
-			renderBrandMark(c, p, 0, p.SidebarWide)
-		} else if showHiddenUpdate {
-			renderHiddenMarkUpdateButton(c, p, 0)
+		if glassHeaderHasUpdate(c, p) {
+			renderTitlebarUpdate(c, p, 0)
 		}
 		ui.Spacer(c)
 		ui.Row(c.Key("sidebar-top-actions")).Gap(theme.Space2).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -846,18 +797,8 @@ func (p TitlebarProps) sidebarMoving() bool {
 
 // Keep the controls at their natural size and reveal their slot in step with
 // the dock. The arrows and tabs then move continuously, including on reversal.
-func renderGlassExpandSlot(c *ui.Context, p TitlebarProps, compact, brand bool) {
-	update := !brand && p.HasUpdate && !compact
+func renderGlassExpandSlot(c *ui.Context, p TitlebarProps, compact bool) {
 	width := theme.GlassCapsuleBtnSize
-	if brand {
-		markW := bui.AppMarkButtonWidth
-		if p.MenuState != nil && p.MenuState.BrandMenuAnchor.W > 0 {
-			markW = p.MenuState.BrandMenuAnchor.W
-		}
-		width += theme.Space2 + brandMarkGap + markW
-	} else if update {
-		width += theme.Space2 + brandMarkGap + theme.GlassCapsuleBtnSize
-	}
 	slot := ui.Row(c.Key("glass-expand-slot")).Shrink(0).Gap(theme.Space2).AlignItems(ui.Center)
 	if p.sidebarMoving() {
 		t := 1 - p.sidebarReveal
@@ -865,17 +806,12 @@ func renderGlassExpandSlot(c *ui.Context, p TitlebarProps, compact, brand bool) 
 			ClipX().Opacity(smoothStep(t)).IgnoreInput(true)
 	}
 	slot.Children(func() {
-		owner := !p.SidebarWide
+
 		p.SidebarWide = false
 		if compact {
 			p.SidebarExpandCueAt = time.Time{}
 		}
 		renderSidebarToggleButton(c, p)
-		if brand {
-			renderBrandMark(c, p, brandMarkGap, owner)
-		} else if update {
-			renderHiddenMarkUpdateButton(c, p, brandMarkGap)
-		}
 	})
 }
 
@@ -947,9 +883,9 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 	if availW <= 0 && vpW > 0 {
 		availW = max(vpW-leftLead-rightLead-2*theme.GlassShellPad, 1)
 	}
-	p.updateSlot = planTitlebarUpdate(c, bar, p)
+
 	// Decide what fits in the expanding slot at its final width. Using the
-	// moving bar's width would swap the wordmark halfway through the slide.
+	// moving bar's width would change the sidebar cue halfway through the slide.
 	moving := p.sidebarMoving()
 	expandW := availW
 	if moving && bounds.W > 0 {
@@ -958,26 +894,22 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 	compact := isTightTitlebar(expandW)
 	// The glass bar is confined to the paper column. At high UI zoom this
 	// can be much narrower than the window, even with the file tree closed.
+	showUpdate := p.Update.HasActionableUpdate() && !glassHeaderHasUpdate(c, p) && !p.AIImmersive
+	if showUpdate {
+		availW -= theme.GlassCapsuleBtnSize + theme.Space2
+	}
 	hideNav := false
 	if !p.InSettings && (p.AIOpen || p.FeedbackOpen || p.dockPlugin != nil) {
 		size, gap := titlebarButtonMetrics()
 		// Sidebar, back, forward, dock toggle, drawer and page menu.
-		need := 6*(size+gap) + 4*theme.Space4 + 2*theme.GlassShellPad + tabNaturalMinW + p.updateSlot.target
+		need := 6*(size+gap) + 4*theme.Space4 + 2*theme.GlassShellPad + tabNaturalMinW
 		if p.CollabAnyActive {
 			need += size + gap
 		}
 		hideNav = availW < need
 		p.foldFileMode = availW < need+tabMinW
 	}
-	expandProps := p
-	if moving {
-		expandProps.SidebarWide = false
-	}
-	planTitlebar(c, expandProps, expandW)
-	brand := !p.InSettings && !compact && titlebarBrandFits(c, p)
-	if moving {
-		planTitlebar(c, p, availW)
-	}
+	planTitlebar(c, p, availW)
 	if !p.InSettings && !p.AIImmersive && p.MenuState != nil {
 		p.pins = planTitlebarPins(bar, p, vpW, availW)
 	}
@@ -992,12 +924,12 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 			hasLeftPlugins = len(leftInline) > 0
 		}
 		var navW float32
-		if showExpand || showNav || hasLeftPlugins {
+		if showExpand || showUpdate || showNav || hasLeftPlugins {
 			leftCap := bui.GlassToolbarCapsuleSurface(
 				ui.Row(c.Key("glass-cap-nav")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)
 			navW = leftCap.LayoutBounds().W
-			if !showNav && !hasLeftPlugins && p.sidebarMoving() {
+			if !showUpdate && !showNav && !hasLeftPlugins && p.sidebarMoving() {
 				leftCap.Opacity(smoothStep(1 - p.sidebarReveal))
 			}
 			if !p.InSettings && !p.AIImmersive && p.OnSetPluginToolbarPosition != nil {
@@ -1020,7 +952,10 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 			}
 			leftCap.Children(func() {
 				if showExpand {
-					renderGlassExpandSlot(c, p, compact, brand)
+					renderGlassExpandSlot(c, p, compact)
+				}
+				if showUpdate {
+					renderTitlebarUpdate(c, p, 0)
 				}
 				if showNav {
 					backBtn := bui.IconButton(c, icons.ArrowLeft, bui.IconButtonOptions{
@@ -1051,7 +986,7 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 					}
 				}
 				if leftPluginsEnabled {
-					renderPluginTitlebarButtons(c, p, showExpand || showNav, false, availW)
+					renderPluginTitlebarButtons(c, p, showExpand || showUpdate || showNav, false, availW)
 				}
 			})
 		}
@@ -1148,9 +1083,6 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 					capSurface = bui.GlassToolbarFieldCapsuleSurface
 				}
 				pad := theme.Space12
-				if p.RenderSettingsTrailing == nil && p.SidebarWide {
-					pad *= min(1, p.updateSlot.shown/theme.GlassCapsuleBtnSize)
-				}
 				if p.SettingsStoreDetail {
 					// The detail action owns its padding so the capsule edges are clickable.
 					pad = 0
@@ -1165,7 +1097,7 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 					if p.RenderSettingsTrailing != nil {
 						p.RenderSettingsTrailing(c)
 					}
-					renderTitlebarUpdate(c, p)
+
 					if !p.SidebarWide {
 						closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 							ID:          "settings-back",
@@ -1233,7 +1165,7 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 
 func glassTitlebarHasRightCapsule(p TitlebarProps) bool {
 	if p.InSettings {
-		return p.RenderSettingsTrailing != nil || !p.SidebarWide || p.updateSlot.shown > 0 || showTitlebarUpdate(p.Update.Status)
+		return p.RenderSettingsTrailing != nil || !p.SidebarWide
 	}
 	return !p.AIImmersive
 }
@@ -1604,10 +1536,6 @@ func renderTitlebarMenus(c *ui.Context, props TitlebarProps, availW float32) {
 		scrim := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 		if p.MenuState.ToolDrawerOpen {
 			bui.WithMenuScale(1, func() { renderToolDrawer(c, p, availW) })
-			return
-		}
-		if p.MenuState.BrandMenuOpen {
-			renderBrandMenu(c, p, scrim)
 			return
 		}
 		if p.MenuState.PluginCtxOpen {

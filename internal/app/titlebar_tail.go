@@ -115,7 +115,6 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, availW float32) {
 				}
 			}
 		})
-		renderTitlebarUpdate(c, p)
 	})
 }
 

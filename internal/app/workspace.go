@@ -9794,7 +9794,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			w.tabMenu.Close()
 		} else {
 			updateSnap := w.modals.UpdaterIndicator()
-			brandHasUpdate, brandUpdateChecking, brandUpdateTip, brandUpdateMenuLabel, brandUpdateHint := brandUpdateHint(updateSnap)
 			fileIcons.pack, fileIcons.files = w.Plugins().FileIconSnapshot(activeNB)
 			if fileIcons.pack != nil && (w.sidebarUI.SwitcherOpen || w.sidebarUI.IconPickerOpen) {
 				fileIcons.notebooks = w.pluginNotebookIcons(notebooks, activeNB)
@@ -10130,18 +10129,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					}
 					w.OpenInBrowser(activeTab)
 				},
-				AppVersion:      updater.CurrentVersion(),
-				HasUpdate:       brandHasUpdate,
-				UpdateChecking:  brandUpdateChecking,
-				UpdateTooltip:   brandUpdateTip,
-				UpdateMenuLabel: brandUpdateMenuLabel,
-				UpdateHint:      brandUpdateHint,
-				Update:          updateSnap,
-				OnInstallUpdate: func() {
-					if w.updater != nil {
-						w.updater.InstallNow()
-					}
-				},
+				Update: updateSnap,
 				OnOpenUpdater: func() {
 					// OpenUpdater already initiates a check when StatusIdle; only force a
 					// manual refresh if the updater was already settled at UpToDate/Error.
@@ -11600,36 +11588,6 @@ func (w *Workspace) setPluginToolbarPosition(pos string) bool {
 	w.mu.Unlock()
 	w.RequestRedraw()
 	return true
-}
-
-// brandUpdateHint reports whether the titlebar brand mark should carry the update dot,
-// whether an update check is currently in flight, and concise labels for tooltip & menu.
-func brandUpdateHint(snap updater.Indicator) (hasUpdate, checking bool, tip, menuLabel, menuHint string) {
-	if snap.Status == updater.StatusChecking {
-		return false, true, "", theme.Tr("检查更新中…", "Checking for updates…"), ""
-	}
-	if !snap.HasActionableUpdate() {
-		return false, false, "", "", ""
-	}
-	ver := ""
-	if snap.LatestVersion != "" {
-		ver = "v" + snap.LatestVersion
-	}
-	switch snap.Status {
-	case updater.StatusDownloading:
-		return false, false, "", theme.Tr("正在下载更新", "Downloading update"), fmt.Sprintf("%d%%", snap.Percent)
-	case updater.StatusInstalling:
-		return false, false, "", theme.Tr("重启安装…", "Restarting to install…"), ""
-	case updater.StatusReady:
-		return false, false, "", theme.Tr("新版本已就绪", "Update ready"), ver
-	case updater.StatusAvailable:
-		return true, false,
-			fmt.Sprintf(theme.Tr("新版本 %s", "Update %s"), nonEmptyOr(ver, theme.Tr("更新", "update"))),
-			theme.Tr("发现新版本", "Update available"),
-			ver
-	default:
-		return false, false, "", "", ""
-	}
 }
 
 func (w *Workspace) shortcutForSidebar(stSnap model.AppState) string {

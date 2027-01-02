@@ -243,6 +243,8 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 			}
 		}})
 	}
+	items = append(items, bui.MenuItemSpec{Separator: true})
+	items = append(items, buildBrandMenuItems(c, p)...)
 	anchor := m.ToolDrawerAnchor
 	anchor.W = max(anchor.W, m.drawerRight-anchor.X)
 	spec := placeBelowTitlebarAnchor(anchor, true).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
@@ -250,10 +252,7 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 	if len(buttons) > 0 {
 		estimate += theme.LineSmall + theme.Space16
 	}
-	width := float32(184)
-	if len(buttons) > 0 || p.OnToggleCollab != nil {
-		width = 264
-	}
+	width := float32(264)
 	headerH := float32(0)
 	if expanded {
 		anchor = m.drawerCapsule
@@ -307,7 +306,10 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 						}
 						renderDrawerExtensions(c, p, buttons, pinned, items, start, pinKey, availW)
 						for i := start + len(buttons); i < len(items); i++ {
-							bui.MenuRow(c, items[i], i == m.MenuCursor)
+							row := bui.MenuRow(c, items[i], i == m.MenuCursor)
+							if i == m.MenuCursor && m.MenuRevealCursor {
+								bui.RevealActiveItem(row)
+							}
 						}
 					})
 				})
