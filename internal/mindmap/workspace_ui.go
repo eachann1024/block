@@ -919,12 +919,12 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 	// --- Rename / Style / Frame / Summary / Relation panels ---
 	pal := theme.Ocean()
 	branches := pal.MindMapBranchColors()
-	h := float32(236)
+	h := float32(212)
 	if mode == "frame" {
-		h = 318
+		h = 294
 	}
 	if mode == "rename" {
-		h = 104
+		h = 80
 	}
 	panelW := bui.MenuPx(284)
 	panelH := bui.MenuPx(h)
@@ -933,15 +933,29 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 		spec = st.avoidSelectionSpec(c, mode, spec, panelW, panelH)
 	}
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
-		ID:        id + "-workspace-" + mode,
-		Spec:      spec,
-		Width:     panelW,
-		EstHeight: panelH,
-		OnClose:   closePanel,
-		Focusable: true,
+		ID:         id + "-workspace-" + mode,
+		Spec:       spec,
+		Width:      panelW,
+		EstHeight:  panelH,
+		NoPadding:  true,
+		DisableEsc: st.workspaceComposing && (mode == "rename" || mode == "frame" || mode == "relation"),
+		OnClose:    closePanel,
+		Focusable:  true,
 	}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
+		panelCloseBtn := func() {
+			if st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.Close, bui.IconButtonOptions{
+				ID:       id + "-panel-close",
+				Label:    theme.Tr("关闭", "Close"),
+				Tooltip:  theme.Tr("关闭", "Close"),
+				Size:     theme.HeightMicro + theme.Space2,
+				IconSize: theme.IconMicro,
+				Radius:   theme.RadiusSM,
+			})).Clicked() {
+				closePanel()
+			}
+		}
 		panel.Children(func() {
-			col := ui.Column(c).FillWidth().Padding(theme.Space8).Gap(theme.Space8)
+			col := ui.Column(c).FillWidth().Padding(theme.Space10).Gap(theme.Space8)
 			col.Children(func() {
 				var style, tone int
 				var selected bool
@@ -985,23 +999,23 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 						placeholder = theme.Tr("关联说明（可选）", "Optional relation label")
 					}
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-						ui.Text(c, label).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
-						if st.mapButton(c, id+"-panel-close", icons.Close, theme.Tr("关闭", "Close"), false).Clicked() {
-							closePanel()
-						}
+						ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+						panelCloseBtn()
 					})
 					row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space4)
 					row.Children(func() {
 						frame, input := bui.TextInput(c, &st.draft, bui.TextInputOptions{ID: id + "-workspace-input", Label: label, Placeholder: placeholder})
 						frame.Grow(1).Shrink(1).MinWidth(0)
 						input.Bind(&st.field)
+						composing := input.Composing()
+						st.workspaceComposing = composing
 						if st.focusField {
 							input.Focus()
 							st.field.SelectAll(c)
 							st.focusField = false
 						}
 						ok := st.mapButton(c, id+"-apply", icons.Check, theme.Tr("确定", "Apply"), false)
-						if (input.Submitted() && !input.Composing() || ok.Clicked()) && (mode == "relation" || mode == "frame" || strings.TrimSpace(st.draft) != "") {
+						if (input.Submitted() && !composing || ok.Clicked()) && (mode == "relation" || mode == "frame" || strings.TrimSpace(st.draft) != "") {
 							if mode == "rename" {
 								idx := st.menuSheetIdx
 								if idx < 0 || idx >= len(st.sheets) {
@@ -1025,9 +1039,9 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 						title = theme.Tr("外框样式", "Frame style")
 					}
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-						ui.Text(c, title).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
-						if isTopicStyle && st.mapButton(c, id+"-panel-close", icons.Close, theme.Tr("关闭", "Close"), false).Clicked() {
-							closePanel()
+						ui.Text(c, title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+						if isTopicStyle {
+							panelCloseBtn()
 						}
 					})
 					names := []string{

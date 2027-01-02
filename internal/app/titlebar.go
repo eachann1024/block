@@ -1737,7 +1737,7 @@ func renderExtPathMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 		navigateTitlebarMenu(c, card, items, p.MenuState)
 		card.Children(func() {
 			ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
-				ui.Box(c).FillWidth().Padding(theme.Space6, theme.Space10, theme.Space6, theme.Space10).Children(func() {
+				ui.Box(c).FillWidth().Padding(theme.Space4, theme.Space10).Children(func() {
 					ui.Text(c, displayPath).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).Wrap()
 				})

@@ -195,7 +195,7 @@ func (st *BlockState) renderLooks(c *ui.Context, id string, cb Callbacks, closeP
 	width := clampFloat32(st.canvasRect.W*.46, bui.MenuPx(278), bui.MenuPx(336))
 	spec, width = st.inlinePopupSpec(c, spec, width)
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
-		ID: id + "-looks", Spec: spec, Width: width, EstHeight: bui.MenuPx(400), Focusable: true, OnClose: closePanel,
+		ID: id + "-looks", Spec: spec, Width: width, EstHeight: bui.MenuPx(400), NoPadding: true, Focusable: true, OnClose: closePanel,
 	}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
 		panel.HandleInput(swallowScroll)
 		r, pl := st.canvasRect, layout.Placement
@@ -215,7 +215,7 @@ func (st *BlockState) renderLooks(c *ui.Context, id string, cb Callbacks, closeP
 			ui.Column(c).FillWidth().Padding(bui.MenuPx(theme.Space8)).Gap(bui.MenuPx(theme.Space8)).Children(func() {
 				st.appearanceTabs(c, id, closePanel)
 				scroll := bui.Scroll(c.Key(id+"-looks-scroll"), &st.lookScroll).FillWidth()
-				scroll.MaxHeight(max(1, layout.InnerMaxHeight-bui.MenuPx(theme.HeightControl+3*theme.Space8)))
+				scroll.MaxHeight(max(1, layout.MaxHeight-bui.MenuPx(theme.HeightControl+3*theme.Space8)-2))
 				containListScroll(scroll, &st.lookScroll)
 				scroll.Children(func() {
 					hover = st.appearanceGrid(c, id, func(a appearance) {

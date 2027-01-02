@@ -46,8 +46,9 @@ type workspace struct {
 	appearancePanel
 	relationDrag    *relationDrag
 	anchor         ui.Rect
-	field          ui.Handle
-	focusField     bool
+	field              ui.Handle
+	focusField         bool
+	workspaceComposing bool
 	tabScroll       ui.ScrollState
 	scrollActiveTab bool
 	menuSheetIdx    int
@@ -750,6 +751,7 @@ func (st *BlockState) resetTools() {
 	st.tool = ""
 	st.markID = ""
 	st.focusField = false
+	st.workspaceComposing = false
 	st.ctxDirect = false
 }
 
