@@ -52,6 +52,10 @@ type workspace struct {
 	scrollActiveTab bool
 	menuSheetIdx    int
 	tabDragGate     bui.DragGate
+	tabSwitchIdx    int
+	tabSwitchAt     time.Time
+	tabSwitchWinX   float32
+	tabSwitchHasX   bool
 
 	// Right-click / hand / middle-button pan gesture state machine:
 	// "" -> "pressed" (grab hand) -> 180ms "held" (grabbing hand) -> >=4px "pan" (panning)
@@ -381,6 +385,9 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 	}
 	if st.isInlineEditing() {
 		st.finishEdit(!cb.ReadOnly, cb)
+	}
+	if op == "go" && i == st.active {
+		return
 	}
 	st.saveViewport()
 	if op == "go" {

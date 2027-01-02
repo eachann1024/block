@@ -5653,7 +5653,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	bui.Probe(canvas, "mm-canvas-"+id)
 	fsRestore := !fullscreen && st.consumeFullscreenFocusRestore()
 	reqFocus, reqPreventScroll := st.consumeViewFocus()
-	if (fsRestore || reqFocus) && !st.isInlineEditing() && st.LinkNodeID == 0 && !(st.FindOpen && st.FindFocusPending) {
+	if (fsRestore || reqFocus) && !st.isInlineEditing() && st.LinkNodeID == 0 && !(st.FindOpen && st.FindFocusPending) &&
+		st.popup != "rename" && st.popup != "frame" && st.popup != "relation" {
 		if fsRestore || reqPreventScroll {
 			canvas.Focus(ui.FocusOptions{PreventScroll: true})
 		} else {

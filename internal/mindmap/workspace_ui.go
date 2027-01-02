@@ -66,6 +66,11 @@ func (st *BlockState) mapButton(c *ui.Context, key string, glyph icons.Icon, lab
 // Below this width the header has no room for the selection bar; it drops to the top of the canvas.
 const selectionBarHeaderMinW float32 = 600
 
+// Keep the newly shown "..." button on a just-activated sheet tab passive
+// briefly when the pointer stays put so a double-click on an inactive tab
+// lands on the tab switch button instead of opening the actions menu.
+const sheetTabDblClickGuard = 500 * time.Millisecond
+
 func zoomHUDWidth(w float32) float32 {
 	if w >= 710 {
 		return 180
@@ -354,18 +359,49 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 					})
 					if !cb.ReadOnly && btn.DoubleClicked() {
 						st.sheetAction("go", i, cb)
+						st.tabSwitchAt = time.Time{}
 						st.menuSheetIdx = i
 						st.anchor = row.Bounds()
 						st.popup = "rename"
 						st.draft = labels[i]
 						st.focusField = true
 						c.Invalidate()
-					} else if btn.Clicked() {
+					} else if btn.Clicked() && !(st.popup == "rename" && st.menuSheetIdx == i) {
+						wasInactive := i != st.active
 						st.sheetAction("go", i, cb)
+						if wasInactive && !cb.ReadOnly {
+							st.tabSwitchIdx = i
+							st.tabSwitchAt = now
+							if px, _, ok := row.PointerPosition(); ok {
+								st.tabSwitchWinX = row.Bounds().X + px
+								st.tabSwitchHasX = true
+							} else {
+								st.tabSwitchHasX = false
+							}
+						}
 						st.focusCanvas(c, cb)
 						c.Invalidate()
 					}
 					if showMore {
+						guardMore := false
+						if st.tabSwitchIdx == i && !st.tabSwitchAt.IsZero() && st.popup != "rename" && st.popup != "sheet" {
+							elapsed := now.Sub(st.tabSwitchAt)
+							moved := false
+							if st.tabSwitchHasX {
+								if px, _, ok := row.PointerPosition(); ok {
+									dx := (row.Bounds().X + px) - st.tabSwitchWinX
+									if dx < -6 || dx > 6 {
+										moved = true
+									}
+								}
+							}
+							if elapsed >= 0 && elapsed < sheetTabDblClickGuard && !moved {
+								guardMore = true
+								c.After(sheetTabDblClickGuard - elapsed + 5*time.Millisecond)
+							} else {
+								st.tabSwitchAt = time.Time{}
+							}
+						}
 						more := bui.IconButton(c, icons.More, bui.IconButtonOptions{
 							ID:       key + "-more",
 							Label:    fmt.Sprintf(theme.Tr("%s的画布操作", "Sheet actions for %s"), name),
@@ -375,7 +411,10 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 							Radius:   theme.RadiusPill,
 							Active:   st.popup == "sheet" && st.menuSheetIdx == i,
 						}).Absolute().Right(0).Top(0)
-						if more.Clicked() {
+						if guardMore {
+							more.IgnoreInput(true)
+						} else if more.Clicked() {
+							st.tabSwitchAt = time.Time{}
 							st.sheetAction("go", i, cb)
 							st.menuSheetIdx = i
 							st.anchor = more.Bounds()
