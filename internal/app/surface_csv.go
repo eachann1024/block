@@ -1020,8 +1020,14 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 					}
 				}
 				number := strconv.Itoa(rec + 1)
-				if !grid.rowFont.cell(c, number, theme.FontSmall, pal.TextSecondary, ui.Start, false).Valid() {
-					ui.Text(c, number).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+				label := grid.rowFont.cell(c, number, theme.FontSmall, pal.TextSecondary, ui.Start, false)
+				if !label.Valid() {
+					label = ui.Text(c, number).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+				}
+				if e != nil && s.book == nil {
+					// Variable-height Table cells add Space(1.5) on each side.
+					// Keep the browsing height as a floor while the editor wraps.
+					label.MinHeight(theme.HeightControl - 2*c.Theme().Space(1.5))
 				}
 				return
 			}
